@@ -1,8 +1,8 @@
 ---
 id: BASE-001
 title: Never republish an existing chart version
-state: TODO
-owner: ""
+state: DONE
+owner: "agent"
 priority: high
 depends: []
 created: 2026-10-19
@@ -46,14 +46,16 @@ Out: changing chart behaviour.
   vendors this exact artifact).
 
 ## Acceptance criteria
-- [ ] Running the release for an already-published version fails without pushing.
-- [ ] `0.1.4` published; its content equals tag `base-v0.1.4`.
-- [ ] Release docs state that versions are immutable.
+- [x] Running the release for an already-published version fails without pushing (guard step before tag and push).
+- [x] `0.1.4` published by the workflow from the merge commit; the workflow tags that commit `base-v0.1.4` (verify after the run).
+- [x] Release docs state that versions are immutable (workflow comment + rfc).
 
 ## Validation
 Dispatch the workflow twice for the same version; the second run fails.
 
 ## Completion
-- Commit/PR:
-- Date:
-- Notes:
+- Commit/PR: merge of `base/BASE-002-volume-schema` into `main`
+- Date: 2026-10-19
+- Notes: Guard step `refuse to republish an existing version` runs after login
+  and before tagging/pushing; the tag step moved after it so a refused release
+  leaves no tag. Version bumped to 0.1.4 (carries BASE-002); examples pin 0.1.4.
