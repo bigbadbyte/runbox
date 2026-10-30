@@ -1,0 +1,686 @@
+{
+  "$defs": {
+    "extraVolume": {
+      "additionalProperties": false,
+      "description": "Extra volume: any host path (dir, file, socket, device) bind-mounted as-is at container start. Default mode rx.",
+      "if": {
+        "properties": {
+          "hostPath": {
+            "minLength": 1
+          }
+        },
+        "required": [
+          "hostPath"
+        ]
+      },
+      "properties": {
+        "hostPath": {
+          "description": "Host path. Empty disables the volume.",
+          "pattern": "^(/.*)?$",
+          "type": "string"
+        },
+        "mode": {
+          "default": "rx",
+          "description": "Access: r, w, x letters or one octal digit (rwx/7, rx/5, r/4). Without w the mount is read-only, without x noexec. Read is required.",
+          "pattern": "^([0-7]|[-rwx]{1,3})$",
+          "type": "string"
+        },
+        "mountPath": {
+          "description": "Path inside the runner.",
+          "pattern": "^/.+",
+          "type": "string"
+        },
+        "unsafe": {
+          "default": false,
+          "description": "Required to mount host paths that break isolation: docker/containerd sockets, /, /proc, /sys, /dev, /etc, /var/lib/docker, ...",
+          "type": "boolean"
+        }
+      },
+      "then": {
+        "required": [
+          "mountPath"
+        ]
+      },
+      "type": "object"
+    },
+    "profile": {
+      "additionalProperties": false,
+      "description": "Overrides for one aux profile. Any key omitted is inherited from the root. An explicit null (key: ~) resets the inherited value instead, e.g. app: ~ to use a token, labels: ~, volumes.<name>: ~ to drop a volume, volumes.<name>.<field>: ~.",
+      "properties": {
+        "app": {
+          "additionalProperties": false,
+          "description": "GitHub App credentials (recommended). Set all three, or use token instead.",
+          "properties": {
+            "clientID": {
+              "description": "GitHub App Client ID (Iv...) or numeric App ID. App needs Organization > Self-hosted runners: Read & write. {profile: free override}",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "installationID": {
+              "description": "GitHub App installation ID (number in the installation settings URL). {profile: free override}",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "privateKey": {
+              "description": "GitHub App private key inline (PEM text), instead of app.privateKeyFile; set exactly one. Prefer the file or env GHA_SCALESET_APP_PRIVATEKEY: inline keys end up in config backups, and on the CLI in the process list. Never printed by -print-config. {profile: free override}",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "privateKeyFile": {
+              "description": "Path to the GitHub App private key (PEM). Keep it root:root 0600. {profile: free override}",
+              "pattern": "^(/.*)?$",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "driver": {
+          "default": "github",
+          "description": "CI system this profile connects to. Each driver needs a matching runner image (contract label io.bbb.gha-scaleset.contract). {profile: free override}",
+          "enum": [
+            "github"
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "labels": {
+          "default": [
+            "self-hosted",
+            "linux",
+            "x64"
+          ],
+          "description": "Extra labels announced to GitHub besides the name. A job is routed here when ALL its runs-on labels are in this set (case-insensitive). Changing labels recreates the scale set on restart (only when it has no runners). CLI: comma-separated; empty string clears. {profile: free override}",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "uniqueItems": true
+        },
+        "maxRunners": {
+          "default": 4,
+          "description": "Maximum concurrent runner containers. At the root this is the server-wide cap: all profiles together never run more than this. An aux profile may lower its own maxRunners but not exceed the root's. {profile: may only lower root value}",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "minRunners": {
+          "default": 0,
+          "description": "Idle runners kept warm. Target = min(maxRunners, minRunners + assigned jobs). At the root this is the floor for every profile: an aux profile may raise its own minRunners but not go below the root's. The sum of all active profiles' minRunners must fit within the root maxRunners. {profile: may only raise root value}",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "default": "bbb-ci",
+          "description": "Scale set name. Unique within the runner group; always announced as a label. {profile: free override}",
+          "maxLength": 45,
+          "minLength": 1,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runner": {
+          "additionalProperties": false,
+          "description": "How each per-job runner container is created.",
+          "properties": {
+            "cpus": {
+              "default": 4,
+              "description": "CPU limit per runner (cores, fractional allowed). {profile: may only lower root value}",
+              "minimum": 0,
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "idleTimeout": {
+              "default": "30m",
+              "description": "Runners that never get a job are recycled after this long (above minRunners). {profile: may only lower root value}",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "image": {
+              "default": "ghcr.io/bigbadbyte/lib-devops/gha-runner:latest",
+              "description": "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/). {profile: free override}",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "maxLifetime": {
+              "default": "6h",
+              "description": "Hard cap on a runner container's lifetime (Go duration). {profile: may only lower root value}",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "memoryMB": {
+              "default": 10240,
+              "description": "Memory limit per runner in MiB (no extra swap). {profile: may only lower root value}",
+              "minimum": 512,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "namePrefix": {
+              "description": "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override}",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "pidsLimit": {
+              "default": 16384,
+              "description": "Max processes per runner container. {profile: may only lower root value}",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "registryMirror": {
+              "description": "Optional registry mirror for the runners' dockerd, e.g. http://10.213.0.1:5000. {profile: free override}",
+              "pattern": "^(https?://.+)?$",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "runnerGroup": {
+          "default": "default",
+          "description": "Runner group the scale set belongs to (controls which repos may use it). {profile: free override}",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "token": {
+          "description": "Personal access token alternative to the GitHub App (not recommended). Prefer env GHA_SCALESET_TOKEN over the CLI. {profile: free override}",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "GitHub org (or repo/enterprise) URL the scale set is registered at, e.g. https://github.com/bigbadbyte. {profile: free override}",
+          "examples": [
+            "https://github.com/bigbadbyte"
+          ],
+          "format": "uri",
+          "pattern": "^https?://",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "volumes": {
+          "additionalProperties": {
+            "$ref": "#/$defs/profileExtraVolume"
+          },
+          "description": "Named host mounts. shared, repo and workflow are predefined, managed volumes; any other name is an extra volume. Profiles inherit every volume and may override single fields or add volumes. CLI: --volumes.<name>.<field>, env: GHA_SCALESET_VOLUMES_<NAME>_<FIELD>. {profile: free override}",
+          "properties": {
+            "repo": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/profileVolume"
+                }
+              ],
+              "description": "Managed: <hostPath>/<owner>/<repo>, attached per job when it starts (default /mnt/repo, $RUNNER_REPO_DIR).",
+              "properties": {
+                "mountPath": {
+                  "default": "/mnt/repo"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "shared": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/profileVolume"
+                }
+              ],
+              "description": "Managed: one directory mounted into every runner of the profile (default /mnt/shared, $RUNNER_SHARED_DIR).",
+              "properties": {
+                "mountPath": {
+                  "default": "/mnt/shared"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "workflow": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/profileVolume"
+                }
+              ],
+              "description": "Managed: <hostPath>/<owner>/<repo>/<workflow file>, attached per job (default /mnt/workflow, $RUNNER_WORKFLOW_DIR).",
+              "properties": {
+                "mountPath": {
+                  "default": "/mnt/workflow"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "profileExtraVolume": {
+      "additionalProperties": false,
+      "description": "Extra volume: any host path (dir, file, socket, device) bind-mounted as-is at container start. Default mode rx.",
+      "if": {
+        "properties": {
+          "hostPath": {
+            "minLength": 1
+          }
+        },
+        "required": [
+          "hostPath"
+        ]
+      },
+      "properties": {
+        "hostPath": {
+          "description": "Host path. Empty disables the volume.",
+          "pattern": "^(/.*)?$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "default": "rx",
+          "description": "Access: r, w, x letters or one octal digit (rwx/7, rx/5, r/4). Without w the mount is read-only, without x noexec. Read is required.",
+          "pattern": "^([0-7]|[-rwx]{1,3})$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mountPath": {
+          "description": "Path inside the runner.",
+          "pattern": "^/.+",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unsafe": {
+          "default": false,
+          "description": "Required to mount host paths that break isolation: docker/containerd sockets, /, /proc, /sys, /dev, /etc, /var/lib/docker, ...",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "then": {
+        "required": [
+          "mountPath"
+        ]
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "profileVolume": {
+      "additionalProperties": false,
+      "description": "Managed volume (directory owned by uid 1001). Default mode rwx; nosuid,nodev always.",
+      "properties": {
+        "hostPath": {
+          "description": "Host path. Empty disables the volume.",
+          "pattern": "^(/.*)?$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "default": "rwx",
+          "description": "Access: r, w, x letters or one octal digit (rwx/7, rx/5, r/4). Without w the mount is read-only, without x noexec. Read is required.",
+          "pattern": "^([0-7]|[-rwx]{1,3})$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mountPath": {
+          "description": "Path inside the runner.",
+          "pattern": "^/.+",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "volume": {
+      "additionalProperties": false,
+      "description": "Managed volume (directory owned by uid 1001). Default mode rwx; nosuid,nodev always.",
+      "properties": {
+        "hostPath": {
+          "description": "Host path. Empty disables the volume.",
+          "pattern": "^(/.*)?$",
+          "type": "string"
+        },
+        "mode": {
+          "default": "rwx",
+          "description": "Access: r, w, x letters or one octal digit (rwx/7, rx/5, r/4). Without w the mount is read-only, without x noexec. Read is required.",
+          "pattern": "^([0-7]|[-rwx]{1,3})$",
+          "type": "string"
+        },
+        "mountPath": {
+          "description": "Path inside the runner.",
+          "pattern": "^/.+",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/bigbadbyte/lib-devops/tools/gha-scaleset/config.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Config file for gha-scaleset (GitHub Actions runner scale set on Docker + Sysbox). Every key can also be set with --<dotted.key> on the CLI or GHA_SCALESET_<KEY> in the environment (precedence: defaults < file < env < flags). url and either app.* or token are required, but may come from flags/env.",
+  "properties": {
+    "app": {
+      "additionalProperties": false,
+      "description": "GitHub App credentials (recommended). Set all three, or use token instead.",
+      "properties": {
+        "clientID": {
+          "description": "GitHub App Client ID (Iv...) or numeric App ID. App needs Organization > Self-hosted runners: Read & write. {profile: free override}",
+          "type": "string"
+        },
+        "installationID": {
+          "description": "GitHub App installation ID (number in the installation settings URL). {profile: free override}",
+          "type": "integer"
+        },
+        "privateKey": {
+          "description": "GitHub App private key inline (PEM text), instead of app.privateKeyFile; set exactly one. Prefer the file or env GHA_SCALESET_APP_PRIVATEKEY: inline keys end up in config backups, and on the CLI in the process list. Never printed by -print-config. {profile: free override}",
+          "type": "string"
+        },
+        "privateKeyFile": {
+          "description": "Path to the GitHub App private key (PEM). Keep it root:root 0600. {profile: free override}",
+          "pattern": "^(/.*)?$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "aux": {
+      "additionalProperties": {
+        "$ref": "#/$defs/profile"
+      },
+      "description": "Extra GitHub connections served by the same daemon (other orgs/repos/Apps/clients). Each entry is a profile: one scale set + listener, with its values overriding the root for that profile only. The root is the \"default\" profile and is active only when it has a url. CLI: --aux.<profile>.<key>, env: GHA_SCALESET_AUX_<PROFILE>_<KEY>. logLevel, logFormat, metrics.listen, runner.runtime and runner.network are global (root only). Root values are absolute limits: a profile may only lower maxRunners, runner.cpus/memoryMB/pidsLimit/maxLifetime/idleTimeout and only raise minRunners; all profiles together never exceed the root maxRunners, and the sum of profile minRunners must fit within it. Profiles of different GitHub owners must not share volumes.shared.hostPath.",
+      "propertyNames": {
+        "not": {
+          "const": "default"
+        },
+        "pattern": "^[a-z][a-z0-9-]{0,31}$"
+      },
+      "type": "object"
+    },
+    "driver": {
+      "default": "github",
+      "description": "CI system this profile connects to. Each driver needs a matching runner image (contract label io.bbb.gha-scaleset.contract). {profile: free override}",
+      "enum": [
+        "github"
+      ],
+      "type": "string"
+    },
+    "labels": {
+      "default": [
+        "self-hosted",
+        "linux",
+        "x64"
+      ],
+      "description": "Extra labels announced to GitHub besides the name. A job is routed here when ALL its runs-on labels are in this set (case-insensitive). Changing labels recreates the scale set on restart (only when it has no runners). CLI: comma-separated; empty string clears. {profile: free override}",
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "logFormat": {
+      "default": "text",
+      "description": "Log format. {global: root only}",
+      "enum": [
+        "text",
+        "json"
+      ],
+      "type": "string"
+    },
+    "logLevel": {
+      "default": "info",
+      "description": "Log level. {global: root only}",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "error"
+      ],
+      "type": "string"
+    },
+    "maxRunners": {
+      "default": 4,
+      "description": "Maximum concurrent runner containers. At the root this is the server-wide cap: all profiles together never run more than this. An aux profile may lower its own maxRunners but not exceed the root's. {profile: may only lower root value}",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "metrics": {
+      "additionalProperties": false,
+      "description": "",
+      "properties": {
+        "listen": {
+          "description": "Address for the Prometheus endpoint (/metrics, plus /healthz and /readyz), e.g. 127.0.0.1:9464. Empty disables. Binding a public address exposes runner/job counts per profile; prefer localhost or a firewalled port. {global: root only}",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "minRunners": {
+      "default": 0,
+      "description": "Idle runners kept warm. Target = min(maxRunners, minRunners + assigned jobs). At the root this is the floor for every profile: an aux profile may raise its own minRunners but not go below the root's. The sum of all active profiles' minRunners must fit within the root maxRunners. {profile: may only raise root value}",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "name": {
+      "default": "bbb-ci",
+      "description": "Scale set name. Unique within the runner group; always announced as a label. {profile: free override}",
+      "maxLength": 45,
+      "minLength": 1,
+      "type": "string"
+    },
+    "runner": {
+      "additionalProperties": false,
+      "description": "How each per-job runner container is created.",
+      "properties": {
+        "cpus": {
+          "default": 4,
+          "description": "CPU limit per runner (cores, fractional allowed). {profile: may only lower root value}",
+          "minimum": 0,
+          "type": "number"
+        },
+        "idleTimeout": {
+          "default": "30m",
+          "description": "Runners that never get a job are recycled after this long (above minRunners). {profile: may only lower root value}",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "type": "string"
+        },
+        "image": {
+          "default": "ghcr.io/bigbadbyte/lib-devops/gha-runner:latest",
+          "description": "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/). {profile: free override}",
+          "type": "string"
+        },
+        "maxLifetime": {
+          "default": "6h",
+          "description": "Hard cap on a runner container's lifetime (Go duration). {profile: may only lower root value}",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "type": "string"
+        },
+        "memoryMB": {
+          "default": 10240,
+          "description": "Memory limit per runner in MiB (no extra swap). {profile: may only lower root value}",
+          "minimum": 512,
+          "type": "integer"
+        },
+        "namePrefix": {
+          "description": "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override}",
+          "type": "string"
+        },
+        "network": {
+          "default": "gha-ci",
+          "description": "Docker network runners attach to (created + firewalled by deploy/setup-network.sh). {global: root only}",
+          "type": "string"
+        },
+        "pidsLimit": {
+          "default": 16384,
+          "description": "Max processes per runner container. {profile: may only lower root value}",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "registryMirror": {
+          "description": "Optional registry mirror for the runners' dockerd, e.g. http://10.213.0.1:5000. {profile: free override}",
+          "pattern": "^(https?://.+)?$",
+          "type": "string"
+        },
+        "runtime": {
+          "default": "sysbox-runc",
+          "description": "Docker runtime for runner containers. sysbox-runc gives each runner its own unprivileged dockerd. {global: root only}",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "runnerGroup": {
+      "default": "default",
+      "description": "Runner group the scale set belongs to (controls which repos may use it). {profile: free override}",
+      "type": "string"
+    },
+    "token": {
+      "description": "Personal access token alternative to the GitHub App (not recommended). Prefer env GHA_SCALESET_TOKEN over the CLI. {profile: free override}",
+      "type": "string"
+    },
+    "url": {
+      "description": "GitHub org (or repo/enterprise) URL the scale set is registered at, e.g. https://github.com/bigbadbyte. {profile: free override}",
+      "examples": [
+        "https://github.com/bigbadbyte"
+      ],
+      "format": "uri",
+      "pattern": "^https?://",
+      "type": "string"
+    },
+    "volumes": {
+      "additionalProperties": {
+        "$ref": "#/$defs/extraVolume"
+      },
+      "description": "Named host mounts. shared, repo and workflow are predefined, managed volumes; any other name is an extra volume. Profiles inherit every volume and may override single fields or add volumes. CLI: --volumes.<name>.<field>, env: GHA_SCALESET_VOLUMES_<NAME>_<FIELD>. {profile: free override}",
+      "properties": {
+        "repo": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/volume"
+            }
+          ],
+          "description": "Managed: <hostPath>/<owner>/<repo>, attached per job when it starts (default /mnt/repo, $RUNNER_REPO_DIR).",
+          "properties": {
+            "mountPath": {
+              "default": "/mnt/repo"
+            }
+          }
+        },
+        "shared": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/volume"
+            }
+          ],
+          "description": "Managed: one directory mounted into every runner of the profile (default /mnt/shared, $RUNNER_SHARED_DIR).",
+          "properties": {
+            "mountPath": {
+              "default": "/mnt/shared"
+            }
+          }
+        },
+        "workflow": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/volume"
+            }
+          ],
+          "description": "Managed: <hostPath>/<owner>/<repo>/<workflow file>, attached per job (default /mnt/workflow, $RUNNER_WORKFLOW_DIR).",
+          "properties": {
+            "mountPath": {
+              "default": "/mnt/workflow"
+            }
+          }
+        }
+      },
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]{0,31}$"
+      },
+      "type": "object"
+    }
+  },
+  "title": "gha-scaleset configuration",
+  "type": "object"
+}

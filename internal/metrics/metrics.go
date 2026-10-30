@@ -1,0 +1,281 @@
+// Package metrics exposes gha-scaleset state in Prometheus format on /metrics.
+//
+// All per-profile series carry profile="<default|aux name>" and scale_set="<name>".
+// A nil *Recorder is valid and records nothing (metrics disabled).
+package metrics
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"sync/atomic"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+)
+
+const ns = "gha_scaleset"
+
+// Recorder holds all metrics. Create with New.
+type Recorder struct {
+	reg *prometheus.Registry
+
+	info          *prometheus.GaugeVec
+	globalMax     prometheus.Gauge
+	globalUsed    prometheus.Gauge
+	desired       *prometheus.GaugeVec
+	runners       *prometheus.GaugeVec // state=idle|busy
+	minRunners    *prometheus.GaugeVec
+	maxRunners    *prometheus.GaugeVec
+	listenerUp    *prometheus.GaugeVec
+	started       *prometheus.CounterVec
+	removed       *prometheus.CounterVec // reason
+	startFailures *prometheus.CounterVec
+	jobsStarted   *prometheus.CounterVec
+	jobsCompleted *prometheus.CounterVec // result
+	acquired      *prometheus.CounterVec
+	capDeferred   *prometheus.CounterVec
+	volAttach     *prometheus.CounterVec // kind, result=ok|error
+	restarts      *prometheus.CounterVec
+	startup       *prometheus.HistogramVec // container start -> job started
+	jobDuration   *prometheus.HistogramVec // job started -> completed
+	queueWait     *prometheus.HistogramVec // job queued -> runner assigned (GitHub timestamps)
+
+	ready atomic.Bool
+}
+
+// New creates a Recorder with its own registry (plus Go and process collectors).
+func New(version string) *Recorder {
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	f := func(c prometheus.Collector) { reg.MustRegister(c) }
+	pl := []string{"profile", "scale_set"}
+	durBuckets := []float64{5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400}
+
+	r := &Recorder{reg: reg}
+	r.info = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "build_info", Help: "Build info (value is always 1)."}, []string{"version"})
+	r.globalMax = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: ns, Name: "global_max_runners", Help: "Server-wide runner cap (root maxRunners)."})
+	r.globalUsed = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: ns, Name: "global_runners", Help: "Runner containers counted against the server-wide cap."})
+	r.desired = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "desired_runners", Help: "Target runner count: min(maxRunners, minRunners + assigned jobs)."}, pl)
+	r.runners = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "runners", Help: "Runner containers by state."}, append(pl, "state"))
+	r.minRunners = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "min_runners", Help: "Configured minRunners."}, pl)
+	r.maxRunners = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "max_runners", Help: "Configured maxRunners."}, pl)
+	r.listenerUp = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "listener_up", Help: "1 while the profile's GitHub message session is active."}, pl)
+	r.started = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "runners_started_total", Help: "Runner containers started."}, pl)
+	r.removed = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "runners_removed_total", Help: "Runner containers removed, by reason."}, append(pl, "reason"))
+	r.startFailures = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "runner_start_failures_total", Help: "Failed runner starts (JIT config, volume slot or container start)."}, pl)
+	r.jobsStarted = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "jobs_started_total", Help: "Jobs started on this profile's runners."}, pl)
+	r.jobsCompleted = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "jobs_completed_total", Help: "Jobs completed, by GitHub result."}, append(pl, "result"))
+	r.acquired = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "jobs_acquired_total", Help: "Jobs acquired from GitHub."}, pl)
+	r.capDeferred = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "global_cap_deferrals_total", Help: "Runner starts deferred because the server-wide cap was reached."}, pl)
+	r.volAttach = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "volume_attach_total", Help: "Per-job volume attachments, by kind and result."}, append(pl, "kind", "result"))
+	r.restarts = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "profile_restarts_total", Help: "Profile listener restarts after errors."}, pl)
+	r.startup = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "runner_startup_seconds", Help: "Runner container start until its job started.", Buckets: durBuckets}, pl)
+	r.jobDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "job_duration_seconds", Help: "Job started until completed.", Buckets: durBuckets}, pl)
+	r.queueWait = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "job_queue_seconds", Help: "Job queued until a runner was assigned (GitHub timestamps).", Buckets: durBuckets}, pl)
+	for _, c := range []prometheus.Collector{r.info, r.globalMax, r.globalUsed, r.desired, r.runners, r.minRunners, r.maxRunners,
+		r.listenerUp, r.started, r.removed, r.startFailures, r.jobsStarted, r.jobsCompleted, r.acquired, r.capDeferred,
+		r.volAttach, r.restarts, r.startup, r.jobDuration, r.queueWait} {
+		f(c)
+	}
+	r.info.WithLabelValues(version).Set(1)
+	return r
+}
+
+// Handler serves /metrics, /healthz (process alive) and /readyz (all profiles passed preflight).
+func (r *Recorder) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.HandlerFor(r.reg, promhttp.HandlerOpts{Registry: r.reg}))
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
+	mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
+		if !r.ready.Load() {
+			http.Error(w, "not ready\n", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	return mux
+}
+
+// Serve listens on addr until ctx ends. Returns the bound address (for :0).
+func (r *Recorder) Serve(ctx context.Context, addr string, log *slog.Logger) (string, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return "", err
+	}
+	srv := &http.Server{Handler: r.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
+	}()
+	go func() {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("metrics server", "err", err)
+		}
+	}()
+	return ln.Addr().String(), nil
+}
+
+// SetReady marks all profiles as having passed preflight.
+func (r *Recorder) SetReady() {
+	if r != nil {
+		r.ready.Store(true)
+	}
+}
+
+// SetGlobalMax records the server-wide cap.
+func (r *Recorder) SetGlobalMax(n int) {
+	if r != nil {
+		r.globalMax.Set(float64(n))
+	}
+}
+
+// SetGlobalUsed records runners counted against the cap.
+func (r *Recorder) SetGlobalUsed(n int) {
+	if r != nil {
+		r.globalUsed.Set(float64(n))
+	}
+}
+
+// Profile returns a recorder bound to one profile (nil-safe).
+func (r *Recorder) Profile(profile, scaleSet string) *Profile {
+	if r == nil {
+		return nil
+	}
+	return &Profile{r: r, l: prometheus.Labels{"profile": profile, "scale_set": scaleSet}}
+}
+
+// Profile records metrics for one profile. A nil *Profile records nothing.
+type Profile struct {
+	r *Recorder
+	l prometheus.Labels
+}
+
+func (p *Profile) with(k, v string) prometheus.Labels {
+	out := prometheus.Labels{k: v}
+	for a, b := range p.l {
+		out[a] = b
+	}
+	return out
+}
+
+// Limits records configured min/max.
+func (p *Profile) Limits(min, max int) {
+	if p == nil {
+		return
+	}
+	p.r.minRunners.With(p.l).Set(float64(min))
+	p.r.maxRunners.With(p.l).Set(float64(max))
+}
+
+// ListenerUp records whether the GitHub session is active.
+func (p *Profile) ListenerUp(up bool) {
+	if p == nil {
+		return
+	}
+	v := 0.0
+	if up {
+		v = 1
+	}
+	p.r.listenerUp.With(p.l).Set(v)
+}
+
+// Restarted counts a profile restart.
+func (p *Profile) Restarted() {
+	if p != nil {
+		p.r.restarts.With(p.l).Inc()
+	}
+}
+
+// State records current runner counts and target.
+func (p *Profile) State(desired, idle, busy int) {
+	if p == nil {
+		return
+	}
+	p.r.desired.With(p.l).Set(float64(desired))
+	p.r.runners.With(p.with("state", "idle")).Set(float64(idle))
+	p.r.runners.With(p.with("state", "busy")).Set(float64(busy))
+}
+
+// RunnerStarted counts a started runner container.
+func (p *Profile) RunnerStarted() {
+	if p != nil {
+		p.r.started.With(p.l).Inc()
+	}
+}
+
+// RunnerStartFailed counts a failed start.
+func (p *Profile) RunnerStartFailed() {
+	if p != nil {
+		p.r.startFailures.With(p.l).Inc()
+	}
+}
+
+// RunnerRemoved counts a removal by reason.
+func (p *Profile) RunnerRemoved(reason string) {
+	if p != nil {
+		p.r.removed.With(p.with("reason", reason)).Inc()
+	}
+}
+
+// JobsAcquired counts acquired jobs.
+func (p *Profile) JobsAcquired(n int) {
+	if p != nil {
+		p.r.acquired.With(p.l).Add(float64(n))
+	}
+}
+
+// CapDeferred counts a start deferred by the global cap.
+func (p *Profile) CapDeferred() {
+	if p != nil {
+		p.r.capDeferred.With(p.l).Inc()
+	}
+}
+
+// JobStarted records a job start; startup is container start -> job start.
+func (p *Profile) JobStarted(startup, queued time.Duration) {
+	if p == nil {
+		return
+	}
+	p.r.jobsStarted.With(p.l).Inc()
+	if startup > 0 {
+		p.r.startup.With(p.l).Observe(startup.Seconds())
+	}
+	if queued > 0 {
+		p.r.queueWait.With(p.l).Observe(queued.Seconds())
+	}
+}
+
+// JobCompleted records a completed job and its duration (0 = unknown).
+func (p *Profile) JobCompleted(result string, d time.Duration) {
+	if p == nil {
+		return
+	}
+	if result == "" {
+		result = "unknown"
+	}
+	p.r.jobsCompleted.With(p.with("result", result)).Inc()
+	if d > 0 {
+		p.r.jobDuration.With(p.l).Observe(d.Seconds())
+	}
+}
+
+// VolumeAttach records a per-job volume attachment.
+func (p *Profile) VolumeAttach(kind string, ok bool) {
+	if p == nil {
+		return
+	}
+	res := "ok"
+	if !ok {
+		res = "error"
+	}
+	l := p.with("kind", kind)
+	l["result"] = res
+	p.r.volAttach.With(l).Inc()
+}

@@ -1,0 +1,198 @@
+package runtime
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+)
+
+// Fake is an in-memory Runtime for tests.
+type Fake struct {
+	mu       sync.Mutex
+	seq      int
+	byID     map[string]*fakeC
+	StartErr error
+	WaitErrs int
+	Started  []Spec
+	Removed  []string
+}
+
+type fakeC struct {
+	c    Container
+	set  string
+	done chan struct{}
+}
+
+// NewFake returns an empty fake runtime.
+func NewFake() *Fake { return &Fake{byID: map[string]*fakeC{}} }
+
+// Start records the spec and creates a running fake container.
+func (f *Fake) Start(_ context.Context, s Spec) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.StartErr != nil {
+		return "", f.StartErr
+	}
+	f.seq++
+	id := fmt.Sprintf("cid-%d", f.seq)
+	f.byID[id] = &fakeC{c: Container{ID: id, Name: s.Name, Running: true, Created: time.Now()}, set: s.Owner, done: make(chan struct{})}
+	f.Started = append(f.Started, s)
+	return id, nil
+}
+
+// Remove deletes the container, refusing ones that belong to another owner.
+func (f *Fake) Remove(_ context.Context, id, set string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c, ok := f.byID[id]; ok {
+		if c.set != set {
+			return fmt.Errorf("refusing to remove %s: not a %s runner", id, set)
+		}
+		if c.c.Running {
+			close(c.done)
+		}
+		delete(f.byID, id)
+	}
+	f.Removed = append(f.Removed, id)
+	return nil
+}
+
+// List returns containers for the scale set.
+func (f *Fake) List(_ context.Context, set string) ([]Container, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []Container
+	for _, c := range f.byID {
+		if c.set == set {
+			out = append(out, c.c)
+		}
+	}
+	return out, nil
+}
+
+// Wait blocks until Exit or Remove is called for the container. If WaitErrs > 0,
+// that many calls fail immediately (simulating a broken wait stream).
+func (f *Fake) Wait(ctx context.Context, id string) error {
+	f.mu.Lock()
+	if f.WaitErrs > 0 {
+		f.WaitErrs--
+		f.mu.Unlock()
+		return fmt.Errorf("wait stream broken")
+	}
+	c, ok := f.byID[id]
+	f.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	select {
+	case <-c.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Pid returns a fake pid for running containers.
+func (f *Fake) Pid(_ context.Context, id string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c, ok := f.byID[id]; ok && c.c.Running {
+		return 4242, nil
+	}
+	return 0, fmt.Errorf("container %s is not running", id)
+}
+
+// FakeMounter records mount operations for tests.
+type FakeMounter struct {
+	mu       sync.Mutex
+	Shared   []string
+	Attached map[string]string // dst -> src
+	Pids     map[string]int
+	Opts     map[string][2]bool // dst -> {readOnly, noExec}
+	Detached []string
+	Err      error
+}
+
+func (m *FakeMounter) EnsureShared(dir string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.Shared = append(m.Shared, dir)
+	return nil
+}
+
+func (m *FakeMounter) AttachIDMapped(src, dst string, pid int, readOnly, noExec bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Err != nil {
+		return m.Err
+	}
+	if m.Attached == nil {
+		m.Attached, m.Pids, m.Opts = map[string]string{}, map[string]int{}, map[string][2]bool{}
+	}
+	m.Attached[dst], m.Pids[dst], m.Opts[dst] = src, pid, [2]bool{readOnly, noExec}
+	return nil
+}
+
+func (m *FakeMounter) Detach(dst string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.Attached, dst)
+	m.Detached = append(m.Detached, dst)
+	return nil
+}
+
+// AttachedSrc returns what is attached on dst.
+func (m *FakeMounter) AttachedSrc(dst string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.Attached[dst]
+}
+
+// CountManaged counts running containers of all owners.
+func (f *Fake) CountManaged(context.Context) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.byID {
+		if c.c.Running {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// Exit simulates the runner process exiting.
+func (f *Fake) Exit(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c, ok := f.byID[id]; ok && c.c.Running {
+		c.c.Running = false
+		close(c.done)
+	}
+}
+
+// Add injects a pre-existing container (e.g. leftover from a previous daemon run).
+func (f *Fake) Add(set string, c Container) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.byID[c.ID] = &fakeC{c: c, set: set, done: make(chan struct{})}
+}
+
+// Count returns how many containers exist.
+func (f *Fake) Count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.byID)
+}
+
+// IDs returns all container IDs.
+func (f *Fake) IDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for id := range f.byID {
+		out = append(out, id)
+	}
+	return out
+}

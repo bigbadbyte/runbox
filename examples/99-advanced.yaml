@@ -1,0 +1,200 @@
+# yaml-language-server: $schema=../config.schema.json
+#
+# 99 - Advanced: every option, with the reasoning for each value.
+#
+# Equivalent CLI flag for any key: --<dotted.key>, e.g. --runner.memoryMB 16384
+# Equivalent env variable:          GHA_SCALESET_<KEY>, e.g. GHA_SCALESET_RUNNER_MEMORYMB
+# Precedence: built-in defaults < this file < env < flags.
+
+# --- registration --------------------------------------------------------------
+# CI system. Only "github" today; the runner image must declare the matching
+# contract (label io.bbb.gha-scaleset.contract=github/v1). Per profile.
+driver: github
+
+# Org-level registration; a repo URL (https://github.com/org/repo) also works.
+url: https://github.com/bigbadbyte
+
+# Scale set name. Also always announced as a label, so `runs-on: bbb-ci-adv`
+# routes here. Max 45 chars; unique within the runner group.
+name: bbb-ci-adv
+
+# Extra labels. A job lands here when ALL of its runs-on labels are in
+# {name} + labels. Here: classic `self-hosted` jobs, plus opt-in `docker` and
+# `sysbox` labels for workflows that want to state their requirements.
+# Changing labels makes the daemon recreate the scale set on restart (GitHub
+# ignores label edits), but only when it has no runners left.
+labels: [self-hosted, linux, x64, docker, sysbox]
+
+# Restrict which repos may use it (see 05-restricted-runner-group.yaml).
+runnerGroup: trusted-ci
+
+# --- capacity ----------------------------------------------------------------
+# One warm runner; at most 3 at a time. Busy runners survive daemon restarts.
+minRunners: 1
+maxRunners: 3
+
+# --- credentials -------------------------------------------------------------
+# GitHub App with Organization > Self-hosted runners: Read & write.
+# All three keys are required together. The key file is read at startup.
+app:
+  clientID: Iv23liEXAMPLEclient1          # or the numeric App ID, e.g. "123456"
+  installationID: 12345678
+  privateKeyFile: /etc/gha-scaleset/app.pem
+  # Or the key inline (exactly one of privateKeyFile / privateKey):
+  # privateKey: |
+  #   -----BEGIN RSA PRIVATE KEY-----
+  #   ...
+  #   -----END RSA PRIVATE KEY-----
+  # Inline keys end up in config backups and copies of this file; prefer the
+  # file, or env GHA_SCALESET_APP_PRIVATEKEY. Never printed by -print-config.
+# token: github_pat_...                    # PAT alternative; mutually exclusive in practice.
+#                                          # Prefer GHA_SCALESET_TOKEN over the file.
+
+# --- runner containers -------------------------------------------------------
+runner:
+  # Pin an exact release instead of the binary's built-in default.
+  image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
+  # sysbox-runc: own unprivileged dockerd per runner, root maps to an
+  # unprivileged host uid. Any other runtime means jobs get no isolated Docker.
+  runtime: sysbox-runc
+  # Bridge network with the "internet only" firewall (deploy/setup-network.sh).
+  network: gha-ci
+
+  # Limits per runner. Memory has no extra swap.
+  cpus: 6
+  memoryMB: 16384
+  pidsLimit: 32768
+
+  # Docker Hub pull-through cache on the gha-ci gateway (deploy/registry-mirror).
+  registryMirror: http://10.213.0.1:5000
+
+  # Kill any runner after 4 h; recycle never-used runners after 20 min.
+  maxLifetime: 4h
+  idleTimeout: 20m
+
+  # Container/runner name prefix; leftovers with this scale set's labels are
+  # adopted (running) or removed (exited) when the daemon starts.
+  namePrefix: adv-
+
+# --- persistent volumes (owned by uid 1001 on the host) ------------------------
+# Every volume has the same fields: hostPath, mountPath, mode, unsafe.
+# mode: r/w/x letters or one octal digit (rwx/7, rx/5, r/4). No w -> read-only,
+# no x -> noexec; the job cannot remount it. Default rwx for the three predefined
+# volumes below, rx for extra volumes.
+volumes:
+  # Predefined, managed (owned by uid 1001, always nosuid,nodev):
+  # one directory in every runner of this profile ($RUNNER_SHARED_DIR).
+  shared:
+    hostPath: /srv/gha/shared-trusted
+    mountPath: /var/cache/ci
+    mode: rw              # data only: nothing in the shared cache is executable
+  # Per repository: a job of owner/repo gets only <hostPath>/<owner>/<repo>
+  # ($RUNNER_REPO_DIR), attached when the job starts.
+  repo:
+    hostPath: /srv/gha/repos
+    mountPath: /mnt/repo
+    mode: rwx
+  # Per workflow: every job of every run of owner/repo's ci.yml gets
+  # <hostPath>/<owner>/<repo>/ci ($RUNNER_WORKFLOW_DIR). Keeps workflows of the
+  # same repo from colliding; not a security boundary.
+  workflow:
+    hostPath: /srv/gha/workflows
+    mountPath: /mnt/workflow
+    mode: "7"             # octal form of rwx
+
+  # Extra volumes: any other name. Host path mounted as-is at container start.
+  ci-tools:               # read-only toolchain shared by all jobs (default mode rx)
+    hostPath: /opt/ci-tools
+    mountPath: /opt/ci-tools
+  models:                 # a single file, read-only, not executable
+    hostPath: /srv/models/tokenizer.json
+    mountPath: /etc/ci/tokenizer.json
+    mode: r
+  # Host Docker socket: jobs control the HOST daemon (= root on the host).
+  # Isolation-breaking paths need unsafe: true. Only for trusted repos;
+  # here disabled at the root and enabled for no profile.
+  host-docker:
+    hostPath: ""
+    mountPath: /var/run/host-docker.sock
+    mode: rw
+    unsafe: true
+
+# --- metrics (global: root only) -----------------------------------------------
+# Prometheus /metrics (+ /healthz, /readyz). Keep it on localhost or firewalled.
+metrics:
+  listen: 127.0.0.1:9464
+
+# --- logging (global: root only) -----------------------------------------------
+logLevel: debug        # debug | info | warn | error
+logFormat: json        # text | json
+
+# --- aux profiles: other GitHub connections on the same server -----------------
+# Each profile = its own scale set + listener. Omitted keys are inherited from the
+# root above. Root values are absolute: maxRunners (server-wide total) and
+# runner.cpus/memoryMB/pidsLimit/maxLifetime/idleTimeout may only be lowered,
+# minRunners only raised; runner.runtime/network and logging cannot be set here.
+# CLI: --aux.gloss.maxRunners 1    env: GHA_SCALESET_AUX_GLOSS_MAXRUNNERS=1
+aux:
+  gloss:
+    driver: github
+    url: https://github.com/gloss-studio
+    name: gloss-ci
+    labels: [self-hosted, gloss]
+    runnerGroup: default
+    minRunners: 1            # floor: root 1 -> may only raise
+    maxRunners: 2            # ceiling: root 3 -> may only lower
+    app:                     # their own App installation
+      clientID: Iv23liGLOSSxxxxxxxxx
+      installationID: 501
+      # their key inline instead of a file: clear the inherited file first
+      privateKeyFile: ""
+      privateKey: |
+        -----BEGIN RSA PRIVATE KEY-----
+        REPLACE-WITH-THE-GLOSS-APP-KEY (placeholder, not a key)
+        -----END RSA PRIVATE KEY-----
+    runner:
+      image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
+      cpus: 2                # ceiling: root 6
+      memoryMB: 8192         # ceiling: root 16384
+      pidsLimit: 8192        # ceiling: root 32768
+      registryMirror: http://10.213.0.1:5000
+      maxLifetime: 1h        # ceiling: root 4h
+      idleTimeout: 10m       # ceiling: root 20m
+      namePrefix: gloss-     # never inherited (default gha-<profile>-)
+    volumes:
+      shared:
+        hostPath: /srv/gha/gloss/shared   # must differ from other owners' shared dirs
+        mountPath: /mnt/shared
+        mode: rwx
+      repo:
+        hostPath: /srv/gha/gloss/repos    # repo base may be shared; here kept apart
+        mountPath: /mnt/repo
+        mode: "5"                         # rx: their CI may read and run, not modify
+      workflow:
+        hostPath: ""                      # disabled for this client
+        mountPath: /mnt/workflow
+        mode: rwx
+      ci-tools:
+        mode: r                           # same dir, but no executing tools for them
+      gloss-assets:                       # an extra volume only this client gets
+        hostPath: /srv/gha/gloss/assets
+        mountPath: /mnt/assets
+
+  # Minimal client authenticated with a personal access token instead of an
+  # App: everything else (limits, image, volumes...) is inherited from the root.
+  #   `app: ~` drops the inherited root App entirely (an explicit null means
+  #   "don't inherit" for any profile key; omitting the key would inherit it,
+  #   and App + token together are refused as ambiguous).
+  # Token scope: classic PAT with admin:org (from an org owner) for org-level
+  # runners; fine-grained PAT with "Administration: Read & write" on the repo
+  # for repo-level ones. Tied to that user and expires - prefer an App.
+  # Keep the real token out of the file:
+  #   GHA_SCALESET_AUX_ACME_TOKEN=github_pat_...   (or --aux.acme.token)
+  acme:
+    url: https://github.com/acme-corp
+    name: acme-ci
+    app: ~
+    token: github_pat_PLACEHOLDER_use_GHA_SCALESET_AUX_ACME_TOKEN
+    volumes:
+      shared:
+        hostPath: ""                      # the root's shared dir belongs to another owner

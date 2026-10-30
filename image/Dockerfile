@@ -1,0 +1,39 @@
+# Ephemeral GitHub Actions runner with its own Docker daemon.
+# Designed to run under Sysbox (docker run --runtime=sysbox-runc), NOT --privileged.
+# Multi-arch: linux/amd64 and linux/arm64 (the base image is published for both).
+ARG RUNNER_VERSION=2.338.1
+FROM ghcr.io/actions/actions-runner:${RUNNER_VERSION}
+
+ARG COMPOSE_VERSION=2.40.3
+ARG TARGETARCH
+USER root
+
+# dockerd needs iptables (+ ip/xz/pigz for image handling); tini reaps zombies.
+RUN apt-get update -y \
+ && apt-get install -y --no-install-recommends \
+      iptables nftables iproute2 ca-certificates xz-utils pigz tini \
+      zstd make build-essential python3 python3-venv rsync \
+ && rm -rf /var/lib/apt/lists/* \
+ && case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
+      amd64) compose_arch=x86_64 ;; \
+      arm64) compose_arch=aarch64 ;; \
+      *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL -o /usr/local/lib/docker/cli-plugins/docker-compose \
+      "https://github.com/docker/compose/releases/download/v${COMPOSE_VERSION}/docker-compose-linux-${compose_arch}" \
+ && chmod 0755 /usr/local/lib/docker/cli-plugins/docker-compose \
+ && mkdir -p /etc/docker /var/lib/docker \
+ && docker compose version && docker buildx version
+
+COPY entrypoint.sh /usr/local/bin/gha-entrypoint
+COPY job-started.sh /usr/local/bin/gha-job-started
+RUN chmod 0755 /usr/local/bin/gha-entrypoint /usr/local/bin/gha-job-started
+# Waits for the per-job volumes (attached from the host on JobStarted).
+ENV ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/gha-job-started
+
+# Runner-image contract: which CI driver this image serves (checked by gha-scaleset).
+LABEL io.bbb.gha-scaleset.contract="github/v1"
+
+# Entrypoint starts as root (inside the Sysbox user namespace root maps to an
+# unprivileged host UID), starts dockerd, then drops to the 'runner' user.
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/gha-entrypoint"]

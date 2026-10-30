@@ -1,0 +1,33 @@
+[Unit]
+Description=GitHub Actions runner scale sets (ephemeral Sysbox containers)
+Documentation=https://github.com/bigbadbyte/lib-devops/tree/main/tools/gha-scaleset
+After=network-online.target docker.service sysbox.service
+Wants=network-online.target
+Requires=docker.service sysbox.service
+
+[Service]
+Type=simple
+Environment=GHA_NET=gha-ci GHA_SUBNET=10.213.0.0/24 GHA_GW=10.213.0.1
+# Set GHA_MIRROR_PORT=5000 if deploy/registry-mirror is running.
+ExecStartPre=/opt/gha-scaleset/setup-network.sh
+ExecStartPre=/usr/local/bin/gha-scaleset -config /etc/gha-scaleset/config.yaml -check
+ExecStart=/usr/local/bin/gha-scaleset -config /etc/gha-scaleset/config.yaml
+# Staging mounts for volume modes (ro/noexec/nosuid/nodev) live under /run/gha-scaleset.
+RuntimeDirectory=gha-scaleset
+RuntimeDirectoryPreserve=restart
+# Busy runners are left running on stop/restart and re-adopted on start.
+KillSignal=SIGTERM
+TimeoutStopSec=90
+Restart=always
+RestartSec=10
+
+# No mount-namespace sandboxing (ProtectSystem/ProtectHome/PrivateTmp/ReadWritePaths):
+# the daemon attaches per-repo volumes into running containers, which requires its
+# mounts to happen in the host mount namespace. It holds the docker socket
+# (root-equivalent) anyway; these remaining options don't create a namespace.
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+
+[Install]
+WantedBy=multi-user.target

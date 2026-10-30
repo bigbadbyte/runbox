@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=../config.schema.json
+#
+# 09 - Shared runner host for clients only: the root is just a template.
+#
+# The root has no url, so it registers nothing ("default" profile inactive). It
+# only sets the server-wide limits and shared defaults every client inherits.
+# Run a single client:          gha-scaleset -config this.yaml -profile acme
+# Inspect what each one gets:   gha-scaleset -config this.yaml -print-config
+maxRunners: 8                  # server cap across all clients
+minRunners: 0
+labels: [self-hosted, linux, x64]
+app:                           # one App (ours), installed in each client org
+  clientID: Iv23liEXAMPLEclient1
+  privateKeyFile: /etc/gha-scaleset/app.pem
+runner:
+  cpus: 4                      # ceiling for every client
+  memoryMB: 8192
+  maxLifetime: 2h
+logFormat: json
+
+aux:
+  acme:
+    url: https://github.com/acme-corp
+    name: acme-ci
+    app: {installationID: 777}
+  globex:
+    url: https://github.com/globex
+    name: globex-ci
+    maxRunners: 2              # small client: at most 2 of the 8 slots
+    app: {installationID: 778}
+  initech:
+    # Single repository instead of an org.
+    url: https://github.com/initech/tps-reports
+    name: tps-ci
+    minRunners: 1              # their builds are latency sensitive
+    app: {installationID: 779}
+    runner:
+      cpus: 2
+      maxLifetime: 30m

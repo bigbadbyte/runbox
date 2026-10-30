@@ -1,0 +1,481 @@
+package config
+
+import (
+	"flag"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Drivers lists the CI drivers this build supports (keep in sync with
+// internal/driver/*; a test checks the registry matches).
+var Drivers = []string{"github"}
+
+func knownDriver(d string) bool {
+	for _, x := range Drivers {
+		if x == d {
+			return true
+		}
+	}
+	return false
+}
+
+// DefaultRunnerImage is the released runner image; the release workflow pins the
+// tag via -ldflags "-X .../config.DefaultRunnerImage=...".
+var DefaultRunnerImage = "ghcr.io/bigbadbyte/lib-devops/gha-runner:latest"
+
+type kind int
+
+// bound: the root value of a numeric option is an absolute limit for profiles.
+type bound int
+
+const (
+	boundNone    bound = iota
+	boundCeiling       // profile may only lower it (<= root)
+	boundFloor         // profile may only raise it (>= root)
+)
+
+const (
+	kString kind = iota
+	kInt
+	kNumber
+	kStringList
+	kDuration
+)
+
+// option is the single source of truth for one config key.
+type option struct {
+	key      string // dotted YAML path == CLI flag name, e.g. "app.clientID"
+	kind     kind
+	def      string // default in flag syntax ("" = none)
+	desc     string
+	enum     []string
+	min      *float64
+	secret   bool  // never printed by -print-config
+	rootOnly bool  // global: not overridable per aux profile
+	bound    bound // how a profile value relates to the root value
+	set      func(c *Config, v string) error
+	get      func(c *Config) string
+	example  string
+}
+
+func fptr(v float64) *float64 { return &v }
+
+func str(p func(*Config) *string) (func(*Config, string) error, func(*Config) string) {
+	return func(c *Config, v string) error { *p(c) = v; return nil }, func(c *Config) string { return *p(c) }
+}
+
+func integer(p func(*Config) *int) (func(*Config, string) error, func(*Config) string) {
+	return func(c *Config, v string) error {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return fmt.Errorf("not an integer: %q", v)
+			}
+			*p(c) = n
+			return nil
+		}, func(c *Config) string {
+			return strconv.Itoa(*p(c))
+		}
+}
+
+func int64v(p func(*Config) *int64) (func(*Config, string) error, func(*Config) string) {
+	return func(c *Config, v string) error {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil {
+				return fmt.Errorf("not an integer: %q", v)
+			}
+			*p(c) = n
+			return nil
+		}, func(c *Config) string {
+			return strconv.FormatInt(*p(c), 10)
+		}
+}
+
+func float(p func(*Config) *float64) (func(*Config, string) error, func(*Config) string) {
+	return func(c *Config, v string) error {
+			n, err := strconv.ParseFloat(v, 64)
+			if err != nil {
+				return fmt.Errorf("not a number: %q", v)
+			}
+			*p(c) = n
+			return nil
+		}, func(c *Config) string {
+			return strconv.FormatFloat(*p(c), 'f', -1, 64)
+		}
+}
+
+func dur(p func(*Config) *Duration) (func(*Config, string) error, func(*Config) string) {
+	return func(c *Config, v string) error { return p(c).Set(v) }, func(c *Config) string { return p(c).String() }
+}
+
+// list: a flag value is comma-separated; "" clears the list.
+func list(p func(*Config) *[]string) (func(*Config, string) error, func(*Config) string) {
+	return func(c *Config, v string) error {
+			out := []string{}
+			for _, s := range strings.Split(v, ",") {
+				if s = strings.TrimSpace(s); s != "" {
+					out = append(out, s)
+				}
+			}
+			*p(c) = out
+			return nil
+		}, func(c *Config) string {
+			return strings.Join(*p(c), ",")
+		}
+}
+
+func mk(key string, k kind, def, desc string, sg func() (func(*Config, string) error, func(*Config) string)) option {
+	s, g := sg()
+	return option{key: key, kind: k, def: def, desc: desc, set: s, get: g}
+}
+
+var options = buildOptions()
+
+func buildOptions() []option {
+	o := []option{
+		mk("driver", kString, "github", "CI system this profile connects to. Each driver needs a matching runner image (contract label io.bbb.gha-scaleset.contract).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Driver })
+			}),
+		mk("url", kString, "", "GitHub org (or repo/enterprise) URL the scale set is registered at, e.g. https://github.com/bigbadbyte.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.URL })
+			}),
+		mk("name", kString, "bbb-ci", "Scale set name. Unique within the runner group; always announced as a label.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Name })
+			}),
+		mk("labels", kStringList, "self-hosted,linux,x64", "Extra labels announced to GitHub besides the name. A job is routed here when ALL its runs-on labels are in this set (case-insensitive). Changing labels recreates the scale set on restart (only when it has no runners). CLI: comma-separated; empty string clears.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return list(func(c *Config) *[]string { return &c.Labels })
+			}),
+		mk("runnerGroup", kString, "default", "Runner group the scale set belongs to (controls which repos may use it).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.RunnerGroup })
+			}),
+		mk("minRunners", kInt, "0", "Idle runners kept warm. Target = min(maxRunners, minRunners + assigned jobs). At the root this is the floor for every profile: an aux profile may raise its own minRunners but not go below the root's. The sum of all active profiles' minRunners must fit within the root maxRunners.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return integer(func(c *Config) *int { return &c.MinRunners })
+			}),
+		mk("maxRunners", kInt, "4", "Maximum concurrent runner containers. At the root this is the server-wide cap: all profiles together never run more than this. An aux profile may lower its own maxRunners but not exceed the root's.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return integer(func(c *Config) *int { return &c.MaxRunners })
+			}),
+		mk("app.clientID", kString, "", "GitHub App Client ID (Iv...) or numeric App ID. App needs Organization > Self-hosted runners: Read & write.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.App.ClientID })
+			}),
+		mk("app.installationID", kInt, "", "GitHub App installation ID (number in the installation settings URL).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.App.InstallationID })
+			}),
+		mk("app.privateKeyFile", kString, "", "Path to the GitHub App private key (PEM). Keep it root:root 0600.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.App.PrivateKeyFile })
+			}),
+		mk("app.privateKey", kString, "", "GitHub App private key inline (PEM text), instead of app.privateKeyFile; set exactly one. Prefer the file or env GHA_SCALESET_APP_PRIVATEKEY: inline keys end up in config backups, and on the CLI in the process list. Never printed by -print-config.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.App.PrivateKey })
+			}),
+		mk("token", kString, "", "Personal access token alternative to the GitHub App (not recommended). Prefer env GHA_SCALESET_TOKEN over the CLI.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Token })
+			}),
+		mk("runner.image", kString, DefaultRunnerImage, "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.Image })
+			}),
+		mk("runner.runtime", kString, "sysbox-runc", "Docker runtime for runner containers. sysbox-runc gives each runner its own unprivileged dockerd.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.Runtime })
+			}),
+		mk("runner.network", kString, "gha-ci", "Docker network runners attach to (created + firewalled by deploy/setup-network.sh).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.Network })
+			}),
+		mk("runner.cpus", kNumber, "4", "CPU limit per runner (cores, fractional allowed).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return float(func(c *Config) *float64 { return &c.Run.CPUs })
+			}),
+		mk("runner.memoryMB", kInt, "10240", "Memory limit per runner in MiB (no extra swap).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Run.MemoryMB })
+			}),
+		mk("runner.pidsLimit", kInt, "16384", "Max processes per runner container.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Run.PidsLimit })
+			}),
+		mk("runner.registryMirror", kString, "", "Optional registry mirror for the runners' dockerd, e.g. http://10.213.0.1:5000.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.RegistryMirror })
+			}),
+		mk("runner.maxLifetime", kDuration, "6h", "Hard cap on a runner container's lifetime (Go duration).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return dur(func(c *Config) *Duration { return &c.Run.MaxLifetime })
+			}),
+		mk("runner.idleTimeout", kDuration, "30m", "Runners that never get a job are recycled after this long (above minRunners).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return dur(func(c *Config) *Duration { return &c.Run.IdleTimeout })
+			}),
+		mk("runner.namePrefix", kString, "", "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.NamePrefix })
+			}),
+		mk("metrics.listen", kString, "", "Address for the Prometheus endpoint (/metrics, plus /healthz and /readyz), e.g. 127.0.0.1:9464. Empty disables. Binding a public address exposes runner/job counts per profile; prefer localhost or a firewalled port.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Metrics.Listen })
+			}),
+		mk("logLevel", kString, "info", "Log level.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.LogLevel })
+			}),
+		mk("logFormat", kString, "text", "Log format.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.LogFormat })
+			}),
+	}
+	for i := range o {
+		switch o[i].key {
+		case "driver":
+			o[i].enum = Drivers
+		case "metrics.listen":
+			o[i].rootOnly = true
+		case "logLevel":
+			o[i].enum = []string{"debug", "info", "warn", "error"}
+			o[i].rootOnly = true
+		case "logFormat":
+			o[i].enum = []string{"text", "json"}
+			o[i].rootOnly = true
+		case "minRunners":
+			o[i].min = fptr(0)
+			o[i].bound = boundFloor
+		case "runner.pidsLimit", "runner.cpus":
+			o[i].min = fptr(0)
+			o[i].bound = boundCeiling
+		case "maxRunners":
+			o[i].min = fptr(1)
+			o[i].bound = boundCeiling
+		case "runner.memoryMB":
+			o[i].min = fptr(512)
+			o[i].bound = boundCeiling
+		case "runner.maxLifetime", "runner.idleTimeout":
+			o[i].bound = boundCeiling
+		case "runner.runtime", "runner.network":
+			// Isolation boundary: a profile must not swap sysbox-runc for runc
+			// or join another network (bypassing the firewall).
+			o[i].rootOnly = true
+		case "token", "app.privateKey":
+			o[i].secret = true
+		}
+	}
+	return o
+}
+
+// flagValue adapts an option to flag.Value; it records which flags were set so
+// only explicit flags override the file.
+type flagValue struct {
+	o   option
+	raw *string
+	hit *bool
+}
+
+func (f flagValue) String() string { return "" }
+func (f flagValue) Set(v string) error {
+	*f.raw, *f.hit = v, true
+	return nil
+}
+
+// Flags registers one --<dotted.key> flag per option on fs and returns an
+// apply function that overlays only the flags actually given onto a Config.
+func Flags(fs *flag.FlagSet) func(c *Config) error {
+	type reg struct {
+		o   option
+		raw string
+		hit bool
+	}
+	regs := make([]*reg, len(options))
+	for i, o := range options {
+		r := &reg{o: o}
+		regs[i] = r
+		usage := o.desc
+		if o.def != "" {
+			usage += fmt.Sprintf(" (default %q)", o.def)
+		}
+		if len(o.enum) > 0 {
+			usage += " [" + strings.Join(o.enum, "|") + "]"
+		}
+		usage += " " + o.profileRule()
+		fs.Var(flagValue{o: o, raw: &r.raw, hit: &r.hit}, o.key, usage)
+	}
+	return func(c *Config) error {
+		for _, r := range regs {
+			if !r.hit {
+				continue
+			}
+			if err := r.o.set(c, r.raw); err != nil {
+				return fmt.Errorf("--%s: %w", r.o.key, err)
+			}
+		}
+		return nil
+	}
+}
+
+// ApplyEnv overlays GHA_SCALESET_<KEY> environment variables (dots -> "_",
+// upper-case, e.g. GHA_SCALESET_APP_CLIENTID). Lets secrets like the token stay
+// out of argv. Precedence: defaults < file < env < flags.
+func ApplyEnv(c *Config, getenv func(string) (string, bool)) error {
+	// Exact names only, so GHA_SCALESET_AUX_* (see AuxEnv) never matches here.
+	for _, o := range options {
+		if strings.HasPrefix(o.key, "volumes.") {
+			continue
+		}
+		if v, ok := getenv(EnvName(o.key)); ok {
+			if err := o.set(c, v); err != nil {
+				return fmt.Errorf("%s: %w", EnvName(o.key), err)
+			}
+		}
+	}
+	return nil
+}
+
+// EnvName returns the environment variable for a dotted key.
+func EnvName(key string) string { return "GHA_SCALESET_" + envSuffix(key) }
+
+func envSuffix(key string) string { return strings.ToUpper(strings.ReplaceAll(key, ".", "_")) }
+
+func optionByKey(key string) (option, bool) {
+	for _, o := range options {
+		if o.key == key {
+			return o, true
+		}
+	}
+	return option{}, false
+}
+
+// profileRule is the short per-option tag shown in flag help and the schema.
+func (o option) profileRule() string {
+	switch {
+	case o.rootOnly:
+		return "{global: root only}"
+	case o.bound == boundCeiling:
+		return "{profile: may only lower root value}"
+	case o.bound == boundFloor:
+		return "{profile: may only raise root value}"
+	}
+	return "{profile: free override}"
+}
+
+// ProfileRulesHelp explains, per option, how aux profiles relate to the root.
+// Generated from the option table, so help text cannot drift from enforcement.
+func ProfileRulesHelp() string {
+	var global, ceil, floor, free []string
+	for _, o := range options {
+		switch {
+		case o.rootOnly:
+			global = append(global, o.key)
+		case o.bound == boundCeiling:
+			ceil = append(ceil, o.key)
+		case o.bound == boundFloor:
+			floor = append(floor, o.key)
+		default:
+			free = append(free, o.key)
+		}
+	}
+	wrap := func(keys []string) string {
+		var b strings.Builder
+		line := "      "
+		for i, k := range keys {
+			if i < len(keys)-1 {
+				k += ","
+			}
+			if len(line)+len(k)+1 > 100 {
+				b.WriteString(line + "\n")
+				line = "      "
+			}
+			line += " " + k
+		}
+		return b.String() + line + "\n"
+	}
+	var b strings.Builder
+	b.WriteString(`Profiles (one daemon, several GitHub orgs/repos/clients):
+  The root of the config is the "default" profile (active only when it has a url).
+  aux.<name> adds a profile: its own scale set + listener, with values overriding
+  the root for that profile only:
+    file:  aux: {gloss: {url: https://github.com/gloss, app: {installationID: 2}}}
+    flag:  --aux.gloss.app.installationID 2
+    env:   GHA_SCALESET_AUX_GLOSS_APP_INSTALLATIONID=2
+  Per profile: root (defaults < file < env < flags) < aux file < aux env < aux flags.
+
+  How each option relates to the root:
+
+    GLOBAL - set at the root only; a profile may not set it:
+`)
+	b.WriteString(wrap(global))
+	b.WriteString(`
+    CAPPED BY ROOT (ceiling) - a profile inherits the root value and may only LOWER it:
+`)
+	b.WriteString(wrap(ceil))
+	b.WriteString(`      maxRunners is also a server-wide cap: all profiles together never run more
+      than the root maxRunners at once (extra jobs stay queued in GitHub).
+
+    RAISED FROM ROOT (floor) - a profile inherits the root value and may only RAISE it:
+`)
+	b.WriteString(wrap(floor))
+	b.WriteString(`      The sum of all active profiles' minRunners must fit within the root maxRunners.
+
+    UP TO EACH PROFILE - inherited from the root, freely overridable:
+`)
+	b.WriteString(wrap(free))
+	b.WriteString(`       volumes.<name>.* (all fields of every volume, and new volumes; see "Volumes")
+      Exceptions: runner.namePrefix is never inherited (default gha-<profile>-);
+      two profiles may not register the same scale set (url + runnerGroup + name);
+      profiles of different GitHub owners may not share a volumes.*.hostPath
+      (repo and workflow volumes are already split per owner/repo, so they may be shared).
+`)
+	return b.String()
+}
+
+// numeric returns an option's value as a comparable number (durations in ns).
+func (o option) numeric(c *Config) (float64, bool) {
+	v := o.get(c)
+	if o.kind == kDuration {
+		d, err := time.ParseDuration(v)
+		return float64(d), err == nil
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	return f, err == nil
+}
+
+// Dump renders the resolved config: global keys, then every key of every
+// active profile as "[profile]" sections (secrets masked).
+func Dump(r *Resolved) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "logLevel=%s\nlogFormat=%s\nmetrics.listen=%s\nglobal.minRunners=%d\nglobal.maxRunners=%d\n",
+		r.LogLevel, r.LogFormat, r.MetricsListen, r.GlobalMin, r.GlobalMax)
+	for _, p := range r.Profiles {
+		fmt.Fprintf(&b, "\n[%s]\n", p.ID)
+		for _, o := range options {
+			if o.rootOnly {
+				continue
+			}
+			v := o.get(p.Config)
+			if o.secret && v != "" {
+				v = "***"
+			}
+			fmt.Fprintf(&b, "%s=%s\n", o.key, v)
+		}
+		names := make([]string, 0, len(p.Volumes))
+		for n := range p.Volumes {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			x := p.Volumes[n]
+			fmt.Fprintf(&b, "volumes.%s.hostPath=%s\nvolumes.%s.mountPath=%s\nvolumes.%s.mode=%s\nvolumes.%s.unsafe=%t\n",
+				n, x.HostPath, n, x.MountPath, n, x.Mode, n, x.Unsafe)
+		}
+	}
+	return b.String()
+}

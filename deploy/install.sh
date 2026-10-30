@@ -1,0 +1,33 @@
+#!/bin/bash
+# Install gha-scaleset on the host. Does NOT start it and does NOT restart docker.
+# Run from the unpacked release dir:  sudo ./deploy/install.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+[[ $EUID -eq 0 ]] || { echo "run as root"; exit 1; }
+docker info --format '{{json .Runtimes}}' | grep -q sysbox-runc || { echo "sysbox-runc not registered in docker"; exit 1; }
+systemctl is-active --quiet sysbox || { echo "sysbox service not active"; exit 1; }
+
+install -m 0755 bin/gha-scaleset /usr/local/bin/gha-scaleset
+install -d -m 0755 /opt/gha-scaleset
+install -m 0755 deploy/setup-network.sh /opt/gha-scaleset/setup-network.sh
+install -m 0644 README.md /opt/gha-scaleset/README.md
+install -m 0644 deploy/gha-scaleset.service /etc/systemd/system/gha-scaleset.service
+install -d -m 0700 /etc/gha-scaleset
+[[ -f /etc/gha-scaleset/config.yaml ]] || install -m 0600 examples/01-minimal.yaml /etc/gha-scaleset/config.yaml
+install -m 0644 config.schema.json /opt/gha-scaleset/config.schema.json
+
+# Volume dirs (only used if configured): owned by the in-container runner uid
+# 1001. Sysbox/idmapped mounts make host uid 1001 == container uid 1001.
+install -d -m 0750 -o 1001 -g 1001 /srv/gha/shared /srv/gha/repos /srv/gha/workflows
+
+# Runner image (builds locally; nothing is pushed anywhere).
+RV=$(grep -oP '^ARG RUNNER_VERSION=\K.*' image/Dockerfile)
+docker build -t "bbb-gha-runner:${RV}" image/
+
+systemctl daemon-reload
+echo
+echo "Installed. Next:"
+echo "  1. put the GitHub App key in /etc/gha-scaleset/app.pem (0600) and edit /etc/gha-scaleset/config.yaml"
+echo "  2. /opt/gha-scaleset/setup-network.sh && gha-scaleset -config /etc/gha-scaleset/config.yaml -check"
+echo "  3. systemctl enable --now gha-scaleset && journalctl -fu gha-scaleset"

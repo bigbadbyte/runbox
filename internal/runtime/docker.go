@@ -1,0 +1,351 @@
+// Package runtime starts and removes per-job runner containers via the Docker API.
+package runtime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/mount"
+	dockerclient "github.com/docker/docker/client"
+	"github.com/docker/docker/errdefs"
+)
+
+// Labels put on every runner container so leftovers can be found after a restart.
+const (
+	LabelManaged  = "io.bbb.gha-scaleset.managed"
+	LabelScaleSet = "io.bbb.gha-scaleset.scaleset"
+	LabelRunner   = "io.bbb.gha-scaleset.runner"
+	// LabelOwner = "<profile>/<scale set name>": the unit of ownership. Each
+	// profile's scaler only lists/removes containers carrying its own owner key.
+	LabelOwner = "io.bbb.gha-scaleset.owner"
+	// LabelProfile is informational (docker ps --filter label=...profile=gloss).
+	LabelProfile = "io.bbb.gha-scaleset.profile"
+)
+
+// OwnerKey builds the ownership key for a profile's scale set.
+func OwnerKey(profile, scaleSet string) string { return profile + "/" + scaleSet }
+
+// legacyOwner maps containers created before profiles existed (no owner label)
+// to the default profile, so an upgrade adopts its own running runners.
+func ownerOf(labels map[string]string) string {
+	if o := labels[LabelOwner]; o != "" {
+		return o
+	}
+	if labels[LabelManaged] == "true" && labels[LabelScaleSet] != "" {
+		return OwnerKey("default", labels[LabelScaleSet])
+	}
+	return ""
+}
+
+// Spec describes one runner container.
+type Spec struct {
+	Name      string
+	Owner     string // OwnerKey(profile, scale set)
+	Profile   string
+	ScaleSet  string
+	Image     string
+	Runtime   string
+	Network   string
+	CPUs      float64
+	MemoryMB  int64
+	PidsLimit int64
+	// Mounts: volumes bind-mounted at container start (shared + extra volumes).
+	Mounts []VolumeMount
+	// JobSlots: per-runner slots of per-job volumes (repo, workflow), mounted
+	// rslave so the directory attached on JobStarted propagates in.
+	JobSlots       []JobSlot
+	RegistryMirror string
+	// Env: CI-driver registration env (e.g. ACTIONS_RUNNER_INPUT_JITCONFIG).
+	Env map[string]string
+	// Entrypoint overrides the image entrypoint (diagnostics only; empty = image default).
+	Entrypoint []string
+}
+
+// VolumeMount is a bind mount applied at container start. Source may be a
+// staging mount prepared by Stager (to apply noexec), or the host path itself.
+type VolumeMount struct {
+	Source   string
+	Target   string
+	ReadOnly bool
+	Env      string // optional env var exported with Target (e.g. RUNNER_SHARED_DIR)
+}
+
+// JobSlot is one per-job volume's slot for a runner.
+type JobSlot struct {
+	Kind  string // "repo" | "workflow" -> env RUNNER_<KIND>_DIR
+	Slot  string // host slot directory
+	Mount string // mount point inside the runner
+}
+
+// Container is a managed runner container as seen by List.
+type Container struct {
+	ID      string
+	Name    string
+	Running bool
+	Created time.Time
+}
+
+// Runtime is what the scaler needs from a container engine. Implemented by Docker
+// and by a fake in tests.
+type Runtime interface {
+	Start(ctx context.Context, s Spec) (id string, err error)
+	// Remove must refuse containers not owned by owner (see OwnerKey).
+	Remove(ctx context.Context, id, owner string) error
+	// List returns all containers owned by owner.
+	List(ctx context.Context, owner string) ([]Container, error)
+	// CountManaged returns all running managed runner containers (all profiles).
+	CountManaged(ctx context.Context) (int, error)
+	// Pid returns the host pid of the container's init process (0 if not running).
+	Pid(ctx context.Context, id string) (int, error)
+	// Wait returns when the container exits (or ctx ends).
+	Wait(ctx context.Context, id string) error
+}
+
+// Docker implements Runtime on the local Docker Engine.
+type Docker struct{ c *dockerclient.Client }
+
+// NewDocker connects using DOCKER_HOST or the default socket.
+func NewDocker() (*Docker, error) {
+	c, err := dockerclient.NewClientWithOpts(dockerclient.FromEnv, dockerclient.WithAPIVersionNegotiation())
+	if err != nil {
+		return nil, err
+	}
+	return &Docker{c: c}, nil
+}
+
+// Preflight verifies the runtime, network and image exist before any job is accepted.
+func (d *Docker) Preflight(ctx context.Context, runtimeName, network, img string, pull bool) error {
+	info, err := d.c.Info(ctx)
+	if err != nil {
+		return fmt.Errorf("docker info: %w", err)
+	}
+	if _, ok := info.Runtimes[runtimeName]; !ok {
+		names := make([]string, 0, len(info.Runtimes))
+		for n := range info.Runtimes {
+			names = append(names, n)
+		}
+		return fmt.Errorf("docker runtime %q not registered (have: %s); install sysbox", runtimeName, strings.Join(names, ", "))
+	}
+	if _, err := d.c.NetworkInspect(ctx, network, networkInspectOptions()); err != nil {
+		return fmt.Errorf("docker network %q: %w (run deploy/setup-network.sh)", network, err)
+	}
+	if pull {
+		rc, err := d.c.ImagePull(ctx, img, image.PullOptions{})
+		if err != nil {
+			return fmt.Errorf("pull %s: %w", img, err)
+		}
+		_, _ = io.Copy(io.Discard, rc)
+		rc.Close()
+	}
+	if _, err := d.c.ImageInspect(ctx, img); err != nil {
+		return fmt.Errorf("runner image %s not present: %w", img, err)
+	}
+	return nil
+}
+
+// LabelContract is the image label declaring which CI driver contract the image
+// implements, e.g. "github/v1". Drivers refuse images with a different one.
+const LabelContract = "io.bbb.gha-scaleset.contract"
+
+// CheckContract verifies the image declares the driver's contract. An image
+// without the label is accepted with no check (custom images), so existing
+// setups keep working; a DIFFERENT contract is an error.
+func (d *Docker) CheckContract(ctx context.Context, img, want string) error {
+	if want == "" {
+		return nil
+	}
+	insp, err := d.c.ImageInspect(ctx, img)
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", img, err)
+	}
+	got := ""
+	if insp.Config != nil {
+		got = insp.Config.Labels[LabelContract]
+	}
+	if got != "" && got != want {
+		return fmt.Errorf("runner image %s implements %q, but the driver needs %q", img, got, want)
+	}
+	return nil
+}
+
+// Start creates and starts a runner container. The container is NOT auto-removed by
+// Docker, so its exit can be observed; the scaler removes it.
+func (d *Docker) Start(ctx context.Context, s Spec) (string, error) {
+	var env []string
+	keys := make([]string, 0, len(s.Env))
+	for k := range s.Env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		env = append(env, k+"="+s.Env[k])
+	}
+	if s.RegistryMirror != "" {
+		env = append(env, "DOCKERD_REGISTRY_MIRROR="+s.RegistryMirror)
+	}
+	for _, vm := range s.Mounts {
+		if vm.Env != "" {
+			env = append(env, vm.Env+"="+vm.Target)
+		}
+	}
+	var waitFor []string
+	for _, js := range s.JobSlots {
+		env = append(env, "RUNNER_"+strings.ToUpper(js.Kind)+"_DIR="+js.Mount)
+		waitFor = append(waitFor, js.Mount)
+	}
+	if len(waitFor) > 0 {
+		// read by the job-started hook: mounts that must be attached before step 1
+		env = append(env, "GHA_SCALESET_JOB_MOUNTS="+strings.Join(waitFor, ":"))
+	}
+	hc := &container.HostConfig{
+		Runtime:     s.Runtime,
+		NetworkMode: container.NetworkMode(s.Network),
+		// Never privileged, never the host docker socket, no host namespaces.
+		Privileged: false,
+		Resources: container.Resources{
+			NanoCPUs:   int64(s.CPUs * 1e9),
+			Memory:     s.MemoryMB * 1024 * 1024,
+			MemorySwap: s.MemoryMB * 1024 * 1024, // no swap beyond the limit
+			PidsLimit:  &s.PidsLimit,
+		},
+		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
+		LogConfig: container.LogConfig{
+			Type:   "json-file",
+			Config: map[string]string{"max-size": "20m", "max-file": "2"},
+		},
+	}
+	for _, vm := range s.Mounts {
+		hc.Mounts = append(hc.Mounts, mount.Mount{Type: mount.TypeBind, Source: vm.Source, Target: vm.Target, ReadOnly: vm.ReadOnly})
+	}
+	for _, js := range s.JobSlots {
+		// rslave: the directory mounted onto the slot later (on JobStarted) shows up inside.
+		hc.Mounts = append(hc.Mounts, mount.Mount{Type: mount.TypeBind, Source: js.Slot, Target: js.Mount,
+			BindOptions: &mount.BindOptions{Propagation: mount.PropagationRSlave}})
+	}
+	cfg := &container.Config{
+		Entrypoint: s.Entrypoint,
+		Image:      s.Image,
+		Hostname:   s.Name,
+		Env:        env,
+		Labels: map[string]string{
+			LabelManaged:  "true",
+			LabelOwner:    s.Owner,
+			LabelProfile:  s.Profile,
+			LabelScaleSet: s.ScaleSet,
+			LabelRunner:   s.Name,
+		},
+	}
+	created, err := d.c.ContainerCreate(ctx, cfg, hc, nil, nil, s.Name)
+	if err != nil {
+		return "", fmt.Errorf("create %s: %w", s.Name, err)
+	}
+	if err := d.c.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
+		_ = d.Remove(context.WithoutCancel(ctx), created.ID, s.Owner)
+		return "", fmt.Errorf("start %s: %w", s.Name, err)
+	}
+	return created.ID, nil
+}
+
+// Remove force-removes a runner container and its anonymous volumes. Missing is not
+// an error. It refuses to touch any container that does not carry the managed label
+// for owner, so a bad ID can never take down an unrelated (production) container
+// or another profile's runner.
+func (d *Docker) Remove(ctx context.Context, id, owner string) error {
+	insp, err := d.c.ContainerInspect(ctx, id)
+	if err != nil {
+		if errdefs.IsNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	if insp.Config == nil || insp.Config.Labels[LabelManaged] != "true" || ownerOf(insp.Config.Labels) != owner {
+		return fmt.Errorf("refusing to remove %s (%s): not a runner container of %s", short(id), insp.Name, owner)
+	}
+	err = d.c.ContainerRemove(ctx, id, container.RemoveOptions{Force: true, RemoveVolumes: true})
+	if err != nil && !errdefs.IsNotFound(err) {
+		return err
+	}
+	return nil
+}
+
+// List returns managed containers owned by owner.
+func (d *Docker) List(ctx context.Context, owner string) ([]Container, error) {
+	f := filters.NewArgs(filters.Arg("label", LabelManaged+"=true"))
+	cs, err := d.c.ContainerList(ctx, container.ListOptions{All: true, Filters: f})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Container, 0, len(cs))
+	for _, c := range cs {
+		if ownerOf(c.Labels) != owner {
+			continue
+		}
+		name := c.Labels[LabelRunner]
+		if name == "" && len(c.Names) > 0 {
+			name = strings.TrimPrefix(c.Names[0], "/")
+		}
+		out = append(out, Container{
+			ID:      c.ID,
+			Name:    name,
+			Running: c.State == "running",
+			Created: time.Unix(c.Created, 0),
+		})
+	}
+	return out, nil
+}
+
+// Pid returns the host pid of the container's init process.
+func (d *Docker) Pid(ctx context.Context, id string) (int, error) {
+	insp, err := d.c.ContainerInspect(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	if insp.State == nil || !insp.State.Running {
+		return 0, fmt.Errorf("container %s is not running", short(id))
+	}
+	return insp.State.Pid, nil
+}
+
+// CountManaged counts running managed runner containers across all profiles.
+func (d *Docker) CountManaged(ctx context.Context) (int, error) {
+	f := filters.NewArgs(filters.Arg("label", LabelManaged+"=true"), filters.Arg("status", "running"))
+	cs, err := d.c.ContainerList(ctx, container.ListOptions{Filters: f})
+	if err != nil {
+		return 0, err
+	}
+	return len(cs), nil
+}
+
+// Wait blocks until the container stops.
+func (d *Docker) Wait(ctx context.Context, id string) error {
+	okC, errC := d.c.ContainerWait(ctx, id, container.WaitConditionNotRunning)
+	select {
+	case <-okC:
+		return nil
+	case err := <-errC:
+		if errdefs.IsNotFound(err) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// ErrNotFound is returned by fakes for missing containers.
+var ErrNotFound = errors.New("container not found")
+
+func short(id string) string {
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
+}

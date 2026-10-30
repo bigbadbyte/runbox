@@ -1,0 +1,113 @@
+package metrics
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+func scrape(t *testing.T, base, path string) (int, string) {
+	t.Helper()
+	resp, err := http.Get(base + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func TestEndpointsAndSeries(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := New("1.2.3")
+	addr, err := r.Serve(ctx, "127.0.0.1:0", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "http://" + addr
+
+	if code, _ := scrape(t, base, "/healthz"); code != 200 {
+		t.Fatalf("healthz %d", code)
+	}
+	if code, _ := scrape(t, base, "/readyz"); code != 503 {
+		t.Fatalf("readyz before ready = %d, want 503", code)
+	}
+	r.SetReady()
+	r.SetGlobalMax(6)
+	r.SetGlobalUsed(2)
+	p := r.Profile("gloss", "gloss-ci")
+	p.Limits(1, 3)
+	p.ListenerUp(true)
+	p.State(2, 1, 1)
+	p.RunnerStarted()
+	p.JobsAcquired(2)
+	p.JobStarted(45*time.Second, 3*time.Second)
+	p.JobCompleted("succeeded", 90*time.Second)
+	p.JobCompleted("", 0)
+	p.RunnerRemoved("job_completed")
+	p.VolumeAttach("repo", true)
+	p.VolumeAttach("workflow", false)
+	p.CapDeferred()
+	p.Restarted()
+	p.RunnerStartFailed()
+
+	if code, _ := scrape(t, base, "/readyz"); code != 200 {
+		t.Fatalf("readyz after ready = %d", code)
+	}
+	code, body := scrape(t, base, "/metrics")
+	if code != 200 {
+		t.Fatalf("metrics %d", code)
+	}
+	want := []string{
+		`gha_scaleset_build_info{version="1.2.3"} 1`,
+		`gha_scaleset_global_max_runners 6`,
+		`gha_scaleset_global_runners 2`,
+		`gha_scaleset_min_runners{profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_max_runners{profile="gloss",scale_set="gloss-ci"} 3`,
+		`gha_scaleset_listener_up{profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_desired_runners{profile="gloss",scale_set="gloss-ci"} 2`,
+		`gha_scaleset_runners{profile="gloss",scale_set="gloss-ci",state="busy"} 1`,
+		`gha_scaleset_runners{profile="gloss",scale_set="gloss-ci",state="idle"} 1`,
+		`gha_scaleset_runners_started_total{profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_jobs_acquired_total{profile="gloss",scale_set="gloss-ci"} 2`,
+		`gha_scaleset_jobs_started_total{profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_jobs_completed_total{profile="gloss",result="succeeded",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_jobs_completed_total{profile="gloss",result="unknown",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_runners_removed_total{profile="gloss",reason="job_completed",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_volume_attach_total{kind="repo",profile="gloss",result="ok",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_volume_attach_total{kind="workflow",profile="gloss",result="error",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_global_cap_deferrals_total{profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_profile_restarts_total{profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_runner_start_failures_total{profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_runner_startup_seconds_count{profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_job_duration_seconds_sum{profile="gloss",scale_set="gloss-ci"} 90`,
+		`gha_scaleset_job_queue_seconds_sum{profile="gloss",scale_set="gloss-ci"} 3`,
+		`process_resident_memory_bytes`,
+		`go_goroutines`,
+	}
+	for _, w := range want {
+		if !strings.Contains(body, w) {
+			t.Errorf("missing %s", w)
+		}
+	}
+}
+
+func TestNilRecorderIsNoop(t *testing.T) {
+	var r *Recorder
+	r.SetReady()
+	r.SetGlobalMax(1)
+	r.SetGlobalUsed(1)
+	p := r.Profile("x", "y") // nil
+	p.Limits(0, 1)
+	p.State(1, 1, 0)
+	p.RunnerStarted()
+	p.JobStarted(time.Second, time.Second)
+	p.JobCompleted("ok", time.Second)
+	p.VolumeAttach("repo", true)
+	p.ListenerUp(true)
+}

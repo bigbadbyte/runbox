@@ -1,0 +1,70 @@
+#!/bin/bash
+# Starts a private dockerd, then runs exactly one job with the JIT config.
+set -euo pipefail
+
+log() { echo "[gha-entrypoint] $*" >&2; }
+# Drop to the runner user (uid 1001, groups runner/docker/sudo) keeping the environment.
+as_runner() { setpriv --reuid=runner --regid=runner --init-groups -- env HOME=/home/runner USER=runner LOGNAME=runner "$@"; }
+
+if [[ -z "${ACTIONS_RUNNER_INPUT_JITCONFIG:-}" ]]; then
+  log "ACTIONS_RUNNER_INPUT_JITCONFIG is not set"; exit 64
+fi
+
+# --- private Docker daemon ---------------------------------------------------
+# Pick the iptables backend that works on this kernel (nft first, legacy fallback).
+if iptables-nft -t nat -L -n >/dev/null 2>&1; then
+  update-alternatives --set iptables /usr/sbin/iptables-nft >/dev/null
+  update-alternatives --set ip6tables /usr/sbin/ip6tables-nft >/dev/null
+elif iptables-legacy -t nat -L -n >/dev/null 2>&1; then
+  update-alternatives --set iptables /usr/sbin/iptables-legacy >/dev/null
+  update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy >/dev/null
+else
+  log "no usable iptables backend (nat table unavailable)"; exit 70
+fi
+
+daemon_json='{"log-driver":"json-file","log-opts":{"max-size":"20m","max-file":"2"},"features":{"buildkit":true}}'
+if [[ -n "${DOCKERD_REGISTRY_MIRROR:-}" ]]; then
+  daemon_json=$(jq -c --arg m "$DOCKERD_REGISTRY_MIRROR" '. + {"registry-mirrors":[$m]}' <<<"$daemon_json")
+  # plain-http mirror on the CI network
+  if [[ "$DOCKERD_REGISTRY_MIRROR" == http://* ]]; then
+    host=${DOCKERD_REGISTRY_MIRROR#http://}; host=${host%%/*}
+    daemon_json=$(jq -c --arg h "$host" '. + {"insecure-registries":[$h]}' <<<"$daemon_json")
+  fi
+fi
+echo "$daemon_json" > /etc/docker/daemon.json
+
+dockerd --group docker >/var/log/dockerd.log 2>&1 &
+dockerd_pid=$!
+for _ in $(seq 1 60); do
+  if docker info >/dev/null 2>&1; then break; fi
+  if ! kill -0 "$dockerd_pid" 2>/dev/null; then
+    log "dockerd exited:"; tail -50 /var/log/dockerd.log >&2; exit 70
+  fi
+  sleep 1
+done
+docker info >/dev/null 2>&1 || { log "dockerd not ready after 60s"; tail -50 /var/log/dockerd.log >&2; exit 70; }
+log "dockerd ready ($(docker info --format '{{.ServerVersion}} {{.Driver}}'))"
+
+# --- persistent volumes (optional) ---------------------------------------------
+for d in "${RUNNER_SHARED_DIR:-}" "${RUNNER_REPO_DIR:-}"; do
+  [[ -n "$d" && -d "$d" ]] || continue
+  if ! as_runner test -w "$d"; then
+    log "warning: $d is not writable by runner (uid 1001); fix ownership on the host"
+  fi
+done
+
+# --- one job ------------------------------------------------------------------
+cleanup() {
+  kill -TERM "$dockerd_pid" 2>/dev/null || true
+  wait "$dockerd_pid" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+cd /home/runner
+as_runner /home/runner/run.sh &
+runner_pid=$!
+trap 'kill -TERM "$runner_pid" 2>/dev/null' TERM INT
+rc=0
+wait "$runner_pid" || rc=$?
+log "runner exited rc=$rc"
+exit "$rc"

@@ -1,0 +1,103 @@
+name: tools/gha-scaleset — PR checks
+
+on:
+  pull_request:
+    paths:
+      - 'tools/gha-scaleset/**'
+      - 'tools/semver/semver.bash'
+      - '.github/workflows/tools-gha-scaleset-*.yaml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/gha-scaleset/**'
+      - 'tools/semver/semver.bash'
+      - '.github/workflows/tools-gha-scaleset-*.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: tools/gha-scaleset
+
+jobs:
+  version:
+    # Same convention as the charts: VERSION must be SemVer, and a change to the
+    # tool should come with a bump (otherwise main tests it but doesn't release).
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: validate VERSION
+        id: v
+        run: |
+          V=$(head -n1 VERSION | tr -d '\r\n')
+          ../semver/semver.bash --check "$V"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+      - name: bumped?
+        if: github.event_name == 'pull_request'
+        env:
+          V: ${{ steps.v.outputs.version }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/gha-scaleset-v$V" >/dev/null; then
+            echo "::warning::gha-scaleset-v$V is already released; bump tools/gha-scaleset/VERSION to release these changes"
+          fi
+          if git diff --quiet "$BASE" HEAD -- VERSION; then
+            echo "::warning::tools/gha-scaleset changed but VERSION did not; merging will test but not release"
+          fi
+
+  test:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/gha-scaleset/go.mod
+          cache-dependency-path: tools/gha-scaleset/go.sum
+
+      - name: gofmt
+        run: |
+          out=$(gofmt -l cmd internal)
+          if [ -n "$out" ]; then echo "::error::gofmt needed:"; echo "$out"; exit 1; fi
+
+      - name: vet + unit tests (race)
+        run: make test
+
+      - name: config.schema.json is up to date
+        run: |
+          make schema
+          git diff --exit-code -- config.schema.json || {
+            echo "::error::config.schema.json is stale; run 'make schema' and commit"; exit 1; }
+
+      - name: build (host) + cross-compile every release platform
+        run: |
+          make build && ./bin/gha-scaleset -version
+          make cross
+
+      - name: shellcheck
+        # runner image has no pip: use the official static shellcheck binary
+        run: |
+          v=v0.11.0
+          curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/$v/shellcheck-$v.linux.x86_64.tar.xz" \
+            | tar -xJ -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/shellcheck-$v/shellcheck" -S warning deploy/*.sh image/*.sh examples/*.sh
+
+  image:
+    # Build (don't push) the runner image so Dockerfile breakage shows up in PRs.
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./tools/gha-scaleset/image
+          platforms: linux/amd64,linux/arm64
+          push: false
+          tags: gha-runner:pr-${{ github.run_id }}

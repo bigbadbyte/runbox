@@ -1,0 +1,417 @@
+// gha-scaleset: GitHub Actions runner scale set backed by ephemeral, Sysbox-isolated
+// Docker containers. One container per job; each has its own dockerd.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/driver/github" // registers driver "github"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
+)
+
+var version = "dev"
+
+func main() {
+	fs := flag.NewFlagSet("gha-scaleset", flag.ExitOnError)
+	cfgPath := fs.String("config", "", "YAML config file (optional; every key can also be given as a flag below)")
+	check := fs.Bool("check", false, "validate config, docker and GitHub credentials, then exit")
+	killBusy := fs.Bool("kill-busy-on-exit", false, "on shutdown also remove runners that are running a job")
+	deleteSet := fs.Bool("delete-scaleset", false, "delete the selected profiles' scale sets from GitHub and exit (requires -profile)")
+	printSchema := fs.Bool("print-schema", false, "print the config JSON Schema and exit")
+	printConfig := fs.Bool("print-config", false, "print the effective per-profile config and exit")
+	showVersion := fs.Bool("version", false, "print version and exit")
+	only := fs.String("profile", "", "comma-separated profiles to act on (default: all active). Profiles: \"default\" (root) and aux.<name>")
+	apply := config.Flags(fs)
+	fs.Usage = func() {
+		out := fs.Output()
+		fmt.Fprintf(out, "gha-scaleset %s: GitHub Actions runner scale sets on Docker + Sysbox\n\n"+
+			"Usage: gha-scaleset [-config file.yaml] [--<option> value ...] [--aux.<profile>.<option> value ...]\n\n"+
+			"Every config key is also a flag (--<dotted.key>) and an env variable (GHA_SCALESET_<KEY>,\n"+
+			"dots -> underscores). Precedence: defaults < config file < env < flags.\n"+
+			"Schema: gha-scaleset -print-schema. Effective config: gha-scaleset -print-config ...\n\n", version)
+		fmt.Fprint(out, config.ProfileRulesHelp())
+		fmt.Fprint(out, "\n"+config.VolumesHelp())
+		fmt.Fprint(out, "\n"+config.PlatformHelp())
+		fmt.Fprint(out, "\nOptions:\n")
+		fs.PrintDefaults()
+	}
+	args, auxFlags, err := config.ExtractAuxArgs(os.Args[1:])
+	if err != nil {
+		fatalConfig(err)
+	}
+	args, volFlags, err := config.RootVolumeArgs(args)
+	if err != nil {
+		fatalConfig(err)
+	}
+	_ = fs.Parse(args)
+
+	switch {
+	case *showVersion:
+		fmt.Println(version)
+		return
+	case *printSchema:
+		os.Stdout.Write(config.Schema())
+		return
+	}
+
+	cfg := config.Default()
+	if *cfgPath != "" {
+		if err := config.LoadFile(cfg, *cfgPath); err != nil {
+			fatalConfig(err)
+		}
+	}
+	if err := config.ApplyEnv(cfg, os.LookupEnv); err != nil {
+		fatalConfig(err)
+	}
+	if err := apply(cfg); err != nil {
+		fatalConfig(err)
+	}
+	volEnv, err := config.RootVolumeEnv(os.Environ())
+	if err != nil {
+		fatalConfig(err)
+	}
+	if err := config.ApplyRootVolumes(cfg, volEnv, volFlags); err != nil {
+		fatalConfig(err)
+	}
+	auxEnv, err := config.AuxEnv(os.Environ())
+	if err != nil {
+		fatalConfig(err)
+	}
+	res, err := config.Resolve(cfg, auxEnv, auxFlags)
+	if err != nil {
+		fatalConfig(err)
+	}
+	if err := selectProfiles(res, *only); err != nil {
+		fatalConfig(err)
+	}
+	if *printConfig {
+		fmt.Print(config.Dump(res))
+		return
+	}
+	if *deleteSet && *only == "" {
+		fatalConfig(errors.New("-delete-scaleset needs an explicit -profile list"))
+	}
+	log := newLogger(res.LogLevel, res.LogFormat)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var rec *metrics.Recorder
+	if res.MetricsListen != "" && !*check && !*deleteSet {
+		rec = metrics.New(version)
+		addr, err := rec.Serve(ctx, res.MetricsListen, log)
+		if err != nil {
+			log.Error("metrics listener", "err", err)
+			os.Exit(1)
+		}
+		log.Info("metrics listening", "addr", addr, "paths", "/metrics /healthz /readyz")
+	}
+
+	if err := runAll(ctx, res, log, rec, *check, *killBusy, *deleteSet); err != nil && !errors.Is(err, context.Canceled) {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func selectProfiles(res *config.Resolved, only string) error {
+	if only == "" {
+		return nil
+	}
+	want := map[string]bool{}
+	for _, n := range strings.Split(only, ",") {
+		want[strings.TrimSpace(n)] = true
+	}
+	var keep []config.Profile
+	for _, p := range res.Profiles {
+		if want[p.ID] {
+			keep = append(keep, p)
+			delete(want, p.ID)
+		}
+	}
+	if len(want) > 0 {
+		var miss []string
+		for n := range want {
+			miss = append(miss, n)
+		}
+		return fmt.Errorf("-profile: unknown or inactive profile(s) %s (active: %s)", strings.Join(miss, ","), strings.Join(res.Names(), ","))
+	}
+	res.Profiles = keep
+	return nil
+}
+
+// runAll runs every profile concurrently. Preflight (docker runtime, network,
+// image, cache dir, GitHub credentials) must pass for ALL profiles before any
+// listener starts; after that a profile that fails only retries itself.
+func runAll(ctx context.Context, res *config.Resolved, log *slog.Logger, rec *metrics.Recorder, checkOnly, killBusy, deleteSet bool) error {
+	dk, err := runtime.NewDocker()
+	if err != nil {
+		return fmt.Errorf("docker client: %w", err)
+	}
+	type prepared struct {
+		p    config.Profile
+		pool ci.Pool
+		log  *slog.Logger
+	}
+	var ready []prepared
+	var errs []error
+	for _, p := range res.Profiles {
+		plog := log.With("profile", p.ID, "driver", p.Driver)
+		pool, err := prepare(ctx, dk, p, plog)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("profile %s: %w", p.ID, err))
+			continue
+		}
+		plog.Info("preflight ok", "url", p.URL, "pool", p.Config.Name, "runtime", p.Run.Runtime,
+			"network", p.Run.Network, "image", p.Run.Image)
+		ready = append(ready, prepared{p, pool, plog})
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	if checkOnly {
+		return nil
+	}
+
+	// Root maxRunners caps all profiles together; per-profile maxRunners caps each.
+	budget := scaler.NewBudget(res.GlobalMax)
+	rec.SetGlobalMax(res.GlobalMax)
+	rec.SetReady()
+	running, _ := dk.CountManaged(ctx)
+	log.Info("runner bounds", "globalMin", res.GlobalMin, "globalMax", res.GlobalMax,
+		"profiles", strings.Join(res.Names(), ","), "alreadyRunning", running)
+	var wg sync.WaitGroup
+	errc := make(chan error, len(ready))
+	for _, r := range ready {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			pm := rec.Profile(r.p.ID, r.p.Config.Name)
+			pm.Limits(r.p.MinRunners, r.p.MaxRunners)
+			if err := runProfile(ctx, dk, r.p, r.pool, r.log, budget, pm, rec, killBusy, deleteSet); err != nil && !errors.Is(err, context.Canceled) {
+				errc <- fmt.Errorf("profile %s: %w", r.p.ID, err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errc)
+	for e := range errc {
+		errs = append(errs, e)
+	}
+	return errors.Join(errs...)
+}
+
+func prepare(ctx context.Context, dk *runtime.Docker, p config.Profile, log *slog.Logger) (ci.Pool, error) {
+	drv, err := ci.Get(p.Driver)
+	if err != nil {
+		return nil, err
+	}
+	if err := dk.Preflight(ctx, p.Run.Runtime, p.Run.Network, p.Run.Image, false); err != nil {
+		return nil, err
+	}
+	if err := dk.CheckContract(ctx, p.Run.Image, drv.Image().Contract); err != nil {
+		return nil, err
+	}
+	for _, name := range config.PredefinedVolumes {
+		v := p.Volumes.Get(name)
+		if v.HostPath == "" {
+			continue
+		}
+		if st, err := os.Stat(v.HostPath); err != nil || !st.IsDir() {
+			return nil, fmt.Errorf("volumes.%s.hostPath %s must be an existing directory (owned by %d:%d)", name, v.HostPath, runtime.RunnerUID, runtime.RunnerGID)
+		}
+	}
+	if caps := config.HostCapabilities(); !caps.StagedMounts && p.Volumes.Shared().HostPath != "" {
+		slog.Warn("volumes.shared is mounted WITHOUT nosuid,nodev on this OS (Linux-only hardening)", "os", caps.OS, "profile", p.ID)
+	}
+	for _, x := range p.Volumes.Extra() {
+		if _, err := os.Stat(x.HostPath); err != nil {
+			return nil, fmt.Errorf("volumes.%s.hostPath: %w", x.Name, err)
+		}
+		if x.Unsafe {
+			slog.Warn("UNSAFE volume: runners get host access through it", "profile", p.ID, "volume", x.Name,
+				"hostPath", x.HostPath, "mountPath", x.MountPath, "mode", x.Mode)
+		}
+	}
+	owner := runtime.OwnerKey(p.ID, p.Config.Name)
+	pool, err := drv.Open(ctx, ci.PoolSpec{
+		Profile: p.ID, Name: p.Config.Name, Labels: p.AllLabels(), MaxRunners: p.MaxRunners,
+		Group: p.RunnerGroup, URL: p.URL, Version: version,
+		Credentials: ci.Credentials{AppID: p.App.ClientID, InstallationID: p.App.InstallationID, PrivateKey: p.App.PrivateKey, Token: p.Token},
+		LiveRunners: func(ctx context.Context) (int, error) {
+			cs, err := dk.List(ctx, owner)
+			return len(cs), err
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if lp, ok := pool.(interface{ WithLogger(*slog.Logger) }); ok {
+		lp.WithLogger(log)
+	}
+	return pool, nil
+}
+
+func fatalConfig(err error) {
+	fmt.Fprintln(os.Stderr, "config:", err)
+	os.Exit(2)
+}
+
+// runProfile owns one profile's pool for the lifetime of the process. Any
+// error (CI system down, revoked credentials, rate limit) only restarts this
+// profile, with backoff, and never affects other profiles.
+func runProfile(ctx context.Context, dk *runtime.Docker, p config.Profile, pool ci.Pool,
+	log *slog.Logger, budget *scaler.Budget, pm *metrics.Profile, rec *metrics.Recorder, killBusy, deleteSet bool) error {
+
+	if deleteSet {
+		return pool.Delete(ctx)
+	}
+	backoff := 5 * time.Second
+	for {
+		err := runSession(ctx, pool, p, dk, log, budget, pm, rec, killBusy)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		pm.Restarted()
+		log.Error("profile stopped, restarting", "err", err, "in", backoff)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, 5*time.Minute)
+	}
+}
+
+func jobVolumes(cfg *config.Config) []*runtime.JobVolume {
+	var out []*runtime.JobVolume
+	for _, kind := range []string{config.VolRepo, config.VolWorkflow} {
+		v := cfg.Volumes.Get(kind)
+		if v.HostPath == "" {
+			continue
+		}
+		perm, _ := config.ParseMode(v.Mode) // validated at load
+		out = append(out, &runtime.JobVolume{Kind: kind, Base: v.HostPath, Mount: v.MountPath,
+			ReadOnly: !perm.Write, NoExec: !perm.Exec, M: runtime.HostMounter{}})
+	}
+	return out
+}
+
+// stageDir holds staging mounts that carry volume flags (ro/noexec/...).
+const stageDir = "/run/gha-scaleset/stage"
+
+// startMounts builds the mounts applied at container start: the shared volume
+// (managed: always nosuid,nodev) and every extra volume, with their mode.
+func startMounts(p config.Profile, st runtime.Stager) ([]runtime.VolumeMount, error) {
+	var out []runtime.VolumeMount
+	add := func(name string, v config.Volume, managed bool, env string) error {
+		perm, err := config.ParseMode(v.Mode)
+		if err != nil {
+			return fmt.Errorf("volumes.%s: %w", name, err)
+		}
+		caps := config.HostCapabilities()
+		f := runtime.Flags{ReadOnly: !perm.Write, NoExec: !perm.Exec, NoSuid: managed && caps.StagedMounts, NoDev: managed && caps.StagedMounts}
+		src := v.HostPath
+		// Read-only alone is applied by Docker itself; staging is only needed for
+		// noexec/nosuid/nodev (Linux only; rejected at config load elsewhere).
+		if f.NoExec || f.NoSuid || f.NoDev {
+			if src, err = st.Stage(p.ID+"-"+name, v.HostPath, f); err != nil {
+				return fmt.Errorf("volumes.%s: %w", name, err)
+			}
+		}
+		out = append(out, runtime.VolumeMount{Source: src, Target: v.MountPath, ReadOnly: !perm.Write, Env: env})
+		return nil
+	}
+	if v := p.Volumes.Shared(); v.HostPath != "" {
+		if err := add(config.VolShared, v, true, "RUNNER_SHARED_DIR"); err != nil {
+			return nil, err
+		}
+	}
+	for _, x := range p.Volumes.Extra() {
+		if err := add(x.Name, x.Volume, false, ""); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func runSession(ctx context.Context, pool ci.Pool, p config.Profile, dk *runtime.Docker, log *slog.Logger,
+	budget *scaler.Budget, pm *metrics.Profile, rec *metrics.Recorder, killBusy bool) error {
+	cfg := p.Config
+	mounts, err := startMounts(p, runtime.HostStager{Dir: stageDir})
+	if err != nil {
+		return err
+	}
+	sc := scaler.New(scaler.Options{
+		Metrics:       pm,
+		BudgetMetrics: func(used int) { rec.SetGlobalUsed(used) },
+		Profile:       p.ID,
+		Budget:        budget,
+		JobVolumes:    jobVolumes(cfg),
+		ScaleSetName:  cfg.Name,
+		MinRunners:    cfg.MinRunners,
+		MaxRunners:    cfg.MaxRunners,
+		NamePrefix:    cfg.Run.NamePrefix,
+		MaxLifetime:   cfg.Run.MaxLifetime.Duration,
+		IdleTimeout:   cfg.Run.IdleTimeout.Duration,
+		Logger:        log.With("component", "scaler"),
+		Template: runtime.Spec{
+			Image:          cfg.Run.Image,
+			Runtime:        cfg.Run.Runtime,
+			Network:        cfg.Run.Network,
+			CPUs:           cfg.Run.CPUs,
+			MemoryMB:       cfg.Run.MemoryMB,
+			PidsLimit:      cfg.Run.PidsLimit,
+			Mounts:         mounts,
+			RegistryMirror: cfg.Run.RegistryMirror,
+		},
+	}, pool, dk)
+	if err := sc.Adopt(ctx); err != nil {
+		return err
+	}
+	sc.CleanupStaleSlots()
+	defer sc.Shutdown(context.WithoutCancel(ctx), killBusy)
+
+	lctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-lctx.Done():
+				return
+			case <-t.C:
+				if err := sc.Tick(lctx); err != nil && lctx.Err() == nil {
+					log.Warn("housekeeping", "err", err)
+				}
+			}
+		}
+	}()
+	pm.ListenerUp(true)
+	defer pm.ListenerUp(false)
+	return pool.Run(lctx, sc)
+}
+
+func newLogger(level, format string) *slog.Logger {
+	var lvl slog.Level
+	_ = lvl.UnmarshalText([]byte(level))
+	opts := &slog.HandlerOptions{Level: lvl}
+	if format == "json" {
+		return slog.New(slog.NewJSONHandler(os.Stdout, opts))
+	}
+	return slog.New(slog.NewTextHandler(os.Stdout, opts))
+}
