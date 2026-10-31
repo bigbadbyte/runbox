@@ -82,10 +82,10 @@ Two profiles (or a predefined and an extra volume) can point at the same
 
 - Volumes are grouped by cleaned, symlink-resolved `hostPath`.
 - If any volume in a group sets `retention`, **every writable mount** of that
-  path in every profile goes through the proxy, including profiles that don't
-  mention retention. Otherwise their writes would bypass tracking and never
-  expire. Profiles affected this way get a startup warning naming the profile
-  that enabled it.
+  path in every profile goes through the proxy by default, including profiles
+  that don't mention retention. Otherwise their writes would bypass tracking
+  and never expire. Profiles affected this way get a startup warning naming
+  the profile that enabled it. Exception: explicit opt-out per profile, §3.
 - Different non-empty `retention` values in one group: config error naming
   both profiles.
 - A path with retention must not overlap (parent/child) any other volume's
@@ -96,15 +96,73 @@ Retention is scoped and measured **per volume (host path)**, not per container:
 one clock per object, shared by all mounts. An expired object is deleted once
 and is gone from every mount at the same moment.
 
-### 3. Read-only mounts
+### 3. Direct vs proxied mounts (fill and read profiles)
 
-- A read-only mount of a retention volume is mounted **directly** (no proxy,
-  native speed) and logs a warning at startup: it can't create objects, so
-  tracking stays complete.
-- Consequence: reads through direct read-only mounts are invisible to the
-  proxy. `tti` (idle) would delete objects that are still read that way, so
-  **`tti` is a config error on a path that is mounted read-only anywhere**
-  (any profile). `ttl` (age) is allowed; it doesn't depend on reads.
+The proxy is slow for small files (§10), so as few mounts as possible should
+use it. The decision is made **once per (profile, volume) at config load**:
+shared and extra volumes are mounted when the runner container is created,
+before any job is known, so the granularity is the profile (= scale set =
+`runs-on` label), not the individual job. Workflows pick fill or read
+behaviour by choosing the runner label.
+
+Key observation: every mount, direct or proxied, belongs to a runner. The
+safety boundary of retention is "runner data vs host data", and a direct
+runner mount doesn't cross it. What a direct mount loses is **tracking**:
+
+| Clock | What the proxy must see | Direct read-only mount | Direct writable mount |
+|---|---|---|---|
+| `ttl` (age) | creations only | harmless: creates nothing | its creations are untracked → **never expire** (leak, not danger) |
+| `tti` (idle) | creations **and every use** | its reads are invisible → objects it uses can expire under it | same, plus untracked creations |
+
+Rules:
+
+| Group has (any profile) | Profile's mount | Mounted |
+|---|---|---|
+| no `retention` | any | direct (today's behaviour) |
+| `ttl` only | read-only (`mode` without `w`) | **direct**, info log |
+| `ttl` only | writable, profile sets the group's retention or inherits it | **proxy** |
+| `ttl` only | writable, profile sets `retention: ~` | **direct**, startup warning: "objects created by profile X on <path> are never expired" |
+| `tti` (with or without `ttl`) | read-only | **config error**: its reads would be invisible to `tti`; make it writable-through-proxy or drop `tti` |
+| `tti` | writable, `retention: ~` | **config error**, same reason |
+| `tti` | writable, otherwise | **proxy** |
+
+So the intended pattern, with `ttl` only:
+
+```yaml
+volumes:
+  npm: {hostPath: /srv/gha/npm, mountPath: /mnt/npm}   # root: no retention
+
+aux:
+  npm-fill:                      # runs-on: npm-fill  -> FUSE, tracked, expires after 14d
+    name: npm-fill
+    volumes:
+      npm: {mode: rwx, retention: {ttl: 14d}}
+  npm-read:                      # runs-on: npm-read  -> direct, native speed
+    name: npm-read
+    volumes:
+      npm: {mode: rx}            # read-only: nothing to track
+```
+
+Preferred reader setup is **read-only** (`mode: rx`): direct, native speed,
+and tracking stays complete. `retention: ~` on a writable profile is for the
+rare case where readers must also write (e.g. tools that update lock files in
+place) and the operator accepts that what they create never expires.
+
+Consistency between direct and proxied mounts of the same path:
+- Proxied writes go to the backing directory, so direct readers see them
+  immediately (same backing page cache).
+- If **any** direct writable mount exists in the group, the proxy must not use
+  `FOPEN_KEEP_CACHE` and keeps short attr/entry timeouts for that path,
+  otherwise proxied readers could see stale data written directly. With only
+  direct *readers*, keep-cache stays on (§7).
+- Deletion by the sweep is visible to direct mounts at once (it happens in the
+  backing dir); proxied mounts get explicit invalidations.
+- An object created by a proxied writer and later deleted and recreated by a
+  direct writer keeps its proxy record and expires on the original clock.
+  Still runner data, so acceptable; documented.
+
+A half-written cache read by a reader while a fill job writes is not new
+(same as today) and is out of scope.
 
 ### 4. Config
 
@@ -193,8 +251,10 @@ The README gets a "Retention and FUSE" section stating plainly:
 - retention on `shared`/extra volumes routes writable mounts through a
   user-space proxy and slows them down; give numbers from the benchmark (§10);
 - a proxy crash fails every running job that writes to that volume;
-- read-only mounts stay direct and `tti` is refused on paths with read-only
-  mounts;
+- read-only mounts stay direct; writable mounts can opt out with
+  `retention: ~` (their creations then never expire); `tti` is refused when
+  any mount of the path is direct (§3);
+- link the benchmark doc and state that numbers depend heavily on the host;
 - `repo`/`workflow` retention has no performance cost;
 - only objects created through the proxy are ever expired.
 `-h` and the startup warning repeat the short version.
@@ -287,68 +347,36 @@ Setup: throwaway loopback FUSE on `hanwen/go-fuse/v2` v2.12.1 (static,
    - Files open in runners show up in `lsof` on the mount (host pids, uid
      165536) and as fds held by the proxy on the backing file, so open-object
      detection from the proxy's own handle table is feasible.
-4. **Performance: FAIL for small-file workloads on this host.**
+4. **Performance: FAIL for small files, tolerable for large files.** Full
+   method, tables, raw output and scripts to reproduce:
+   [`tools/gha-scaleset/docs/bench/fuse-proxy-2026-10/`](../../tools/gha-scaleset/docs/bench/fuse-proxy-2026-10/README.md).
+   Summary (FUSE vs direct, inside a Sysbox runner as uid 1001):
 
-   | Workload (runner, uid 1001) | Direct (2 runs) | FUSE proxy (2 runs) | Slowdown |
-   |---|---|---|---|
-   | create 20k × 1 KiB files | 1.37s / 1.40s | 80.0s / 91.8s | ~60× |
-   | `find` stat walk | 0.10s / 0.09s | 1.67s / 1.61s | ~17× |
-   | read all 20k files | 0.80s / 1.05s | 40.9s / 46.2s | ~45× |
-   | `tar c` 20k files | 0.38s / 0.36s | 45.4s / 48.6s | ~125× |
-   | `tar x` 20k files | 1.56s / 1.54s | 81.3s / 81.6s | ~53× |
-   | `rm -rf` 40k files | 1.42s / 1.43s | 47.6s / 54.5s | ~35× |
-   | sequential write 1 GiB | 2.83s / 8.11s | 8.12s / 10.35s | ~1.3–3× |
-   | sequential read 1 GiB | 0.40s / 1.16s | 2.81s / 3.60s | ~3–7× |
+   | Workload | Slower through FUSE |
+   |---|---|
+   | small files (20k × 1 KiB): create, read, tar, rm | 30–170× |
+   | per op: create / stat / unlink | ~40× / ~100× / ~50× (3.7–4.8 ms / 0.4–0.6 ms / 1.4–1.7 ms) |
+   | large files 0.5–200 MiB, write + `fsync` per file | ~3× |
+   | large files, write + one `syncfs` at the end | ~2× (but FUSE `syncfs` doesn't reach the backing fs, see doc) |
+   | cold read | ~4× |
+   | warm read, default | ~13× |
+   | warm read, `FOPEN_KEEP_CACHE` | ~1.1–1.8× overall; ≥ 50 MiB files near direct |
 
-   Per-operation (host, root, 3000 files): direct create 100µs / stat 5µs /
-   unlink 32µs; FUSE create ~3.5–5ms / stat ~0.4–0.7ms / unlink ~1–1.9ms.
-   The same from inside Sysbox or plain runc (no shift) is the same, and the
-   go-fuse stock loopback is only ~1.3–1.5× faster than the probe, so neither
-   Sysbox nor the uid shifting nor our wrapper is the cause.
+   Neither Sysbox, the uid shift nor the probe is the cause: the same numbers
+   come out on the host directly, in plain runc, and with go-fuse's stock
+   loopback (~1.4× faster than the probe). **Root cause: cross-CPU wakeup
+   latency of this VM** (pipe ping-pong p50 91 µs / p99 1.8 ms vs 3.8 µs /
+   13 µs on bare metal); each FUSE request needs at least two wakeups. On bare
+   metal the same loopback was only ~5–10× slower for small files.
 
-   **Root cause: cross-CPU wakeup latency of this VM.** A plain pipe ping-pong
-   between two processes: workstation (bare metal) p50 3.8µs / p99 13µs;
-   bbb-invoices p50 83µs / p90 647µs / p99 2.1ms; pinned to one vCPU p50 18µs.
-   Every FUSE request is at least two such wakeups. The same stock loopback on
-   the workstation is only ~5–10× slower than direct (create 100µs vs 11µs).
-   Cached lookups don't cross into user space (stat p50 3.8µs when attrs are
-   cached), so the cost is in uncached metadata and every write/create.
-
-   **Larger files (second run, same setup; 10 files per size, runner uid 1001,
-   Python 1 MiB chunks; writes end with `fsync`; MiB/s):**
-
-   | Size | Write direct | Write FUSE | × | Cold read direct | Cold read FUSE | × | Warm read direct | Warm read FUSE | × |
-   |---|---|---|---|---|---|---|---|---|---|
-   | 0.5M | 52 / 52 | 51 / 33 | 1–1.6 | 187 | 59 | 3.2 | 1314 | 66 | 20 |
-   | 1M | 102 / 135 | 59 / 72 | 1.7–1.9 | 296 | 69 | 4.3 | 1862 | 116 | 16 |
-   | 5M | 204 / 263 | 108 / 116 | 1.9–2.3 | 390 | 123 | 3.2 | 2391 | 180 | 13 |
-   | 10M | 172 / 272 | 140 / 115 | 1.2–2.4 | 348 | 116 | 3.0 | 2146 | 196 | 11 |
-   | 50M | 257 / 322 | 162 / 144 | 1.6–2.2 | 544 | 132 | 4.1 | 2776 | 261 | 11 |
-   | 200M | 189 / 402 | 90 / 139 | 2.1–2.9 | 660 | 142 | 4.7 | 4329 | 299 | 14 |
-
-   - Writes: 1–3× slower at every size; disk + `fsync` dominate.
-   - Cold reads (page cache evicted with `POSIX_FADV_DONTNEED`): 3–5×
-     slower; FUSE tops out at ~120–140 MiB/s.
-   - Warm reads (data already in RAM): 11–20× slower; FUSE never exceeds
-     ~300 MiB/s because every read still goes through the proxy. Direct
-     warm reads are 1.3–4.3 GiB/s. This is the realistic cache-hit case.
-   - Compared with small files (35–125×), size matters a lot: the per-file
-     cost (create/open/stat) is what kills small files; for large files it's
-     the per-read round trip and the missing page-cache reuse.
-   - Untested and likely the biggest lever for warm reads: open with
-     `FOPEN_KEEP_CACHE` so the kernel keeps the FUSE mount's page cache
-     between opens (safe here because only the proxy and the sweep change
-     files).
-
-   Mitigations to evaluate before giving up (unverified):
-   - long attr/entry timeouts + explicit invalidation (only the proxy and the
-     sweep change the backing dir, so caching is safe);
-   - `writeback_cache`, larger `max_background`, `max_write`;
-   - FUSE passthrough (kernel handles read/write on the backing fd): newer
-     kernels only (6.9+), i.e. Ubuntu 24.04 HWE kernel, plus go-fuse support;
-     helps data I/O, not create/unlink/metadata;
-   - CPU pinning helped little (create 4.0ms pinned vs 3.5–5ms unpinned).
-   Even a 5× gain leaves small-file workloads ~10× slower here.
+   Consequences for the design:
+   - read-mostly profiles mount directly (§3); only fill profiles pay;
+   - the proxy uses `FOPEN_KEEP_CACHE` and long attr/entry timeouts with
+     explicit invalidation (safe: only the proxy and its sweep change files,
+     unless a direct writable mount exists, §3);
+   - the proxy must forward `fsync`/`syncfs` to the backing filesystem;
+   - untested levers: `writeback_cache`, `max_background`, FUSE passthrough
+     (kernel 6.9+, e.g. Ubuntu 24.04 HWE; data I/O only, not metadata).
 5. **Proxy killed mid-job: as feared.** `SIGKILL` → the job's writes fail
    immediately (`ENOTCONN`, "Transport endpoint is not connected"). Restarting
    the proxy on the same path does **not** heal running containers: they keep
@@ -357,11 +385,12 @@ Setup: throwaway loopback FUSE on `hanwen/go-fuse/v2` v2.12.1 (static,
    restarts needs the systemd fd-store approach (§6), not just a restart.
 
 **Gate outcome:** correctness gates (1, 2, 3) pass; the design is feasible.
-Performance on bbb-invoices is ~35–125× slower for small-file workloads, which
-is exactly what CI caches are (`node_modules`, Go module cache, layer dirs).
-Decision needed before implementation: proceed with FUSE as an opt-in with the
-numbers above in the README, try the mitigations first, or use §11 (dedicated
-filesystem) for `shared`/extra retention on hosts like this one.
+Performance on bbb-invoices is 30–170× slower for small-file workloads, which
+is exactly what CI caches are (`node_modules`, Go module cache, layer dirs),
+and ~2–4× for large files. With §3 (fill profiles proxied, read profiles
+direct) only cache-fill jobs pay. Decision before implementation: accept that
+for fill jobs, or use §11 (dedicated filesystem) for small-file caches on
+hosts like this one.
 
 ### 11. Alternatives considered
 
@@ -403,8 +432,10 @@ filesystem) for `shared`/extra retention on hosts like this one.
 - [ ] §2 rules: grouping by host path, proxy for every writable mount of a
       retention path, conflicting retention and overlapping paths rejected,
       unsafe/non-directory rejected; tests per rule.
-- [ ] §3: read-only mounts direct with a warning; `tti` rejected on paths with
-      read-only mounts.
+- [ ] §3: mount decision per (profile, volume) per the rules table; read-only
+      and `retention: ~` writable mounts direct with log/warning; `tti`
+      rejected when any mount of the path is direct; keep-cache disabled when
+      a direct writable mount exists; tests per table row.
 - [ ] repo/workflow: attach/release recorded; expired dirs removed; attached
       ones never (test racing a sweep against an attach).
 - [ ] Proxy: only proxy-created objects expire; `entry` and `file` units; open

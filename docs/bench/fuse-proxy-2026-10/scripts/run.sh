@@ -5,6 +5,7 @@
 # bbb-gha-runner:<VERSION>).
 #
 #   ./run.sh /srv/gha-bench [image]
+#   FUSEPROBE=./fuseprobe ./run.sh /srv/gha-bench bbb-gha-runner:0.2.0   # no Go on the host
 #
 # Builds ../fuseprobe, mounts it over <scratch>/backing at <scratch>/mnt with
 # the Sysbox uid shift, then runs every benchmark in a runner container as
@@ -18,8 +19,13 @@ SHIFT=$(awk -F: '$1=="sysbox"{print $2; exit}' /etc/subuid)
 [[ -n $SHIFT ]] || { echo "no sysbox range in /etc/subuid" >&2; exit 1; }
 [[ ! -e $S ]] || { echo "$S exists; pick an unused scratch dir" >&2; exit 1; }
 
-(cd "$here/../fuseprobe" && CGO_ENABLED=0 go build -o "$S.fuseprobe" .) 2>/dev/null ||
-  { echo "build fuseprobe locally and copy it to $S.fuseprobe" >&2; exit 1; }
+# FUSEPROBE=/path/to/prebuilt/fuseprobe for hosts without Go.
+if [[ -n ${FUSEPROBE:-} ]]; then
+  install -m 0755 "$FUSEPROBE" "$S.fuseprobe"
+else
+  (cd "$here/../fuseprobe" && CGO_ENABLED=0 go build -o "$S.fuseprobe" .) ||
+    { echo "no Go here: build fuseprobe elsewhere and pass FUSEPROBE=<binary>" >&2; exit 1; }
+fi
 
 sudo mkdir -p "$S/backing" "$S/mnt" "$S/direct"
 sudo chown 1001:1001 "$S/backing"
