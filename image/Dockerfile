@@ -26,10 +26,12 @@ RUN apt-get update -y \
  && docker compose version && docker buildx version
 
 COPY entrypoint.sh /usr/local/bin/gha-entrypoint
-COPY job-started.sh /usr/local/bin/gha-job-started
-RUN chmod 0755 /usr/local/bin/gha-entrypoint /usr/local/bin/gha-job-started
+COPY job-started.sh /usr/local/bin/gha-job-started.sh
+RUN chmod 0755 /usr/local/bin/gha-entrypoint /usr/local/bin/gha-job-started.sh
 # Waits for the per-job volumes (attached from the host on JobStarted).
-ENV ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/gha-job-started
+# The runner only accepts hook paths ending in .sh, .ps1 or .js and fails every
+# job otherwise ("... is not a valid path to a script").
+ENV ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/gha-job-started.sh
 
 # Runner-image contract: which CI driver this image serves (checked by gha-scaleset).
 LABEL io.bbb.gha-scaleset.contract="github/v1"

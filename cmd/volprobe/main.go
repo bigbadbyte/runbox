@@ -111,7 +111,7 @@ func main() {
 		}
 		fmt.Printf("%s %-44s -> %s\n", res, desc, strings.ReplaceAll(got, "\n", " | "))
 	}
-	check("hook sees per-job volumes", "1001", "/usr/local/bin/gha-job-started", "job volumes ready")
+	check("hook sees per-job volumes", "1001", "/usr/local/bin/gha-job-started.sh", "job volumes ready")
 	check("shared rw", "1001", "echo s > /mnt/shared/p && echo ok", "ok")
 	check("shared nosuid,nodev", "1001", "findmnt -no OPTIONS /mnt/shared", "nosuid,nodev")
 	check("extra rx: exec ok", "1001", "/opt/rx/tool.sh", "TOOL-RAN")

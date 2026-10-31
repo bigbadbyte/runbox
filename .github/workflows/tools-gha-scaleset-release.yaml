@@ -22,8 +22,12 @@ name: tools/gha-scaleset — release
 on:
   push:
     branches: [main]
+    # Everything that ends up in a release artifact. Benchmarks and design docs
+    # under docs/ don't (README.md does: it ships in the deploy tarball).
+    # Order matters: later '!' patterns exclude, later plain patterns re-include.
     paths:
       - 'tools/gha-scaleset/**'
+      - '!tools/gha-scaleset/docs/**'
       - 'tools/semver/semver.bash'
       - '.github/workflows/tools-gha-scaleset-release.yaml'
   workflow_dispatch:

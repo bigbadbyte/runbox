@@ -1,6 +1,9 @@
 name: tools/gha-scaleset — PR checks
 
 on:
+  # Any change to the tool (code, image, deploy files, examples, docs), to the
+  # version checker it uses, or to either gha-scaleset workflow. Keep in sync
+  # with the push trigger below.
   pull_request:
     paths:
       - 'tools/gha-scaleset/**'
