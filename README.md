@@ -46,8 +46,18 @@ GitHub ──long-poll──> gha-scaleset (systemd, host)
   `idleTimeout` and deregistered from GitHub. `maxLifetime` hard-kills runaway runners.
 - **Daemon restart / upgrade:** idle runners are removed, **busy runners keep running** and
   are re-adopted on start (their job is not killed). `-kill-busy-on-exit` changes that.
+- **GitHub session drops** (network, GitHub outage, rate limit): only the session is
+  reconnected, with backoff. Runners, their capacity slots and housekeeping stay as they
+  are; busy jobs keep running and keep exactly one slot. While the session is down no new
+  runners are started (they couldn't be registered); timeouts and cleanup continue.
 - **Docker restart:** the host has `live-restore: true`, so runner containers survive a
   dockerd restart too.
+- **Failed container removal** (e.g. dockerd briefly unavailable): the runner stays
+  tracked as *pending removal* and keeps its capacity slot and volume mounts, so no
+  replacement can push the host above `maxRunners`. Removal is retried every 10s,
+  doubling up to 5 min; capacity, volume slots and the GitHub registration are released
+  only after Docker confirms the container is gone. Pending removals survive a daemon
+  restart (found again by label).
 - **Crash safety:** leftovers are found by label `io.bbb.gha-scaleset.owner=<profile>/<scale set>`;
   exited ones are removed on start, as are stale repo-volume slots. Removal re-checks the
   label first, so a bad ID can never remove an unrelated container. If a container fails
@@ -202,19 +212,22 @@ Per-profile series carry `profile` and `scale_set` labels:
 | `gha_scaleset_runners{state="idle\|busy"}` | gauge | runner containers |
 | `gha_scaleset_listener_up` | gauge | 1 while the GitHub session is active |
 | `gha_scaleset_runners_started_total`, `gha_scaleset_runner_start_failures_total` | counter | |
-| `gha_scaleset_runners_removed_total{reason}` | counter | `job_completed`, `exited`, `timeout`, `shutdown`, `other` |
+| `gha_scaleset_runners_removed_total{reason}` | counter | confirmed removals: `job_completed`, `exited`, `timeout`, `shutdown`, `other` |
+| `gha_scaleset_runner_remove_failures_total` | counter | failed removal attempts (retried) |
+| `gha_scaleset_runners_pending_removal` | gauge | runners waiting for a retried removal (still hold a slot) |
 | `gha_scaleset_jobs_acquired_total`, `gha_scaleset_jobs_started_total` | counter | |
 | `gha_scaleset_jobs_completed_total{result}` | counter | GitHub job result |
 | `gha_scaleset_global_cap_deferrals_total` | counter | starts deferred by the server-wide cap |
 | `gha_scaleset_volume_attach_total{kind,result}` | counter | repo/workflow attachments, `ok`/`error` |
-| `gha_scaleset_profile_restarts_total` | counter | listener restarts after errors |
+| `gha_scaleset_profile_restarts_total` | counter | GitHub session reconnects after errors |
 | `gha_scaleset_runner_startup_seconds` | histogram | container start until job start |
 | `gha_scaleset_job_duration_seconds` | histogram | job start until completion |
 | `gha_scaleset_job_queue_seconds` | histogram | queued until a runner was assigned (GitHub timestamps) |
 
 Plus the standard `go_*` and `process_*` collectors. Useful alerts:
 `gha_scaleset_listener_up == 0` for 5m, `increase(gha_scaleset_volume_attach_total{result="error"}[15m]) > 0`,
-`gha_scaleset_global_runners >= gha_scaleset_global_max_runners` for 30m (saturation).
+`gha_scaleset_global_runners >= gha_scaleset_global_max_runners` for 30m (saturation),
+`gha_scaleset_runners_pending_removal > 0` for 10m (Docker can't remove containers).
 
 ## The runner image
 

@@ -35,6 +35,8 @@ type Recorder struct {
 	started       *prometheus.CounterVec
 	removed       *prometheus.CounterVec // reason
 	startFailures *prometheus.CounterVec
+	removeFails   *prometheus.CounterVec
+	pendingRemove *prometheus.GaugeVec
 	jobsStarted   *prometheus.CounterVec
 	jobsCompleted *prometheus.CounterVec // result
 	acquired      *prometheus.CounterVec
@@ -67,6 +69,8 @@ func New(version string) *Recorder {
 	r.listenerUp = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "listener_up", Help: "1 while the profile's GitHub message session is active."}, pl)
 	r.started = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "runners_started_total", Help: "Runner containers started."}, pl)
 	r.removed = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "runners_removed_total", Help: "Runner containers removed, by reason."}, append(pl, "reason"))
+	r.removeFails = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "runner_remove_failures_total", Help: "Failed attempts to remove a runner container (retried; the runner keeps its capacity slot)."}, pl)
+	r.pendingRemove = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "runners_pending_removal", Help: "Runners whose container removal failed and is being retried."}, pl)
 	r.startFailures = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "runner_start_failures_total", Help: "Failed runner starts (JIT config, volume slot or container start)."}, pl)
 	r.jobsStarted = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "jobs_started_total", Help: "Jobs started on this profile's runners."}, pl)
 	r.jobsCompleted = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "jobs_completed_total", Help: "Jobs completed, by GitHub result."}, append(pl, "result"))
@@ -78,7 +82,7 @@ func New(version string) *Recorder {
 	r.jobDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "job_duration_seconds", Help: "Job started until completed.", Buckets: durBuckets}, pl)
 	r.queueWait = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "job_queue_seconds", Help: "Job queued until a runner was assigned (GitHub timestamps).", Buckets: durBuckets}, pl)
 	for _, c := range []prometheus.Collector{r.info, r.globalMax, r.globalUsed, r.desired, r.runners, r.minRunners, r.maxRunners,
-		r.listenerUp, r.started, r.removed, r.startFailures, r.jobsStarted, r.jobsCompleted, r.acquired, r.capDeferred,
+		r.listenerUp, r.started, r.removed, r.removeFails, r.pendingRemove, r.startFailures, r.jobsStarted, r.jobsCompleted, r.acquired, r.capDeferred,
 		r.volAttach, r.restarts, r.startup, r.jobDuration, r.queueWait} {
 		f(c)
 	}
@@ -215,6 +219,22 @@ func (p *Profile) RunnerStartFailed() {
 	if p != nil {
 		p.r.startFailures.With(p.l).Inc()
 	}
+}
+
+// RemoveFailed counts one failed removal attempt.
+func (p *Profile) RemoveFailed() {
+	if p == nil {
+		return
+	}
+	p.r.removeFails.With(p.l).Inc()
+}
+
+// PendingRemoval records how many runners wait for a retried removal.
+func (p *Profile) PendingRemoval(n int) {
+	if p == nil {
+		return
+	}
+	p.r.pendingRemove.With(p.l).Set(float64(n))
 }
 
 // RunnerRemoved counts a removal by reason.

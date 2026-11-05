@@ -5,12 +5,15 @@ import "sync"
 // Budget is a process-wide cap on runner containers shared by all profiles
 // (the root maxRunners). A nil *Budget means "no global cap".
 //
-// Scalers call TryAcquire before starting a runner and Release when it is gone.
-// It is advisory per process: it counts runners this process started or adopted.
+// Slots are keyed by runner (owner/name), so accounting is idempotent: taking
+// a slot for a runner that already holds one, or releasing one twice, never
+// changes the count. A runner holds exactly one slot from the moment the
+// scaler decides to start (or adopts) it until its container is confirmed
+// gone (rfc GHA-004, GHA-005).
 type Budget struct {
 	mu    sync.Mutex
 	limit int
-	used  int
+	held  map[string]struct{}
 }
 
 // NewBudget returns a Budget, or nil when limit <= 0 (unlimited).
@@ -18,43 +21,57 @@ func NewBudget(limit int) *Budget {
 	if limit <= 0 {
 		return nil
 	}
-	return &Budget{limit: limit}
+	return &Budget{limit: limit, held: map[string]struct{}{}}
 }
 
-// TryAcquire takes one slot; false when the cap is reached.
-func (b *Budget) TryAcquire() bool {
+// TryAcquire takes a slot for key; false when the cap is reached. A key that
+// already holds a slot keeps it and returns true.
+func (b *Budget) TryAcquire(key string) bool {
 	if b == nil {
 		return true
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.used >= b.limit {
+	if _, ok := b.held[key]; ok {
+		return true
+	}
+	if len(b.held) >= b.limit {
 		return false
 	}
-	b.used++
+	b.held[key] = struct{}{}
 	return true
 }
 
-// Force takes a slot even above the cap (adopted leftovers already exist).
-func (b *Budget) Force() {
+// Force takes a slot for key even above the cap (adopted leftovers already
+// exist). Idempotent per key.
+func (b *Budget) Force(key string) {
 	if b == nil {
 		return
 	}
 	b.mu.Lock()
-	b.used++
+	b.held[key] = struct{}{}
 	b.mu.Unlock()
 }
 
-// Release returns one slot.
-func (b *Budget) Release() {
+// Release returns key's slot. Releasing a key without a slot is a no-op.
+func (b *Budget) Release(key string) {
 	if b == nil {
 		return
 	}
 	b.mu.Lock()
-	if b.used > 0 {
-		b.used--
-	}
+	delete(b.held, key)
 	b.mu.Unlock()
+}
+
+// Holds reports whether key currently holds a slot.
+func (b *Budget) Holds(key string) bool {
+	if b == nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, ok := b.held[key]
+	return ok
 }
 
 // Used returns the number of slots taken.
@@ -64,5 +81,5 @@ func (b *Budget) Used() int {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.used
+	return len(b.held)
 }

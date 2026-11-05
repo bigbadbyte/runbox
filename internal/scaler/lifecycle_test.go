@@ -1,0 +1,434 @@
+package scaler
+
+// Regression tests for rfc GHA-004 (budget across CI session reconnects) and
+// GHA-005 (failed runner removal must not release capacity). Every test asserts
+// both the runtime's actual containers and the budget, not metrics alone.
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/actions/scaleset"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+)
+
+// flakyRT wraps the fake runtime; Remove fails (without removing) while fail
+// is set, and counts calls. notFound makes Remove report success for a
+// container that is already gone, like Docker.Remove does on NotFound.
+type flakyRT struct {
+	*runtime.Fake
+	mu    sync.Mutex
+	fail  bool
+	calls atomic.Int32
+	gate  chan struct{} // if set, Remove blocks until it is closed
+}
+
+func (f *flakyRT) setFail(v bool) { f.mu.Lock(); f.fail = v; f.mu.Unlock() }
+
+func (f *flakyRT) Remove(ctx context.Context, id, owner string) error {
+	f.calls.Add(1)
+	f.mu.Lock()
+	fail, gate := f.fail, f.gate
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	if fail {
+		return errors.New("injected: docker daemon unavailable")
+	}
+	return f.Fake.Remove(ctx, id, owner)
+}
+
+func lcScaler(t *testing.T, rt runtime.Runtime, b *Budget, profile string, max int, clk *clock) *Scaler {
+	t.Helper()
+	o := Options{Profile: profile, ScaleSetName: "ci", MaxRunners: max, NamePrefix: "gha-" + profile + "-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Budget: b, RemoveRetry: time.Minute}
+	if clk != nil {
+		o.Now = clk.Now
+	}
+	s := New(o, &fakePool{}, rt)
+	t.Cleanup(func() {
+		if f, ok := rt.(*flakyRT); ok {
+			f.setFail(false)
+		}
+		s.Shutdown(context.Background(), true)
+	})
+	return s
+}
+
+func startBusy(t *testing.T, s *Scaler, rt *runtime.Fake, n int) {
+	t.Helper()
+	ctx := context.Background()
+	if err := s.HandleEvent(ctx, ev(stats(n))); err != nil {
+		t.Fatal(err)
+	}
+	m := stats(n)
+	for _, sp := range rt.Started[len(rt.Started)-n:] {
+		m.JobStartedMessages = append(m.JobStartedMessages, &scaleset.JobStarted{RunnerName: sp.Name})
+	}
+	if err := s.HandleEvent(ctx, ev(m)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// --- GHA-004 --------------------------------------------------------------
+
+// Reconnects keep the same Scaler (runProfile): session down/up never adds
+// slots, and the slot is released exactly once when the runner exits.
+func TestReconnectsKeepOneSlotPerBusyRunner(t *testing.T) {
+	rt := runtime.NewFake()
+	b := NewBudget(1)
+	s := lcScaler(t, rt, b, "default", 1, nil)
+	startBusy(t, s, rt, 1)
+	for i := 0; i < 5; i++ {
+		s.SetOnline(false)
+		if err := s.Tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		s.SetOnline(true)
+		if rt.Count() != 1 || b.Used() != 1 {
+			t.Fatalf("reconnect %d: containers=%d budget=%d, want 1/1", i+1, rt.Count(), b.Used())
+		}
+	}
+	rt.Exit(rt.IDs()[0])
+	waitFor(t, func() bool { return s.Count() == 0 })
+	if b.Used() != 0 || rt.Count() != 0 {
+		t.Fatalf("after exit: containers=%d budget=%d, want 0/0", rt.Count(), b.Used())
+	}
+	// capacity is usable again without a process restart
+	_ = s.HandleEvent(context.Background(), ev(stats(1)))
+	if rt.Count() != 1 || b.Used() != 1 {
+		t.Fatalf("new runner after release: containers=%d budget=%d", rt.Count(), b.Used())
+	}
+}
+
+// Even if Adopt runs again on the same scaler (or a second scaler of the same
+// profile adopts the same container), the runner holds one slot (keyed budget).
+func TestAdoptIsIdempotentPerRunner(t *testing.T) {
+	rt := runtime.NewFake()
+	b := NewBudget(1)
+	s := lcScaler(t, rt, b, "default", 1, nil)
+	startBusy(t, s, rt, 1)
+	for i := 0; i < 3; i++ {
+		if err := s.Adopt(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Shutdown(context.Background(), false) // daemon restart: busy runner survives
+	s2 := lcScaler(t, rt, b, "default", 1, nil)
+	for i := 0; i < 3; i++ {
+		_ = s2.Adopt(context.Background())
+	}
+	if rt.Count() != 1 || b.Used() != 1 || s2.Count() != 1 {
+		t.Fatalf("containers=%d budget=%d tracked=%d, want 1/1/1", rt.Count(), b.Used(), s2.Count())
+	}
+	rt.Exit(rt.IDs()[0])
+	waitFor(t, func() bool { return s2.Count() == 0 })
+	if b.Used() != 0 {
+		t.Fatalf("budget leaked: %d", b.Used())
+	}
+}
+
+// While the session is down, no runner is started (registration needs it),
+// but demand is served as soon as it is back.
+func TestOfflineScalerStartsNoRunners(t *testing.T) {
+	rt := runtime.NewFake()
+	s := lcScaler(t, rt, nil, "default", 2, nil)
+	s.SetOnline(false)
+	_ = s.HandleEvent(context.Background(), ev(stats(2)))
+	_ = s.Tick(context.Background())
+	if rt.Count() != 0 {
+		t.Fatalf("started %d runners while offline", rt.Count())
+	}
+	s.SetOnline(true)
+	_ = s.Tick(context.Background())
+	if rt.Count() != 2 {
+		t.Fatalf("want 2 runners once online, got %d", rt.Count())
+	}
+}
+
+// A runner that exits while the session is down is cleaned up and releases
+// its slot exactly once.
+func TestRunnerExitWhileOfflineReleasesOnce(t *testing.T) {
+	rt := runtime.NewFake()
+	b := NewBudget(2)
+	s := lcScaler(t, rt, b, "default", 2, nil)
+	startBusy(t, s, rt, 2)
+	s.SetOnline(false)
+	rt.Exit(rt.IDs()[0])
+	waitFor(t, func() bool { return s.Count() == 1 })
+	if b.Used() != 1 || rt.Count() != 1 {
+		t.Fatalf("containers=%d budget=%d, want 1/1", rt.Count(), b.Used())
+	}
+	s.SetOnline(true)
+	_ = s.Tick(context.Background()) // no double release, no overshoot
+	if b.Used() != rt.Count() || b.Used() > 2 {
+		t.Fatalf("containers=%d budget=%d", rt.Count(), b.Used())
+	}
+}
+
+// Two profiles share one budget; one profile's session cycling never changes
+// the other's reservations.
+func TestReconnectOfOneProfileLeavesOthersAlone(t *testing.T) {
+	rt := runtime.NewFake()
+	b := NewBudget(3)
+	a := lcScaler(t, rt, b, "default", 2, nil)
+	g := lcScaler(t, rt, b, "gloss", 2, nil)
+	startBusy(t, a, rt, 2)
+	startBusy(t, g, rt, 1)
+	for i := 0; i < 3; i++ {
+		g.SetOnline(false)
+		_ = g.Tick(context.Background())
+		g.SetOnline(true)
+	}
+	if b.Used() != 3 || rt.Count() != 3 || a.Count() != 2 || g.Count() != 1 {
+		t.Fatalf("budget=%d containers=%d default=%d gloss=%d", b.Used(), rt.Count(), a.Count(), g.Count())
+	}
+}
+
+// Cold-start adoption above a newly lowered cap counts every survivor and
+// starts nothing until capacity permits.
+func TestAdoptAboveLoweredCap(t *testing.T) {
+	rt := runtime.NewFake()
+	for i, n := range []string{"gha-default-a", "gha-default-b", "gha-default-c"} {
+		rt.Add("default/ci", runtime.Container{ID: "old-" + string(rune('a'+i)), Name: n, Running: true, Created: time.Now()})
+	}
+	b := NewBudget(2) // cap lowered from 3 to 2 across the restart
+	s := lcScaler(t, rt, b, "default", 2, nil)
+	if err := s.Adopt(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if b.Used() != 3 || s.Count() != 3 {
+		t.Fatalf("adopted: budget=%d tracked=%d, want 3/3", b.Used(), s.Count())
+	}
+	_ = s.HandleEvent(context.Background(), ev(stats(5)))
+	if rt.Count() != 3 {
+		t.Fatalf("started above the cap: %d containers", rt.Count())
+	}
+	rt.Exit("old-a")
+	waitFor(t, func() bool { return s.Count() == 2 })
+	_ = s.Tick(context.Background())
+	if rt.Count() > 2 || b.Used() != rt.Count() {
+		t.Fatalf("after one exit: containers=%d budget=%d (cap 2)", rt.Count(), b.Used())
+	}
+}
+
+// --- GHA-005 --------------------------------------------------------------
+
+// The ticket's reproduction: maxRunners=1, removal fails, reconcile must not
+// start a replacement, and the runner stays tracked with its slot.
+func TestFailedRemovalKeepsCapacityAndBlocksReplacement(t *testing.T) {
+	rt := &flakyRT{Fake: runtime.NewFake(), fail: true}
+	b := NewBudget(1)
+	clk := &clock{t: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
+	s := lcScaler(t, rt, b, "default", 1, clk)
+	_ = s.HandleEvent(context.Background(), ev(stats(1)))
+	clk.Add(2 * time.Hour) // MaxLifetime exceeded -> retire -> Remove fails
+	_ = s.Tick(context.Background())
+	if rt.Count() != 1 || s.Count() != 1 || b.Used() != 1 {
+		t.Fatalf("containers=%d tracked=%d budget=%d, want 1/1/1", rt.Count(), s.Count(), b.Used())
+	}
+	for i := 0; i < 3; i++ { // more demand, more ticks: still no replacement
+		_ = s.HandleEvent(context.Background(), ev(stats(1)))
+		_ = s.Tick(context.Background())
+	}
+	if rt.Count() != 1 {
+		t.Fatalf("replacement started above cap: %d containers", rt.Count())
+	}
+}
+
+// Persistent failure, then recovery: retried with backoff, then released once.
+func TestFailedRemovalRetriesWithBackoffThenReleases(t *testing.T) {
+	rt := &flakyRT{Fake: runtime.NewFake(), fail: true}
+	b := NewBudget(1)
+	clk := &clock{t: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
+	s := lcScaler(t, rt, b, "default", 1, clk)
+	_ = s.HandleEvent(context.Background(), ev(stats(1)))
+	id := rt.IDs()[0]
+	clk.Add(2 * time.Hour)
+	_ = s.Tick(context.Background()) // attempt 1 fails, next try in 1m
+	_ = s.Tick(context.Background()) // too early: no attempt
+	if c := rt.calls.Load(); c != 1 {
+		t.Fatalf("retried before backoff: %d calls", c)
+	}
+	clk.Add(61 * time.Second)
+	_ = s.Tick(context.Background()) // attempt 2 fails, next try in 2m
+	if c := rt.calls.Load(); c != 2 {
+		t.Fatalf("want 2 attempts, got %d", c)
+	}
+	rt.setFail(false)
+	clk.Add(121 * time.Second)
+	_ = s.HandleEvent(context.Background(), ev(stats(0))) // no new demand
+	_ = s.Tick(context.Background())                      // attempt 3 succeeds
+	for _, x := range rt.IDs() {
+		if x == id {
+			t.Fatal("container still present after successful retry")
+		}
+	}
+	if s.Count() != 0 || b.Used() != 0 {
+		t.Fatalf("tracked=%d budget=%d, want 0/0", s.Count(), b.Used())
+	}
+	_ = s.Tick(context.Background())
+	if b.Used() != 0 || rt.calls.Load() != 3 {
+		t.Fatalf("double release or extra attempt: budget=%d calls=%d", b.Used(), rt.calls.Load())
+	}
+}
+
+// Volume slots are released only after confirmed removal.
+func TestFailedRemovalKeepsVolumeSlots(t *testing.T) {
+	rt := &flakyRT{Fake: runtime.NewFake(), fail: true}
+	m := &runtime.FakeMounter{}
+	clk := &clock{t: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-ci-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, RemoveRetry: time.Minute, Now: clk.Now,
+		JobVolumes: []*runtime.JobVolume{{Kind: "repo", Base: t.TempDir(), Mount: "/mnt/repo", M: m}}}, &fakePool{}, rt)
+	t.Cleanup(func() { rt.setFail(false); s.Shutdown(context.Background(), true) })
+	_ = s.HandleEvent(context.Background(), ev(stats(1)))
+	name := rt.Started[0].Name
+	slots, _ := s.o.JobVolumes[0].Slots()
+	if len(slots) != 1 {
+		t.Fatalf("want 1 volume slot, got %v", slots)
+	}
+	clk.Add(2 * time.Hour)
+	_ = s.Tick(context.Background())
+	if slots, _ := s.o.JobVolumes[0].Slots(); len(slots) != 1 || slots[0] != name {
+		t.Fatalf("volume slot released while removal failed: %v", slots)
+	}
+	if len(m.Detached) != 0 {
+		t.Fatalf("slot detached while removal failed: %v", m.Detached)
+	}
+	rt.setFail(false)
+	clk.Add(2 * time.Minute)
+	_ = s.Tick(context.Background()) // removal succeeds; demand 1 starts a replacement
+	slots, _ = s.o.JobVolumes[0].Slots()
+	for _, n := range slots {
+		if n == name {
+			t.Fatalf("old runner's volume slot not released after removal: %v", slots)
+		}
+	}
+	if len(m.Detached) != 1 {
+		t.Fatalf("want exactly one detach (old runner), got %v", m.Detached)
+	}
+}
+
+// Container already gone (Docker NotFound -> success): released normally.
+func TestRemovalOfVanishedContainerReleases(t *testing.T) {
+	rt := runtime.NewFake()
+	b := NewBudget(1)
+	s := lcScaler(t, rt, b, "default", 1, nil)
+	_ = s.HandleEvent(context.Background(), ev(stats(1)))
+	id := rt.IDs()[0]
+	_ = rt.Remove(context.Background(), id, "default/ci") // vanished behind our back
+	waitFor(t, func() bool { return s.Count() == 0 })     // watcher sees exit, retire succeeds
+	if b.Used() != 0 {
+		t.Fatalf("budget=%d after vanished container", b.Used())
+	}
+}
+
+// Concurrent retire requests (job completed, timeout, watcher, shutdown) run
+// one removal and release once.
+func TestConcurrentRetireIsIdempotent(t *testing.T) {
+	gate := make(chan struct{})
+	rt := &flakyRT{Fake: runtime.NewFake()}
+	b := NewBudget(1)
+	s := lcScaler(t, rt, b, "default", 1, nil)
+	_ = s.HandleEvent(context.Background(), ev(stats(1)))
+	name := rt.Started[0].Name
+	rt.mu.Lock()
+	rt.gate = gate
+	rt.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, why := range []string{"job completed", "timeout", "container exited", "shutdown"} {
+		wg.Add(1)
+		go func() { defer wg.Done(); s.retire(context.Background(), name, why) }()
+	}
+	time.Sleep(20 * time.Millisecond) // let all four reach retire
+	close(gate)
+	wg.Wait()
+	if c := rt.calls.Load(); c != 1 {
+		t.Fatalf("want exactly 1 removal attempt, got %d", c)
+	}
+	if s.Count() != 0 || b.Used() != 0 {
+		t.Fatalf("tracked=%d budget=%d", s.Count(), b.Used())
+	}
+}
+
+// Shutdown with a removal still failing keeps the container (discoverable by
+// owner labels); the next process adopts and retries it.
+func TestPendingRemovalSurvivesRestart(t *testing.T) {
+	rt := &flakyRT{Fake: runtime.NewFake(), fail: true}
+	b := NewBudget(1)
+	clk := &clock{t: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Budget: b, RemoveRetry: time.Minute, Now: clk.Now}, &fakePool{}, rt)
+	_ = s.HandleEvent(context.Background(), ev(stats(1)))
+	clk.Add(2 * time.Hour)
+	_ = s.Tick(context.Background()) // pending
+	s.Shutdown(context.Background(), false)
+	if rt.Count() != 1 {
+		t.Fatalf("container lost on shutdown: %d", rt.Count())
+	}
+	// process restart: fresh budget, docker healthy again
+	rt.setFail(false)
+	rt.Exit(rt.IDs()[0]) // it exited meanwhile
+	b2 := NewBudget(1)
+	s2 := lcScaler(t, rt, b2, "default", 1, nil)
+	if err := s2.Adopt(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if rt.Count() != 0 || s2.Count() != 0 || b2.Used() != 0 {
+		t.Fatalf("leftover not cleaned: containers=%d tracked=%d budget=%d", rt.Count(), s2.Count(), b2.Used())
+	}
+}
+
+// An exited leftover whose removal fails at Adopt is tracked and retried.
+func TestAdoptRetriesFailedLeftoverRemoval(t *testing.T) {
+	rt := &flakyRT{Fake: runtime.NewFake(), fail: true}
+	rt.Add("default/ci", runtime.Container{ID: "dead", Name: "gha-default-dead", Running: false})
+	b := NewBudget(1)
+	clk := &clock{t: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
+	s := lcScaler(t, rt, b, "default", 1, clk)
+	_ = s.Adopt(context.Background())
+	if s.Count() != 1 || b.Used() != 1 {
+		t.Fatalf("failed leftover removal not tracked: tracked=%d budget=%d", s.Count(), b.Used())
+	}
+	_ = s.HandleEvent(context.Background(), ev(stats(1)))
+	if rt.Count() != 1 {
+		t.Fatalf("replacement started while leftover may still exist: %d", rt.Count())
+	}
+	rt.setFail(false)
+	clk.Add(2 * time.Minute)
+	_ = s.Tick(context.Background())
+	if rt.Count() != 1 || b.Used() != 1 { // leftover gone, one new runner started
+		t.Fatalf("containers=%d budget=%d, want 1/1", rt.Count(), b.Used())
+	}
+}
+
+// --- Budget ---------------------------------------------------------------
+
+func TestBudgetIsKeyed(t *testing.T) {
+	b := NewBudget(2)
+	if !b.TryAcquire("a") || !b.TryAcquire("a") || b.Used() != 1 {
+		t.Fatalf("re-acquire of a held key must not take a second slot: used=%d", b.Used())
+	}
+	b.Force("a")
+	b.Force("x")
+	if b.Used() != 2 || b.TryAcquire("y") {
+		t.Fatalf("used=%d, cap must hold", b.Used())
+	}
+	b.Release("a")
+	b.Release("a")
+	b.Release("never")
+	if b.Used() != 1 || !b.Holds("x") || b.Holds("a") {
+		t.Fatalf("release not idempotent: used=%d", b.Used())
+	}
+	var nb *Budget
+	if !nb.TryAcquire("k") || nb.Used() != 0 {
+		t.Fatal("nil budget must be unlimited")
+	}
+}

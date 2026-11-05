@@ -38,7 +38,12 @@ type Options struct {
 	Logger       *slog.Logger
 	Now          func() time.Time
 	WaitRetry    time.Duration // delay before re-waiting on a broken wait stream (default 5s)
-	Budget       *Budget       // shared cross-profile cap (nil = none)
+	// RemoveTimeout bounds one container removal attempt (default 30s).
+	RemoveTimeout time.Duration
+	// RemoveRetry is the first retry delay after a failed removal; it doubles
+	// up to 5 minutes (default 10s).
+	RemoveRetry time.Duration
+	Budget      *Budget // shared cross-profile cap (nil = none)
 	// JobVolumes are attached per job on JobStarted: "repo" (owner/repo) and/or
 	// "workflow" (owner/repo/workflow file). Each runner gets a slot per volume.
 	JobVolumes []*runtime.JobVolume
@@ -54,6 +59,16 @@ type runner struct {
 	started   time.Time
 	busy      bool
 	busySince time.Time
+
+	// Retirement (rfc GHA-005). A runner stays in the map, keeping its budget
+	// slot, until its container is confirmed gone. retiring marks an attempt in
+	// flight (only one at a time); pending means the last attempt failed and
+	// Tick retries it at nextTry.
+	retiring bool
+	pending  bool
+	why      string
+	attempts int
+	nextTry  time.Time
 }
 
 // Scaler owns the set of runner containers for one scale set.
@@ -68,7 +83,10 @@ type Scaler struct {
 	mu      sync.Mutex
 	runners map[string]*runner // by runner name
 	desired int                // last TotalAssignedJobs seen
-	wg      sync.WaitGroup
+	// online is true while the CI session is up; without it no runner can be
+	// registered, so reconcile only starts runners when online (rfc GHA-004).
+	online bool
+	wg     sync.WaitGroup
 	// ctx for watcher goroutines; cancelled by Shutdown.
 	bg     context.Context
 	cancel context.CancelFunc
@@ -87,35 +105,63 @@ func New(o Options, pool Pool, rt runtime.Runtime) *Scaler {
 	if o.Profile == "" {
 		o.Profile = "default"
 	}
+	if o.RemoveTimeout <= 0 {
+		o.RemoveTimeout = 30 * time.Second
+	}
+	if o.RemoveRetry <= 0 {
+		o.RemoveRetry = 10 * time.Second
+	}
 	bg, cancel := context.WithCancel(context.Background())
-	return &Scaler{o: o, pool: pool, rt: rt, log: o.Logger, runners: map[string]*runner{}, bg: bg, cancel: cancel}
+	return &Scaler{o: o, pool: pool, rt: rt, log: o.Logger, runners: map[string]*runner{}, bg: bg, cancel: cancel, online: true}
 }
 
-// Adopt removes leftover containers from a previous daemon run. A runner container
-// that survived a daemon restart may be mid-job, but the daemon no longer knows its
-// JIT registration state, so the safe choice is: running leftovers are kept and
-// watched (they exit on their own after their one job), exited ones are removed.
+// Adopt takes over leftover containers from a previous daemon process. Call it
+// once per Scaler, before events flow; the Scaler then lives for the whole
+// profile lifetime, across CI session reconnects (rfc GHA-004). A runner
+// container that survived a daemon restart may be mid-job, but the daemon no
+// longer knows its JIT registration state, so the safe choice is: running
+// leftovers are kept and watched (they exit on their own after their one job),
+// exited ones are removed (and retried like any other removal if that fails).
+// Already-tracked runners are skipped, so a repeated call is harmless.
 func (s *Scaler) Adopt(ctx context.Context) error {
 	cs, err := s.rt.List(ctx, s.owner())
 	if err != nil {
 		return fmt.Errorf("list leftover runners: %w", err)
 	}
 	for _, c := range cs {
-		if !c.Running {
-			s.log.Info("removing exited leftover runner", "name", c.Name)
-			_ = s.rt.Remove(ctx, c.ID, s.owner())
+		s.mu.Lock()
+		_, known := s.runners[c.Name]
+		s.mu.Unlock()
+		if known {
 			continue
 		}
-		s.log.Info("adopting running leftover runner", "name", c.Name)
-		s.o.Budget.Force()
 		r := &runner{name: c.Name, id: c.ID, started: c.Created, busy: true, busySince: s.o.Now()}
+		s.o.Budget.Force(s.slot(c.Name))
 		s.mu.Lock()
 		s.runners[c.Name] = r
 		s.mu.Unlock()
+		if !c.Running {
+			s.log.Info("removing exited leftover runner", "name", c.Name)
+			s.retire(ctx, c.Name, "leftover")
+			continue
+		}
+		s.log.Info("adopting running leftover runner", "name", c.Name)
 		s.watch(r)
 	}
 	return nil
 }
+
+// SetOnline tells the scaler whether the CI session is up. While offline,
+// reconcile starts no runners (registration needs the session); timeouts and
+// pending removals are still handled by Tick.
+func (s *Scaler) SetOnline(on bool) {
+	s.mu.Lock()
+	s.online = on
+	s.mu.Unlock()
+}
+
+// slot is the budget key of a runner of this scaler.
+func (s *Scaler) slot(name string) string { return s.owner() + "/" + name }
 
 // HandleEvent handles one pool event (demand and/or job lifecycle).
 func (s *Scaler) HandleEvent(ctx context.Context, ev ci.Event) error {
@@ -187,16 +233,20 @@ func (s *Scaler) publishState() {
 		return
 	}
 	s.mu.Lock()
-	idle, busy := 0, 0
+	idle, busy, pending := 0, 0, 0
 	for _, r := range s.runners {
-		if r.busy {
+		switch {
+		case r.pending:
+			pending++
+		case r.busy:
 			busy++
-		} else {
+		default:
 			idle++
 		}
 	}
 	s.mu.Unlock()
 	s.o.Metrics.State(s.target(), idle, busy)
+	s.o.Metrics.PendingRemoval(pending)
 	if s.o.BudgetMetrics != nil {
 		s.o.BudgetMetrics(s.o.Budget.Used())
 	}
@@ -208,26 +258,30 @@ func (s *Scaler) target() int {
 	return min(s.o.MaxRunners, s.o.MinRunners+s.desired)
 }
 
-// reconcile starts runners until the target count is reached. Scale-down happens
-// naturally: each runner exits after one job and idle runners are recycled.
+// reconcile starts runners until the target count is reached. Every tracked
+// runner counts, including ones whose removal is still pending: a container
+// that may still be running never makes room for a replacement (rfc GHA-005).
+// Scale-down happens naturally: each runner exits after one job and idle
+// runners are recycled.
 func (s *Scaler) reconcile(ctx context.Context) error {
 	want := s.target()
 	for {
 		s.mu.Lock()
-		have := len(s.runners)
+		have, online := len(s.runners), s.online
 		s.mu.Unlock()
-		if have >= want {
+		if have >= want || !online {
 			return nil
 		}
-		if !s.o.Budget.TryAcquire() {
+		name := s.o.NamePrefix + randHex(4)
+		if !s.o.Budget.TryAcquire(s.slot(name)) {
 			// Global cap reached: GitHub keeps the job queued; we retry on the
 			// next message/tick once another profile's runner is gone.
 			s.log.Info("global runner cap reached, deferring", "have", have, "want", want, "globalUsed", s.o.Budget.Used())
 			s.o.Metrics.CapDeferred()
 			return nil
 		}
-		if err := s.startRunner(ctx); err != nil {
-			s.o.Budget.Release()
+		if err := s.startRunner(ctx, name); err != nil {
+			s.o.Budget.Release(s.slot(name))
 			s.o.Metrics.RunnerStartFailed()
 			return err
 		}
@@ -235,8 +289,7 @@ func (s *Scaler) reconcile(ctx context.Context) error {
 	}
 }
 
-func (s *Scaler) startRunner(ctx context.Context) error {
-	name := s.o.NamePrefix + randHex(4)
+func (s *Scaler) startRunner(ctx context.Context, name string) error {
 	reg, err := s.pool.Register(ctx, name)
 	if err != nil {
 		return fmt.Errorf("register runner: %w", err)
@@ -412,28 +465,72 @@ func (s *Scaler) CleanupStaleSlots() {
 	}
 }
 
-// retire removes a runner's container and forgets it. Idempotent.
+// retire removes a runner's container; only after the runtime confirms the
+// container is gone does it forget the runner, release its budget slot, its
+// volume slots and (if it never ran a job) its CI registration (rfc GHA-005).
+// If removal fails, the runner stays tracked as pending removal, keeps its
+// capacity and is retried by Tick with backoff. Idempotent and safe to call
+// concurrently: only one attempt per runner is in flight at a time.
 func (s *Scaler) retire(ctx context.Context, name, why string) {
 	s.mu.Lock()
 	r, ok := s.runners[name]
-	if ok {
-		delete(s.runners, name)
-	}
-	s.mu.Unlock()
-	if !ok {
+	if !ok || r.retiring {
+		s.mu.Unlock()
 		return
 	}
-	s.o.Budget.Release()
-	if err := s.rt.Remove(context.WithoutCancel(ctx), r.id, s.owner()); err != nil {
-		s.log.Warn("remove runner container failed", "name", name, "err", err)
+	r.retiring = true
+	if r.why == "" {
+		r.why = why // first reason wins (metrics label)
 	}
+	id, regID, neverBusy := r.id, r.regID, !r.busy
+	s.mu.Unlock()
+
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.o.RemoveTimeout)
+	err := s.rt.Remove(rctx, id, s.owner())
+	cancel()
+
+	s.mu.Lock()
+	r.retiring = false
+	if err != nil {
+		r.pending = true
+		r.attempts++
+		delay := s.o.RemoveRetry << min(r.attempts-1, 5)
+		r.nextTry = s.o.Now().Add(min(delay, 5*time.Minute))
+		attempts, next, reason := r.attempts, r.nextTry, r.why
+		s.mu.Unlock()
+		s.o.Metrics.RemoveFailed()
+		s.log.Warn("remove runner container failed; keeping its slot and retrying", "name", name, "reason", reason,
+			"attempt", attempts, "retryAt", next.Format(time.RFC3339), "err", err)
+		return
+	}
+	delete(s.runners, name)
+	why = r.why
+	s.mu.Unlock()
+
+	s.o.Budget.Release(s.slot(name))
 	s.releaseSlots(name)
-	if !r.busy && r.regID != "" {
+	if neverBusy && regID != "" {
 		// Never got a job: make sure the CI system forgets the registration.
-		_ = s.pool.Revoke(context.WithoutCancel(ctx), r.regID)
+		_ = s.pool.Revoke(context.WithoutCancel(ctx), regID)
 	}
 	s.o.Metrics.RunnerRemoved(reasonLabel(why))
 	s.log.Info("runner removed", "name", name, "reason", why)
+}
+
+// retryPendingRemovals retries failed removals whose backoff has elapsed.
+func (s *Scaler) retryPendingRemovals(ctx context.Context) {
+	now := s.o.Now()
+	var due []string
+	s.mu.Lock()
+	for n, r := range s.runners {
+		if r.pending && !r.retiring && !now.Before(r.nextTry) {
+			due = append(due, n)
+		}
+	}
+	s.mu.Unlock()
+	for _, n := range due {
+		s.retire(ctx, n, "")
+	}
 }
 
 // enforceTimeouts kills runners that outlived MaxLifetime and recycles idle runners
@@ -444,11 +541,14 @@ func (s *Scaler) enforceTimeouts(ctx context.Context) {
 	s.mu.Lock()
 	idle := 0
 	for _, r := range s.runners {
-		if !r.busy {
+		if !r.busy && !r.pending && !r.retiring {
 			idle++
 		}
 	}
 	for name, r := range s.runners {
+		if r.pending || r.retiring {
+			continue // already being removed
+		}
 		switch {
 		case now.Sub(r.started) > s.o.MaxLifetime:
 			kill = append(kill, name)
@@ -469,6 +569,7 @@ func (s *Scaler) Tick(ctx context.Context) error {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 	defer s.publishState()
+	s.retryPendingRemovals(ctx)
 	s.enforceTimeouts(ctx)
 	return s.reconcile(ctx)
 }
@@ -483,6 +584,9 @@ func (s *Scaler) Count() int {
 // Shutdown removes idle runners. Busy runners are left running so a daemon restart
 // does not kill in-flight jobs; the next start adopts them (see Adopt). With
 // killBusy=true every runner is removed and GitHub fails the running jobs.
+// Runners whose removal fails here, or was already pending, keep their
+// container and owner labels, so the next process start finds them via Adopt
+// and retries.
 func (s *Scaler) Shutdown(ctx context.Context, killBusy bool) {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
@@ -491,7 +595,7 @@ func (s *Scaler) Shutdown(ctx context.Context, killBusy bool) {
 	s.mu.Lock()
 	var names []string
 	for n, r := range s.runners {
-		if killBusy || !r.busy {
+		if killBusy || !r.busy || r.pending {
 			names = append(names, n)
 		} else {
 			s.log.Info("leaving busy runner running across restart", "name", n)

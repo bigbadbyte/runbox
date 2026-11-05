@@ -270,23 +270,58 @@ func fatalConfig(err error) {
 	os.Exit(2)
 }
 
-// runProfile owns one profile's pool for the lifetime of the process. Any
-// error (CI system down, revoked credentials, rate limit) only restarts this
-// profile, with backoff, and never affects other profiles.
-func runProfile(ctx context.Context, dk *runtime.Docker, p config.Profile, pool ci.Pool,
+// runProfile owns one profile for the lifetime of the process: one Scaler
+// (runner lifecycle, budget slots, watchers, housekeeping) created and adopted
+// once, and the CI session, which is the only part retried on errors (CI
+// system down, revoked credentials, rate limit), with backoff. Busy runners
+// keep exactly one budget slot across any number of reconnects (rfc GHA-004).
+// Errors only restart this profile's session and never affect other profiles.
+func runProfile(ctx context.Context, dk runtime.Runtime, p config.Profile, pool ci.Pool,
 	log *slog.Logger, budget *scaler.Budget, pm *metrics.Profile, rec *metrics.Recorder, killBusy, deleteSet bool) error {
 
 	if deleteSet {
 		return pool.Delete(ctx)
 	}
-	backoff := 5 * time.Second
+	sc, err := newScaler(p, pool, dk, log, budget, pm, rec)
+	if err != nil {
+		return err
+	}
+	if err := sc.Adopt(ctx); err != nil {
+		return err
+	}
+	sc.CleanupStaleSlots()
+	defer sc.Shutdown(context.WithoutCancel(ctx), killBusy)
+
+	// Housekeeping runs for the whole profile lifetime: timeouts, pending
+	// removals and (while online) reconcile, independent of the session.
+	hctx, stop := context.WithCancel(ctx)
+	var hk sync.WaitGroup
+	hk.Add(1)
+	go func() {
+		defer hk.Done()
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-hctx.Done():
+				return
+			case <-t.C:
+				if err := sc.Tick(hctx); err != nil && hctx.Err() == nil {
+					log.Warn("housekeeping", "err", err)
+				}
+			}
+		}
+	}()
+	defer func() { stop(); hk.Wait() }() // joined before Shutdown (LIFO)
+
+	backoff := sessionBackoff
 	for {
-		err := runSession(ctx, pool, p, dk, log, budget, pm, rec, killBusy)
+		err := runSession(ctx, pool, sc, pm)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		pm.Restarted()
-		log.Error("profile stopped, restarting", "err", err, "in", backoff)
+		log.Error("CI session ended, reconnecting", "err", err, "in", backoff)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -348,14 +383,19 @@ func startMounts(p config.Profile, st runtime.Stager) ([]runtime.VolumeMount, er
 	return out, nil
 }
 
-func runSession(ctx context.Context, pool ci.Pool, p config.Profile, dk *runtime.Docker, log *slog.Logger,
-	budget *scaler.Budget, pm *metrics.Profile, rec *metrics.Recorder, killBusy bool) error {
+// sessionBackoff is the first delay before reconnecting a failed CI session
+// (doubles up to 5 minutes). A variable so tests can shorten it.
+var sessionBackoff = 5 * time.Second
+
+// newScaler builds the profile's Scaler from its config.
+func newScaler(p config.Profile, pool ci.Pool, dk runtime.Runtime, log *slog.Logger,
+	budget *scaler.Budget, pm *metrics.Profile, rec *metrics.Recorder) (*scaler.Scaler, error) {
 	cfg := p.Config
 	mounts, err := startMounts(p, runtime.HostStager{Dir: stageDir})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	sc := scaler.New(scaler.Options{
+	return scaler.New(scaler.Options{
 		Metrics:       pm,
 		BudgetMetrics: func(used int) { rec.SetGlobalUsed(used) },
 		Profile:       p.ID,
@@ -378,32 +418,19 @@ func runSession(ctx context.Context, pool ci.Pool, p config.Profile, dk *runtime
 			Mounts:         mounts,
 			RegistryMirror: cfg.Run.RegistryMirror,
 		},
-	}, pool, dk)
-	if err := sc.Adopt(ctx); err != nil {
-		return err
-	}
-	sc.CleanupStaleSlots()
-	defer sc.Shutdown(context.WithoutCancel(ctx), killBusy)
+	}, pool, dk), nil
+}
 
-	lctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
-		t := time.NewTicker(30 * time.Second)
-		defer t.Stop()
-		for {
-			select {
-			case <-lctx.Done():
-				return
-			case <-t.C:
-				if err := sc.Tick(lctx); err != nil && lctx.Err() == nil {
-					log.Warn("housekeeping", "err", err)
-				}
-			}
-		}
-	}()
+// runSession runs one CI session (listener) against the long-lived Scaler.
+// The scaler starts runners only while a session is up.
+func runSession(ctx context.Context, pool ci.Pool, sc *scaler.Scaler, pm *metrics.Profile) error {
+	sc.SetOnline(true)
 	pm.ListenerUp(true)
-	defer pm.ListenerUp(false)
-	return pool.Run(lctx, sc)
+	defer func() {
+		sc.SetOnline(false)
+		pm.ListenerUp(false)
+	}()
+	return pool.Run(ctx, sc)
 }
 
 func newLogger(level, format string) *slog.Logger {
