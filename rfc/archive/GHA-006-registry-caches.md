@@ -270,7 +270,7 @@ aux:
 
 - `runner.registries` is a free override per profile; `~` = direct to
   upstream. Registries not listed go direct.
-- `gateway.anonymous.<registry>`: credentials used **only** when the runner
+- *(Removed by GHA-007, kept here as history.)* `gateway.anonymous.<registry>`: credentials used **only** when the runner
   has none for that registry (raises Docker Hub limits); off by default,
   explicit opt-in, documented as shared by every runner.
 - `runner.registryMirror` (0.2.x) is still accepted; with `gateway.enabled`
@@ -350,19 +350,23 @@ image per enabled registry through it with a timeout.
 - [x] README "Registry gateway".
 - [x] VERSION 0.3.0 (+ 0.3.1 deploy fixes).
 
-Not done here (follow-ups if needed): ECR end-to-end with real keys;
-Docker Hub with `gateway.anonymous` credentials under rate limits; gateway
-Prometheus metrics endpoint (counters are on the control socket `/stats`);
-`gateway.storage.image` not enabled on bbb-invoices (plain dir, hard cap by
-the gateway).
+Follow-ups (2026-11-06 review), moved to new tickets:
+- [GHA-007](../backlog/GHA-007-gateway-outages-cap-metrics.md): serve cached
+  public images during upstream outages (found: cached pulls return 502 when
+  the registry is unreachable); exact cap (found: a single large blob or
+  concurrent downloads overshoot); gateway series in the daemon's
+  `/metrics`; **`gateway.anonymous` removed** (decided: unnecessary).
+- [GHA-009](../backlog/GHA-009-root-setup-then-drop-privileges.md): disk-image
+  caps created by the daemon's root phase (not enabled on bbb-invoices yet).
+- ECR end-to-end with real keys: reminder recorded in GHA-009.
 
 ## Validation
 
 - Unit + race in CI; integration spike script on bbb-invoices with scratch
   ports; real private image test needs a read-only token (not stored in the
   repo or on the server after the run).
-- Docker Hub through the gateway with `gateway.anonymous` creds (quota) and
-  ECR with read-only keys before release.
+- ECR with read-only keys (open, see GHA-009 reminder). Docker Hub with
+  shared credentials: dropped (GHA-007).
 
 ## Completion
 - Commit/PR: fe21994, 5f4db47, 70c1bb0, 2e6a270, 5ee7775 (0.3.0), 3362fb7 (0.3.1)
