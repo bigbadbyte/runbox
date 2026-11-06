@@ -23,8 +23,10 @@ chmod 0711 /etc/gha-scaleset
 dir=$(/usr/local/bin/gha-scaleset gateway-config -config /etc/gha-scaleset/gateway.yaml -key gateway.dir)
 port=$(/usr/local/bin/gha-scaleset gateway-config -config /etc/gha-scaleset/gateway.yaml -key gateway.port)
 if [[ "$dir" != /srv/gha/cache ]]; then
-  sed -i "s#^ReadWritePaths=.*#ReadWritePaths=$dir#" /etc/systemd/system/gha-gateway.service
+  sed -i "s#^ReadWritePaths=.*#ReadWritePaths=-$dir#" /etc/systemd/system/gha-gateway.service
 fi
+# must exist before the unit starts (systemd builds the sandbox first)
+install -d -m 0750 -o gha-gateway -g gha-gateway "$dir"
 mkdir -p /etc/systemd/system/gha-scaleset.service.d
 cat >/etc/systemd/system/gha-scaleset.service.d/gateway.conf <<EOF
 # written by install-gateway.sh: open the gateway port for runners

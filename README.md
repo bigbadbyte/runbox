@@ -288,6 +288,8 @@ sudo systemctl restart gha-scaleset   # opens the port for runners; -check probe
 ```
 Re-run `install-gateway.sh` after config changes (the gateway reads a copy,
 `/etc/gha-scaleset/gateway.yaml`, so the main config stays root-only).
+The unit uses `ProtectHome=yes`: the gateway binary must live outside `/home`
+(the installer's `/usr/local/bin/gha-scaleset` is fine).
 The gateway runs as `gha-gateway` with no Docker access, no capabilities and a
 read-only filesystem except its cache dir (`deploy/gha-gateway.service`). The
 daemon reaches it only over the control socket; runners only over

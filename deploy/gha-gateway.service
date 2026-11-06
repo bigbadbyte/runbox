@@ -50,8 +50,13 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
+# Denied calls fail with EPERM instead of killing the process (the Go runtime
+# tries setrlimit(NOFILE) at start and ignores the error).
+SystemCallErrorNumber=EPERM
 # Only the cache (gateway.dir) is writable. Keep in sync with gateway.dir.
-ReadWritePaths=/srv/gha/cache
+# It must exist before start (systemd sets up the sandbox before
+# ExecStartPre); install-gateway.sh creates it. "-" = don't fail if missing.
+ReadWritePaths=-/srv/gha/cache
 MemoryMax=1G
 TasksMax=512
 
