@@ -408,7 +408,7 @@ func TestAdvancedExampleCoversEveryOption(t *testing.T) {
 	}
 	for _, o := range options {
 		// Alternatives shown commented out at the root on purpose (one of each pair).
-		if o.key == "token" || o.key == "app.privateKey" {
+		if o.key == "token" || o.key == "app.privateKey" || o.key == "runner.registryMirror" {
 			leaf := o.key[strings.LastIndex(o.key, ".")+1:]
 			if !strings.Contains(string(b), "# "+leaf+":") {
 				t.Errorf("99-advanced.yaml does not show %s (commented)", o.key)

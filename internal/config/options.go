@@ -43,6 +43,7 @@ const (
 	kNumber
 	kStringList
 	kDuration
+	kBool
 )
 
 // option is the single source of truth for one config key.
@@ -103,6 +104,19 @@ func float(p func(*Config) *float64) (func(*Config, string) error, func(*Config)
 			return nil
 		}, func(c *Config) string {
 			return strconv.FormatFloat(*p(c), 'f', -1, 64)
+		}
+}
+
+func boolean(p func(*Config) *bool) (func(*Config, string) error, func(*Config) string) {
+	return func(c *Config, v string) error {
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return fmt.Errorf("not a boolean: %q", v)
+			}
+			*p(c) = b
+			return nil
+		}, func(c *Config) string {
+			return strconv.FormatBool(*p(c))
 		}
 }
 
@@ -211,6 +225,10 @@ func buildOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.RegistryMirror })
 			}),
+		mk("runner.registries", kStringList, "", "Registries whose pulls go through the registry gateway (needs gateway.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no gateway for this profile.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return list(func(c *Config) *[]string { return &c.Run.Registries })
+			}),
 		mk("runner.maxLifetime", kDuration, "6h", "Hard cap on a runner container's lifetime (Go duration).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return dur(func(c *Config) *Duration { return &c.Run.MaxLifetime })
@@ -227,6 +245,66 @@ func buildOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Metrics.Listen })
 			}),
+		mk("gateway.enabled", kBool, "false", "Run pulls of runner.registries through the registry gateway (gha-scaleset gateway, own service). Caches public and private images; a runner gets cached content only after the upstream registry accepted that runner's own credentials (rfc GHA-006).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return boolean(func(c *Config) *bool { return &c.Gateway.Enabled })
+			}),
+		mk("gateway.listen", kString, "10.213.0.1:5500", "Address the gateway listens on and runners reach (the runner network's gateway IP; opened in the runner firewall).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Gateway.Listen })
+			}),
+		mk("gateway.control", kString, "/run/gha-gateway/control.sock", "Unix socket between daemon and gateway (runner registration). Never exposed to runners.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Gateway.Control })
+			}),
+		mk("gateway.dir", kString, "/srv/gha/cache", "Cache directory (owned by the gateway user).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Gateway.Dir })
+			}),
+		mk("gateway.storage.limit", kString, "", "Cache size limit, e.g. 50GiB, 512MiB. Empty: min(50 GiB, 30% of the filesystem, 50% of its free space at first start); the decision is logged.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Gateway.Storage.Limit })
+			}),
+		mk("gateway.storage.cap", kString, "hard", "hard: never store beyond the limit (full cache = images pass through uncached; with storage.image the disk itself is capped). soft: the sweeper enforces the limit.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Gateway.Storage.Cap })
+			}),
+		mk("gateway.storage.preallocate", kBool, "false", "With storage.image: reserve the whole limit on disk up front (fallocate) instead of a sparse file.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return boolean(func(c *Config) *bool { return &c.Gateway.Storage.Preallocate })
+			}),
+		mk("gateway.storage.image", kString, "", "Optional ext4 image file of exactly the limit, loop-mounted at gateway.dir by the gateway unit (root ExecStartPre), so the cache can never use more disk. Empty: plain directory.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Gateway.Storage.Image })
+			}),
+		mk("gateway.eviction.strategy", kString, "lru", "What to evict above highWater: lru (least recently used), oldest (first stored), ttl (only entries older than maxAge).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Gateway.Eviction.Strategy })
+			}),
+		mk("gateway.eviction.highWater", kInt, "90", "Sweep when the cache exceeds this percent of the limit.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return integer(func(c *Config) *int { return &c.Gateway.Eviction.HighWater })
+			}),
+		mk("gateway.eviction.lowWater", kInt, "80", "Sweep down to this percent of the limit.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return integer(func(c *Config) *int { return &c.Gateway.Eviction.LowWater })
+			}),
+		mk("gateway.eviction.sweepInterval", kDuration, "5m", "How often the sweeper runs.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return dur(func(c *Config) *Duration { return &c.Gateway.Eviction.SweepInterval })
+			}),
+		mk("gateway.eviction.maxAge", kDuration, "720h", "ttl strategy: entries older than this are evicted. Any strategy: layers no cached image refers to are removed after this long unused.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return dur(func(c *Config) *Duration { return &c.Gateway.Eviction.MaxAge })
+			}),
+		mk("gateway.eviction.exclude", kStringList, "", "Regexes on <registry>/<repository> never evicted, e.g. ^docker\\.io/library/(alpine|busybox)$.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return list(func(c *Config) *[]string { return &c.Gateway.Eviction.Exclude })
+			}),
+		mk("gateway.upstreamTimeout", kDuration, "30s", "Timeout for manifest requests to upstream registries (blob transfers: 30m).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return dur(func(c *Config) *Duration { return &c.Gateway.UpstreamTimeout })
+			}),
 		mk("logLevel", kString, "info", "Log level.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.LogLevel })
@@ -237,10 +315,22 @@ func buildOptions() []option {
 			}),
 	}
 	for i := range o {
+		if strings.HasPrefix(o[i].key, "gateway.") {
+			o[i].rootOnly = true // one gateway per host
+		}
 		switch o[i].key {
 		case "driver":
 			o[i].enum = Drivers
 		case "metrics.listen":
+			o[i].rootOnly = true
+		case "gateway.storage.cap":
+			o[i].enum = []string{"hard", "soft"}
+			o[i].rootOnly = true
+		case "gateway.eviction.strategy":
+			o[i].enum = []string{"lru", "oldest", "ttl"}
+			o[i].rootOnly = true
+		case "gateway.eviction.highWater", "gateway.eviction.lowWater":
+			o[i].min = fptr(1)
 			o[i].rootOnly = true
 		case "logLevel":
 			o[i].enum = []string{"debug", "info", "warn", "error"}

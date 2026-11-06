@@ -39,6 +39,7 @@ type Config struct {
 	LogLevel  string        `yaml:"logLevel"`
 	LogFormat string        `yaml:"logFormat"`
 	Metrics   MetricsConfig `yaml:"metrics"`
+	Gateway   GatewayConfig `yaml:"gateway"`
 
 	// Aux profiles: name -> raw overrides of any non-global key (see profiles.go).
 	Aux map[string]yaml.Node `yaml:"aux,omitempty"`
@@ -48,6 +49,47 @@ type Config struct {
 type MetricsConfig struct {
 	// Listen address for /metrics, /healthz, /readyz, e.g. 127.0.0.1:9464. Empty disables.
 	Listen string `yaml:"listen"`
+}
+
+// GatewayConfig is the registry gateway (rfc GHA-006). Global: one gateway
+// per host serves every profile; profiles choose which registries go through
+// it with runner.registries.
+type GatewayConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Listen is the address runners reach (the gha-ci gateway IP).
+	Listen string `yaml:"listen"`
+	// Control is the daemon <-> gateway unix socket.
+	Control string `yaml:"control"`
+	// Dir is the cache root.
+	Dir             string                `yaml:"dir"`
+	Storage         GatewayStorage        `yaml:"storage"`
+	Eviction        GatewayEviction       `yaml:"eviction"`
+	UpstreamTimeout Duration              `yaml:"upstreamTimeout"`
+	Anonymous       map[string]Credential `yaml:"anonymous,omitempty"`
+}
+
+// GatewayStorage bounds the cache.
+type GatewayStorage struct {
+	Limit       string `yaml:"limit"` // e.g. 50GiB; empty = default rule
+	Cap         string `yaml:"cap"`   // hard | soft
+	Preallocate bool   `yaml:"preallocate"`
+	Image       string `yaml:"image"` // backing file for cap: hard
+}
+
+// GatewayEviction configures the sweeper.
+type GatewayEviction struct {
+	Strategy      string   `yaml:"strategy"`
+	HighWater     int      `yaml:"highWater"`
+	LowWater      int      `yaml:"lowWater"`
+	SweepInterval Duration `yaml:"sweepInterval"`
+	MaxAge        Duration `yaml:"maxAge"`
+	Exclude       []string `yaml:"exclude"`
+}
+
+// Credential points at files holding a username and a password/token.
+type Credential struct {
+	UsernameFile string `yaml:"usernameFile"`
+	PasswordFile string `yaml:"passwordFile"`
 }
 
 // AppConfig holds GitHub App credentials.
@@ -62,16 +104,19 @@ type AppConfig struct {
 
 // RunnerConfig controls how each per-job runner container is created.
 type RunnerConfig struct {
-	Image          string   `yaml:"image"`
-	Runtime        string   `yaml:"runtime"`
-	Network        string   `yaml:"network"`
-	CPUs           float64  `yaml:"cpus"`
-	MemoryMB       int64    `yaml:"memoryMB"`
-	PidsLimit      int64    `yaml:"pidsLimit"`
-	RegistryMirror string   `yaml:"registryMirror"`
-	MaxLifetime    Duration `yaml:"maxLifetime"`
-	IdleTimeout    Duration `yaml:"idleTimeout"`
-	NamePrefix     string   `yaml:"namePrefix"`
+	Image          string  `yaml:"image"`
+	Runtime        string  `yaml:"runtime"`
+	Network        string  `yaml:"network"`
+	CPUs           float64 `yaml:"cpus"`
+	MemoryMB       int64   `yaml:"memoryMB"`
+	PidsLimit      int64   `yaml:"pidsLimit"`
+	RegistryMirror string  `yaml:"registryMirror"`
+	// Registries routed through the gateway (when gateway.enabled), e.g.
+	// [docker.io, ghcr.io]. Empty/null = all pulls go direct to upstream.
+	Registries  []string `yaml:"registries"`
+	MaxLifetime Duration `yaml:"maxLifetime"`
+	IdleTimeout Duration `yaml:"idleTimeout"`
+	NamePrefix  string   `yaml:"namePrefix"`
 }
 
 // Duration is a time.Duration that (un)marshals as a Go duration string ("6h").
@@ -126,11 +171,14 @@ func LoadFile(c *Config, path string) error {
 	return nil
 }
 
+const placeholderKey = "-----BEGIN PRIVATE KEY-----\n(not read in gateway mode)\n-----END PRIVATE KEY-----\n"
+
 // Finalize finalizes c as the root ("default") profile.
-func (c *Config) Finalize() error { return c.finalize(DefaultProfile) }
+func (c *Config) Finalize() error { return c.finalize(DefaultProfile, false) }
 
 // finalize derives dependent defaults, reads the App key and validates.
-func (c *Config) finalize(profile string) error {
+// finalize: skipSecrets (gateway mode) never reads the GitHub App key file.
+func (c *Config) finalize(profile string, skipSecrets bool) error {
 	if c.Volumes == nil {
 		c.Volumes = VolumesConfig{}
 	}
@@ -146,7 +194,11 @@ func (c *Config) finalize(profile string) error {
 		return errors.New("app: set either privateKeyFile or privateKey (inline), not both " +
 			"(a profile inherits the root's; override the other one with \"\" to switch)")
 	}
-	if c.App.PrivateKeyFile != "" {
+	if c.App.PrivateKeyFile != "" && skipSecrets {
+		// Gateway mode: never read the GitHub App key (the gateway user can't
+		// and mustn't); validation treats the key as present.
+		c.App.PrivateKey = placeholderKey
+	} else if c.App.PrivateKeyFile != "" {
 		k, err := os.ReadFile(c.App.PrivateKeyFile)
 		if err != nil {
 			return fmt.Errorf("read app private key: %w", err)
@@ -178,6 +230,9 @@ func (c *Config) clone() *Config {
 	n := *c
 	if c.Labels != nil {
 		n.Labels = append([]string{}, c.Labels...)
+	}
+	if c.Run.Registries != nil {
+		n.Run.Registries = append([]string{}, c.Run.Registries...)
 	}
 	n.Volumes = c.Volumes.clone()
 	n.Aux = nil

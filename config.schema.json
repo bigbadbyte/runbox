@@ -206,6 +206,18 @@
                 "null"
               ]
             },
+            "registries": {
+              "description": "Registries whose pulls go through the registry gateway (needs gateway.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no gateway for this profile. {profile: free override}",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ],
+              "uniqueItems": true
+            },
             "registryMirror": {
               "description": "Optional registry mirror for the runners' dockerd, e.g. http://10.213.0.1:5000. {profile: free override}",
               "pattern": "^(https?://.+)?$",
@@ -486,6 +498,148 @@
       ],
       "type": "string"
     },
+    "gateway": {
+      "additionalProperties": false,
+      "description": "Registry gateway (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own service (gha-scaleset gateway).",
+      "properties": {
+        "anonymous": {
+          "additionalProperties": {
+            "additionalProperties": false,
+            "properties": {
+              "passwordFile": {
+                "pattern": "^/.+",
+                "type": "string"
+              },
+              "usernameFile": {
+                "pattern": "^/.+",
+                "type": "string"
+              }
+            },
+            "required": [
+              "usernameFile",
+              "passwordFile"
+            ],
+            "type": "object"
+          },
+          "description": "Optional credentials the gateway uses ONLY for runners that have none for that registry (e.g. a Docker Hub account to raise anonymous pull limits). Shared by every runner that pulls anonymously: use an account without private repositories. Off by default.",
+          "type": "object"
+        },
+        "control": {
+          "default": "/run/gha-gateway/control.sock",
+          "description": "Unix socket between daemon and gateway (runner registration). Never exposed to runners. {global: root only}",
+          "pattern": "^(/.*)?$",
+          "type": "string"
+        },
+        "dir": {
+          "default": "/srv/gha/cache",
+          "description": "Cache directory (owned by the gateway user). {global: root only}",
+          "pattern": "^(/.*)?$",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Run pulls of runner.registries through the registry gateway (gha-scaleset gateway, own service). Caches public and private images; a runner gets cached content only after the upstream registry accepted that runner's own credentials (rfc GHA-006). {global: root only}",
+          "type": "boolean"
+        },
+        "eviction": {
+          "additionalProperties": false,
+          "description": "What the sweeper removes when the cache is above highWater.",
+          "properties": {
+            "exclude": {
+              "description": "Regexes on <registry>/<repository> never evicted, e.g. ^docker\\.io/library/(alpine|busybox)$. {global: root only}",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "highWater": {
+              "default": 90,
+              "description": "Sweep when the cache exceeds this percent of the limit. {global: root only}",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "lowWater": {
+              "default": 80,
+              "description": "Sweep down to this percent of the limit. {global: root only}",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxAge": {
+              "default": "720h",
+              "description": "ttl strategy: entries older than this are evicted. Any strategy: layers no cached image refers to are removed after this long unused. {global: root only}",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "type": "string"
+            },
+            "strategy": {
+              "default": "lru",
+              "description": "What to evict above highWater: lru (least recently used), oldest (first stored), ttl (only entries older than maxAge). {global: root only}",
+              "enum": [
+                "lru",
+                "oldest",
+                "ttl"
+              ],
+              "type": "string"
+            },
+            "sweepInterval": {
+              "default": "5m",
+              "description": "How often the sweeper runs. {global: root only}",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "listen": {
+          "default": "10.213.0.1:5500",
+          "description": "Address the gateway listens on and runners reach (the runner network's gateway IP; opened in the runner firewall). {global: root only}",
+          "type": "string"
+        },
+        "storage": {
+          "additionalProperties": false,
+          "description": "Cache size bound.",
+          "properties": {
+            "cap": {
+              "default": "hard",
+              "description": "hard: never store beyond the limit (full cache = images pass through uncached; with storage.image the disk itself is capped). soft: the sweeper enforces the limit. {global: root only}",
+              "enum": [
+                "hard",
+                "soft"
+              ],
+              "type": "string"
+            },
+            "image": {
+              "description": "Optional ext4 image file of exactly the limit, loop-mounted at gateway.dir by the gateway unit (root ExecStartPre), so the cache can never use more disk. Empty: plain directory. {global: root only}",
+              "pattern": "^(/.*)?$",
+              "type": "string"
+            },
+            "limit": {
+              "description": "Cache size limit, e.g. 50GiB, 512MiB. Empty: min(50 GiB, 30% of the filesystem, 50% of its free space at first start); the decision is logged. {global: root only}",
+              "examples": [
+                "50GiB",
+                "512MiB"
+              ],
+              "pattern": "^([0-9]+(\\.[0-9]+)?\\s*(B|K|KB|KiB|M|MB|MiB|G|GB|GiB|T|TB|TiB)?)?$",
+              "type": "string"
+            },
+            "preallocate": {
+              "default": false,
+              "description": "With storage.image: reserve the whole limit on disk up front (fallocate) instead of a sparse file. {global: root only}",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "upstreamTimeout": {
+          "default": "30s",
+          "description": "Timeout for manifest requests to upstream registries (blob transfers: 30m). {global: root only}",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "labels": {
       "default": [
         "self-hosted",
@@ -597,6 +751,15 @@
           "description": "Max processes per runner container. {profile: may only lower root value}",
           "minimum": 0,
           "type": "integer"
+        },
+        "registries": {
+          "description": "Registries whose pulls go through the registry gateway (needs gateway.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no gateway for this profile. {profile: free override}",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
         },
         "registryMirror": {
           "description": "Optional registry mirror for the runners' dockerd, e.g. http://10.213.0.1:5000. {profile: free override}",

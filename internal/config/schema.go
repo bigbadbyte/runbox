@@ -60,6 +60,20 @@ func Schema() []byte {
 		"profile": profile, "volume": volumeSchema(false), "extraVolume": volumeSchema(true),
 		"profileVolume": nullable(volumeSchema(false)), "profileExtraVolume": nullable(volumeSchema(true)),
 	}
+	if gw, ok := root["properties"].(map[string]any)["gateway"].(map[string]any); ok {
+		gw["properties"].(map[string]any)["anonymous"] = map[string]any{
+			"type": "object",
+			"description": "Optional credentials the gateway uses ONLY for runners that have none for that registry (e.g. a Docker Hub account to raise anonymous pull limits). " +
+				"Shared by every runner that pulls anonymously: use an account without private repositories. Off by default.",
+			"additionalProperties": map[string]any{
+				"type": "object", "additionalProperties": false, "required": []string{"usernameFile", "passwordFile"},
+				"properties": map[string]any{
+					"usernameFile": map[string]any{"type": "string", "pattern": "^/.+"},
+					"passwordFile": map[string]any{"type": "string", "pattern": "^/.+"},
+				},
+			},
+		}
+	}
 	root["properties"].(map[string]any)["volumes"] = volumesSchema("")
 	profile["properties"].(map[string]any)["volumes"] = volumesSchema("profile")
 	// In a profile, an explicit null (`key: ~`) resets an inherited value to its
@@ -93,8 +107,11 @@ func Schema() []byte {
 }
 
 var sectionDesc = map[string]string{
-	"app":    "GitHub App credentials (recommended). Set all three, or use token instead.",
-	"runner": "How each per-job runner container is created.",
+	"app":      "GitHub App credentials (recommended). Set all three, or use token instead.",
+	"runner":   "How each per-job runner container is created.",
+	"gateway":  "Registry gateway (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own service (gha-scaleset gateway).",
+	"storage":  "Cache size bound.",
+	"eviction": "What the sweeper removes when the cache is above highWater.",
 }
 
 func volumeSchema(extra bool) map[string]any {
@@ -186,6 +203,8 @@ func (o option) schema() map[string]any {
 		s["type"] = "array"
 		s["items"] = map[string]any{"type": "string", "minLength": 1}
 		s["uniqueItems"] = true
+	case kBool:
+		s["type"] = "boolean"
 	}
 	if o.def != "" {
 		s["default"] = o.jsonDefault()
@@ -208,6 +227,11 @@ func (o option) schema() map[string]any {
 		s["pattern"] = "^(/.*)?$"
 	case "runner.registryMirror":
 		s["pattern"] = "^(https?://.+)?$"
+	case "gateway.storage.limit":
+		s["pattern"] = `^([0-9]+(\.[0-9]+)?\s*(B|K|KB|KiB|M|MB|MiB|G|GB|GiB|T|TB|TiB)?)?$`
+		s["examples"] = []string{"50GiB", "512MiB"}
+	case "gateway.control", "gateway.dir", "gateway.storage.image":
+		s["pattern"] = "^(/.*)?$"
 	}
 	return s
 }
@@ -225,7 +249,12 @@ func (o option) jsonDefault() any {
 		_ = json.Unmarshal([]byte(o.def), &v)
 		return v
 	case kStringList:
+		if o.get(c) == "" {
+			return []string{}
+		}
 		return strings.Split(o.get(c), ",")
+	case kBool:
+		return o.def == "true"
 	}
 	return o.def
 }

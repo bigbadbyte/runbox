@@ -65,8 +65,13 @@ runner:
   memoryMB: 16384
   pidsLimit: 32768
 
-  # Docker Hub pull-through cache on the gha-ci gateway (deploy/registry-mirror).
-  registryMirror: http://10.213.0.1:5000
+  # Pulls from these registries go through the registry gateway (see gateway:
+  # below): cached, also private images, each runner checked upstream with its
+  # own job's login. Others go direct. busybox = docker.io/library/busybox.
+  registries: [docker.io, ghcr.io, quay.io, public.ecr.aws]
+  # Legacy alternative (Docker Hub only, can't be combined with registries;
+  # see aux.gloss):
+  # registryMirror: http://10.213.0.1:5000
 
   # Kill any runner after 4 h; recycle never-used runners after 20 min.
   maxLifetime: 4h
@@ -119,6 +124,37 @@ volumes:
     mode: rw
     unsafe: true
 
+# --- registry gateway (global: root only) --------------------------------------
+# One gateway per host (own service: gha-scaleset gateway, unprivileged, no
+# Docker access). Caches public AND private images; a runner only gets cached
+# content after the upstream registry accepted THAT runner's credentials (from
+# the job's docker login, relayed by the runner image's credential helper).
+gateway:
+  enabled: true
+  listen: 10.213.0.1:5500            # gha-ci gateway IP; opened in the runner firewall
+  control: /run/gha-gateway/control.sock
+  dir: /srv/gha/cache
+  storage:
+    limit: 80GiB                     # "" = min(50 GiB, 30 % of fs, 50 % of free), logged
+    cap: hard                        # hard: never store beyond the limit | soft: sweeper only
+    image: /srv/gha/cache.img        # ext4 image of exactly the limit, loop-mounted at dir
+    preallocate: true                # reserve the space now (fallocate) instead of sparse
+  eviction:
+    strategy: lru                    # lru | oldest | ttl
+    highWater: 90                    # sweep above 90 % of the limit ...
+    lowWater: 75                     # ... down to 75 %
+    sweepInterval: 2m
+    maxAge: 336h                     # ttl strategy; also: unreferenced layers after this long
+    exclude: ['^docker\.io/library/(alpine|busybox|ubuntu)$']
+  upstreamTimeout: 20s
+  # Off by default: credentials used ONLY for runners that have none for that
+  # registry (raises Docker Hub's anonymous limits). Shared by every anonymous
+  # runner: use an account without private repositories.
+  anonymous:
+    docker.io:
+      usernameFile: /etc/gha-scaleset/secrets/hub.user
+      passwordFile: /etc/gha-scaleset/secrets/hub.token
+
 # --- metrics (global: root only) -----------------------------------------------
 # Prometheus /metrics (+ /healthz, /readyz). Keep it on localhost or firewalled.
 metrics:
@@ -157,6 +193,9 @@ aux:
       cpus: 2                # ceiling: root 6
       memoryMB: 8192         # ceiling: root 16384
       pidsLimit: 8192        # ceiling: root 32768
+      # This client opts out of the gateway (registries: ~ / []) and uses its
+      # own Docker Hub mirror instead (legacy, Docker Hub only).
+      registries: []
       registryMirror: http://10.213.0.1:5000
       maxLifetime: 1h        # ceiling: root 4h
       idleTimeout: 10m       # ceiling: root 20m

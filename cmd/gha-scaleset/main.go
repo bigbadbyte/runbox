@@ -39,7 +39,8 @@ func main() {
 	fs.Usage = func() {
 		out := fs.Output()
 		fmt.Fprintf(out, "gha-scaleset %s: GitHub Actions runner scale sets on Docker + Sysbox\n\n"+
-			"Usage: gha-scaleset [-config file.yaml] [--<option> value ...] [--aux.<profile>.<option> value ...]\n\n"+
+			"Usage: gha-scaleset [-config file.yaml] [--<option> value ...] [--aux.<profile>.<option> value ...]\n"+
+			"       gha-scaleset gateway -config file.yaml    (registry gateway service, rfc GHA-006)\n\n"+
 			"Every config key is also a flag (--<dotted.key>) and an env variable (GHA_SCALESET_<KEY>,\n"+
 			"dots -> underscores). Precedence: defaults < config file < env < flags.\n"+
 			"Schema: gha-scaleset -print-schema. Effective config: gha-scaleset -print-config ...\n\n", version)
@@ -49,7 +50,29 @@ func main() {
 		fmt.Fprint(out, "\nOptions:\n")
 		fs.PrintDefaults()
 	}
-	args, auxFlags, err := config.ExtractAuxArgs(os.Args[1:])
+	// `gha-scaleset gateway [flags]`: the registry gateway service.
+	// `gha-scaleset gateway-config -config f -key k`: print one resolved
+	// gateway value (for deploy/gateway-storage.sh; no secrets).
+	osArgs := os.Args[1:]
+	gatewayMode := len(osArgs) > 0 && osArgs[0] == "gateway"
+	gatewayKey := ""
+	if gatewayMode {
+		osArgs = osArgs[1:]
+	}
+	if len(osArgs) > 0 && osArgs[0] == "gateway-config" {
+		gatewayMode = true
+		var rest []string
+		for i := 1; i < len(osArgs); i++ {
+			if osArgs[i] == "-key" && i+1 < len(osArgs) {
+				gatewayKey = osArgs[i+1]
+				i++
+				continue
+			}
+			rest = append(rest, osArgs[i])
+		}
+		osArgs = rest
+	}
+	args, auxFlags, err := config.ExtractAuxArgs(osArgs)
 	if err != nil {
 		fatalConfig(err)
 	}
@@ -91,9 +114,28 @@ func main() {
 	if err != nil {
 		fatalConfig(err)
 	}
-	res, err := config.Resolve(cfg, auxEnv, auxFlags)
+	resolve := config.Resolve
+	if gatewayMode {
+		resolve = config.ResolveWithoutSecrets
+	}
+	res, err := resolve(cfg, auxEnv, auxFlags)
 	if err != nil {
 		fatalConfig(err)
+	}
+	if gatewayKey != "" {
+		v, err := gatewayValue(res, gatewayKey)
+		if err != nil {
+			fatalConfig(err)
+		}
+		fmt.Println(v)
+		return
+	}
+	if gatewayMode {
+		if err := runGateway(res, newLogger(res.LogLevel, res.LogFormat)); err != nil {
+			fmt.Fprintln(os.Stderr, "gateway:", err)
+			os.Exit(1)
+		}
+		return
 	}
 	if err := selectProfiles(res, *only); err != nil {
 		fatalConfig(err)

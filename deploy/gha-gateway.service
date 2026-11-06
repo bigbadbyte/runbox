@@ -1,0 +1,59 @@
+[Unit]
+Description=gha-scaleset registry gateway (caching pull-through for runners, rfc GHA-006)
+Documentation=https://github.com/bigbadbyte/lib-devops/tree/main/tools/gha-scaleset
+# Listens on the gha-ci bridge IP, which gha-scaleset's setup-network.sh creates.
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gha-gateway
+Group=gha-gateway
+# The daemon (root today) talks to the control socket; it is created 0660
+# gha-gateway:gha-gateway inside RuntimeDirectory.
+RuntimeDirectory=gha-gateway
+RuntimeDirectoryMode=0750
+# Optional hard disk cap: with gateway.storage.image set, mount the ext4 image
+# at gateway.dir before starting (runs as root; idempotent; no-op otherwise).
+ExecStartPre=+/opt/gha-scaleset/gateway-storage.sh /etc/gha-scaleset/config.yaml
+ExecStart=/usr/local/bin/gha-scaleset gateway -config /etc/gha-scaleset/gateway.yaml
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+
+# Hardening. Unlike the daemon, the gateway needs no Docker socket, no mounts
+# and no privileges: it parses untrusted input from every runner and holds
+# relayed job credentials in memory, so it gets the tightest sandbox.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+UMask=0027
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+# Only the cache (gateway.dir) is writable. Keep in sync with gateway.dir.
+ReadWritePaths=/srv/gha/cache
+MemoryMax=1G
+TasksMax=512
+
+[Install]
+WantedBy=multi-user.target

@@ -80,8 +80,9 @@ type Resolved struct {
 	LogLevel      string
 	LogFormat     string
 	MetricsListen string
-	GlobalMin     int       // root minRunners: floor for every profile
-	GlobalMax     int       // root maxRunners: cap across all profiles together
+	GlobalMin     int // root minRunners: floor for every profile
+	GlobalMax     int // root maxRunners: cap across all profiles together
+	Gateway       GatewayConfig
 	Profiles      []Profile // root first (if active), then aux by name
 }
 
@@ -401,6 +402,8 @@ func zeroValue(o option) string {
 		return "0"
 	case kDuration:
 		return "0s"
+	case kBool:
+		return "false"
 	}
 	return "" // strings; lists: "" clears
 }
@@ -411,8 +414,19 @@ func Resolve(root *Config, env, flags []AuxOverride) (*Resolved, error) {
 	return ResolveFor(HostCapabilities(), root, env, flags)
 }
 
+// ResolveWithoutSecrets resolves like Resolve but never reads secret files
+// (the GitHub App key). For `gha-scaleset gateway`, which runs as an
+// unprivileged user and only needs the gateway section and runner.registries.
+func ResolveWithoutSecrets(root *Config, env, flags []AuxOverride) (*Resolved, error) {
+	return resolve(HostCapabilities(), root, env, flags, true)
+}
+
 // ResolveFor resolves against the capabilities of a given platform (tests).
 func ResolveFor(caps Capabilities, root *Config, env, flags []AuxOverride) (*Resolved, error) {
+	return resolve(caps, root, env, flags, false)
+}
+
+func resolve(caps Capabilities, root *Config, env, flags []AuxOverride, skipSecrets bool) (*Resolved, error) {
 	if err := validateGlobal(root); err != nil {
 		return nil, err
 	}
@@ -437,10 +451,10 @@ func ResolveFor(caps Capabilities, root *Config, env, flags []AuxOverride) (*Res
 	sort.Strings(sorted)
 
 	res := &Resolved{LogLevel: root.LogLevel, LogFormat: root.LogFormat, MetricsListen: root.Metrics.Listen,
-		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners}
+		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners, Gateway: root.Gateway}
 	if root.URL != "" || len(sorted) == 0 {
 		p := root.clone()
-		if err := p.finalize(DefaultProfile); err != nil {
+		if err := p.finalize(DefaultProfile, skipSecrets); err != nil {
 			errs = append(errs, prefixErr(DefaultProfile, err))
 		} else {
 			res.Profiles = append(res.Profiles, Profile{ID: DefaultProfile, Config: p})
@@ -465,7 +479,7 @@ func ResolveFor(caps Capabilities, root *Config, env, flags []AuxOverride) (*Res
 			errs = append(errs, err)
 			continue
 		}
-		if err := p.finalize(n); err != nil {
+		if err := p.finalize(n, skipSecrets); err != nil {
 			errs = append(errs, prefixErr("aux."+n, err))
 			continue
 		}
@@ -483,11 +497,21 @@ func ResolveFor(caps Capabilities, root *Config, env, flags []AuxOverride) (*Res
 	var perrs []error
 	for _, p := range res.Profiles {
 		perrs = append(perrs, caps.check(p.ID, p.Config)...)
+		for _, e := range checkRegistries(p.Config, root.Gateway) {
+			perrs = append(perrs, prefixErr(profilePath(p.ID), e))
+		}
 	}
 	if err := errors.Join(perrs...); err != nil {
 		return nil, err
 	}
 	return res, nil
+}
+
+func profilePath(id string) string {
+	if id == DefaultProfile {
+		return DefaultProfile
+	}
+	return "aux." + id
 }
 
 // validateGlobal checks the root-only settings.
@@ -511,6 +535,7 @@ func validateGlobal(c *Config) error {
 			errs = append(errs, fmt.Errorf("metrics.listen: %q is not host:port (e.g. 127.0.0.1:9464)", l))
 		}
 	}
+	errs = append(errs, c.Gateway.validate()...)
 	return errors.Join(errs...)
 }
 
