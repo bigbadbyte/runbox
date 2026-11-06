@@ -38,11 +38,11 @@ dist-all: test
 	done
 
 image:
-	docker build -t $(IMAGE):$(IMAGE_TAG) image/
+	docker build -f image/Dockerfile -t $(IMAGE):$(IMAGE_TAG) .
 
 # Needs buildx with arm64 emulation (binfmt qemu-aarch64) on amd64 hosts.
 image-multiarch:
-	docker buildx build --platform $(IMAGE_PLATFORMS) -t $(IMAGE):$(IMAGE_TAG) image/
+	docker buildx build --platform $(IMAGE_PLATFORMS) -f image/Dockerfile -t $(IMAGE):$(IMAGE_TAG) .
 
 # Regenerate config.schema.json from the option table (a test fails if stale).
 schema:

@@ -1,0 +1,245 @@
+// docker-credential-gha is the Docker credential helper of the gha-scaleset
+// runner image (rfc GHA-006). It behaves like a plain file credential store
+// (so the job's own direct pulls and pushes keep working) and additionally
+// relays logins to the registry gateway for this runner, so that the gateway
+// can check the job's access upstream and serve cached private images.
+//
+// Docker calls it as `docker-credential-gha store|get|erase|list` with JSON on
+// stdin (https://github.com/docker/docker-credential-helpers). The runner image
+// sets "credsStore": "gha" in the runner user's ~/.docker/config.json.
+//
+// Gateway URL and runner token: ~/.config/gha/gateway.env (0600, written by the
+// image entrypoint). Docker does not pass the job's environment to every helper
+// call, so env vars are only a fallback. A missing file means "no gateway":
+// the helper then is just a file store.
+//
+// Relay failures never fail `docker login`: the job must not break because the
+// cache is unavailable. They're logged to ~/.docker/gha-credstore.log.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type entry struct {
+	ServerURL string `json:"ServerURL"`
+	Username  string `json:"Username"`
+	Secret    string `json:"Secret"`
+}
+
+func home() string {
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return "/tmp"
+	}
+	return h
+}
+
+func storePath() string {
+	if p := os.Getenv("GHA_CREDSTORE"); p != "" {
+		return p
+	}
+	return filepath.Join(home(), ".docker", "gha-credstore.json")
+}
+
+func load() (map[string]entry, error) {
+	m := map[string]entry{}
+	b, err := os.ReadFile(storePath())
+	if errors.Is(err, os.ErrNotExist) {
+		return m, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return m, nil
+	}
+	return m, json.Unmarshal(b, &m)
+}
+
+func save(m map[string]entry) error {
+	p := storePath()
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+func lock() func() {
+	f, err := os.OpenFile(storePath()+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return func() {}
+	}
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }
+}
+
+func logf(format string, a ...any) {
+	p := filepath.Join(filepath.Dir(storePath()), "gha-credstore.log")
+	if f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+		fmt.Fprintf(f, "%s "+format+"\n", append([]any{time.Now().UTC().Format(time.RFC3339)}, a...)...)
+		f.Close()
+	}
+}
+
+// gatewayConf returns gateway URL and runner token ("" if no gateway).
+func gatewayConf() (string, string) {
+	base, tok := "", ""
+	if b, err := os.ReadFile(filepath.Join(home(), ".config", "gha", "gateway.env")); err == nil {
+		for _, l := range strings.Split(string(b), "\n") {
+			k, v, _ := strings.Cut(strings.TrimSpace(l), "=")
+			switch k {
+			case "GHA_GATEWAY_URL":
+				base = v
+			case "GHA_GATEWAY_TOKEN":
+				tok = v
+			}
+		}
+	}
+	if base == "" {
+		base = os.Getenv("GHA_GATEWAY_URL")
+	}
+	if tok == "" {
+		tok = os.Getenv("GHA_GATEWAY_TOKEN")
+	}
+	return base, tok
+}
+
+var client = &http.Client{Timeout: 3 * time.Second}
+
+func relay(method, path string, body any) {
+	base, tok := gatewayConf()
+	if base == "" || tok == "" {
+		return
+	}
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, strings.TrimRight(base, "/")+path, rd)
+	if err != nil {
+		return
+	}
+	req.Header.Set("X-Runner-Token", tok)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		logf("relay %s %s failed: %v (login is still stored locally)", method, path, err)
+		return
+	}
+	resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		logf("relay %s %s: gateway answered %d", method, path, resp.StatusCode)
+		return
+	}
+	logf("relayed %s %s", method, path)
+}
+
+// hostOf strips scheme and path: "https://ghcr.io/v2/x" -> "ghcr.io".
+func hostOf(server string) string {
+	s := strings.TrimPrefix(strings.TrimPrefix(server, "https://"), "http://")
+	return strings.SplitN(s, "/", 2)[0]
+}
+
+func run(cmd string, in []byte, out io.Writer) error {
+	switch cmd {
+	case "store":
+		var e entry
+		if err := json.Unmarshal(in, &e); err != nil || e.ServerURL == "" {
+			return errors.New("store: bad input")
+		}
+		unlock := lock()
+		m, err := load()
+		if err == nil {
+			m[e.ServerURL] = e
+			err = save(m)
+		}
+		unlock()
+		if err != nil {
+			return err
+		}
+		logf("store %s user=%s", hostOf(e.ServerURL), e.Username)
+		relay(http.MethodPost, "/_gha/creds", map[string]string{"registry": e.ServerURL, "username": e.Username, "secret": e.Secret})
+		return nil
+	case "get":
+		key := strings.TrimSpace(string(in))
+		m, err := load()
+		if err != nil {
+			return err
+		}
+		e, ok := m[key]
+		if !ok {
+			// docker-credential-helpers convention for "not found"
+			fmt.Fprint(out, "credentials not found in native keychain")
+			return errNotFound
+		}
+		return json.NewEncoder(out).Encode(e)
+	case "erase":
+		key := strings.TrimSpace(string(in))
+		unlock := lock()
+		m, err := load()
+		if err == nil {
+			delete(m, key)
+			err = save(m)
+		}
+		unlock()
+		if err != nil {
+			return err
+		}
+		logf("erase %s", hostOf(key))
+		relay(http.MethodDelete, "/_gha/creds/"+hostOf(key), nil)
+		return nil
+	case "list":
+		m, err := load()
+		if err != nil {
+			return err
+		}
+		res := map[string]string{}
+		for k, e := range m {
+			res[k] = e.Username
+		}
+		return json.NewEncoder(out).Encode(res)
+	case "version":
+		fmt.Fprintln(out, "docker-credential-gha (gha-scaleset)")
+		return nil
+	}
+	return fmt.Errorf("unknown command %q (store|get|erase|list)", cmd)
+}
+
+var errNotFound = errors.New("not found")
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: docker-credential-gha store|get|erase|list")
+		os.Exit(1)
+	}
+	var in []byte
+	if os.Args[1] != "list" && os.Args[1] != "version" {
+		in, _ = io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
+	}
+	if err := run(os.Args[1], in, os.Stdout); err != nil {
+		if !errors.Is(err, errNotFound) {
+			fmt.Fprintln(os.Stderr, err)
+		}
+		os.Exit(1)
+	}
+}

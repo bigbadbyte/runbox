@@ -1,0 +1,118 @@
+#!/bin/bash
+# gha-registries: registry gateway client config for this runner (rfc GHA-006).
+#
+#   gha-registries render     (entrypoint, as root) write config from env:
+#        GHA_GATEWAY_URL      e.g. http://10.213.0.1:5500
+#        GHA_GATEWAY_TOKEN    this runner's token
+#        GHA_GATEWAY_REGISTRIES  comma-separated, e.g. docker.io,ghcr.io
+#   gha-registries off|on     (jobs: sudo gha-registries off) bypass the gateway
+#                             for the rest of the job / restore it
+#   gha-registries show       print the active routing
+#
+# Writes, per registry R:
+#   /etc/docker/certs.d/R/hosts.toml   mirror with path /v2/r/<token>/R and
+#                                      override_path (docker pull/run/build,
+#                                      services:, container:). Read per pull:
+#                                      off/on take effect without a restart.
+#   /etc/gha-scaleset/buildkitd.toml   same for buildx docker-container builders
+#                                      (setup-buildx-action: buildkitd-config:)
+#   ~runner/.config/gha/gateway.env    URL + token for docker-credential-gha
+# and sets "credsStore": "gha" in ~runner/.docker/config.json.
+set -euo pipefail
+CERTS=${GHA_CERTS_DIR:-/etc/docker/certs.d}
+STATE=${GHA_STATE_DIR:-/etc/gha-scaleset}
+RHOME=${GHA_RUNNER_HOME:-/home/runner}
+RUSER=${GHA_RUNNER_USER:-runner}
+OFF="$STATE/registries.off"
+
+upstream() { # registry -> upstream server URL
+  case "$1" in
+    docker.io) echo "https://registry-1.docker.io" ;;
+    *) echo "https://$1" ;;
+  esac
+}
+
+valid_registry() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$ ]]; }
+
+render() {
+  local url=${GHA_GATEWAY_URL:-} tok=${GHA_GATEWAY_TOKEN:-} regs=${GHA_GATEWAY_REGISTRIES:-}
+  [[ -n "$url" && -n "$tok" && -n "$regs" ]] || return 0
+  [[ "$url" =~ ^http://[0-9.]+:[0-9]+$ ]] || { echo "gha-registries: bad GHA_GATEWAY_URL" >&2; return 1; }
+  [[ "$tok" =~ ^[A-Za-z0-9_-]{16,128}$ ]] || { echo "gha-registries: bad GHA_GATEWAY_TOKEN" >&2; return 1; }
+  install -d -m 0755 "$STATE"
+  local hostport=${url#http://} bk="$STATE/buildkitd.toml" list=()
+  IFS=, read -r -a list <<<"$regs"
+  : >"$bk.tmp"
+  printf '[registry."%s"]\n  http = true\n' "$hostport" >>"$bk.tmp"
+  for r in "${list[@]}"; do
+    r=${r// /}
+    [[ -n "$r" ]] || continue
+    valid_registry "$r" || { echo "gha-registries: skipping invalid registry '$r'" >&2; continue; }
+    install -d -m 0755 "$CERTS/$r"
+    cat >"$CERTS/$r/hosts.toml.gha" <<EOF
+# rendered by gha-registries for the gha-scaleset registry gateway
+server = "$(upstream "$r")"
+[host."$url/v2/r/$tok/$r"]
+  capabilities = ["pull", "resolve"]
+  override_path = true
+EOF
+    chmod 0644 "$CERTS/$r/hosts.toml.gha"
+    printf '[registry."%s"]\n  mirrors = ["%s/v2/r/%s/%s"]\n' "$r" "$hostport" "$tok" "$r" >>"$bk.tmp"
+  done
+  mv "$bk.tmp" "$bk"
+  chmod 0644 "$bk"
+  # credential helper config (runner only: the token is this runner's secret)
+  install -d -m 0700 -o "$RUSER" -g "$RUSER" "$RHOME/.config" "$RHOME/.config/gha"
+  printf 'GHA_GATEWAY_URL=%s\nGHA_GATEWAY_TOKEN=%s\n' "$url" "$tok" >"$RHOME/.config/gha/gateway.env"
+  chown "$RUSER:$RUSER" "$RHOME/.config/gha/gateway.env"
+  chmod 0600 "$RHOME/.config/gha/gateway.env"
+  install -d -m 0700 -o "$RUSER" -g "$RUSER" "$RHOME/.docker"
+  local cfg="$RHOME/.docker/config.json"
+  if [[ -s "$cfg" ]]; then
+    jq '. + {"credsStore": "gha"}' "$cfg" >"$cfg.tmp" && mv "$cfg.tmp" "$cfg"
+  else
+    echo '{"credsStore": "gha"}' >"$cfg"
+  fi
+  chown "$RUSER:$RUSER" "$cfg"
+  chmod 0600 "$cfg"
+  rm -f "$OFF"
+  enable
+}
+
+enable() {
+  for f in "$CERTS"/*/hosts.toml.gha; do
+    [[ -e "$f" ]] || continue
+    cp "$f" "${f%.gha}"
+  done
+}
+
+disable() {
+  for f in "$CERTS"/*/hosts.toml.gha; do
+    [[ -e "$f" ]] || continue
+    rm -f "${f%.gha}"
+  done
+}
+
+need_root() { [[ $EUID -eq 0 ]] || { echo "gha-registries $1: run with sudo" >&2; exit 1; }; }
+
+case "${1:-show}" in
+  render) need_root render; render ;;
+  off)
+    need_root off; disable; : >"$OFF"
+    echo "registry gateway bypassed: pulls go straight to the registries (buildx builders created after this too;"
+    echo "pass a buildkitd config without mirrors, or none, to setup-buildx-action)"
+    ;;
+  on) need_root on; rm -f "$OFF"; enable; echo "registry gateway enabled" ;;
+  show)
+    if [[ -e "$OFF" ]]; then echo "gateway: OFF (bypassed)"; fi
+    found=0
+    for f in "$CERTS"/*/hosts.toml.gha; do
+      [[ -e "$f" ]] || continue
+      found=1
+      r=$(basename "$(dirname "$f")")
+      if [[ -e "${f%.gha}" ]]; then echo "$r -> gateway"; else echo "$r -> direct"; fi
+    done
+    [[ $found == 1 ]] || echo "no registries routed through the gateway"
+    ;;
+  *) echo "usage: gha-registries render|off|on|show" >&2; exit 2 ;;
+esac

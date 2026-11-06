@@ -2,6 +2,17 @@
 # Designed to run under Sysbox (docker run --runtime=sysbox-runc), NOT --privileged.
 # Multi-arch: linux/amd64 and linux/arm64 (the base image is published for both).
 ARG RUNNER_VERSION=2.338.1
+ARG GO_VERSION=1.27.3
+
+# docker-credential-gha (registry gateway credential relay), static, built from
+# this tool's sources (build context: tools/gha-scaleset, see Makefile).
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS credhelper
+ARG TARGETOS TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY cmd/docker-credential-gha ./cmd/docker-credential-gha
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" -o /out/docker-credential-gha ./cmd/docker-credential-gha
+
 FROM ghcr.io/actions/actions-runner:${RUNNER_VERSION}
 
 ARG COMPOSE_VERSION=2.40.3
@@ -25,9 +36,11 @@ RUN apt-get update -y \
  && mkdir -p /etc/docker /var/lib/docker \
  && docker compose version && docker buildx version
 
-COPY entrypoint.sh /usr/local/bin/gha-entrypoint
-COPY job-started.sh /usr/local/bin/gha-job-started.sh
-RUN chmod 0755 /usr/local/bin/gha-entrypoint /usr/local/bin/gha-job-started.sh
+COPY --from=credhelper /out/docker-credential-gha /usr/local/bin/docker-credential-gha
+COPY image/entrypoint.sh /usr/local/bin/gha-entrypoint
+COPY image/job-started.sh /usr/local/bin/gha-job-started.sh
+COPY image/gha-registries.sh /usr/local/bin/gha-registries
+RUN chmod 0755 /usr/local/bin/gha-entrypoint /usr/local/bin/gha-job-started.sh /usr/local/bin/gha-registries
 # Waits for the per-job volumes (attached from the host on JobStarted).
 # The runner only accepts hook paths ending in .sh, .ps1 or .js and fails every
 # job otherwise ("... is not a valid path to a script").

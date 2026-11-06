@@ -23,7 +23,7 @@ install -d -m 0750 -o 1001 -g 1001 /srv/gha/shared /srv/gha/repos /srv/gha/workf
 
 # Runner image (builds locally; nothing is pushed anywhere).
 RV=$(grep -oP '^ARG RUNNER_VERSION=\K.*' image/Dockerfile)
-docker build -t "bbb-gha-runner:${RV}" image/
+docker build -f image/Dockerfile -t "bbb-gha-runner:${RV}" .
 
 systemctl daemon-reload
 echo

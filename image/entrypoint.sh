@@ -33,6 +33,13 @@ if [[ -n "${DOCKERD_REGISTRY_MIRROR:-}" ]]; then
 fi
 echo "$daemon_json" > /etc/docker/daemon.json
 
+# Registry gateway (rfc GHA-006): per-registry mirrors through the gateway with
+# this runner's token, credential helper config. No-op without GHA_GATEWAY_*.
+/usr/local/bin/gha-registries render
+# The token is only for the credential helper (via its 0600 file); don't leak
+# it into the job environment.
+unset GHA_GATEWAY_TOKEN
+
 dockerd --group docker >/var/log/dockerd.log 2>&1 &
 dockerd_pid=$!
 for _ in $(seq 1 60); do
