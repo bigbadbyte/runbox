@@ -70,7 +70,7 @@ func TestRunProfileReconnectsKeepBudget(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- runProfile(ctx, rt, p, pool, slog.New(slog.DiscardHandler), budget, nil, nil, false, false)
+		done <- runProfile(ctx, rt, p, pool, slog.New(slog.DiscardHandler), budget, nil, nil, false, false, nil)
 	}()
 	deadline := time.After(5 * time.Second)
 	for {

@@ -11,7 +11,8 @@ NET=${GHA_NET:-gha-ci}
 SUBNET=${GHA_SUBNET:-10.213.0.0/24}
 GW=${GHA_GW:-10.213.0.1}
 BR=${GHA_BRIDGE:-br-gha-ci}
-MIRROR_PORT=${GHA_MIRROR_PORT:-}        # e.g. 5000 if deploy/registry-mirror is used
+MIRROR_PORT=${GHA_MIRROR_PORT:-}        # e.g. 5000 if deploy/registry-mirror is used (legacy)
+GATEWAY_PORT=${GHA_GATEWAY_PORT:-}      # registry gateway port on $GW (rfc GHA-006), e.g. 5500
 CHAIN=GHA-CI
 CHAIN_IN=GHA-CI-IN
 
@@ -59,9 +60,10 @@ iptables -C DOCKER-USER -i "$BR" -j "$CHAIN" 2>/dev/null || iptables -I DOCKER-U
 # --- host path (runner -> host itself, any host IP): INPUT ---------------------
 iptables -N "$CHAIN_IN" 2>/dev/null || iptables -F "$CHAIN_IN"
 iptables -A "$CHAIN_IN" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
-if [[ -n "$MIRROR_PORT" ]]; then
-  iptables -A "$CHAIN_IN" -d "$GW" -p tcp --dport "$MIRROR_PORT" -j RETURN
-fi
+for port in $MIRROR_PORT $GATEWAY_PORT; do
+  [[ "$port" =~ ^[0-9]+$ ]] || { log "bad port '$port'"; exit 1; }
+  iptables -A "$CHAIN_IN" -d "$GW" -p tcp --dport "$port" -j RETURN
+done
 iptables -A "$CHAIN_IN" -j DROP
 iptables -C INPUT -i "$BR" -j "$CHAIN_IN" 2>/dev/null || iptables -I INPUT 1 -i "$BR" -j "$CHAIN_IN"
 
@@ -70,4 +72,4 @@ if docker network inspect "$NET" -f '{{.EnableIPv6}}' | grep -q true; then
   log "WARNING: $NET has IPv6 enabled; rules above are IPv4 only"; exit 1
 fi
 
-log "firewall ok: $BR -> internet only (dns: ${DNS:-none}, mirror port: ${MIRROR_PORT:-none})"
+log "firewall ok: $BR -> internet only (dns: ${DNS:-none}, mirror port: ${MIRROR_PORT:-none}, gateway port: ${GATEWAY_PORT:-none})"

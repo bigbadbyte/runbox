@@ -28,6 +28,10 @@ const (
 	LabelOwner = "io.bbb.gha-scaleset.owner"
 	// LabelProfile is informational (docker ps --filter label=...profile=gloss).
 	LabelProfile = "io.bbb.gha-scaleset.profile"
+	// LabelGatewayToken carries the runner's registry gateway token so a
+	// restarted daemon can re-register its adopted runners (rfc GHA-006).
+	// Visible to Docker API users only, who are root-equivalent anyway.
+	LabelGatewayToken = "io.bbb.gha-scaleset.gateway-token"
 )
 
 // OwnerKey builds the ownership key for a profile's scale set.
@@ -63,10 +67,19 @@ type Spec struct {
 	// rslave so the directory attached on JobStarted propagates in.
 	JobSlots       []JobSlot
 	RegistryMirror string
+	// Gateway: registry gateway client config for this runner (empty URL = none).
+	Gateway GatewaySpec
 	// Env: CI-driver registration env (e.g. ACTIONS_RUNNER_INPUT_JITCONFIG).
 	Env map[string]string
 	// Entrypoint overrides the image entrypoint (diagnostics only; empty = image default).
 	Entrypoint []string
+}
+
+// GatewaySpec is what a runner needs to use the registry gateway.
+type GatewaySpec struct {
+	URL        string   // http://<gateway ip>:<port>
+	Token      string   // this runner's token
+	Registries []string // registries routed through the gateway
 }
 
 // VolumeMount is a bind mount applied at container start. Source may be a
@@ -91,6 +104,8 @@ type Container struct {
 	Name    string
 	Running bool
 	Created time.Time
+	// GatewayToken is the runner's registry gateway token ("" = none).
+	GatewayToken string
 }
 
 // Runtime is what the scaler needs from a container engine. Implemented by Docker
@@ -191,6 +206,10 @@ func (d *Docker) Start(ctx context.Context, s Spec) (string, error) {
 	if s.RegistryMirror != "" {
 		env = append(env, "DOCKERD_REGISTRY_MIRROR="+s.RegistryMirror)
 	}
+	if g := s.Gateway; g.URL != "" && g.Token != "" && len(g.Registries) > 0 {
+		env = append(env, "GHA_GATEWAY_URL="+g.URL, "GHA_GATEWAY_TOKEN="+g.Token,
+			"GHA_GATEWAY_REGISTRIES="+strings.Join(g.Registries, ","))
+	}
 	for _, vm := range s.Mounts {
 		if vm.Env != "" {
 			env = append(env, vm.Env+"="+vm.Target)
@@ -243,6 +262,9 @@ func (d *Docker) Start(ctx context.Context, s Spec) (string, error) {
 			LabelRunner:   s.Name,
 		},
 	}
+	if s.Gateway.Token != "" {
+		cfg.Labels[LabelGatewayToken] = s.Gateway.Token
+	}
 	created, err := d.c.ContainerCreate(ctx, cfg, hc, nil, nil, s.Name)
 	if err != nil {
 		return "", fmt.Errorf("create %s: %w", s.Name, err)
@@ -293,10 +315,11 @@ func (d *Docker) List(ctx context.Context, owner string) ([]Container, error) {
 			name = strings.TrimPrefix(c.Names[0], "/")
 		}
 		out = append(out, Container{
-			ID:      c.ID,
-			Name:    name,
-			Running: c.State == "running",
-			Created: time.Unix(c.Created, 0),
+			ID:           c.ID,
+			Name:         name,
+			Running:      c.State == "running",
+			Created:      time.Unix(c.Created, 0),
+			GatewayToken: c.Labels[LabelGatewayToken],
 		})
 	}
 	return out, nil

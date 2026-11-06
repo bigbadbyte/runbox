@@ -224,10 +224,23 @@ func runAll(ctx context.Context, res *config.Resolved, log *slog.Logger, rec *me
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
+	if res.Gateway.Enabled {
+		if err := probeGateway(ctx, res, log); err != nil {
+			// Not fatal: runners fall back to direct pulls; start order of
+			// gha-gateway and gha-scaleset must not matter.
+			log.Warn("registry gateway check failed; runners will pull directly until it works", "err", err)
+		} else {
+			log.Info("registry gateway ok", "listen", res.Gateway.Listen)
+		}
+	}
 	if checkOnly {
 		return nil
 	}
 
+	gw := newGatewayLink(res, log)
+	if gw != nil {
+		go gw.syncLoop(ctx)
+	}
 	// Root maxRunners caps all profiles together; per-profile maxRunners caps each.
 	budget := scaler.NewBudget(res.GlobalMax)
 	rec.SetGlobalMax(res.GlobalMax)
@@ -243,7 +256,7 @@ func runAll(ctx context.Context, res *config.Resolved, log *slog.Logger, rec *me
 			defer wg.Done()
 			pm := rec.Profile(r.p.ID, r.p.Config.Name)
 			pm.Limits(r.p.MinRunners, r.p.MaxRunners)
-			if err := runProfile(ctx, dk, r.p, r.pool, r.log, budget, pm, rec, killBusy, deleteSet); err != nil && !errors.Is(err, context.Canceled) {
+			if err := runProfile(ctx, dk, r.p, r.pool, r.log, budget, pm, rec, killBusy, deleteSet, gw); err != nil && !errors.Is(err, context.Canceled) {
 				errc <- fmt.Errorf("profile %s: %w", r.p.ID, err)
 			}
 		}()
@@ -319,18 +332,19 @@ func fatalConfig(err error) {
 // keep exactly one budget slot across any number of reconnects (rfc GHA-004).
 // Errors only restart this profile's session and never affect other profiles.
 func runProfile(ctx context.Context, dk runtime.Runtime, p config.Profile, pool ci.Pool,
-	log *slog.Logger, budget *scaler.Budget, pm *metrics.Profile, rec *metrics.Recorder, killBusy, deleteSet bool) error {
+	log *slog.Logger, budget *scaler.Budget, pm *metrics.Profile, rec *metrics.Recorder, killBusy, deleteSet bool, gw *gatewayLink) error {
 
 	if deleteSet {
 		return pool.Delete(ctx)
 	}
-	sc, err := newScaler(p, pool, dk, log, budget, pm, rec)
+	sc, err := newScaler(p, pool, dk, log, budget, pm, rec, gw)
 	if err != nil {
 		return err
 	}
 	if err := sc.Adopt(ctx); err != nil {
 		return err
 	}
+	gw.track(sc)
 	sc.CleanupStaleSlots()
 	defer sc.Shutdown(context.WithoutCancel(ctx), killBusy)
 
@@ -431,25 +445,28 @@ var sessionBackoff = 5 * time.Second
 
 // newScaler builds the profile's Scaler from its config.
 func newScaler(p config.Profile, pool ci.Pool, dk runtime.Runtime, log *slog.Logger,
-	budget *scaler.Budget, pm *metrics.Profile, rec *metrics.Recorder) (*scaler.Scaler, error) {
+	budget *scaler.Budget, pm *metrics.Profile, rec *metrics.Recorder, gw *gatewayLink) (*scaler.Scaler, error) {
 	cfg := p.Config
 	mounts, err := startMounts(p, runtime.HostStager{Dir: stageDir})
 	if err != nil {
 		return nil, err
 	}
 	return scaler.New(scaler.Options{
-		Metrics:       pm,
-		BudgetMetrics: func(used int) { rec.SetGlobalUsed(used) },
-		Profile:       p.ID,
-		Budget:        budget,
-		JobVolumes:    jobVolumes(cfg),
-		ScaleSetName:  cfg.Name,
-		MinRunners:    cfg.MinRunners,
-		MaxRunners:    cfg.MaxRunners,
-		NamePrefix:    cfg.Run.NamePrefix,
-		MaxLifetime:   cfg.Run.MaxLifetime.Duration,
-		IdleTimeout:   cfg.Run.IdleTimeout.Duration,
-		Logger:        log.With("component", "scaler"),
+		Metrics:           pm,
+		BudgetMetrics:     func(used int) { rec.SetGlobalUsed(used) },
+		Profile:           p.ID,
+		Budget:            budget,
+		JobVolumes:        jobVolumes(cfg),
+		ScaleSetName:      cfg.Name,
+		MinRunners:        cfg.MinRunners,
+		MaxRunners:        cfg.MaxRunners,
+		NamePrefix:        cfg.Run.NamePrefix,
+		MaxLifetime:       cfg.Run.MaxLifetime.Duration,
+		IdleTimeout:       cfg.Run.IdleTimeout.Duration,
+		Logger:            log.With("component", "scaler"),
+		Gateway:           gw.client(p),
+		GatewayURL:        gw.url(),
+		GatewayRegistries: gw.registries(p),
 		Template: runtime.Spec{
 			Image:          cfg.Run.Image,
 			Runtime:        cfg.Run.Runtime,

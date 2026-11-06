@@ -8,7 +8,8 @@ Requires=docker.service sysbox.service
 [Service]
 Type=simple
 Environment=GHA_NET=gha-ci GHA_SUBNET=10.213.0.0/24 GHA_GW=10.213.0.1
-# Set GHA_MIRROR_PORT=5000 if deploy/registry-mirror is running.
+# Registry gateway (gateway.enabled): GHA_GATEWAY_PORT = the port of gateway.listen.
+# Legacy Docker Hub mirror (deploy/registry-mirror): GHA_MIRROR_PORT=5000.
 ExecStartPre=/opt/gha-scaleset/setup-network.sh
 ExecStartPre=/usr/local/bin/gha-scaleset -config /etc/gha-scaleset/config.yaml -check
 ExecStart=/usr/local/bin/gha-scaleset -config /etc/gha-scaleset/config.yaml
