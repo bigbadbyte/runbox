@@ -19,6 +19,38 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 )
 
+// JobInfo identifies the job a runner is running (labels for resource metrics).
+type JobInfo struct {
+	Repo     string // owner/repo
+	Workflow string // workflow file name (e.g. ci.yml), "" if unknown
+	Job      string // job display name
+	RunID    string // CI-system job id
+}
+
+// RunnerInfo is a snapshot of one tracked runner (for resource metrics).
+type RunnerInfo struct {
+	Name      string
+	Container string
+	Busy      bool
+	Started   time.Time
+	Job       JobInfo
+}
+
+// Runners returns a snapshot of all tracked runners.
+func (s *Scaler) Runners() []RunnerInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]RunnerInfo, 0, len(s.runners))
+	for _, r := range s.runners {
+		out = append(out, RunnerInfo{Name: r.name, Container: r.id, Busy: r.busy, Started: r.started, Job: r.job})
+	}
+	return out
+}
+
+// OnRetire, if set, is called once per runner after its container is
+// confirmed gone (resource metrics: final sample, per-job summary).
+type RetireHook func(RunnerInfo)
+
 // Gateway is the registry gateway control client the scaler needs (rfc
 // GHA-006). nil = no gateway.
 type Gateway interface {
@@ -64,6 +96,9 @@ type Options struct {
 	Gateway           Gateway
 	GatewayURL        string
 	GatewayRegistries []string
+	// BeforeRemove, if set, is called with the runner snapshot right before
+	// its container is removed (last chance to read its cgroup and disk).
+	BeforeRemove RetireHook
 }
 
 type runner struct {
@@ -71,6 +106,7 @@ type runner struct {
 	id        string // container id
 	regID     string // CI-system runner id from the registration (for Revoke)
 	gwToken   string // registry gateway token ("" = none)
+	job       JobInfo
 	started   time.Time
 	busy      bool
 	busySince time.Time
@@ -219,6 +255,7 @@ func (s *Scaler) HandleEvent(ctx context.Context, ev ci.Event) error {
 	for _, j := range ev.Started {
 		s.recordJobStarted(j)
 		s.markBusy(j.Runner, j.Job.Name, j.Job.Owner+"/"+j.Job.Repository, j.Job.WorkflowRef)
+		s.setJob(j)
 		s.attachJobVolumes(ctx, j)
 	}
 	for _, j := range ev.Completed {
@@ -428,6 +465,23 @@ func (s *Scaler) markBusy(name, job, repo, workflowRef string) {
 	}
 }
 
+func (s *Scaler) setJob(j ci.RunnerJob) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.runners[j.Runner]; ok {
+		r.job = JobInfo{Repo: j.Job.Owner + "/" + j.Job.Repository, Workflow: workflowFile(j.Job.WorkflowRef), Job: j.Job.Name, RunID: j.Job.ID}
+	}
+}
+
+// workflowFile extracts "ci.yml" from "owner/repo/.github/workflows/ci.yml@refs/heads/main".
+func workflowFile(ref string) string {
+	ref, _, _ = strings.Cut(ref, "@")
+	if i := strings.LastIndex(ref, "/"); i >= 0 {
+		return ref[i+1:]
+	}
+	return ref
+}
+
 // jobKey returns the directory key of a per-job volume for a job.
 func jobKey(kind string, j ci.Job) ([]string, error) {
 	switch kind {
@@ -535,7 +589,12 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 		r.why = why // first reason wins (metrics label)
 	}
 	id, regID, neverBusy, gwToken := r.id, r.regID, !r.busy, r.gwToken
+	info := RunnerInfo{Name: r.name, Container: r.id, Busy: r.busy, Started: r.started, Job: r.job}
+	first := r.attempts == 0
 	s.mu.Unlock()
+	if first && s.o.BeforeRemove != nil {
+		s.o.BeforeRemove(info)
+	}
 
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.o.RemoveTimeout)
 	err := s.rt.Remove(rctx, id, s.owner())

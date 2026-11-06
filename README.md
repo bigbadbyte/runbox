@@ -198,8 +198,28 @@ Things to know:
 `/metrics` has segments, selectable with `?segments=` (default: all):
 `core` (runners, jobs), `go` (Go runtime, process), `gateway` (registry
 gateway, fetched over its control socket on each scrape;
-`gha_scaleset_gateway_up 0` when it doesn't answer). Prometheus:
-`params: {segments: [core,gateway]}` in the scrape config.
+`gha_scaleset_gateway_up 0` when it doesn't answer), `runners` (per-runner
+resources, below). Prometheus: `params: {segments: [core,gateway]}` in the
+scrape config.
+
+**Per-runner resources** (segment `runners`, Linux/cgroup v2), labelled
+`profile, scale_set, runner, repo, workflow, job`:
+
+| Series | Meaning |
+|---|---|
+| `gha_scaleset_runner_cpu_seconds_total{mode="user\|system"}`, `..._cpu_throttled_seconds_total`, `..._cpu_limit_cores` | CPU from the runner's cgroup |
+| `gha_scaleset_runner_pressure_seconds_total{resource="cpu\|memory\|io",kind="some\|full"}` | time stalled waiting for a resource (the per-container stand-in for idle/iowait, which only exist host-wide) |
+| `gha_scaleset_runner_memory_bytes{type="anon\|file\|kernel\|sock\|shmem"}`, `..._memory_peak_bytes`, `..._memory_limit_bytes`, `..._oom_kills_total` | memory (`anon` is the RSS-like part; per-process RSS/VSZ are not tracked) |
+| `gha_scaleset_runner_io_bytes_total{device,op}`, `..._io_ops_total{device,op}` | block I/O |
+| `gha_scaleset_runner_network_{bytes,packets,errors}_total{direction="rx\|tx"}` | network (all interfaces but lo) |
+| `gha_scaleset_runner_disk_used_bytes{mount="/\|/var/lib/docker"}` | writable layer and the runner's own Docker data, every 60 s |
+| `gha_scaleset_runner_job_info{run_id}` | 1 for the running job |
+
+Runner series disappear with the runner. For history, every finished job
+adds to `gha_scaleset_job_{cpu_seconds,memory_peak_bytes,io_bytes,network_bytes,disk_used_bytes}`
+histograms (labels `profile, scale_set, repo, workflow, job`), e.g. the p95
+peak memory of a workflow:
+`histogram_quantile(0.95, sum by (le) (rate(gha_scaleset_job_memory_peak_bytes_bucket{workflow="ci.yml"}[7d])))`.
 
 `metrics.listen` (root only, e.g. `127.0.0.1:9464`; empty disables) serves:
 

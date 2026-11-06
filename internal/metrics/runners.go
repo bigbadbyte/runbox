@@ -1,0 +1,237 @@
+package metrics
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
+)
+
+// RunnerSource lists the runners of one profile (scaler.Scaler adapter).
+type RunnerSource interface {
+	Profile() (profile, scaleSet string)
+	RunnerSnapshots() []RunnerSnapshot
+}
+
+// RunnerSnapshot identifies one runner container and its job.
+type RunnerSnapshot struct {
+	Name, Container, Repo, Workflow, Job, RunID string
+	Pid                                         int
+}
+
+// RunnerCollector exports per-runner resource series (segment "runners",
+// rfc GHA-008) and per-job summaries observed when a runner is removed.
+type RunnerCollector struct {
+	r       *resources.Reader
+	pid     func(ctx context.Context, id string) (int, error)
+	diskDir func(id string) []DiskDir
+
+	mu      sync.Mutex
+	sources []RunnerSource
+	disk    map[string]map[string]float64 // container -> mount -> bytes (cached)
+
+	cpu, throttled, cpuLimit, pressure, mem, memPeak, memLimit, oom, ioBytes, ioOps,
+	netBytes, netPackets, netErrors, diskUsed, info *prometheus.Desc
+
+	jobCPU, jobMemPeak, jobIO, jobNet, jobDisk *prometheus.HistogramVec
+}
+
+// DiskDir is a host directory holding part of a runner's disk usage.
+type DiskDir struct {
+	Mount string // label: "/" (writable layer) or "/var/lib/docker" (its own docker)
+	Path  string
+}
+
+// NewRunnerCollector creates the collector. pid resolves a container's init
+// pid (network counters); diskDirs lists host dirs per container.
+func NewRunnerCollector(r *resources.Reader, pid func(context.Context, string) (int, error), diskDirs func(string) []DiskDir) *RunnerCollector {
+	l := []string{"profile", "scale_set", "runner", "repo", "workflow", "job"}
+	d := func(name, help string, extra ...string) *prometheus.Desc {
+		return prometheus.NewDesc(prometheus.BuildFQName(ns, "runner", name), help, append(append([]string{}, l...), extra...), nil)
+	}
+	jl := []string{"profile", "scale_set", "repo", "workflow", "job"}
+	h := func(name, help string, buckets []float64, extra ...string) *prometheus.HistogramVec {
+		return prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Subsystem: "job", Name: name, Help: help, Buckets: buckets},
+			append(append([]string{}, jl...), extra...))
+	}
+	bytesB := prometheus.ExponentialBuckets(16<<20, 4, 9) // 16 MiB .. 1 TiB
+	return &RunnerCollector{
+		r: r, pid: pid, diskDir: diskDirs, disk: map[string]map[string]float64{},
+		cpu:        d("cpu_seconds_total", "CPU time used by the runner container (cgroup).", "mode"),
+		throttled:  d("cpu_throttled_seconds_total", "Time the runner was throttled by its CPU limit."),
+		cpuLimit:   d("cpu_limit_cores", "CPU limit (0 = unlimited)."),
+		pressure:   d("pressure_seconds_total", "Pressure stall time (PSI) per resource; the per-container stand-in for idle/iowait.", "resource", "kind"),
+		mem:        d("memory_bytes", "Memory by type (anon is the RSS-like part).", "type"),
+		memPeak:    d("memory_peak_bytes", "Peak memory usage."),
+		memLimit:   d("memory_limit_bytes", "Memory limit (0 = unlimited)."),
+		oom:        d("oom_kills_total", "Processes killed by the OOM killer inside the runner."),
+		ioBytes:    d("io_bytes_total", "Block I/O bytes.", "device", "op"),
+		ioOps:      d("io_ops_total", "Block I/O operations.", "device", "op"),
+		netBytes:   d("network_bytes_total", "Network bytes (all interfaces except lo).", "direction"),
+		netPackets: d("network_packets_total", "Network packets.", "direction"),
+		netErrors:  d("network_errors_total", "Network errors.", "direction"),
+		diskUsed:   d("disk_used_bytes", "Disk used by the runner (writable layer, its own Docker data); refreshed every 60s.", "mount"),
+		info:       d("job_info", "1 for the job a runner is running.", "run_id"),
+		jobCPU:     h("cpu_seconds", "CPU seconds used per job.", prometheus.ExponentialBuckets(1, 4, 10)),
+		jobMemPeak: h("memory_peak_bytes", "Peak memory per job.", bytesB),
+		jobIO:      h("io_bytes", "Block I/O bytes per job.", bytesB, "op"),
+		jobNet:     h("network_bytes", "Network bytes per job.", bytesB, "direction"),
+		jobDisk:    h("disk_used_bytes", "Disk used by the runner at job end.", bytesB),
+	}
+}
+
+// Add registers a profile's runner source.
+func (c *RunnerCollector) Add(src RunnerSource) {
+	c.mu.Lock()
+	c.sources = append(c.sources, src)
+	c.mu.Unlock()
+}
+
+func (c *RunnerCollector) Describe(ch chan<- *prometheus.Desc) {
+	for _, d := range []*prometheus.Desc{c.cpu, c.throttled, c.cpuLimit, c.pressure, c.mem, c.memPeak, c.memLimit, c.oom,
+		c.ioBytes, c.ioOps, c.netBytes, c.netPackets, c.netErrors, c.diskUsed, c.info} {
+		ch <- d
+	}
+	for _, h := range []*prometheus.HistogramVec{c.jobCPU, c.jobMemPeak, c.jobIO, c.jobNet, c.jobDisk} {
+		h.Describe(ch)
+	}
+}
+
+func (c *RunnerCollector) Collect(ch chan<- prometheus.Metric) {
+	c.mu.Lock()
+	srcs := append([]RunnerSource{}, c.sources...)
+	c.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for _, src := range srcs {
+		prof, set := src.Profile()
+		for _, r := range src.RunnerSnapshots() {
+			pid := r.Pid
+			if pid == 0 && c.pid != nil {
+				pid, _ = c.pid(ctx, r.Container)
+			}
+			s, err := c.r.Read(c.r.CgroupDir(r.Container), pid)
+			if err != nil {
+				continue // container gone or not started yet
+			}
+			lv := []string{prof, set, r.Name, r.Repo, r.Workflow, r.Job}
+			g := func(d *prometheus.Desc, t prometheus.ValueType, v float64, extra ...string) {
+				ch <- prometheus.MustNewConstMetric(d, t, v, append(append([]string{}, lv...), extra...)...)
+			}
+			g(c.cpu, prometheus.CounterValue, s.CPUUserSec, "user")
+			g(c.cpu, prometheus.CounterValue, s.CPUSystemSec, "system")
+			g(c.throttled, prometheus.CounterValue, s.CPUThrottledSec)
+			g(c.cpuLimit, prometheus.GaugeValue, s.CPULimitCores)
+			for res, kinds := range s.Pressure {
+				for k, v := range kinds {
+					g(c.pressure, prometheus.CounterValue, v, res, k)
+				}
+			}
+			for t, v := range s.Memory {
+				g(c.mem, prometheus.GaugeValue, v, t)
+			}
+			g(c.memPeak, prometheus.GaugeValue, s.MemPeak)
+			g(c.memLimit, prometheus.GaugeValue, s.MemLimit)
+			g(c.oom, prometheus.CounterValue, s.OOMKills)
+			for dev, ops := range s.IOBytes {
+				for op, v := range ops {
+					g(c.ioBytes, prometheus.CounterValue, v, dev, op)
+				}
+			}
+			for dev, ops := range s.IOOps {
+				for op, v := range ops {
+					g(c.ioOps, prometheus.CounterValue, v, dev, op)
+				}
+			}
+			for dir, v := range s.NetBytes {
+				g(c.netBytes, prometheus.CounterValue, v, dir)
+			}
+			for dir, v := range s.NetPackets {
+				g(c.netPackets, prometheus.CounterValue, v, dir)
+			}
+			for dir, v := range s.NetErrors {
+				g(c.netErrors, prometheus.CounterValue, v, dir)
+			}
+			c.mu.Lock()
+			for m, v := range c.disk[r.Container] {
+				g(c.diskUsed, prometheus.GaugeValue, v, m)
+			}
+			c.mu.Unlock()
+			if r.Repo != "" || r.Job != "" {
+				g(c.info, prometheus.GaugeValue, 1, r.RunID)
+			}
+		}
+	}
+	for _, h := range []*prometheus.HistogramVec{c.jobCPU, c.jobMemPeak, c.jobIO, c.jobNet, c.jobDisk} {
+		h.Collect(ch)
+	}
+}
+
+// RefreshDisk walks each live runner's disk dirs (call every ~60s); dirs of
+// runners no longer listed are dropped.
+func (c *RunnerCollector) RefreshDisk() {
+	if c.diskDir == nil {
+		return
+	}
+	c.mu.Lock()
+	srcs := append([]RunnerSource{}, c.sources...)
+	c.mu.Unlock()
+	live := map[string]map[string]float64{}
+	for _, src := range srcs {
+		for _, r := range src.RunnerSnapshots() {
+			m := map[string]float64{}
+			for _, d := range c.diskDir(r.Container) {
+				if n, err := resources.DirSize(d.Path); err == nil {
+					m[d.Mount] = float64(n)
+				}
+			}
+			live[r.Container] = m
+		}
+	}
+	c.mu.Lock()
+	c.disk = live
+	c.mu.Unlock()
+}
+
+// Finish records a runner's per-job summary from its final sample. Call
+// right before the container is removed. Runners that never ran a job are
+// skipped.
+func (c *RunnerCollector) Finish(profile, scaleSet string, r RunnerSnapshot) {
+	if r.Repo == "" && r.Job == "" {
+		return
+	}
+	pid := r.Pid
+	if pid == 0 && c.pid != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		pid, _ = c.pid(ctx, r.Container)
+		cancel()
+	}
+	s, err := c.r.Read(c.r.CgroupDir(r.Container), pid)
+	if err != nil {
+		return
+	}
+	lv := []string{profile, scaleSet, r.Repo, r.Workflow, r.Job}
+	c.jobCPU.WithLabelValues(lv...).Observe(s.CPUUserSec + s.CPUSystemSec)
+	c.jobMemPeak.WithLabelValues(lv...).Observe(s.MemPeak)
+	var rd, wr float64
+	for _, ops := range s.IOBytes {
+		rd += ops["read"]
+		wr += ops["write"]
+	}
+	c.jobIO.WithLabelValues(append(lv, "read")...).Observe(rd)
+	c.jobIO.WithLabelValues(append(lv, "write")...).Observe(wr)
+	c.jobNet.WithLabelValues(append(lv, "rx")...).Observe(s.NetBytes["rx"])
+	c.jobNet.WithLabelValues(append(lv, "tx")...).Observe(s.NetBytes["tx"])
+	var disk float64
+	if c.diskDir != nil {
+		for _, d := range c.diskDir(r.Container) {
+			if n, err := resources.DirSize(d.Path); err == nil {
+				disk += float64(n)
+			}
+		}
+	}
+	c.jobDisk.WithLabelValues(lv...).Observe(disk)
+}

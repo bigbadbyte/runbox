@@ -249,6 +249,9 @@ func runAll(ctx context.Context, res *config.Resolved, log *slog.Logger, rec *me
 	if gw != nil {
 		go gw.syncLoop(ctx)
 	}
+	rm := newResMetrics(rec, dk)
+	go rm.diskLoop(ctx)
+	activeResMetrics = rm
 	// Root maxRunners caps all profiles together; per-profile maxRunners caps each.
 	budget := scaler.NewBudget(res.GlobalMax)
 	rec.SetGlobalMax(res.GlobalMax)
@@ -353,6 +356,7 @@ func runProfile(ctx context.Context, dk runtime.Runtime, p config.Profile, pool 
 		return err
 	}
 	gw.track(sc)
+	activeResMetrics.track(p.ID, p.Config.Name, sc)
 	sc.CleanupStaleSlots()
 	defer sc.Shutdown(context.WithoutCancel(ctx), killBusy)
 
@@ -447,6 +451,9 @@ func startMounts(p config.Profile, st runtime.Stager) ([]runtime.VolumeMount, er
 	return out, nil
 }
 
+// activeResMetrics is set by runAll before profiles start (nil = disabled).
+var activeResMetrics *resMetrics
+
 // sessionBackoff is the first delay before reconnecting a failed CI session
 // (doubles up to 5 minutes). A variable so tests can shorten it.
 var sessionBackoff = 5 * time.Second
@@ -462,6 +469,7 @@ func newScaler(p config.Profile, pool ci.Pool, dk runtime.Runtime, log *slog.Log
 	return scaler.New(scaler.Options{
 		Metrics:           pm,
 		BudgetMetrics:     func(used int) { rec.SetGlobalUsed(used) },
+		BeforeRemove:      activeResMetrics.beforeRemove(p.ID, cfg.Name),
 		Profile:           p.ID,
 		Budget:            budget,
 		JobVolumes:        jobVolumes(cfg),

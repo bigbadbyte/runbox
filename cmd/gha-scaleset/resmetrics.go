@@ -1,0 +1,166 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"regexp"
+	goruntime "runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
+)
+
+// resMetrics wires per-runner resource metrics (rfc GHA-008) into the
+// daemon: one collector for all profiles, segment "runners".
+type resMetrics struct {
+	c   *metrics.RunnerCollector
+	mu  sync.Mutex
+	pid map[string]int // container -> init pid (stable for a container's life)
+}
+
+// newResMetrics returns nil where cgroup v2 isn't available (non-Linux).
+func newResMetrics(rec *metrics.Recorder, rt runtime.Runtime) *resMetrics {
+	if rec == nil || goruntime.GOOS != "linux" {
+		return nil
+	}
+	if _, err := os.Stat("/sys/fs/cgroup/cgroup.controllers"); err != nil {
+		return nil
+	}
+	m := &resMetrics{pid: map[string]int{}}
+	m.c = metrics.NewRunnerCollector(resources.NewReader(), m.lookupPid(rt), runnerDiskDirs)
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(m.c)
+	rec.AddSegment("runners", reg)
+	return m
+}
+
+func (m *resMetrics) lookupPid(rt runtime.Runtime) func(context.Context, string) (int, error) {
+	return func(ctx context.Context, id string) (int, error) {
+		m.mu.Lock()
+		p, ok := m.pid[id]
+		m.mu.Unlock()
+		if ok {
+			return p, nil
+		}
+		p, err := rt.Pid(ctx, id)
+		if err == nil && p > 0 {
+			m.mu.Lock()
+			m.pid[id] = p
+			m.mu.Unlock()
+		}
+		return p, err
+	}
+}
+
+// track adds a profile's scaler.
+func (m *resMetrics) track(profile, scaleSet string, sc *scaler.Scaler) {
+	if m == nil {
+		return
+	}
+	m.c.Add(scalerSource{profile: profile, set: scaleSet, sc: sc})
+}
+
+// beforeRemove records the per-job summary and forgets the cached pid.
+func (m *resMetrics) beforeRemove(profile, scaleSet string) scaler.RetireHook {
+	if m == nil {
+		return nil
+	}
+	return func(r scaler.RunnerInfo) {
+		m.c.Finish(profile, scaleSet, snapshot(r))
+		m.mu.Lock()
+		delete(m.pid, r.Container)
+		m.mu.Unlock()
+	}
+}
+
+// diskLoop refreshes disk usage every 60s.
+func (m *resMetrics) diskLoop(ctx context.Context) {
+	if m == nil {
+		return
+	}
+	t := time.NewTicker(60 * time.Second)
+	defer t.Stop()
+	for {
+		m.c.RefreshDisk()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+type scalerSource struct {
+	profile, set string
+	sc           *scaler.Scaler
+}
+
+func (s scalerSource) Profile() (string, string) { return s.profile, s.set }
+func (s scalerSource) RunnerSnapshots() []metrics.RunnerSnapshot {
+	rs := s.sc.Runners()
+	out := make([]metrics.RunnerSnapshot, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, snapshot(r))
+	}
+	return out
+}
+
+func snapshot(r scaler.RunnerInfo) metrics.RunnerSnapshot {
+	return metrics.RunnerSnapshot{Name: r.Name, Container: r.Container, Repo: r.Job.Repo, Workflow: r.Job.Workflow, Job: r.Job.Job, RunID: r.Job.RunID}
+}
+
+var reUpper = regexp.MustCompile(`upperdir=([^,]+)`)
+
+// runnerDiskDirs: the container's writable layer (overlay upperdir of its
+// root, from the init process's mountinfo) and Sysbox's per-container
+// /var/lib/docker (the runner's own images and containers).
+func runnerDiskDirs(id string) []metrics.DiskDir {
+	var out []metrics.DiskDir
+	if d := filepath.Join("/var/lib/sysbox/docker", id); dirExists(d) {
+		out = append(out, metrics.DiskDir{Mount: "/var/lib/docker", Path: d})
+	}
+	if up := upperDir(id); up != "" {
+		out = append(out, metrics.DiskDir{Mount: "/", Path: up})
+	}
+	return out
+}
+
+func dirExists(p string) bool { st, err := os.Stat(p); return err == nil && st.IsDir() }
+
+// upperDir finds the root overlay upperdir via the container's cgroup procs.
+func upperDir(id string) string {
+	b, err := os.ReadFile(filepath.Join("/sys/fs/cgroup/system.slice", "docker-"+id+".scope", "init.scope", "cgroup.procs"))
+	if err != nil {
+		b, err = os.ReadFile(filepath.Join("/sys/fs/cgroup/system.slice", "docker-"+id+".scope", "cgroup.procs"))
+	}
+	if err != nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
+	pid, err := strconv.Atoi(first)
+	if err != nil {
+		return ""
+	}
+	mi, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "mountinfo"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(mi), "\n") {
+		f := strings.Fields(line)
+		if len(f) > 4 && f[4] == "/" && strings.Contains(line, " overlay ") {
+			if m := reUpper.FindStringSubmatch(line); m != nil {
+				return m[1]
+			}
+		}
+	}
+	return ""
+}

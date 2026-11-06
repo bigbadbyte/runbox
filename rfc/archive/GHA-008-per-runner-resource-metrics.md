@@ -1,8 +1,8 @@
 ---
 id: GHA-008
 title: Per-runner (per-job) resource metrics - CPU, memory, disk, network, labelled with workflow and job
-state: TODO
-owner: ""
+state: DONE
+owner: "dit-darius"
 priority: medium
 depends: [GHA-007]
 created: 2026-11-06
@@ -59,10 +59,10 @@ Root needed for some cgroup/netns reads → part of the privileged helper set
 
 ## Acceptance criteria
 
-- [ ] Collector for cgroup v2 + netns, tested against fixture files.
-- [ ] Labels incl. workflow and job; series removed when the runner is gone.
-- [ ] Per-job histograms on completion.
-- [ ] Segment `runners` in `/metrics`; README table; VERSION 0.4.0.
+- [x] Collector for cgroup v2 + netns, tested against fixture files.
+- [x] Labels incl. workflow and job; series removed when the runner is gone.
+- [x] Per-job histograms on completion.
+- [x] Segment `runners` in `/metrics`; README table; VERSION 0.4.0.
 
 ## Validation
 
@@ -70,6 +70,19 @@ Fixture-based unit tests; live: a CPU/memory/IO/network-heavy test job on
 bbb-invoices, compare with `docker stats`.
 
 ## Completion
-- Commit/PR:
-- Date:
+- Commit/PR: see `git log -- rfc/archive/GHA-008-per-runner-resource-metrics.md` (gha-scaleset 0.4.0)
+- Date: 2026-11-06
 - Notes:
+  - `internal/resources` reads cgroup v2 (`cpu.stat`, `cpu.max`,
+    `*.pressure`, `memory.stat/peak/max/events`, `io.stat` with device names
+    from `/proc/partitions`) and `/proc/<pid>/net/dev`; disk via block-count
+    walks of the overlay upperdir (from the init's mountinfo) and Sysbox's
+    per-container `/var/lib/sysbox/docker/<id>` (where the runner's own
+    `/var/lib/docker` lives), refreshed every 60s.
+  - Live check on bbb-invoices with a synthetic load (8s busy loop at 2
+    cores, 300 MiB buffer, 200 MiB direct write, one https request): 8.1s
+    user CPU, 311 MiB peak, 200 MiB written, network matches `docker stats`.
+    `docker stats` shows host memory for Sysbox containers; the cgroup
+    values are authoritative.
+  - Per-job histograms are observed from the final sample right before the
+    container is removed (scaler `BeforeRemove` hook, first attempt only).
