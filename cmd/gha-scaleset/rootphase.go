@@ -196,6 +196,13 @@ func setupDirs(res *config.Resolved) error {
 			return err
 		}
 	}
+	// state files written by an earlier root daemon (e.g. jobs-*.json)
+	ents, _ := os.ReadDir("/var/lib/gha-scaleset")
+	for _, e := range ents {
+		if !e.IsDir() {
+			_ = os.Chown(filepath.Join("/var/lib/gha-scaleset", e.Name()), int(uid), int(gid))
+		}
+	}
 	return nil
 }
 
@@ -209,6 +216,13 @@ func dropPrivileges(res *config.Resolved, log *slog.Logger, cfgPath string) (int
 	var caps []uintptr
 	if needsVolumeCaps(res) {
 		caps = privdrop.VolumeCaps
+	}
+	if self, err := os.Executable(); err == nil {
+		if bad := unreachableFor(self, res.User); bad != "" {
+			log.Error("privilege drop impossible: the binary is not reachable for the user (install it e.g. in /usr/local/bin)",
+				"user", res.User, "binary", self, "blocked at", bad)
+			return 1, true
+		}
 	}
 	log.Info("dropping privileges", "user", res.User, "caps", capNames(caps))
 	// root-only files (config, App keys) are read here and handed over
@@ -332,4 +346,51 @@ func dedupe(in []string) []string {
 		}
 	}
 	return out
+}
+
+// unreachableFor returns the first directory/file on path the user can't
+// traverse/execute ("" = fine). Checks "other" and group bits only (the user
+// is a system account, never the owner of a release directory).
+func unreachableFor(path, user string) string {
+	uid, gid, groups, err := privdrop.Target(user)
+	if err != nil {
+		return ""
+	}
+	inGroup := map[uint32]bool{gid: true}
+	for _, g := range groups {
+		inGroup[g] = true
+	}
+	ok := func(p string, bit os.FileMode) bool {
+		st, err := os.Stat(p)
+		if err != nil {
+			return false
+		}
+		sys, _ := st.Sys().(*syscall.Stat_t)
+		m := st.Mode().Perm()
+		switch {
+		case sys != nil && sys.Uid == uid:
+			return m&(bit<<6) != 0
+		case sys != nil && inGroup[sys.Gid]:
+			return m&(bit<<3) != 0
+		default:
+			return m&bit != 0
+		}
+	}
+	dir := filepath.Dir(path)
+	var chain []string
+	for d := dir; ; d = filepath.Dir(d) {
+		chain = append([]string{d}, chain...)
+		if d == "/" {
+			break
+		}
+	}
+	for _, d := range chain {
+		if !ok(d, 1) {
+			return d
+		}
+	}
+	if !ok(path, 1) {
+		return path
+	}
+	return ""
 }

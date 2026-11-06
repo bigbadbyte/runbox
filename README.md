@@ -533,7 +533,10 @@ The daemon starts as root and does all privileged setup itself:
 
    Root-only files (config, App key) are read by the root parent and handed
    over; the unprivileged daemon can't read them from disk. The root parent
-   only waits and forwards signals.
+   only waits and forwards signals. The binary itself must be reachable by
+   that user (e.g. `/usr/local/bin/gha-scaleset`, as `deploy/install.sh`
+   does); otherwise the daemon stops with "privilege drop impossible ...
+   blocked at <dir>".
 
 **Per-runner limits** (besides `cpus`, `memoryMB`, `pidsLimit`):
 

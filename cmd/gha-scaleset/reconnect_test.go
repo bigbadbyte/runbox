@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -95,5 +97,24 @@ func TestRunProfileReconnectsKeepBudget(t *testing.T) {
 	}
 	if rt.Count() != 1 {
 		t.Fatalf("busy runner must survive shutdown, containers=%d", rt.Count())
+	}
+}
+
+func TestUnreachableFor(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("as root")
+	}
+	d := t.TempDir()
+	_ = os.Chmod(filepath.Dir(d), 0o755)
+	_ = os.Chmod(d, 0o755)
+	bin := d + "/sub/gha"
+	_ = os.MkdirAll(d+"/sub", 0o755)
+	_ = os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755)
+	if got := unreachableFor(bin, "nobody"); got != "" {
+		t.Fatalf("reachable binary reported blocked at %s", got)
+	}
+	_ = os.Chmod(d+"/sub", 0o750)
+	if got := unreachableFor(bin, "nobody"); got != d+"/sub" {
+		t.Fatalf("want blocked at %s, got %q", d+"/sub", got)
 	}
 }

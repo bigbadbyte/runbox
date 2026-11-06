@@ -170,6 +170,10 @@ private address (reachable when allowed, blocked otherwise); live run with
     scale set ([script](../../tools/gha-scaleset/docs/spikes/gha-009-2026-11/e2e.sh),
     [results](../../tools/gha-scaleset/docs/spikes/gha-009-2026-11/e2e-results-bbb-invoices-2026-11-06.txt)):
     10/10 checks, everything cleaned up, scratch scale set deleted.
+  - 0.5.1 (from the prod switch): the binary must be reachable by `user:`
+    (it was under /home/bbb, 0750) -> checked before the drop with a clear
+    error; prod now runs /usr/local/bin/gha-scaleset. State files written
+    by the earlier root daemon are chowned to `user:`.
   - Found on the way: concurrent hard-cap race in 0.3.2 (reservation
     commit and index add under one lock now).
 
