@@ -1,8 +1,8 @@
 ---
 id: GHA-006
 title: Registry gateway - caching pull-through for public AND private images, per-runner access
-state: TODO
-owner: ""
+state: WIP
+owner: "dit-darius"
 priority: medium
 depends: []
 created: 2026-11-05
@@ -103,6 +103,32 @@ Basic-auth private registry and a **real private GHCR package**
 Pull time (real image, 495 MB): 25 s cold, 19 s from cache; most of a pull is
 unpacking inside the runner. The cache mainly saves bandwidth and upstream
 quota.
+
+
+### D. Live test of the implementation (2026-11-06)
+
+The real `gha-scaleset gateway` (running as `nobody`, 300 MiB hard cap) and
+the real runner image (credential helper and `gha-registries` from the
+image), on bbb-invoices, scratch ports;
+[`livetest.sh`](../../tools/gha-scaleset/docs/spikes/registry-gateway-2026-11/livetest.sh),
+[results](../../tools/gha-scaleset/docs/spikes/registry-gateway-2026-11/livetest-results-bbb-invoices-2026-11-06.txt):
+login relayed; private image cached and re-served; runner B refused (incl. a
+cached blob by digest); public `busybox` (docker.io) and ghcr images shared from
+cache; `docker build` and buildx with the image's `buildkitd.toml`; `sudo
+gha-registries off` bypass; gateway down → fallback with job creds; restart
+rebuilds the index; real private GHCR package pulled by A, refused to B;
+sweeper evicted down to low water; no secrets in log/cache; unregistered
+token → 401.
+
+Bugs found by the live test, fixed before release:
+- **BuildKit adds `/v2` to a mirror's path itself** (containerd's
+  `hosts.toml` with `override_path` does not). `buildkitd.toml` mirrors are
+  rendered as `<gw>/r/<tok>/<registry>`; the spike's buildx check had hidden
+  this because its test registry answered both paths.
+- **Fallback needs the right scheme for the upstream.** The `server =` line in
+  `hosts.toml` is what containerd falls back to when the gateway is down; it
+  is now `http://` for private/loopback addresses (self-hosted registries),
+  `https://` otherwise.
 
 ## Design
 

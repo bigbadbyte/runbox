@@ -15,7 +15,7 @@ RuntimeDirectory=gha-gateway
 RuntimeDirectoryMode=0750
 # Optional hard disk cap: with gateway.storage.image set, mount the ext4 image
 # at gateway.dir before starting (runs as root; idempotent; no-op otherwise).
-ExecStartPre=+/opt/gha-scaleset/gateway-storage.sh /etc/gha-scaleset/config.yaml
+ExecStartPre=+/opt/gha-scaleset/gateway-storage.sh /etc/gha-scaleset/gateway.yaml
 ExecStart=/usr/local/bin/gha-scaleset gateway -config /etc/gha-scaleset/gateway.yaml
 Restart=always
 RestartSec=5

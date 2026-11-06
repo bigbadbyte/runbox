@@ -25,9 +25,13 @@ RHOME=${GHA_RUNNER_HOME:-/home/runner}
 RUSER=${GHA_RUNNER_USER:-runner}
 OFF="$STATE/registries.off"
 
-upstream() { # registry -> upstream server URL
+upstream() { # registry -> upstream server URL (the fallback when the gateway is down)
   case "$1" in
     docker.io) echo "https://registry-1.docker.io" ;;
+    # Plain http only for private/loopback addresses, like the gateway itself
+    # (go-containerregistry): self-hosted registries on the LAN. Public
+    # registries are always https.
+    localhost|localhost:*|127.*|10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) echo "http://$1" ;;
     *) echo "https://$1" ;;
   esac
 }
@@ -57,7 +61,9 @@ server = "$(upstream "$r")"
   override_path = true
 EOF
     chmod 0644 "$CERTS/$r/hosts.toml.gha"
-    printf '[registry."%s"]\n  mirrors = ["%s/v2/r/%s/%s"]\n' "$r" "$hostport" "$tok" "$r" >>"$bk.tmp"
+    # BuildKit prepends /v2 to a mirror's path itself (containerd hosts.toml
+    # with override_path does not): "<gw>/r/<tok>/<R>" -> /v2/r/<tok>/<R>/...
+    printf '[registry."%s"]\n  mirrors = ["%s/r/%s/%s"]\n' "$r" "$hostport" "$tok" "$r" >>"$bk.tmp"
   done
   mv "$bk.tmp" "$bk"
   chmod 0644 "$bk"
