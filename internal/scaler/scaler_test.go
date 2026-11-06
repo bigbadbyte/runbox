@@ -298,7 +298,9 @@ func TestNeverRemovesForeignContainers(t *testing.T) {
 
 func TestShutdownLeavesBusyRunners(t *testing.T) {
 	rt := runtime.NewFake()
-	s := New(Options{ScaleSetName: "bbb-ci", MaxRunners: 4, NamePrefix: "p-", MaxLifetime: time.Hour, IdleTimeout: time.Hour}, &fakePool{}, rt)
+	// AssignGrace 1ns: the idle runner counts as "old", so only the busy one
+	// survives (young idle runners are kept too, see TestShutdownKeepsYoungIdleRunners).
+	s := New(Options{ScaleSetName: "bbb-ci", MaxRunners: 4, NamePrefix: "p-", MaxLifetime: time.Hour, IdleTimeout: time.Hour, AssignGrace: time.Nanosecond}, &fakePool{}, rt)
 	ctx := context.Background()
 	_ = s.HandleEvent(ctx, ev(stats(2)))
 	m := stats(2)

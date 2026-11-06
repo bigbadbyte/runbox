@@ -432,3 +432,31 @@ func TestBudgetIsKeyed(t *testing.T) {
 		t.Fatal("nil budget must be unlimited")
 	}
 }
+
+// Found on bbb-invoices (0.4.0 deploy): a daemon restart removed an idle
+// runner 18s after start, while GitHub had already assigned it a job; the
+// job failed. Young idle runners must survive Shutdown(false).
+func TestShutdownKeepsYoungIdleRunners(t *testing.T) {
+	rt := runtime.NewFake()
+	clk := &clock{t: time.Date(2026, 11, 6, 18, 37, 0, 0, time.UTC)}
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Now: clk.Now}, &fakePool{}, rt)
+	_ = s.HandleEvent(context.Background(), ev(stats(1))) // started now, no job reported yet
+	clk.Add(18 * time.Second)
+	s.Shutdown(context.Background(), false)
+	if rt.Count() != 1 {
+		t.Fatalf("young idle runner removed on shutdown (job may be in flight): %d containers", rt.Count())
+	}
+	// an old idle runner is still removed
+	s2 := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Now: clk.Now}, &fakePool{}, rt)
+	_ = s2.Adopt(context.Background()) // adopted as busy (unknown state) -> kept
+	_ = s2.HandleEvent(context.Background(), ev(stats(2)))
+	clk.Add(5 * time.Minute)
+	before := rt.Count()
+	s2.Shutdown(context.Background(), false)
+	if rt.Count() != before-1 {
+		t.Fatalf("old idle runner should be removed: before=%d after=%d", before, rt.Count())
+	}
+	s2.Shutdown(context.Background(), true)
+}

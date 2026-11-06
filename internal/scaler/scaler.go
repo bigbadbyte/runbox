@@ -79,6 +79,9 @@ type Options struct {
 	Logger       *slog.Logger
 	Now          func() time.Time
 	WaitRetry    time.Duration // delay before re-waiting on a broken wait stream (default 5s)
+	// AssignGrace: on Shutdown, idle runners younger than this are left
+	// running (a job may be assigned but not yet reported). Default 2m.
+	AssignGrace time.Duration
 	// RemoveTimeout bounds one container removal attempt (default 30s).
 	RemoveTimeout time.Duration
 	// RemoveRetry is the first retry delay after a failed removal; it doubles
@@ -460,6 +463,15 @@ func (s *Scaler) watch(r *runner) {
 	}()
 }
 
+// assignGrace: how long after start an idle runner may still receive a job
+// assignment we haven't heard about (default 2m).
+func (s *Scaler) assignGrace() time.Duration {
+	if s.o.AssignGrace > 0 {
+		return s.o.AssignGrace
+	}
+	return 2 * time.Minute
+}
+
 func (s *Scaler) retryDelay() time.Duration {
 	if s.o.WaitRetry > 0 {
 		return s.o.WaitRetry
@@ -726,11 +738,22 @@ func (s *Scaler) Shutdown(ctx context.Context, killBusy bool) {
 	s.wg.Wait() // watchers stop on s.bg cancel; nothing else mutates runners now
 	s.mu.Lock()
 	var names []string
+	now := s.o.Now()
 	for n, r := range s.runners {
-		if killBusy || !r.busy || r.pending {
+		switch {
+		case killBusy || r.pending:
 			names = append(names, n)
-		} else {
+		case r.busy:
 			s.log.Info("leaving busy runner running across restart", "name", n)
+		case now.Sub(r.started) < s.assignGrace():
+			// Idle as far as we know, but the CI system may already have
+			// assigned it a job whose "started" message is still in flight;
+			// removing it would fail that job. The next process adopts it
+			// (it exits by itself after its job, or is recycled by the idle
+			// timeout).
+			s.log.Info("leaving young runner running across restart (job may be in flight)", "name", n)
+		default:
+			names = append(names, n)
 		}
 	}
 	s.mu.Unlock()
