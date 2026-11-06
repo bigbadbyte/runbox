@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -30,6 +31,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
 )
 
 // DefaultProfile is the name of the root profile.
@@ -83,7 +86,11 @@ type Resolved struct {
 	GlobalMin     int // root minRunners: floor for every profile
 	GlobalMax     int // root maxRunners: cap across all profiles together
 	Gateway       GatewayConfig
-	Profiles      []Profile // root first (if active), then aux by name
+	// rfc GHA-009 (root only)
+	User     string        // drop to this user after the root phase ("" = stay root)
+	Network  NetworkConfig // firewall exceptions
+	Limits   LimitsConfig  // server-wide slice for all runners
+	Profiles []Profile     // root first (if active), then aux by name
 }
 
 // Names returns the active profile names.
@@ -451,7 +458,8 @@ func resolve(caps Capabilities, root *Config, env, flags []AuxOverride, skipSecr
 	sort.Strings(sorted)
 
 	res := &Resolved{LogLevel: root.LogLevel, LogFormat: root.LogFormat, MetricsListen: root.Metrics.Listen,
-		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners, Gateway: root.Gateway}
+		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners, Gateway: root.Gateway,
+		User: root.User, Network: root.Network, Limits: root.Limits}
 	if root.URL != "" || len(sorted) == 0 {
 		p := root.clone()
 		if err := p.finalize(DefaultProfile, skipSecrets); err != nil {
@@ -536,6 +544,12 @@ func validateGlobal(c *Config) error {
 		}
 	}
 	errs = append(errs, c.Gateway.validate()...)
+	if u := c.User; u == "root" || u == "0" {
+		errs = append(errs, errors.New("user: root is the default; leave it empty to stay root"))
+	}
+	if _, err := netfw.ParseAllowList(c.Network.Allow, netip.Prefix{}); err != nil {
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
 }
 

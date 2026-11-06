@@ -114,6 +114,34 @@
           ],
           "uniqueItems": true
         },
+        "limits": {
+          "additionalProperties": false,
+          "description": "",
+          "properties": {
+            "cpus": {
+              "default": 0,
+              "description": "Total CPUs all runners may use together (root: server-wide slice gha-runners.slice; profile: its own sub-slice, may only lower the root's). 0 = no cap. {profile: may only lower root value}",
+              "minimum": 0,
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "memoryMB": {
+              "default": 0,
+              "description": "Total memory in MB all runners may use together (root: server-wide; profile: its own, may only lower). 0 = no cap. {profile: may only lower root value}",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "maxRunners": {
           "default": 4,
           "description": "Maximum concurrent runner containers. At the root this is the server-wide cap: all profiles together never run more than this. An aux profile may lower its own maxRunners but not exceed the root's. {profile: may only lower root value}",
@@ -155,6 +183,15 @@
                 "null"
               ]
             },
+            "diskMB": {
+              "default": 0,
+              "description": "Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk). {profile: may only lower root value}",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "idleTimeout": {
               "default": "30m",
               "description": "Runners that never get a job are recycled after this long (above minRunners). {profile: may only lower root value}",
@@ -169,6 +206,34 @@
               "description": "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/). {profile: free override}",
               "type": [
                 "string",
+                "null"
+              ]
+            },
+            "ioReadMBps": {
+              "default": 0,
+              "description": "Per-runner read bandwidth limit in MB/s on the disk holding its data (cgroup io.max). 0 = unlimited. {profile: may only lower root value}",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "ioWeight": {
+              "default": 0,
+              "description": "Per-runner I/O weight 1-10000 relative to other runners (cgroup io.weight; default 100). 0 = default. {profile: free override}",
+              "maximum": 10000,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "ioWriteMBps": {
+              "default": 0,
+              "description": "Per-runner write bandwidth limit in MB/s (cgroup io.max). 0 = unlimited. {profile: may only lower root value}",
+              "minimum": 0,
+              "type": [
+                "integer",
                 "null"
               ]
             },
@@ -643,6 +708,25 @@
       "type": "array",
       "uniqueItems": true
     },
+    "limits": {
+      "additionalProperties": false,
+      "description": "",
+      "properties": {
+        "cpus": {
+          "default": 0,
+          "description": "Total CPUs all runners may use together (root: server-wide slice gha-runners.slice; profile: its own sub-slice, may only lower the root's). 0 = no cap. {profile: may only lower root value}",
+          "minimum": 0,
+          "type": "number"
+        },
+        "memoryMB": {
+          "default": 0,
+          "description": "Total memory in MB all runners may use together (root: server-wide; profile: its own, may only lower). 0 = no cap. {profile: may only lower root value}",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "logFormat": {
       "default": "text",
       "description": "Log format. {global: root only}",
@@ -693,6 +777,22 @@
       "minLength": 1,
       "type": "string"
     },
+    "network": {
+      "additionalProperties": false,
+      "description": "",
+      "properties": {
+        "allow": {
+          "description": "Private destinations runners may reach despite the firewall: <ip|cidr>[:<port>[/tcp|/udp]] (no port = all ports, default tcp). Hostnames not accepted. Everything else about the network (subnet, gateway, bridge, DNS) is detected. {global: root only}",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "type": "object"
+    },
     "runner": {
       "additionalProperties": false,
       "description": "How each per-job runner container is created.",
@@ -702,6 +802,12 @@
           "description": "CPU limit per runner (cores, fractional allowed). {profile: may only lower root value}",
           "minimum": 0,
           "type": "number"
+        },
+        "diskMB": {
+          "default": 0,
+          "description": "Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk). {profile: may only lower root value}",
+          "minimum": 0,
+          "type": "integer"
         },
         "idleTimeout": {
           "default": "30m",
@@ -713,6 +819,25 @@
           "default": "ghcr.io/bigbadbyte/lib-devops/gha-runner:latest",
           "description": "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/). {profile: free override}",
           "type": "string"
+        },
+        "ioReadMBps": {
+          "default": 0,
+          "description": "Per-runner read bandwidth limit in MB/s on the disk holding its data (cgroup io.max). 0 = unlimited. {profile: may only lower root value}",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ioWeight": {
+          "default": 0,
+          "description": "Per-runner I/O weight 1-10000 relative to other runners (cgroup io.weight; default 100). 0 = default. {profile: free override}",
+          "maximum": 10000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ioWriteMBps": {
+          "default": 0,
+          "description": "Per-runner write bandwidth limit in MB/s (cgroup io.max). 0 = unlimited. {profile: may only lower root value}",
+          "minimum": 0,
+          "type": "integer"
         },
         "maxLifetime": {
           "default": "6h",
@@ -779,6 +904,10 @@
       ],
       "format": "uri",
       "pattern": "^https?://",
+      "type": "string"
+    },
+    "user": {
+      "description": "After the root setup phase (network, firewall, directories, disk images, slices), run as this user, keeping only the capabilities per-job volumes need (none without them). The user needs Docker access (docker group). \"\" = stay root. {global: root only}",
       "type": "string"
     },
     "volumes": {

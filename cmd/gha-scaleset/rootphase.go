@@ -1,0 +1,335 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/diskimg"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/slices"
+)
+
+// rootPhase does the privileged setup (rfc GHA-009) before profiles start:
+// network + firewall (detected; network.allow), runner slices, and dirs the
+// dropped daemon needs. It is skipped in the dropped child (already done) and
+// when not running as root (then the operator owns these, e.g. via the
+// legacy setup-network.sh).
+//
+// checkOnly verifies instead of changing anything.
+func rootPhase(ctx context.Context, dk *runtime.Docker, res *config.Resolved, log *slog.Logger, checkOnly bool) (map[string]string, error) {
+	if privdrop.IsChild() {
+		return profileSlices(res), nil
+	}
+	if os.Geteuid() != 0 {
+		log.Info("not root: skipping network/firewall/slice setup (expects them in place)")
+		return nil, nil
+	}
+	if err := setupNetwork(ctx, dk, res, log, checkOnly); err != nil {
+		return nil, err
+	}
+	if checkOnly {
+		return nil, nil
+	}
+	sl, err := setupSlices(res, log)
+	if err != nil {
+		return nil, err
+	}
+	if err := setupDirs(res); err != nil {
+		return nil, err
+	}
+	return sl, nil
+}
+
+// networks returns the distinct runner networks of all profiles.
+func networks(res *config.Resolved) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, p := range res.Profiles {
+		if n := p.Run.Network; n != "" && !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// gatewayHostPorts: the registry gateway port, opened on the bridge gateway IP.
+func gatewayHostPorts(res *config.Resolved) []int {
+	if !res.Gateway.Enabled {
+		return nil
+	}
+	_, p, err := net.SplitHostPort(res.Gateway.Listen)
+	if err != nil {
+		return nil
+	}
+	n, err := strconv.Atoi(p)
+	if err != nil {
+		return nil
+	}
+	return []int{n}
+}
+
+func setupNetwork(ctx context.Context, dk *runtime.Docker, res *config.Resolved, log *slog.Logger, checkOnly bool) error {
+	netfw.SetChainPrefix(os.Getenv("GHA_SCALESET_FW_CHAIN_PREFIX")) // scratch tests only
+	nets := networks(res)
+	if len(nets) != 1 {
+		// one bridge, one firewall: the chains are shared by name
+		return fmt.Errorf("firewall: all profiles must use the same runner.network (have %s)", strings.Join(nets, ","))
+	}
+	in, err := dk.GatherNetwork(ctx, nets[0])
+	if err != nil {
+		return err
+	}
+	h, err := netfw.Detect(in)
+	if err != nil {
+		return fmt.Errorf("firewall: %w", err)
+	}
+	allow, err := netfw.ParseAllowList(res.Network.Allow, h.Subnet)
+	if err != nil {
+		return err
+	}
+	if !h.Exists {
+		if checkOnly {
+			return fmt.Errorf("network %s does not exist (it is created on the first real start)", h.Network)
+		}
+		if err := dk.CreateNetwork(ctx, h); err != nil {
+			return fmt.Errorf("create network %s: %w", h.Network, err)
+		}
+	}
+	if _, err := exec.LookPath("iptables"); err != nil {
+		return errors.New("firewall: iptables not found")
+	}
+	ports := gatewayHostPorts(res)
+	fw, host, jumps := netfw.Rules(h, allow, ports)
+	if checkOnly {
+		if err := netfw.Check(netfw.IPTables, fw, host, jumps); err != nil {
+			return fmt.Errorf("firewall: %w", err)
+		}
+		log.Info("firewall ok", "summary", netfw.Summary(h, allow, ports))
+		return nil
+	}
+	if err := netfw.Apply(netfw.IPTables, fw, host, jumps); err != nil {
+		return fmt.Errorf("firewall: %w", err)
+	}
+	log.Info("firewall set up", "summary", netfw.Summary(h, allow, ports))
+	return nil
+}
+
+// profileSlices maps profile ID -> slice, or nil when no limits are set
+// anywhere (runners then stay in Docker's default cgroup, as before).
+func profileSlices(res *config.Resolved) map[string]string {
+	if !limitsUsed(res) {
+		return nil
+	}
+	out := map[string]string{}
+	for _, p := range res.Profiles {
+		out[p.ID] = slices.ProfileSlice(p.ID)
+	}
+	return out
+}
+
+func limitsUsed(res *config.Resolved) bool {
+	if res.Limits.CPUs > 0 || res.Limits.MemoryMB > 0 {
+		return true
+	}
+	for _, p := range res.Profiles {
+		if p.Config.Limits.CPUs > 0 || p.Config.Limits.MemoryMB > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func setupSlices(res *config.Resolved, log *slog.Logger) (map[string]string, error) {
+	if !limitsUsed(res) {
+		return nil, nil
+	}
+	pl := map[string]slices.Limits{}
+	for _, p := range res.Profiles {
+		pl[p.ID] = slices.Limits{CPUs: p.Config.Limits.CPUs, MemoryMB: p.Config.Limits.MemoryMB}
+	}
+	sl, err := slices.Ensure(func(a ...string) error {
+		out, err := exec.Command("systemctl", a...).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("systemctl %s: %v: %s", strings.Join(a, " "), err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	}, slices.Limits{CPUs: res.Limits.CPUs, MemoryMB: res.Limits.MemoryMB}, pl)
+	if err != nil {
+		return nil, fmt.Errorf("runner slices: %w", err)
+	}
+	log.Info("runner slices", "root", slices.Root, "cpus", res.Limits.CPUs, "memoryMB", res.Limits.MemoryMB)
+	return sl, nil
+}
+
+// diskRoot holds per-runner disk images (runner.diskMB).
+const diskRoot = "/var/lib/gha-scaleset/disks"
+
+// setupDirs creates what the dropped daemon writes to and hands it over.
+func setupDirs(res *config.Resolved) error {
+	if res.User == "" {
+		return nil
+	}
+	uid, gid, _, err := privdrop.Target(res.User)
+	if err != nil {
+		return err
+	}
+	for _, d := range []string{stageDir, "/var/lib/gha-scaleset", diskRoot} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return err
+		}
+		if err := os.Chown(d, int(uid), int(gid)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dropPrivileges re-runs the daemon as res.User after the root phase,
+// keeping only the capabilities per-job volumes and disk images need.
+// Returns (exitCode, true) in the parent; (0, false) when not dropping.
+func dropPrivileges(res *config.Resolved, log *slog.Logger, cfgPath string) (int, bool) {
+	if res.User == "" || privdrop.IsChild() || os.Geteuid() != 0 {
+		return 0, false
+	}
+	var caps []uintptr
+	if needsVolumeCaps(res) {
+		caps = privdrop.VolumeCaps
+	}
+	log.Info("dropping privileges", "user", res.User, "caps", capNames(caps))
+	// root-only files (config, App keys) are read here and handed over
+	files := []string{cfgPath}
+	for _, p := range res.Profiles {
+		files = append(files, p.Config.App.PrivateKeyFile)
+	}
+	env, err := privdrop.HandoffEnv(dedupe(files))
+	if err != nil {
+		log.Error("read files for the unprivileged daemon", "err", err)
+		return 1, true
+	}
+	code, err := privdrop.Exec(res.User, caps, env...)
+	if err != nil {
+		log.Error("privilege drop failed", "err", err)
+		return 1, true
+	}
+	return code, true
+}
+
+// needsVolumeCaps: per-job volumes (attach into running runners), shared
+// volume staging (bind mounts) and per-runner disk images (loop mounts) are
+// the only privileged operations after setup.
+func needsVolumeCaps(res *config.Resolved) bool {
+	for _, p := range res.Profiles {
+		if len(jobVolumes(p.Config)) > 0 || p.Config.Run.DiskMB > 0 {
+			return true
+		}
+		if v := p.Config.Volumes; v.Shared().HostPath != "" || len(v.Extra()) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func capNames(caps []uintptr) string {
+	var m uint64
+	for _, c := range caps {
+		m |= 1 << c
+	}
+	if n := privdrop.Names(m); len(n) > 0 {
+		return strings.Join(n, ",")
+	}
+	return "none"
+}
+
+// logCaps reports the effective capabilities of the running daemon.
+func logCaps(log *slog.Logger) {
+	if !privdrop.IsChild() {
+		return
+	}
+	m, err := privdrop.Current()
+	if err != nil {
+		return
+	}
+	b, _ := privdrop.Bounding()
+	log.Info("running unprivileged", "uid", os.Getuid(), "gid", os.Getgid(), "caps", strings.Join(privdrop.Names(m), ","),
+		"bounding", strings.Join(privdrop.Names(b), ","))
+}
+
+// runnerDisk implements scaler.RunnerDisk with diskimg (runner.diskMB).
+type runnerDisk struct {
+	sizeMB int64
+	x      diskimg.Exec
+}
+
+func (d runnerDisk) img(name string) diskimg.Image {
+	return diskimg.Image{File: filepath.Join(diskRoot, name+".img"), Mount: filepath.Join(diskRoot, name), SizeMB: d.sizeMB}
+}
+
+func (d runnerDisk) Prepare(name string) (string, string, error) {
+	im := d.img(name)
+	if _, err := diskimg.Ensure(d.x, im); err != nil {
+		return "", "", err
+	}
+	dd, wd := filepath.Join(im.Mount, "docker"), filepath.Join(im.Mount, "work")
+	if err := os.MkdirAll(dd, 0o710); err != nil {
+		return "", "", err
+	}
+	if err := os.MkdirAll(wd, 0o755); err != nil {
+		return "", "", err
+	}
+	// the runner user (uid 1001 in the image) owns its work dir; with Sysbox's
+	// ID-mapped mounts host uid 1001 appears as 1001 inside
+	if err := os.Chown(wd, 1001, 1001); err != nil {
+		return "", "", err
+	}
+	return dd, wd, nil
+}
+
+func (d runnerDisk) Release(name string) error { return diskimg.Remove(d.x, d.img(name)) }
+
+// ioDevice returns "major:minor" of the whole disk holding path (cgroup
+// io.max works on whole devices, not partitions).
+func ioDevice(path string) (string, error) {
+	var st syscall.Stat_t
+	if err := syscall.Stat(path, &st); err != nil {
+		return "", err
+	}
+	maj, min := unix.Major(uint64(st.Dev)), unix.Minor(uint64(st.Dev))
+	// partition -> parent disk via sysfs
+	link, err := os.Readlink(fmt.Sprintf("/sys/dev/block/%d:%d", maj, min))
+	if err == nil {
+		if _, err := os.Stat(filepath.Join("/sys/dev/block", fmt.Sprintf("%d:%d", maj, min), "partition")); err == nil {
+			parent := filepath.Base(filepath.Dir(link))
+			if b, err := os.ReadFile(filepath.Join("/sys/class/block", parent, "dev")); err == nil {
+				return strings.TrimSpace(string(b)), nil
+			}
+		}
+	}
+	return fmt.Sprintf("%d:%d", maj, min), nil
+}
+
+func dedupe(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}

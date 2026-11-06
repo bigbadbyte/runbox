@@ -37,7 +37,7 @@ GitHub ──long-poll──> gha-scaleset (systemd, host)
 | `config.schema.json` | JSON Schema of the config file (generated; CI fails if stale) |
 | `examples/` | config examples, each validated by the tests |
 | `image/` | runner image: official `actions-runner` + private dockerd entrypoint + job-started hook |
-| `deploy/` | `install.sh`, `setup-network.sh` (network + firewall), systemd unit, optional registry mirror |
+| `deploy/` | `install.sh`, systemd units, `setup-network.sh` (legacy: the daemon sets up network + firewall itself since 0.5.0), optional registry mirror |
 
 ## Behaviour
 
@@ -405,7 +405,7 @@ multi-arch file isn't possible.) The runner image is one multi-arch image
 | `nosuid,nodev` on `volumes.shared` | yes | **no** (warning logged) |
 | Volume modes without `x` (noexec) | yes | **no**: rejected at startup |
 | `volumes.repo`, `volumes.workflow` (per-job volumes) | yes | **no**: rejected at startup |
-| `deploy/setup-network.sh` (gha-ci network + firewall) | yes | run it inside the Docker VM |
+| network + firewall (the daemon as root; `deploy/setup-network.sh` legacy) | yes | runs inside the Docker VM |
 
 Why: those features mount into the kernel that runs the runner containers
 (`open_tree`/`mount_setattr` ID-mapped mounts, noexec staging mounts). On macOS
@@ -467,10 +467,9 @@ Prereqs already on the host: Docker 29 with `live-restore`, Sysbox 0.7.1 (`sysbo
    ```bash
    cd /opt/gha-scaleset-src && sudo ./deploy/install.sh   # installs binary/unit, builds image, creates /srv/gha/{shared,repos}
    sudo install -m 0600 app.pem /etc/gha-scaleset/app.pem
-   sudo $EDITOR /etc/gha-scaleset/config.yaml
-   sudo /opt/gha-scaleset/setup-network.sh
+   sudo $EDITOR /etc/gha-scaleset/config.yaml        # add `user: gha-scaleset` to run unprivileged
+   sudo systemctl enable --now gha-scaleset          # first start creates network + firewall
    sudo gha-scaleset -config /etc/gha-scaleset/config.yaml -check
-   sudo systemctl enable --now gha-scaleset
    journalctl -fu gha-scaleset
    ```
 4. Point workflows at it: `runs-on: bbb-ci`. Keep host-deploy workflows on the old
@@ -493,6 +492,64 @@ jobs:
           ! curl -s -m 3 http://172.17.0.1/
       - run: echo "$GITHUB_RUN_ID" > "$RUNNER_REPO_DIR/last-run" && cat "$RUNNER_REPO_DIR/last-run"
 ```
+
+## Privileges, network and limits (rfc GHA-009)
+
+The daemon starts as root and does all privileged setup itself:
+
+1. **Network + firewall, detected.** The runner network (`runner.network`) is
+   adopted if it exists, else created on the first free /24 in 10.213.0.0/16.
+   Bridge, gateway IP and upstream DNS servers (systemd-resolved, else
+   `/etc/resolv.conf` without loopback stubs, else Docker's `dns`) are
+   detected. Runners reach the internet and the detected DNS servers; every
+   private/special range (RFC1918, CGNAT incl. Tailscale, link-local,
+   loopback, multicast) and the host itself are blocked, except the registry
+   gateway port. The **only** setting is the exception list:
+
+   ```yaml
+   network:
+     allow: [10.20.0.15:5443, 10.30.0.0/24, 192.168.1.5:53/udp]   # <ip|cidr>[:port[/tcp|/udp]]
+   ```
+
+   Hostnames are refused (they would be resolved once and go stale), as are
+   `0.0.0.0/0` and entries covering the runner subnet. If something can't be
+   detected (no free /24, no DNS server, IPv6 on the network) the daemon
+   refuses to start and says what. Rules are swapped in with no moment
+   unfiltered; `-check` compares the installed rules with what the config
+   generates. One summary line is logged, e.g. `firewall set up
+   summary="network gha-ci (adopted) subnet=... bridge=... dns=... hostPorts=5500 allow=..."`.
+2. **Slices** (`limits.cpus`, `limits.memoryMB`): `gha-runners.slice` caps all
+   runners together; each profile gets `gha-runners-<profile>.slice` (its own
+   `limits`, may only lower the root's). Created only when a limit is set.
+3. **Directories** the unprivileged daemon writes to, owned by `user:`.
+4. **Drop**: with `user: gha-scaleset` the daemon re-runs itself as that user
+   (Docker via the `docker` group; `deploy/install.sh` creates the user), with
+   the bounding set reduced to what it keeps and `no_new_privs`:
+
+   | Configured | Capabilities kept |
+   |---|---|
+   | no volumes, no `runner.diskMB` | none |
+   | volumes or `runner.diskMB` | `sys_admin` (mounts), `sys_ptrace` (ID-mapped attach into a runner's user namespace), `dac_override` + `chown` (dirs owned by runner uid 1001) |
+
+   Root-only files (config, App key) are read by the root parent and handed
+   over; the unprivileged daemon can't read them from disk. The root parent
+   only waits and forwards signals.
+
+**Per-runner limits** (besides `cpus`, `memoryMB`, `pidsLimit`):
+
+| Key | Effect |
+|---|---|
+| `runner.diskMB` | the runner's own disk (its `/var/lib/docker` and `/home/runner/_work`) is an ext4 image of exactly this size, created at start and deleted with the runner; a job filling it gets "No space left" instead of filling the host |
+| `runner.ioReadMBps`, `runner.ioWriteMBps` | bandwidth caps on the disk holding runner data (cgroup `io.max`) |
+| `runner.ioWeight` | share under contention, 1-10000 (cgroup `io.weight`) |
+
+Checked on bbb-invoices with a scratch daemon
+([script](docs/spikes/gha-009-2026-11/e2e.sh),
+[results](docs/spikes/gha-009-2026-11/e2e-results-bbb-invoices-2026-11-06.txt)):
+unprivileged child with exactly the four capabilities, runner in its slice
+(1.5 CPU / 1.5 GiB), 20 MB/s write cap, 1 GiB disk cap, private address
+blocked, internet reachable, allow rule in place, disk image gone with the
+runner.
 
 ## Operations
 

@@ -1,8 +1,8 @@
 ---
 id: GHA-009
 title: Root setup phase then run as a configured user - disk-image caps, auto-detected firewall, resource limits
-state: TODO
-owner: ""
+state: DONE
+owner: "dit-darius"
 priority: medium
 depends: [GHA-007]
 created: 2026-11-06
@@ -116,18 +116,18 @@ Profile limits may only lower the root's (existing ceiling rules).
 
 ## Acceptance criteria
 
-- [ ] Capability spike: exact set for per-job volume attach under Sysbox.
-- [ ] `user:` option; daemon drops privileges after setup; tests for the
+- [x] Capability spike: exact set for per-job volume attach under Sysbox.
+- [x] `user:` option; daemon drops privileges after setup; tests for the
       drop (uid/gid, retained caps) and for root-only setup steps.
-- [ ] Disk-image helper; gateway cache, volumes, `runner.diskMB` use it.
-- [ ] Firewall generated in-process with detection as above; refuses to
+- [x] Disk-image helper; gateway cache, volumes, `runner.diskMB` use it.
+- [x] Firewall generated in-process with detection as above; refuses to
       start with a clear message when detection fails; `-check` verifies.
-- [ ] `network.allow` (syntax, validation, forward + host path rules), the
+- [x] `network.allow` (syntax, validation, forward + host path rules), the
       only network config key; unit env and port drop-in no longer needed;
       existing `gha-ci` network adopted unchanged.
-- [ ] `setup-network.sh` kept only as legacy fallback.
-- [ ] I/O limits per runner; global and per-profile CPU/memory slices.
-- [ ] README, examples, schema; VERSION 0.5.0.
+- [x] `setup-network.sh` kept only as legacy fallback.
+- [x] I/O limits per runner; global and per-profile CPU/memory slices.
+- [x] README, examples, schema; VERSION 0.5.0.
 
 ## Validation
 
@@ -138,9 +138,40 @@ private address (reachable when allowed, blocked otherwise); live run with
 `user: gha-scaleset`, per-runner disk images and slice limits under load.
 
 ## Completion
-- Commit/PR:
-- Date:
+- Commit/PR: see `git log -- rfc/archive/GHA-009-root-setup-then-drop-privileges.md` (gha-scaleset 0.5.0)
+- Date: 2026-11-06
 - Notes:
+  - Capability spike (cmd/volprobe as an unprivileged user under
+    `setpriv`): none → bind fails; `sys_admin` → slot dirs denied;
+    + `dac_override,chown,fowner` → `open /proc/<pid>/ns/user` denied;
+    + `sys_ptrace` → all 10 volume checks pass; dropping `fowner` still
+    passes, dropping `chown` fails. Kept set: **sys_admin, sys_ptrace,
+    dac_override, chown** (none without volumes/disk images).
+  - Drop = re-exec as `user:` with those caps as ambient caps, after
+    reducing the bounding set to them and setting `no_new_privs` (Go can't
+    setuid a running multi-threaded process reliably). Root-only files
+    (config, App key) handed to the child via env, removed on read.
+  - Loop mounts via syscalls (`LOOP_CTL_GET_FREE`, `LOOP_CONFIGURE` with
+    autoclear, `mount(2)`): util-linux `mount -o loop` refuses as non-root
+    even with CAP_SYS_ADMIN (found in the first e2e run).
+  - Firewall: `internal/netfw` (detection + rules, pure; tested against
+    bbb-invoices' facts, generating exactly the rules setup-network.sh
+    installed, verified live with `Check`); applied by swapping a
+    `<chain>-NEW` in so the bridge is never unfiltered.
+  - Runner disk: Sysbox ID-maps a bind mount on `/var/lib/docker`; the
+    inner dockerd runs on it (spike), so the image holds the runner's
+    `/var/lib/docker` and `/home/runner/_work`. The container root fs
+    (overlay upper) stays on the host disk (only what the job writes
+    outside those two paths).
+  - Gateway disk image: the existing `gateway-storage.sh` keeps creating
+    it (the gateway is a separate unit); the daemon-side helper
+    `internal/diskimg` is the same logic in Go, used for runner disks.
+  - Live e2e on bbb-invoices with a scratch daemon/network/chains/user/
+    scale set ([script](../../tools/gha-scaleset/docs/spikes/gha-009-2026-11/e2e.sh),
+    [results](../../tools/gha-scaleset/docs/spikes/gha-009-2026-11/e2e-results-bbb-invoices-2026-11-06.txt)):
+    10/10 checks, everything cleaned up, scratch scale set deleted.
+  - Found on the way: concurrent hard-cap race in 0.3.2 (reservation
+    commit and index add under one lock now).
 
 ## Reminder
 

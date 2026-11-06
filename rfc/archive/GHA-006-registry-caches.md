@@ -356,7 +356,7 @@ Follow-ups (2026-11-06 review), moved to new tickets:
   the registry is unreachable); exact cap (found: a single large blob or
   concurrent downloads overshoot); gateway series in the daemon's
   `/metrics`; **`gateway.anonymous` removed** (decided: unnecessary).
-- [GHA-009](../backlog/GHA-009-root-setup-then-drop-privileges.md): disk-image
+- [GHA-009](GHA-009-root-setup-then-drop-privileges.md): disk-image
   caps created by the daemon's root phase (not enabled on bbb-invoices yet).
 - ECR end-to-end with real keys: reminder recorded in GHA-009.
 

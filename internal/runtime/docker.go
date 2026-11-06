@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/docker/docker/api/types/blkiodev"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
@@ -61,6 +62,16 @@ type Spec struct {
 	CPUs      float64
 	MemoryMB  int64
 	PidsLimit int64
+	// CgroupParent: systemd slice the runner runs in (rfc GHA-009 limits),
+	// e.g. gha-runners-default.slice. "" = Docker's default.
+	CgroupParent string
+	// Disk: host dirs on a capped disk image for the runner's own
+	// /var/lib/docker and work dir ("" = not capped).
+	DiskDocker, DiskWork string
+	// IO limits on device Dev ("major:minor"); 0 = unlimited/default.
+	IODev                 string
+	IOReadBps, IOWriteBps uint64
+	IOWeight              uint16
 	// Mounts: volumes bind-mounted at container start (shared + extra volumes).
 	Mounts []VolumeMount
 	// JobSlots: per-runner slots of per-job volumes (repo, workflow), mounted
@@ -230,16 +241,34 @@ func (d *Docker) Start(ctx context.Context, s Spec) (string, error) {
 		// Never privileged, never the host docker socket, no host namespaces.
 		Privileged: false,
 		Resources: container.Resources{
-			NanoCPUs:   int64(s.CPUs * 1e9),
-			Memory:     s.MemoryMB * 1024 * 1024,
-			MemorySwap: s.MemoryMB * 1024 * 1024, // no swap beyond the limit
-			PidsLimit:  &s.PidsLimit,
+			NanoCPUs:     int64(s.CPUs * 1e9),
+			Memory:       s.MemoryMB * 1024 * 1024,
+			MemorySwap:   s.MemoryMB * 1024 * 1024, // no swap beyond the limit
+			PidsLimit:    &s.PidsLimit,
+			CgroupParent: s.CgroupParent,
 		},
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
 		LogConfig: container.LogConfig{
 			Type:   "json-file",
 			Config: map[string]string{"max-size": "20m", "max-file": "2"},
 		},
+	}
+	if s.IODev != "" {
+		if s.IOReadBps > 0 {
+			hc.Resources.BlkioDeviceReadBps = []*blkiodev.ThrottleDevice{{Path: devPath(s.IODev), Rate: s.IOReadBps}}
+		}
+		if s.IOWriteBps > 0 {
+			hc.Resources.BlkioDeviceWriteBps = []*blkiodev.ThrottleDevice{{Path: devPath(s.IODev), Rate: s.IOWriteBps}}
+		}
+	}
+	if s.IOWeight > 0 {
+		hc.Resources.BlkioWeight = s.IOWeight
+	}
+	if s.DiskDocker != "" {
+		hc.Mounts = append(hc.Mounts, mount.Mount{Type: mount.TypeBind, Source: s.DiskDocker, Target: "/var/lib/docker"})
+	}
+	if s.DiskWork != "" {
+		hc.Mounts = append(hc.Mounts, mount.Mount{Type: mount.TypeBind, Source: s.DiskWork, Target: "/home/runner/_work"})
 	}
 	for _, vm := range s.Mounts {
 		hc.Mounts = append(hc.Mounts, mount.Mount{Type: mount.TypeBind, Source: vm.Source, Target: vm.Target, ReadOnly: vm.ReadOnly})
@@ -372,3 +401,7 @@ func short(id string) string {
 	}
 	return id
 }
+
+// devPath turns "major:minor" into the /dev/block/<maj:min> path Docker
+// accepts for blkio limits.
+func devPath(majmin string) string { return "/dev/block/" + majmin }

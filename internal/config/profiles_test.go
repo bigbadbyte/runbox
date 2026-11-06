@@ -369,3 +369,55 @@ func TestSchemaNullOnlyInProfiles(t *testing.T) {
 		}
 	}
 }
+
+// rfc GHA-009 keys: ceilings per profile, root-only, validation.
+func TestGHA009Keys(t *testing.T) {
+	base := twoClients + "\nlimits: {cpus: 12, memoryMB: 49152}\n"
+	base = strings.Replace(base, "runner: {cpus: 4,", "runner: {diskMB: 40960, ioWriteMBps: 200, cpus: 4,", 1)
+	aux := map[string]string{
+		"--aux.gloss.runner.diskMB=81920":    "aux.gloss.runner.diskMB=81920 exceeds",
+		"--aux.gloss.runner.ioWriteMBps=500": "aux.gloss.runner.ioWriteMBps=500 exceeds",
+		"--aux.gloss.limits.cpus=16":         "aux.gloss.limits.cpus=16 exceeds",
+		"--aux.gloss.limits.memoryMB=99999":  "aux.gloss.limits.memoryMB=99999 exceeds",
+		"--aux.gloss.user=x":                 "user",
+		"--aux.gloss.network.allow=10.1.1.1": "network.allow",
+	}
+	for flag, want := range aux {
+		_, err := resolveFile(t, base, nil, []string{flag})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: want error containing %q, got %v", flag, want, err)
+		}
+	}
+	rootBad := map[string]string{
+		"runner: {diskMB: 100}":                  "runner.diskMB: 0 (no cap) or >= 1024",
+		"runner: {ioWeight: 20000}":              "ioWeight",
+		"limits: {cpus: 1}":                      "runner.cpus=4 exceeds limits.cpus=1",
+		"user: root":                             "user: root is the default",
+		"network: {allow: [0.0.0.0/0]}":          "defeats the firewall",
+		"network: {allow: ['db.internal:5432']}": "hostnames are not accepted",
+	}
+	for extra, want := range rootBad {
+		body := twoClients + "\n" + extra + "\n"
+		if strings.HasPrefix(extra, "runner:") {
+			kv := strings.TrimSuffix(strings.TrimPrefix(extra, "runner: {"), "}")
+			body = strings.Replace(twoClients, "runner: {cpus: 4,", "runner: {"+kv+", cpus: 4,", 1)
+		}
+		_, err := resolveFile(t, body, nil, nil)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: want error containing %q, got %v", extra, want, err)
+		}
+	}
+	good := base + "user: gha-scaleset\nnetwork: {allow: ['10.20.0.15:5443', 10.30.0.0/24]}\n"
+	ps, err := resolveFile(t, good, nil, []string{"--aux.gloss.runner.diskMB=20480", "--aux.gloss.limits.cpus=6"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps.Profiles {
+		if p.ID == "gloss" && (p.Config.Run.DiskMB != 20480 || p.Config.Limits.CPUs != 6 || p.Config.Run.IOWriteMBps != 200) {
+			t.Fatalf("gloss: %+v %+v", p.Config.Run, p.Config.Limits)
+		}
+	}
+	if ps.User != "gha-scaleset" || len(ps.Network.Allow) != 2 || ps.Limits.CPUs != 12 {
+		t.Fatalf("root: user=%q allow=%v limits=%+v", ps.User, ps.Network.Allow, ps.Limits)
+	}
+}

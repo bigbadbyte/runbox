@@ -342,19 +342,24 @@ func (w *BlobWriter) release() {
 func (w *BlobWriter) Abort() { w.abortFile() }
 
 // commitReserved turns res reserved bytes into a committed object of size.
+// Both happen under one lock, so no other writer can take the room in between.
 func (s *Store) commitReserved(digest string, size, res int64, repo string) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.reserved -= res
 	if s.reserved < 0 {
 		s.reserved = 0
 	}
-	s.mu.Unlock()
-	s.add(digest, false, size, repo)
+	s.addLocked(digest, false, size, repo)
 }
 
 func (s *Store) add(digest string, manifest bool, size int64, repo string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.addLocked(digest, manifest, size, repo)
+}
+
+func (s *Store) addLocked(digest string, manifest bool, size int64, repo string) {
 	now := s.now()
 	if o, ok := s.idx[digest]; ok {
 		o.lastUsed = now

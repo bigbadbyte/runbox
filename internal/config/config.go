@@ -35,7 +35,15 @@ type Config struct {
 	Run     RunnerConfig  `yaml:"runner"`
 	Volumes VolumesConfig `yaml:"volumes"`
 
+	// Limits: total CPU/memory of all runners (root: server-wide slice
+	// gha-runners.slice; profile: its own sub-slice, may only lower).
+	Limits LimitsConfig `yaml:"limits"`
+
 	// Global (root-only) settings.
+	// User: after the root setup phase, run as this user (rfc GHA-009).
+	// "" = stay root.
+	User      string        `yaml:"user"`
+	Network   NetworkConfig `yaml:"network"`
 	LogLevel  string        `yaml:"logLevel"`
 	LogFormat string        `yaml:"logFormat"`
 	Metrics   MetricsConfig `yaml:"metrics"`
@@ -43,6 +51,18 @@ type Config struct {
 
 	// Aux profiles: name -> raw overrides of any non-global key (see profiles.go).
 	Aux map[string]yaml.Node `yaml:"aux,omitempty"`
+}
+
+// LimitsConfig caps all runners of a level together (0 = no cap).
+type LimitsConfig struct {
+	CPUs     float64 `yaml:"cpus"`
+	MemoryMB int64   `yaml:"memoryMB"`
+}
+
+// NetworkConfig is the runner firewall's only setting (rfc GHA-009):
+// destinations inside the blocked private ranges runners may reach.
+type NetworkConfig struct {
+	Allow []string `yaml:"allow"`
 }
 
 // MetricsConfig controls the Prometheus endpoint (global).
@@ -101,13 +121,21 @@ type AppConfig struct {
 
 // RunnerConfig controls how each per-job runner container is created.
 type RunnerConfig struct {
-	Image          string  `yaml:"image"`
-	Runtime        string  `yaml:"runtime"`
-	Network        string  `yaml:"network"`
-	CPUs           float64 `yaml:"cpus"`
-	MemoryMB       int64   `yaml:"memoryMB"`
-	PidsLimit      int64   `yaml:"pidsLimit"`
-	RegistryMirror string  `yaml:"registryMirror"`
+	Image     string  `yaml:"image"`
+	Runtime   string  `yaml:"runtime"`
+	Network   string  `yaml:"network"`
+	CPUs      float64 `yaml:"cpus"`
+	MemoryMB  int64   `yaml:"memoryMB"`
+	PidsLimit int64   `yaml:"pidsLimit"`
+	// DiskMB: hard cap on the runner's own disk (writable layer + its
+	// /var/lib/docker), an ext4 image of that size. 0 = no cap.
+	DiskMB int64 `yaml:"diskMB"`
+	// I/O limits per runner on the device holding the runner's data
+	// (cgroup io.max / io.weight). 0 = unlimited / default weight.
+	IOReadMBps     int64  `yaml:"ioReadMBps"`
+	IOWriteMBps    int64  `yaml:"ioWriteMBps"`
+	IOWeight       int64  `yaml:"ioWeight"`
+	RegistryMirror string `yaml:"registryMirror"`
 	// Registries routed through the gateway (when gateway.enabled), e.g.
 	// [docker.io, ghcr.io]. Empty/null = all pulls go direct to upstream.
 	Registries  []string `yaml:"registries"`
@@ -156,7 +184,7 @@ func Default() *Config {
 
 // LoadFile overlays a YAML file onto c. Unknown keys are an error.
 func LoadFile(c *Config, path string) error {
-	b, err := os.ReadFile(path)
+	b, err := ReadFile(path)
 	if err != nil {
 		return err
 	}
@@ -196,7 +224,7 @@ func (c *Config) finalize(profile string, skipSecrets bool) error {
 		// and mustn't); validation treats the key as present.
 		c.App.PrivateKey = placeholderKey
 	} else if c.App.PrivateKeyFile != "" {
-		k, err := os.ReadFile(c.App.PrivateKeyFile)
+		k, err := ReadFile(c.App.PrivateKeyFile)
 		if err != nil {
 			return fmt.Errorf("read app private key: %w", err)
 		}
@@ -273,6 +301,21 @@ func (c *Config) Validate() error {
 	if r.CPUs < 0 || r.MemoryMB < 512 || r.PidsLimit < 0 {
 		errs = append(errs, errors.New("runner: cpus >= 0, memoryMB >= 512, pidsLimit >= 0"))
 	}
+	if r.DiskMB < 0 || (r.DiskMB > 0 && r.DiskMB < 1024) {
+		errs = append(errs, errors.New("runner.diskMB: 0 (no cap) or >= 1024"))
+	}
+	if r.IOReadMBps < 0 || r.IOWriteMBps < 0 || r.IOWeight < 0 || r.IOWeight > 10000 {
+		errs = append(errs, errors.New("runner: ioReadMBps/ioWriteMBps >= 0, ioWeight 0..10000"))
+	}
+	if c.Limits.CPUs < 0 || c.Limits.MemoryMB < 0 {
+		errs = append(errs, errors.New("limits: cpus and memoryMB >= 0"))
+	}
+	if c.Limits.CPUs > 0 && r.CPUs > c.Limits.CPUs {
+		errs = append(errs, fmt.Errorf("runner.cpus=%g exceeds limits.cpus=%g (one runner could never start)", r.CPUs, c.Limits.CPUs))
+	}
+	if c.Limits.MemoryMB > 0 && r.MemoryMB > c.Limits.MemoryMB {
+		errs = append(errs, fmt.Errorf("runner.memoryMB=%d exceeds limits.memoryMB=%d (one runner could never start)", r.MemoryMB, c.Limits.MemoryMB))
+	}
 	errs = append(errs, c.Volumes.validate()...)
 	if r.MaxLifetime.Duration < 5*time.Minute || r.IdleTimeout.Duration < time.Minute {
 		errs = append(errs, errors.New("runner.maxLifetime >= 5m and idleTimeout >= 1m"))
@@ -293,4 +336,16 @@ func (c *Config) AllLabels() []string {
 		}
 	}
 	return out
+}
+
+// Handed holds file contents passed in by a privileged parent (rfc GHA-009:
+// root-only config/key files read before dropping privileges).
+var Handed map[string][]byte
+
+// ReadFile reads a config-referenced file, preferring handed-over contents.
+func ReadFile(path string) ([]byte, error) {
+	if b, ok := Handed[path]; ok {
+		return b, nil
+	}
+	return os.ReadFile(path)
 }

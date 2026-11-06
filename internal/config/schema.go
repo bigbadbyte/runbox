@@ -198,6 +198,9 @@ func (o option) schema() map[string]any {
 	if len(o.enum) > 0 {
 		s["enum"] = o.enum
 	}
+	if o.max != nil {
+		s["maximum"] = *o.max
+	}
 	if o.min != nil {
 		s["minimum"] = *o.min
 	}

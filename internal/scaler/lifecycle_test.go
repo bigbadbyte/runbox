@@ -460,3 +460,52 @@ func TestShutdownKeepsYoungIdleRunners(t *testing.T) {
 	}
 	s2.Shutdown(context.Background(), true)
 }
+
+type fakeDisk struct {
+	mu       sync.Mutex
+	prepared map[string]bool
+	released []string
+	fail     bool
+}
+
+func (d *fakeDisk) Prepare(name string) (string, string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.fail {
+		return "", "", errors.New("no space")
+	}
+	d.prepared[name] = true
+	return "/d/" + name + "/docker", "/d/" + name + "/work", nil
+}
+func (d *fakeDisk) Release(name string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.prepared, name)
+	d.released = append(d.released, name)
+	return nil
+}
+
+func TestRunnerDiskLifecycle(t *testing.T) {
+	rt := runtime.NewFake()
+	disk := &fakeDisk{prepared: map[string]bool{}}
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Disk: disk}, &fakePool{}, rt)
+	_ = s.HandleEvent(context.Background(), ev(stats(1)))
+	if len(rt.Started) != 1 || rt.Started[0].DiskDocker == "" || rt.Started[0].DiskWork == "" {
+		t.Fatalf("spec without disk dirs: %+v", rt.Started)
+	}
+	s.Shutdown(context.Background(), true)
+	if len(disk.prepared) != 0 || len(disk.released) != 1 {
+		t.Fatalf("disk not released after removal: %+v", disk)
+	}
+	// prepare failure: no container started, nothing leaked
+	disk.fail = true
+	rt2 := runtime.NewFake()
+	s2 := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Disk: disk}, &fakePool{}, rt2)
+	_ = s2.HandleEvent(context.Background(), ev(stats(1)))
+	if rt2.Count() != 0 {
+		t.Fatal("runner started without its disk")
+	}
+	s2.Shutdown(context.Background(), true)
+}

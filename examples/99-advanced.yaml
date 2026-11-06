@@ -64,6 +64,10 @@ runner:
   cpus: 6
   memoryMB: 16384
   pidsLimit: 32768
+  diskMB: 40960              # own disk (writable layer + its docker) capped at 40 GiB (ext4 image)
+  ioReadMBps: 400            # per-runner bandwidth caps on the data disk (cgroup io.max)
+  ioWriteMBps: 200
+  ioWeight: 100              # 1-10000, share vs other runners under contention
 
   # Pulls from these registries go through the registry gateway (see gateway:
   # below): cached, also private images, each runner checked upstream with its
@@ -129,6 +133,20 @@ volumes:
 # Docker access). Caches public AND private images; a runner only gets cached
 # content after the upstream registry accepted THAT runner's credentials (from
 # the job's docker login, relayed by the runner image's credential helper).
+# Total for all runners together (systemd slice gha-runners.slice).
+limits:
+  cpus: 12
+  memoryMB: 49152
+
+# After network/firewall/dirs/disk images/slices are set up as root, run as
+# this user (needs the docker group); keeps only what per-job volumes need.
+user: gha-scaleset
+
+# The firewall is detected (subnet, bridge, DNS). Only exceptions are configured:
+# private destinations runners may reach. <ip|cidr>[:port[/tcp|/udp]].
+network:
+  allow: [10.20.0.15:5443, 10.30.0.0/24, 192.168.1.5:53/udp]
+
 gateway:
   enabled: true
   listen: 10.213.0.1:5500            # gha-ci gateway IP; opened in the runner firewall
@@ -188,6 +206,10 @@ aux:
       cpus: 2                # ceiling: root 6
       memoryMB: 8192         # ceiling: root 16384
       pidsLimit: 8192        # ceiling: root 32768
+      diskMB: 20480          # ceiling: root 40960
+      ioReadMBps: 200
+      ioWriteMBps: 100
+      ioWeight: 50
       # This client opts out of the gateway (registries: ~ / []) and uses its
       # own Docker Hub mirror instead (legacy, Docker Hub only).
       registries: []
@@ -195,6 +217,9 @@ aux:
       maxLifetime: 1h        # ceiling: root 4h
       idleTimeout: 10m       # ceiling: root 20m
       namePrefix: gloss-     # never inherited (default gha-<profile>-)
+    limits:                  # this profile's own sub-slice; ceiling: root limits
+      cpus: 6
+      memoryMB: 16384
     volumes:
       shared:
         hostPath: /srv/gha/gloss/shared   # must differ from other owners' shared dirs

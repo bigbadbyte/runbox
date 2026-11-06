@@ -1,0 +1,90 @@
+// Package slices creates the systemd slices that cap all runners together
+// (rfc GHA-009): gha-runners.slice (root limits) and one sub-slice per
+// profile, gha-runners-<profile>.slice (profile limits). Runners are started
+// with --cgroup-parent=<profile slice>.
+//
+// Slices are transient units written as drop-in files under
+// /run/systemd/system (gone on reboot, recreated at daemon start), then
+// started with systemctl.
+package slices
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Root is the slice holding all runners.
+const Root = "gha-runners.slice"
+
+// Limits for one slice (0 = none).
+type Limits struct {
+	CPUs     float64
+	MemoryMB int64
+}
+
+// Exec runs systemctl (faked in tests).
+type Exec func(args ...string) error
+
+var reSafe = regexp.MustCompile(`[^a-zA-Z0-9_]`)
+
+// ProfileSlice is the slice name of a profile. systemd nests by dashes:
+// gha-runners-<x>.slice is a child of gha-runners.slice, so the profile
+// part must contain no dashes ("-" -> "_").
+func ProfileSlice(profile string) string {
+	return "gha-runners-" + reSafe.ReplaceAllString(profile, "_") + ".slice"
+}
+
+// Dir is where unit files go (overridable in tests).
+var Dir = "/run/systemd/system"
+
+// Ensure writes the slice units and (re)starts them.
+func Ensure(x Exec, root Limits, profiles map[string]Limits) (map[string]string, error) {
+	units := map[string]string{Root: unit("All gha-scaleset runners", root)}
+	names := map[string]string{}
+	for p, l := range profiles {
+		n := ProfileSlice(p)
+		if prev, dup := names[n]; dup && prev != p {
+			return nil, fmt.Errorf("profiles %q and %q map to the same slice %s", prev, p, n)
+		}
+		names[n] = p
+		units[n] = unit("gha-scaleset runners of profile "+p, l)
+	}
+	if err := os.MkdirAll(Dir, 0o755); err != nil {
+		return nil, err
+	}
+	for n, body := range units {
+		if err := os.WriteFile(filepath.Join(Dir, n), []byte(body), 0o644); err != nil {
+			return nil, err
+		}
+	}
+	if err := x("daemon-reload"); err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for n := range units {
+		if err := x("restart", n); err != nil {
+			return nil, err
+		}
+	}
+	for n, p := range names {
+		out[p] = n
+	}
+	return out, nil
+}
+
+func unit(desc string, l Limits) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# managed by gha-scaleset (rfc GHA-009); rewritten at every start\n[Unit]\nDescription=%s\n\n[Slice]\n", desc)
+	if l.CPUs > 0 {
+		fmt.Fprintf(&b, "CPUQuota=%s%%\n", strconv.FormatFloat(l.CPUs*100, 'f', -1, 64))
+	}
+	if l.MemoryMB > 0 {
+		fmt.Fprintf(&b, "MemoryMax=%dM\nMemorySwapMax=0\n", l.MemoryMB)
+	}
+	b.WriteString("CPUAccounting=yes\nMemoryAccounting=yes\nIOAccounting=yes\n")
+	return b.String()
+}

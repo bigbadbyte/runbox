@@ -104,6 +104,16 @@ type Options struct {
 	BeforeRemove RetireHook
 	// Jobs persists runner -> job across daemon restarts (nil = memory only).
 	Jobs *JobStore
+	// Disk, if set, gives each runner its own capped disk (runner.diskMB):
+	// Prepare before start (host dirs for /var/lib/docker and the work dir),
+	// Release after the container is confirmed gone (rfc GHA-009).
+	Disk RunnerDisk
+}
+
+// RunnerDisk provisions per-runner disk images.
+type RunnerDisk interface {
+	Prepare(name string) (dockerDir, workDir string, err error)
+	Release(name string) error
 }
 
 type runner struct {
@@ -406,6 +416,22 @@ func (s *Scaler) startRunner(ctx context.Context, name string) error {
 		spec.JobSlots = append(spec.JobSlots, runtime.JobSlot{Kind: v.Kind, Slot: slot, Mount: v.Mount})
 	}
 	spec.Env = reg.Env
+	if s.o.Disk != nil {
+		dd, wd, err := s.o.Disk.Prepare(name)
+		if err != nil {
+			s.releaseSlots(name)
+			revoke()
+			return fmt.Errorf("prepare runner disk: %w", err)
+		}
+		spec.DiskDocker, spec.DiskWork = dd, wd
+	}
+	releaseDisk := func() {
+		if s.o.Disk != nil {
+			if err := s.o.Disk.Release(name); err != nil {
+				s.log.Warn("release runner disk", "name", name, "err", err)
+			}
+		}
+	}
 	var gwToken string
 	if s.gatewayEnabled() {
 		gwToken = randToken()
@@ -419,6 +445,7 @@ func (s *Scaler) startRunner(ctx context.Context, name string) error {
 	id, err := s.rt.Start(ctx, spec)
 	if err != nil {
 		s.releaseSlots(name)
+		releaseDisk()
 		if gwToken != "" {
 			_ = s.o.Gateway.Unregister(context.WithoutCancel(ctx), gwToken)
 		}
@@ -646,6 +673,11 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 
 	s.o.Budget.Release(s.slot(name))
 	s.releaseSlots(name)
+	if s.o.Disk != nil {
+		if err := s.o.Disk.Release(name); err != nil {
+			s.log.Warn("release runner disk image", "name", name, "err", err)
+		}
+	}
 	if gwToken != "" && s.o.Gateway != nil {
 		// Drops the runner's relayed credentials and grants. A failure is
 		// harmless: the next periodic sync removes the token.

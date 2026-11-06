@@ -10,7 +10,7 @@ systemctl is-active --quiet sysbox || { echo "sysbox service not active"; exit 1
 
 install -m 0755 bin/gha-scaleset /usr/local/bin/gha-scaleset
 install -d -m 0755 /opt/gha-scaleset
-install -m 0755 deploy/setup-network.sh /opt/gha-scaleset/setup-network.sh
+install -m 0755 deploy/setup-network.sh /opt/gha-scaleset/setup-network.sh   # legacy fallback only
 install -m 0644 README.md /opt/gha-scaleset/README.md
 install -m 0644 deploy/gha-scaleset.service /etc/systemd/system/gha-scaleset.service
 install -d -m 0700 /etc/gha-scaleset
@@ -21,6 +21,13 @@ install -m 0644 config.schema.json /opt/gha-scaleset/config.schema.json
 # 1001. Sysbox/idmapped mounts make host uid 1001 == container uid 1001.
 install -d -m 0750 -o 1001 -g 1001 /srv/gha/shared /srv/gha/repos /srv/gha/workflows
 
+# Unprivileged daemon user (config `user: gha-scaleset`, rfc GHA-009):
+# Docker access through the docker group, no login, no home.
+id gha-scaleset >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin gha-scaleset
+usermod -aG docker gha-scaleset
+# gateway control socket (if the registry gateway is used)
+getent group gha-gateway >/dev/null && usermod -aG gha-gateway gha-scaleset
+
 # Runner image (builds locally; nothing is pushed anywhere).
 RV=$(grep -oP '^ARG RUNNER_VERSION=\K.*' image/Dockerfile)
 docker build -f image/Dockerfile -t "bbb-gha-runner:${RV}" .
@@ -29,5 +36,5 @@ systemctl daemon-reload
 echo
 echo "Installed. Next:"
 echo "  1. put the GitHub App key in /etc/gha-scaleset/app.pem (0600) and edit /etc/gha-scaleset/config.yaml"
-echo "  2. /opt/gha-scaleset/setup-network.sh && gha-scaleset -config /etc/gha-scaleset/config.yaml -check"
+echo "  2. gha-scaleset -config /etc/gha-scaleset/config.yaml -check   (also checks network + firewall)"
 echo "  3. systemctl enable --now gha-scaleset && journalctl -fu gha-scaleset"

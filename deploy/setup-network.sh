@@ -4,7 +4,12 @@
 #   - firewall: runners reach the internet only; never the host, other docker
 #     networks, Tailscale, or private/link-local ranges (except upstream DNS and
 #     the optional registry mirror port on the gateway).
-# Safe to re-run (called from the systemd unit's ExecStartPre).
+# Safe to re-run.
+#
+# LEGACY (rfc GHA-009): since 0.5.0 the daemon does this itself at start when
+# running as root (detected subnet/bridge/DNS, network.allow, same chains), so
+# the unit no longer calls this script. Keep it only for daemons started
+# without root.
 set -euo pipefail
 
 NET=${GHA_NET:-gha-ci}

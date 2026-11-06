@@ -1,0 +1,34 @@
+//go:build !linux
+
+// Package privdrop: privilege drop is Linux only (rfc GHA-009).
+package privdrop
+
+import "errors"
+
+// EnvChild marks the re-executed, unprivileged child.
+const EnvChild = "GHA_SCALESET_DROPPED"
+
+// VolumeCaps is empty off Linux (no per-job volumes there).
+var VolumeCaps []uintptr
+
+// IsChild is always false off Linux.
+func IsChild() bool { return false }
+
+// Exec is unsupported off Linux.
+func Exec(string, []uintptr, ...string) (int, error) {
+	return 0, errors.New("user: is only supported on Linux")
+}
+
+// Current is unsupported off Linux.
+func Current() (uint64, error) { return 0, errors.New("unsupported") }
+
+// Names is empty off Linux.
+func Names(uint64) []string { return nil }
+
+// Target is unsupported off Linux.
+func Target(string) (uint32, uint32, []uint32, error) {
+	return 0, 0, nil, errors.New("user: is only supported on Linux")
+}
+
+// Bounding is unsupported off Linux.
+func Bounding() (uint64, error) { return 0, errors.New("unsupported") }

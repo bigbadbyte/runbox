@@ -54,6 +54,7 @@ type option struct {
 	desc     string
 	enum     []string
 	min      *float64
+	max      *float64
 	secret   bool  // never printed by -print-config
 	rootOnly bool  // global: not overridable per aux profile
 	bound    bound // how a profile value relates to the root value
@@ -221,6 +222,38 @@ func buildOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return int64v(func(c *Config) *int64 { return &c.Run.PidsLimit })
 			}),
+		mk("runner.diskMB", kInt, "0", "Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Run.DiskMB })
+			}),
+		mk("runner.ioReadMBps", kInt, "0", "Per-runner read bandwidth limit in MB/s on the disk holding its data (cgroup io.max). 0 = unlimited.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Run.IOReadMBps })
+			}),
+		mk("runner.ioWriteMBps", kInt, "0", "Per-runner write bandwidth limit in MB/s (cgroup io.max). 0 = unlimited.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Run.IOWriteMBps })
+			}),
+		mk("runner.ioWeight", kInt, "0", "Per-runner I/O weight 1-10000 relative to other runners (cgroup io.weight; default 100). 0 = default.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Run.IOWeight })
+			}),
+		mk("limits.cpus", kNumber, "0", "Total CPUs all runners may use together (root: server-wide slice gha-runners.slice; profile: its own sub-slice, may only lower the root's). 0 = no cap.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return float(func(c *Config) *float64 { return &c.Limits.CPUs })
+			}),
+		mk("limits.memoryMB", kInt, "0", "Total memory in MB all runners may use together (root: server-wide; profile: its own, may only lower). 0 = no cap.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Limits.MemoryMB })
+			}),
+		mk("user", kString, "", "After the root setup phase (network, firewall, directories, disk images, slices), run as this user, keeping only the capabilities per-job volumes need (none without them). The user needs Docker access (docker group). \"\" = stay root.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.User })
+			}),
+		mk("network.allow", kStringList, "", "Private destinations runners may reach despite the firewall: <ip|cidr>[:<port>[/tcp|/udp]] (no port = all ports, default tcp). Hostnames not accepted. Everything else about the network (subnet, gateway, bridge, DNS) is detected.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return list(func(c *Config) *[]string { return &c.Network.Allow })
+			}),
 		mk("runner.registryMirror", kString, "", "Optional registry mirror for the runners' dockerd, e.g. http://10.213.0.1:5000.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.RegistryMirror })
@@ -329,8 +362,14 @@ func buildOptions() []option {
 		switch o[i].key {
 		case "driver":
 			o[i].enum = Drivers
-		case "metrics.listen":
+		case "metrics.listen", "user", "network.allow":
 			o[i].rootOnly = true
+		case "runner.diskMB", "runner.ioReadMBps", "runner.ioWriteMBps", "limits.cpus", "limits.memoryMB":
+			o[i].min = fptr(0)
+			o[i].bound = boundCeiling
+		case "runner.ioWeight":
+			o[i].min = fptr(0)
+			o[i].max = fptr(10000)
 		case "gateway.storage.cap":
 			o[i].enum = []string{"hard", "soft"}
 			o[i].rootOnly = true

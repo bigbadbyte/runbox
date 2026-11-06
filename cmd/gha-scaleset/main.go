@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,9 +20,11 @@ import (
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/diskimg"
 	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/driver/github" // registers driver "github"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/gateway"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
 )
@@ -94,6 +97,9 @@ func main() {
 		return
 	}
 
+	if privdrop.IsChild() {
+		config.Handed = privdrop.TakeHandoff()
+	}
 	cfg := config.Default()
 	if *cfgPath != "" {
 		if err := config.LoadFile(cfg, *cfgPath); err != nil {
@@ -154,6 +160,27 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if !*deleteSet {
+		// rfc GHA-009: privileged setup, then (with user:) re-run unprivileged.
+		dk, err := runtime.NewDocker()
+		if err != nil {
+			log.Error("docker client", "err", err)
+			os.Exit(1)
+		}
+		sl, err := rootPhase(ctx, dk, res, log, *check)
+		if err != nil {
+			log.Error("setup", "err", err)
+			os.Exit(1)
+		}
+		runnerSlices = sl
+		if !*check {
+			if code, dropped := dropPrivileges(res, log, *cfgPath); dropped {
+				os.Exit(code)
+			}
+		}
+		logCaps(log)
+	}
 
 	var rec *metrics.Recorder
 	if res.MetricsListen != "" && !*check && !*deleteSet {
@@ -464,6 +491,9 @@ func stateDir() string {
 	return ""
 }
 
+// runnerSlices maps profile ID -> systemd slice for runners (nil = none).
+var runnerSlices map[string]string
+
 // activeResMetrics is set by runAll before profiles start (nil = disabled).
 var activeResMetrics *resMetrics
 
@@ -478,6 +508,36 @@ func newScaler(p config.Profile, pool ci.Pool, dk runtime.Runtime, log *slog.Log
 	mounts, err := startMounts(p, runtime.HostStager{Dir: stageDir})
 	if err != nil {
 		return nil, err
+	}
+	tmpl := runtime.Spec{
+		Image:          cfg.Run.Image,
+		Runtime:        cfg.Run.Runtime,
+		Network:        cfg.Run.Network,
+		CPUs:           cfg.Run.CPUs,
+		MemoryMB:       cfg.Run.MemoryMB,
+		PidsLimit:      cfg.Run.PidsLimit,
+		Mounts:         mounts,
+		RegistryMirror: cfg.Run.RegistryMirror,
+		CgroupParent:   runnerSlices[p.ID],
+		IOReadBps:      uint64(cfg.Run.IOReadMBps) << 20,
+		IOWriteBps:     uint64(cfg.Run.IOWriteMBps) << 20,
+		IOWeight:       uint16(cfg.Run.IOWeight),
+	}
+	var disk scaler.RunnerDisk
+	if cfg.Run.DiskMB > 0 {
+		disk = runnerDisk{sizeMB: cfg.Run.DiskMB, x: diskimg.System}
+	}
+	if tmpl.IOReadBps > 0 || tmpl.IOWriteBps > 0 {
+		// the device holding runner data: the disk images if capped, else Docker's root
+		at := "/var/lib/docker"
+		if cfg.Run.DiskMB > 0 {
+			at = filepath.Dir(diskRoot)
+		}
+		dev, err := ioDevice(at)
+		if err != nil {
+			return nil, fmt.Errorf("runner I/O limits: find the disk of %s: %w", at, err)
+		}
+		tmpl.IODev = dev
 	}
 	return scaler.New(scaler.Options{
 		Metrics:           pm,
@@ -497,16 +557,8 @@ func newScaler(p config.Profile, pool ci.Pool, dk runtime.Runtime, log *slog.Log
 		Gateway:           gw.client(p),
 		GatewayURL:        gw.url(),
 		GatewayRegistries: gw.registries(p),
-		Template: runtime.Spec{
-			Image:          cfg.Run.Image,
-			Runtime:        cfg.Run.Runtime,
-			Network:        cfg.Run.Network,
-			CPUs:           cfg.Run.CPUs,
-			MemoryMB:       cfg.Run.MemoryMB,
-			PidsLimit:      cfg.Run.PidsLimit,
-			Mounts:         mounts,
-			RegistryMirror: cfg.Run.RegistryMirror,
-		},
+		Disk:              disk,
+		Template:          tmpl,
 	}, pool, dk), nil
 }
 
