@@ -84,5 +84,8 @@ bbb-invoices, compare with `docker stats`.
     user CPU, 311 MiB peak, 200 MiB written, network matches `docker stats`.
     `docker stats` shows host memory for Sysbox containers; the cgroup
     values are authoritative.
+  - 0.4.1: runner -> job persisted in the daemon state dir, so runners
+    adopted after a daemon restart keep their repo/workflow/job labels (found
+    deploying 0.4.0: adopted runners had empty labels).
   - Per-job histograms are observed from the final sample right before the
     container is removed (scaler `BeforeRemove` hook, first attempt only).

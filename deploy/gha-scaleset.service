@@ -16,6 +16,9 @@ ExecStart=/usr/local/bin/gha-scaleset -config /etc/gha-scaleset/config.yaml
 # Staging mounts for volume modes (ro/noexec/nosuid/nodev) live under /run/gha-scaleset.
 RuntimeDirectory=gha-scaleset
 RuntimeDirectoryPreserve=restart
+# Small state (runner -> job for metrics labels across restarts).
+StateDirectory=gha-scaleset
+StateDirectoryMode=0700
 # Busy runners are left running on stop/restart and re-adopted on start.
 KillSignal=SIGTERM
 TimeoutStopSec=90

@@ -142,3 +142,28 @@ func TestStartFailureUnregistersToken(t *testing.T) {
 		t.Fatalf("token of a runner that never started still registered: %d", gw.registered())
 	}
 }
+
+func TestJobInfoSurvivesDaemonRestart(t *testing.T) {
+	rt := runtime.NewFake()
+	dir := t.TempDir()
+	mk := func() *Scaler {
+		return New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
+			MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Jobs: OpenJobStore(dir, "default/ci")}, &fakePool{}, rt)
+	}
+	a := mk()
+	_ = a.HandleEvent(context.Background(), ev(stats(1)))
+	m := stats(1)
+	m.JobStartedMessages = []*scaleset.JobStarted{{RunnerName: rt.Started[0].Name, JobDisplayName: "test",
+		OwnerName: "bigbadbyte", RepositoryName: "lib-devops", JobWorkflowRef: "bigbadbyte/lib-devops/.github/workflows/ci.yml@refs/heads/main"}}
+	_ = a.HandleEvent(context.Background(), ev(m))
+	a.Shutdown(context.Background(), false) // busy runner survives
+	b := mk()
+	if err := b.Adopt(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.Shutdown(context.Background(), true) })
+	rs := b.Runners()
+	if len(rs) != 1 || rs[0].Job.Repo != "bigbadbyte/lib-devops" || rs[0].Job.Workflow != "ci.yml" || rs[0].Job.Job != "test" {
+		t.Fatalf("job info lost across restart: %+v", rs)
+	}
+}

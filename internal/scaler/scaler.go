@@ -99,6 +99,8 @@ type Options struct {
 	// BeforeRemove, if set, is called with the runner snapshot right before
 	// its container is removed (last chance to read its cgroup and disk).
 	BeforeRemove RetireHook
+	// Jobs persists runner -> job across daemon restarts (nil = memory only).
+	Jobs *JobStore
 }
 
 type runner struct {
@@ -187,6 +189,9 @@ func (s *Scaler) Adopt(ctx context.Context) error {
 			continue
 		}
 		r := &runner{name: c.Name, id: c.ID, started: c.Created, busy: true, busySince: s.o.Now(), gwToken: c.GatewayToken}
+		if j, ok := s.o.Jobs.get(c.Name); ok {
+			r.job = j
+		}
 		s.o.Budget.Force(s.slot(c.Name))
 		if r.gwToken != "" && s.o.Gateway != nil && c.Running {
 			if err := s.o.Gateway.Register(ctx, r.gwToken); err != nil {
@@ -204,6 +209,13 @@ func (s *Scaler) Adopt(ctx context.Context) error {
 		s.log.Info("adopting running leftover runner", "name", c.Name)
 		s.watch(r)
 	}
+	keep := map[string]bool{}
+	s.mu.Lock()
+	for n := range s.runners {
+		keep[n] = true
+	}
+	s.mu.Unlock()
+	s.o.Jobs.prune(keep)
 	return nil
 }
 
@@ -470,6 +482,7 @@ func (s *Scaler) setJob(j ci.RunnerJob) {
 	defer s.mu.Unlock()
 	if r, ok := s.runners[j.Runner]; ok {
 		r.job = JobInfo{Repo: j.Job.Owner + "/" + j.Job.Repository, Workflow: workflowFile(j.Job.WorkflowRef), Job: j.Job.Name, RunID: j.Job.ID}
+		s.o.Jobs.put(j.Runner, r.job)
 	}
 }
 
@@ -617,6 +630,7 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 	delete(s.runners, name)
 	why = r.why
 	s.mu.Unlock()
+	s.o.Jobs.drop(name)
 
 	s.o.Budget.Release(s.slot(name))
 	s.releaseSlots(name)

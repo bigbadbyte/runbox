@@ -451,6 +451,19 @@ func startMounts(p config.Profile, st runtime.Stager) ([]runtime.VolumeMount, er
 	return out, nil
 }
 
+// stateDir is where the daemon keeps small state files: systemd's
+// $STATE_DIRECTORY (StateDirectory=gha-scaleset), else /var/lib/gha-scaleset
+// if writable, else none (state kept in memory only).
+func stateDir() string {
+	if d := os.Getenv("STATE_DIRECTORY"); d != "" {
+		return d
+	}
+	if err := os.MkdirAll("/var/lib/gha-scaleset", 0o700); err == nil {
+		return "/var/lib/gha-scaleset"
+	}
+	return ""
+}
+
 // activeResMetrics is set by runAll before profiles start (nil = disabled).
 var activeResMetrics *resMetrics
 
@@ -470,6 +483,7 @@ func newScaler(p config.Profile, pool ci.Pool, dk runtime.Runtime, log *slog.Log
 		Metrics:           pm,
 		BudgetMetrics:     func(used int) { rec.SetGlobalUsed(used) },
 		BeforeRemove:      activeResMetrics.beforeRemove(p.ID, cfg.Name),
+		Jobs:              scaler.OpenJobStore(stateDir(), runtime.OwnerKey(p.ID, cfg.Name)),
 		Profile:           p.ID,
 		Budget:            budget,
 		JobVolumes:        jobVolumes(cfg),
