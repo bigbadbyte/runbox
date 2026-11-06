@@ -1,6 +1,6 @@
 # Registry gateway spike (2026-11-05)
 
-Prototype for rfc [GHA-006](../../../../../rfc/backlog/GHA-006-registry-caches.md).
+Prototype for rfc [GHA-006](../../../../../rfc/archive/GHA-006-registry-caches.md).
 Not production code; its own Go module, outside the tool's build and CI.
 
 | Path | What |

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Results (2026-11-05): rfc/backlog/GHA-006-registry-caches.md §2a.
+# Results (2026-11-05): rfc/archive/GHA-006-registry-caches.md §2a.
 # GHA-006 spike: zot v2.1.23 as a multi-upstream pull-through cache.
 # Runs as root inside a throwaway Sysbox runner. Questions:
 #   Q1 does zot route on the ?ns= query parameter Docker/containerd send to mirrors?

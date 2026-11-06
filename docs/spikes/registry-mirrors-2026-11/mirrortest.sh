@@ -3,7 +3,7 @@
 # Run as root inside a throwaway runner, e.g.:
 #   docker run -d --runtime sysbox-runc --network gha-ci -v $PWD/mirrortest.sh:/mt.sh:ro --entrypoint sleep bbb-gha-runner:0.2.0 1500
 #   docker exec <id> bash /mt.sh
-# Results (2026-11-05): rfc/backlog/GHA-006-registry-caches.md
+# Results (2026-11-05): rfc/archive/GHA-006-registry-caches.md
 # Runs as root inside a throwaway Sysbox runner. Which pull paths honour which
 # mirror configuration on Docker 29 (containerd image store)?
 set -u

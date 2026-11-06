@@ -235,7 +235,7 @@ Every runner starts with an empty Docker, so every job pulls every image again.
 The registry gateway (`gha-scaleset gateway`, its own service) caches images for
 all runners, **including private ones**, without ever handing a private image
 to a runner that couldn't pull it itself. Design and test evidence:
-[rfc GHA-006](../../rfc/backlog/GHA-006-registry-caches.md).
+[rfc GHA-006](../../rfc/archive/GHA-006-registry-caches.md).
 
 **How access works.** Each runner gets a random token. For every image a runner
 asks for, the gateway asks the upstream registry first, *as that runner*: with

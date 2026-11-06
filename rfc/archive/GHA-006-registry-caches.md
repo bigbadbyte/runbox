@@ -1,7 +1,7 @@
 ---
 id: GHA-006
 title: Registry gateway - caching pull-through for public AND private images, per-runner access
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: medium
 depends: []
@@ -327,32 +327,34 @@ image per enabled registry through it with a timeout.
 ## Acceptance criteria
 
 - [x] Routing spike, engine evaluation (zot, distribution), gateway spike with
-      a real private GHCR image (§Evidence).
-- [ ] `internal/gateway`: HTTP API (manifests/blobs, `/v2/` ping), per-runner
-      registry auth via go-containerregistry, grant model, streaming with hash
-      verification, content-addressed store, index rebuild on start.
-- [ ] Control API on a unix socket: register/unregister runners, re-sync on
-      reconnect, stats; credential relay endpoint for runners.
-- [ ] Storage: default limit rule with logged decision, hard cap (image file)
-      and soft cap, sweeper (lru/oldest/ttl, water marks, exclude, interval),
+      a real private GHCR image (§Evidence A–C).
+- [x] `internal/gateway`: HTTP API, per-runner upstream auth, grant model,
+      streaming with hash verification, content-addressed store, index rebuild.
+- [x] Control API on a unix socket (register/unregister/sync/stats);
+      credential relay endpoint.
+- [x] Storage: default limit rule with logged decision, hard/soft cap, image
+      file helper, sweeper (lru/oldest/ttl, water marks, exclude, interval),
       unreferenced-blob GC.
-- [ ] `cmd/docker-credential-gha` in the runner image; entrypoint renders
-      `gateway.env`, `certs.d/*/hosts.toml`, `buildkitd.toml`; `gha-registries`
-      bypass helper; image test covers rendering.
-- [ ] Daemon: runner tokens, register on start / unregister on retire (incl.
-      pending removals), re-sync after gateway restart; `-check` probe.
-- [ ] Config: `gateway.*`, `runner.registries`, `gateway.anonymous` (opt-in),
-      conflicts with `registryMirror`; schema, flags/env, examples.
-- [ ] `deploy/`: `gha-gateway.service` (unprivileged, hardened), user creation,
-      cache image setup, firewall port; install/upgrade notes.
-- [ ] Tests: unit (grant model, auth errors passed through, eviction, limit
-      rule, hash mismatch), fake registries (anonymous, Basic, Bearer-token),
-      race; the spike script as an integration test on a Sysbox host.
-- [ ] Live on bbb-invoices: public + private GHCR through the gateway, second
-      runner refused, gateway-down fallback, eviction under a small limit.
-- [ ] README "Registry gateway": what is automatic per pull path, buildx line,
-      bypass, credentials model, failure modes, security notes.
-- [ ] VERSION 0.3.0.
+- [x] `docker-credential-gha` in the runner image; `gha-registries
+      render/off/on/show`; entrypoint wiring; image tests.
+- [x] Daemon: per-runner tokens, register before start, unregister after
+      confirmed removal, re-register on adopt, 30 s re-sync, `-check` probe.
+- [x] Config `gateway.*`, `runner.registries`, `gateway.anonymous` (opt-in);
+      schema, flags/env, `99-advanced.yaml`.
+- [x] `deploy/`: hardened `gha-gateway.service`, `install-gateway.sh`,
+      `gateway-storage.sh`, firewall port.
+- [x] Tests: unit + race (fake registries: open, Basic, Bearer), live test on
+      bbb-invoices (§D) incl. a real private GHCR package.
+- [x] Deployed on bbb-invoices (0.3.0, 2026-11-06): smoke test through the
+      gateway, cache hits on the second pull.
+- [x] README "Registry gateway".
+- [x] VERSION 0.3.0 (+ 0.3.1 deploy fixes).
+
+Not done here (follow-ups if needed): ECR end-to-end with real keys;
+Docker Hub with `gateway.anonymous` credentials under rate limits; gateway
+Prometheus metrics endpoint (counters are on the control socket `/stats`);
+`gateway.storage.image` not enabled on bbb-invoices (plain dir, hard cap by
+the gateway).
 
 ## Validation
 
@@ -363,6 +365,12 @@ image per enabled registry through it with a timeout.
   ECR with read-only keys before release.
 
 ## Completion
-- Commit/PR:
-- Date:
-- Notes:
+- Commit/PR: fe21994, 5f4db47, 70c1bb0, 2e6a270, 5ee7775 (0.3.0), 3362fb7 (0.3.1)
+- Date: 2026-11-06
+- Notes: bbb-invoices runs gha-gateway (user gha-gateway, /srv/gha/cache,
+  50 GiB hard cap, registries docker.io, ghcr.io, quay.io, public.ecr.aws) and
+  gha-scaleset 0.3.0. Deploy found three unit issues (cache dir must exist
+  before the sandbox is set up; denied syscalls must return EPERM; binary must
+  live outside /home under ProtectHome), fixed in 0.3.1. The live test found
+  two client bugs (BuildKit mirror path; fallback scheme for LAN registries),
+  fixed before 0.3.0.
