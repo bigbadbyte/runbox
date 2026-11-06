@@ -7,9 +7,11 @@ package metrics
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -22,7 +24,11 @@ const ns = "gha_scaleset"
 
 // Recorder holds all metrics. Create with New.
 type Recorder struct {
-	reg *prometheus.Registry
+	reg *prometheus.Registry // segment "core"
+	// segments: name -> gatherer, selected with /metrics?segments=a,b
+	// (default all). "core" = runner/job series, "go" = Go runtime and process.
+	segs     map[string]prometheus.Gatherer
+	segOrder []string
 
 	info          *prometheus.GaugeVec
 	globalMax     prometheus.Gauge
@@ -53,12 +59,13 @@ type Recorder struct {
 // New creates a Recorder with its own registry (plus Go and process collectors).
 func New(version string) *Recorder {
 	reg := prometheus.NewRegistry()
-	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	goReg := prometheus.NewRegistry()
+	goReg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	f := func(c prometheus.Collector) { reg.MustRegister(c) }
 	pl := []string{"profile", "scale_set"}
 	durBuckets := []float64{5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400}
 
-	r := &Recorder{reg: reg}
+	r := &Recorder{reg: reg, segs: map[string]prometheus.Gatherer{"core": reg, "go": goReg}, segOrder: []string{"core", "go"}}
 	r.info = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "build_info", Help: "Build info (value is always 1)."}, []string{"version"})
 	r.globalMax = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: ns, Name: "global_max_runners", Help: "Server-wide runner cap (root maxRunners)."})
 	r.globalUsed = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: ns, Name: "global_runners", Help: "Runner containers counted against the server-wide cap."})
@@ -90,10 +97,52 @@ func New(version string) *Recorder {
 	return r
 }
 
-// Handler serves /metrics, /healthz (process alive) and /readyz (all profiles passed preflight).
+// AddSegment registers an extra metrics segment (e.g. "gateway", "runners").
+// Call before Serve.
+func (r *Recorder) AddSegment(name string, g prometheus.Gatherer) {
+	if r == nil {
+		return
+	}
+	r.segs[name] = g
+	r.segOrder = append(r.segOrder, name)
+}
+
+// Segments returns the registered segment names in order.
+func (r *Recorder) Segments() []string { return append([]string{}, r.segOrder...) }
+
+// gatherer returns the gatherers for a ?segments= value ("" = all).
+func (r *Recorder) gatherer(q string) (prometheus.Gatherers, error) {
+	if q == "" {
+		out := make(prometheus.Gatherers, 0, len(r.segOrder))
+		for _, n := range r.segOrder {
+			out = append(out, r.segs[n])
+		}
+		return out, nil
+	}
+	var out prometheus.Gatherers
+	for _, n := range strings.Split(q, ",") {
+		n = strings.TrimSpace(n)
+		g, ok := r.segs[n]
+		if !ok {
+			return nil, fmt.Errorf("unknown segment %q (have %s)", n, strings.Join(r.segOrder, ","))
+		}
+		out = append(out, g)
+	}
+	return out, nil
+}
+
+// Handler serves /metrics[?segments=core,go,gateway,runners], /healthz
+// (process alive) and /readyz (all profiles passed preflight).
 func (r *Recorder) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/metrics", promhttp.HandlerFor(r.reg, promhttp.HandlerOpts{Registry: r.reg}))
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, req *http.Request) {
+		g, err := r.gatherer(req.URL.Query().Get("segments"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		promhttp.HandlerFor(g, promhttp.HandlerOpts{}).ServeHTTP(w, req)
+	})
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
 		if !r.ready.Load() {

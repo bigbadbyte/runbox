@@ -351,7 +351,7 @@ image per enabled registry through it with a timeout.
 - [x] VERSION 0.3.0 (+ 0.3.1 deploy fixes).
 
 Follow-ups (2026-11-06 review), moved to new tickets:
-- [GHA-007](../backlog/GHA-007-gateway-outages-cap-metrics.md): serve cached
+- [GHA-007](GHA-007-gateway-outages-cap-metrics.md): serve cached
   public images during upstream outages (found: cached pulls return 502 when
   the registry is unreachable); exact cap (found: a single large blob or
   concurrent downloads overshoot); gateway series in the daemon's

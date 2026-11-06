@@ -27,15 +27,21 @@ type Options struct {
 	Registries []string
 	// Insecure registries are reached over plain http (tests, local registries).
 	Insecure []string
-	// Anonymous holds optional credentials used only for runners that have
-	// none for that registry (e.g. a Docker Hub account to raise limits).
-	Anonymous map[string]Creds
 	// UpstreamTimeout bounds manifest requests upstream (default 30s);
 	// blob transfers get BlobTimeout (default 30m).
 	UpstreamTimeout time.Duration
 	BlobTimeout     time.Duration
 	// Room, if set, is asked before storing n more bytes (cap enforcement).
 	Room func(n int64) bool
+	// StaleOnError serves a cached manifest when the upstream registry can't
+	// be reached (transport error, timeout, 5xx; never on 401/403/404), if
+	// the image is public (fetched anonymously before) or this runner pulled
+	// it before, and the last successful check is within StaleMaxAge.
+	StaleOnError bool
+	StaleMaxAge  time.Duration
+	// Tags persists tag -> digest and the public marker (required for
+	// StaleOnError; nil disables it).
+	Tags *Tags
 	// Transport for upstream requests (tests); nil = remote.DefaultTransport.
 	Transport http.RoundTripper
 	Logger    *slog.Logger
@@ -58,8 +64,10 @@ type Stats struct {
 	BlobHits, BlobMisses          atomic.Int64
 	BytesFromCache, BytesUpstream atomic.Int64
 	Refused, UnknownRunner        atomic.Int64
+	StaleServed                   atomic.Int64 // cached manifests served during an upstream outage
 	UpstreamHEAD, UpstreamGET     atomic.Int64
 	NotStored                     atomic.Int64 // streamed but not cached (full, mismatch)
+	Evicted, EvictedBytes         atomic.Int64 // removed by the sweeper
 }
 
 // New creates a Gateway.
@@ -69,6 +77,9 @@ func New(o Options, runners *Runners, store *Store) *Gateway {
 	}
 	if o.BlobTimeout <= 0 {
 		o.BlobTimeout = 30 * time.Minute
+	}
+	if o.StaleMaxAge <= 0 {
+		o.StaleMaxAge = 7 * 24 * time.Hour
 	}
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.DiscardHandler)
@@ -183,24 +194,46 @@ func (g *Gateway) manifest(w http.ResponseWriter, r *http.Request, token, reg, r
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), g.o.UpstreamTimeout)
 	defer cancel()
-	auth := g.runners.auth(token, reg, g.o.Anonymous)
+	auth, anonymous := g.runners.auth(token, reg)
 	var mref name.Reference = rr.Tag(ref)
 	if strings.HasPrefix(ref, "sha256:") {
 		mref = rr.Digest(ref)
 	}
-	// The access decision: upstream, as this runner. Never from cache alone.
+	key := grantKey(reg, repo)
+	// The access decision: upstream, as this runner. Never from cache alone,
+	// except during an upstream outage for images known to be public or
+	// already pulled by this runner (stale-on-error).
 	g.stats.UpstreamHEAD.Add(1)
 	desc, err := remote.Head(mref, g.remoteOpts(ctx, auth)...)
+	var dg string
+	stale := false
 	if err != nil {
 		code := upstreamStatus(err)
-		g.stats.Refused.Add(1)
-		g.log.Info("manifest refused by upstream", "registry", reg, "repo", repo, "ref", ref, "status", code)
-		writeErr(w, code, "DENIED", http.StatusText(code))
-		return
+		if d, ok := g.staleDigest(token, reg, repo, ref, code); ok {
+			dg, stale = d, true
+		} else {
+			g.stats.Refused.Add(1)
+			g.log.Info("manifest refused by upstream", "registry", reg, "repo", repo, "ref", ref, "status", code)
+			writeErr(w, code, "DENIED", http.StatusText(code))
+			return
+		}
+	} else {
+		dg = desc.Digest.String()
+		if g.o.Tags != nil {
+			g.o.Tags.Resolved(reg, repo, ref, dg, anonymous)
+		}
+		g.runners.pulled(token, reg, repo, ref)
 	}
-	dg := desc.Digest.String()
-	key := grantKey(reg, repo)
 	body, mt, cached := g.store.Manifest(dg, key)
+	switch {
+	case stale && !cached:
+		// outage and the manifest body is gone (evicted): nothing to serve
+		writeErr(w, http.StatusBadGateway, "UNAVAILABLE", "upstream unreachable and image not cached")
+		return
+	case stale:
+		g.stats.StaleServed.Add(1)
+		g.log.Warn("upstream unreachable; serving cached manifest", "registry", reg, "repo", repo, "ref", ref, "digest", dg[:19])
+	}
 	if cached {
 		g.stats.ManifestHits.Add(1)
 	} else {
@@ -227,6 +260,42 @@ func (g *Gateway) manifest(w http.ResponseWriter, r *http.Request, token, reg, r
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(body)
 	}
+}
+
+// staleDigest decides whether a cached manifest may be served for ref while
+// upstream answered code. Only outages qualify (no answer, timeout, 5xx);
+// 401/403/404 and other client errors are upstream's decision.
+func (g *Gateway) staleDigest(token, reg, repo, ref string, code int) (string, bool) {
+	if !g.o.StaleOnError || g.o.Tags == nil {
+		return "", false
+	}
+	if code < 500 && code != http.StatusGatewayTimeout && code != http.StatusBadGateway {
+		return "", false
+	}
+	var dg string
+	var checked time.Time
+	if strings.HasPrefix(ref, "sha256:") {
+		dg = ref
+		if at, ok := g.o.Tags.Public(dg); ok {
+			checked = at
+		}
+	} else {
+		d, at, ok := g.o.Tags.Lookup(reg, repo, ref)
+		if !ok {
+			return "", false
+		}
+		dg, checked = d, at
+	}
+	if time.Since(checked) > g.o.StaleMaxAge {
+		return "", false
+	}
+	if _, public := g.o.Tags.Public(dg); public {
+		return dg, true
+	}
+	if g.runners.hasPulled(token, reg, repo, ref) {
+		return dg, true // private, but this runner proved access earlier
+	}
+	return "", false
 }
 
 // children lists digests a manifest or index references.
@@ -292,7 +361,7 @@ func (g *Gateway) blob(w http.ResponseWriter, r *http.Request, token, reg, repo,
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), g.o.BlobTimeout)
 	defer cancel()
-	auth := g.runners.auth(token, reg, g.o.Anonymous)
+	auth, _ := g.runners.auth(token, reg)
 	l, err := remote.Layer(rr.Digest(dg), g.remoteOpts(ctx, auth)...)
 	var rc io.ReadCloser
 	if err == nil {

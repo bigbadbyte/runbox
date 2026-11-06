@@ -15,9 +15,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
 	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/driver/github" // registers driver "github"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/gateway"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
@@ -155,6 +158,11 @@ func main() {
 	var rec *metrics.Recorder
 	if res.MetricsListen != "" && !*check && !*deleteSet {
 		rec = metrics.New(version)
+		if res.Gateway.Enabled {
+			gwReg := prometheus.NewRegistry()
+			gwReg.MustRegister(metrics.NewGatewayCollector(gateway.NewClient(res.Gateway.Control)))
+			rec.AddSegment("gateway", gwReg)
+		}
 		addr, err := rec.Serve(ctx, res.MetricsListen, log)
 		if err != nil {
 			log.Error("metrics listener", "err", err)

@@ -18,6 +18,7 @@ type Creds struct {
 type runner struct {
 	creds   map[string]Creds               // registry -> creds
 	granted map[string]map[string]struct{} // registry/repo -> digests
+	pulls   map[string]struct{}            // registry/repo:ref this runner resolved upstream
 }
 
 // Runners holds registered runner tokens, their credentials and grants.
@@ -25,6 +26,31 @@ type runner struct {
 type Runners struct {
 	mu sync.Mutex
 	by map[string]*runner // token -> state
+}
+
+func newRunnerState() *runner {
+	return &runner{creds: map[string]Creds{}, granted: map[string]map[string]struct{}{}, pulls: map[string]struct{}{}}
+}
+
+// pulled records that a runner resolved reg/repo:ref upstream successfully.
+func (rs *Runners) pulled(token, reg, repo, ref string) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if r, ok := rs.by[token]; ok {
+		r.pulls[tagKey(reg, repo, ref)] = struct{}{}
+	}
+}
+
+// hasPulled reports whether a runner resolved reg/repo:ref upstream before.
+func (rs *Runners) hasPulled(token, reg, repo, ref string) bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	r, ok := rs.by[token]
+	if !ok {
+		return false
+	}
+	_, ok = r.pulls[tagKey(reg, repo, ref)]
+	return ok
 }
 
 // NewRunners returns an empty set.
@@ -36,7 +62,7 @@ func (rs *Runners) Register(token string) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	if _, ok := rs.by[token]; !ok {
-		rs.by[token] = &runner{creds: map[string]Creds{}, granted: map[string]map[string]struct{}{}}
+		rs.by[token] = newRunnerState()
 	}
 }
 
@@ -63,7 +89,7 @@ func (rs *Runners) Sync(tokens []string) {
 	}
 	for t := range keep {
 		if _, ok := rs.by[t]; !ok {
-			rs.by[t] = &runner{creds: map[string]Creds{}, granted: map[string]map[string]struct{}{}}
+			rs.by[t] = newRunnerState()
 		}
 	}
 }
@@ -108,20 +134,17 @@ func (rs *Runners) DeleteCreds(token, registry string) bool {
 	return true
 }
 
-// auth returns the authenticator for a runner and registry, falling back to
-// fallback (configured anonymous-runner credentials) or anonymous.
-func (rs *Runners) auth(token, registry string, fallback map[string]Creds) authn.Authenticator {
+// auth returns the runner's relayed credentials for a registry, or anonymous.
+// The second result reports whether the request is anonymous.
+func (rs *Runners) auth(token, registry string) (authn.Authenticator, bool) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	if r, ok := rs.by[token]; ok {
 		if c, ok := r.creds[registry]; ok {
-			return &authn.Basic{Username: c.Username, Password: c.Secret}
+			return &authn.Basic{Username: c.Username, Password: c.Secret}, false
 		}
 	}
-	if c, ok := fallback[registry]; ok {
-		return &authn.Basic{Username: c.Username, Password: c.Secret}
-	}
-	return authn.Anonymous
+	return authn.Anonymous, true
 }
 
 func grantKey(registry, repo string) string { return registry + "/" + repo }

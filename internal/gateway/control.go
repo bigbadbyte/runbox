@@ -68,6 +68,8 @@ func Control(rs *Runners, g *Gateway, st *Store, limit func() int64) http.Handle
 			"bytesFromCache": s.BytesFromCache.Load(), "bytesUpstream": s.BytesUpstream.Load(),
 			"refused": s.Refused.Load(), "unknownRunner": s.UnknownRunner.Load(),
 			"upstreamHEAD": s.UpstreamHEAD.Load(), "upstreamGET": s.UpstreamGET.Load(), "notStored": s.NotStored.Load(),
+			"staleServed": s.StaleServed.Load(), "evicted": s.Evicted.Load(), "evictedBytes": s.EvictedBytes.Load(),
+			"reservedBytes": st.Reserved(),
 		})
 	})
 	return mux

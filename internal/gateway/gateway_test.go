@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -118,12 +119,18 @@ type fixture struct {
 func newFixture(t *testing.T, mode string, room func(int64) bool) *fixture {
 	t.Helper()
 	up := newUpstream(t, mode)
-	st, err := OpenStore(t.TempDir(), nil)
+	dir := t.TempDir()
+	st, err := OpenStore(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tags, err := OpenTags(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rs := NewRunners()
-	gw := New(Options{Registries: []string{up.host}, Insecure: []string{up.host}, Room: room}, rs, st)
+	gw := New(Options{Registries: []string{up.host}, Insecure: []string{up.host}, Room: room,
+		StaleOnError: true, Tags: tags, UpstreamTimeout: 3 * time.Second}, rs, st)
 	srv := httptest.NewServer(gw)
 	t.Cleanup(srv.Close)
 	return &fixture{gw: gw, runners: rs, store: st, srv: srv, up: up}

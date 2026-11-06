@@ -69,16 +69,23 @@ func NewEvictor(s *Store, p Policy, now func() time.Time) *Evictor {
 	if now == nil {
 		now = time.Now
 	}
+	if p.HardCap && p.Limit > 0 {
+		s.SetLimit(p.Limit)
+	}
 	return &Evictor{s: s, p: p, now: now}
 }
 
-// Room implements Options.Room: under a hard cap, refuse anything that would
-// exceed Limit (the object is then streamed without being stored).
+// NewEvictor also installs the hard cap on the store (exact: committed +
+// in-flight bytes, enforced per written chunk).
+
+// Room implements Options.Room: quick pre-check before starting an object
+// (the store's reservation is the exact enforcement).
 func (e *Evictor) Room(n int64) bool {
 	if !e.p.HardCap || e.p.Limit <= 0 {
 		return true
 	}
-	return e.s.Used()+n <= e.p.Limit
+	u, r := e.s.Usage()
+	return u+r+n <= e.p.Limit
 }
 
 // SweepResult reports one sweep.
@@ -87,6 +94,7 @@ type SweepResult struct {
 	Removed       int
 	Freed         int64
 	Reason        string
+	Digests       map[string]bool // removed digests (to forget tag/public state)
 }
 
 func (e *Evictor) excluded(c Candidate) bool {
@@ -152,6 +160,10 @@ func (e *Evictor) Sweep() SweepResult {
 		if n := e.s.Remove(v.Digest); n > 0 {
 			res.Removed++
 			res.Freed += n
+			if res.Digests == nil {
+				res.Digests = map[string]bool{}
+			}
+			res.Digests[v.Digest] = true
 		}
 	}
 	res.After = e.s.Used()

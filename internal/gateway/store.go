@@ -32,10 +32,56 @@ type Store struct {
 	dir string
 	now func() time.Time
 
-	mu    sync.Mutex
-	idx   map[string]*object // digest -> object (blobs and manifests)
-	used  int64              // bytes
-	inUse map[string]int     // digest -> active readers (never evicted while > 0)
+	mu       sync.Mutex
+	idx      map[string]*object // digest -> object (blobs and manifests)
+	used     int64              // bytes committed
+	reserved int64              // bytes written by in-flight writers, not yet committed
+	inUse    map[string]int     // digest -> active readers (never evicted while > 0)
+	// limit, if > 0, is a hard cap on used+reserved (rfc GHA-007): a write
+	// that would cross it is not stored (the client stream is unaffected).
+	limit int64
+}
+
+// SetLimit makes the store refuse to keep more than limit bytes
+// (committed + in flight). 0 = unlimited.
+func (s *Store) SetLimit(limit int64) {
+	s.mu.Lock()
+	s.limit = limit
+	s.mu.Unlock()
+}
+
+// Usage returns committed and in-flight bytes in one consistent read.
+func (s *Store) Usage() (used, reserved int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.used, s.reserved
+}
+
+// Reserved returns bytes held by in-flight writers.
+func (s *Store) Reserved() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reserved
+}
+
+// reserve atomically takes n bytes against the limit; false if it would cross it.
+func (s *Store) reserve(n int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.limit > 0 && s.used+s.reserved+n > s.limit {
+		return false
+	}
+	s.reserved += n
+	return true
+}
+
+func (s *Store) unreserve(n int64) {
+	s.mu.Lock()
+	s.reserved -= n
+	if s.reserved < 0 {
+		s.reserved = 0
+	}
+	s.mu.Unlock()
 }
 
 type object struct {
@@ -176,6 +222,10 @@ func (s *Store) PutManifest(digest, mediaType, repo string, body []byte, room fu
 	if room != nil && !room(int64(len(body))) {
 		return ErrFull
 	}
+	if !s.reserve(int64(len(body))) {
+		return ErrFull
+	}
+	defer s.unreserve(int64(len(body)))
 	p := s.path(true, digest)
 	if err := writeAtomic(filepath.Join(s.dir, "tmp"), p+".type", []byte(mediaType)); err != nil {
 		return err
@@ -195,14 +245,15 @@ var ErrFull = errors.New("cache full")
 // object (no room), writes become no-ops and Commit returns ErrFull, but the
 // caller's stream is unaffected.
 type BlobWriter struct {
-	s      *Store
-	digest string
-	repo   string
-	f      *os.File
-	h      hash.Hash
-	n      int64
-	dead   bool
-	room   func(int64) bool
+	s        *Store
+	digest   string
+	repo     string
+	f        *os.File
+	h        hash.Hash
+	n        int64
+	reserved int64 // bytes of this object held against the store limit
+	dead     bool
+	room     func(int64) bool
 }
 
 // NewBlobWriter starts writing digest. room(n) is asked before each chunk
@@ -228,6 +279,13 @@ func (w *BlobWriter) Write(p []byte) (int, error) {
 		w.abortFile()
 		return len(p), nil
 	}
+	// Reserve this chunk against the hard cap before it hits the disk, so
+	// neither one large blob nor concurrent writers can overshoot.
+	if !w.s.reserve(int64(len(p))) {
+		w.abortFile()
+		return len(p), nil
+	}
+	w.reserved += int64(len(p))
 	if _, err := w.f.Write(p); err != nil {
 		w.abortFile()
 	}
@@ -236,6 +294,7 @@ func (w *BlobWriter) Write(p []byte) (int, error) {
 
 func (w *BlobWriter) abortFile() {
 	w.dead = true
+	w.release()
 	if w.f != nil {
 		name := w.f.Name()
 		w.f.Close()
@@ -262,14 +321,36 @@ func (w *BlobWriter) Commit() error {
 	}
 	if err := os.Rename(name, w.s.path(false, w.digest)); err != nil {
 		_ = os.Remove(name)
+		w.release()
 		return err
 	}
-	w.s.add(w.digest, false, w.n, w.repo)
+	// reservation becomes committed usage in one step (no window over the cap)
+	w.s.commitReserved(w.digest, w.n, w.reserved, w.repo)
+	w.reserved = 0
 	return nil
+}
+
+// release returns this writer's reservation (idempotent).
+func (w *BlobWriter) release() {
+	if w.reserved > 0 {
+		w.s.unreserve(w.reserved)
+		w.reserved = 0
+	}
 }
 
 // Abort discards a partial blob.
 func (w *BlobWriter) Abort() { w.abortFile() }
+
+// commitReserved turns res reserved bytes into a committed object of size.
+func (s *Store) commitReserved(digest string, size, res int64, repo string) {
+	s.mu.Lock()
+	s.reserved -= res
+	if s.reserved < 0 {
+		s.reserved = 0
+	}
+	s.mu.Unlock()
+	s.add(digest, false, size, repo)
+}
 
 func (s *Store) add(digest string, manifest bool, size int64, repo string) {
 	s.mu.Lock()

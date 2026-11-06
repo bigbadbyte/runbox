@@ -502,28 +502,6 @@
       "additionalProperties": false,
       "description": "Registry gateway (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own service (gha-scaleset gateway).",
       "properties": {
-        "anonymous": {
-          "additionalProperties": {
-            "additionalProperties": false,
-            "properties": {
-              "passwordFile": {
-                "pattern": "^/.+",
-                "type": "string"
-              },
-              "usernameFile": {
-                "pattern": "^/.+",
-                "type": "string"
-              }
-            },
-            "required": [
-              "usernameFile",
-              "passwordFile"
-            ],
-            "type": "object"
-          },
-          "description": "Optional credentials the gateway uses ONLY for runners that have none for that registry (e.g. a Docker Hub account to raise anonymous pull limits). Shared by every runner that pulls anonymously: use an account without private repositories. Off by default.",
-          "type": "object"
-        },
         "control": {
           "default": "/run/gha-gateway/control.sock",
           "description": "Unix socket between daemon and gateway (runner registration). Never exposed to runners. {global: root only}",
@@ -595,6 +573,17 @@
           "default": "10.213.0.1:5500",
           "description": "Address the gateway listens on and runners reach (the runner network's gateway IP; opened in the runner firewall). {global: root only}",
           "type": "string"
+        },
+        "staleMaxAge": {
+          "default": "168h",
+          "description": "With staleOnError: serve a cached image only if its last successful upstream check is newer than this. {global: root only}",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "type": "string"
+        },
+        "staleOnError": {
+          "default": true,
+          "description": "Keep jobs running while a registry is unreachable: serve cached images (public ones to any runner, private ones only to a runner that pulled them before). Never on 401/403/404. {global: root only}",
+          "type": "boolean"
         },
         "storage": {
           "additionalProperties": false,

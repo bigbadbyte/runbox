@@ -5,12 +5,11 @@ import (
 	"net"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 )
 
-// Registry names usable in runner.registries / gateway.anonymous: a host
+// Registry names usable in runner.registries: a host
 // (optionally host:port), as written in image references. "docker.io" is the
 // Docker Hub name for unqualified images like "busybox".
 var reRegistry = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$`)
@@ -19,9 +18,6 @@ var reRegistry = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([
 func (g GatewayConfig) validate() []error {
 	var errs []error
 	if !g.Enabled {
-		if len(g.Anonymous) > 0 {
-			errs = append(errs, fmt.Errorf("gateway.anonymous is set but gateway.enabled is false"))
-		}
 		return errs
 	}
 	if host, port, err := net.SplitHostPort(g.Listen); err != nil || port == "" || net.ParseIP(host) == nil {
@@ -65,20 +61,6 @@ func (g GatewayConfig) validate() []error {
 	for _, x := range e.Exclude {
 		if _, err := regexp.Compile(x); err != nil {
 			errs = append(errs, fmt.Errorf("gateway.eviction.exclude %q: %w", x, err))
-		}
-	}
-	names := make([]string, 0, len(g.Anonymous))
-	for r := range g.Anonymous {
-		names = append(names, r)
-	}
-	sort.Strings(names)
-	for _, r := range names {
-		c := g.Anonymous[r]
-		if !reRegistry.MatchString(r) {
-			errs = append(errs, fmt.Errorf("gateway.anonymous: %q is not a registry host", r))
-		}
-		if !filepath.IsAbs(c.UsernameFile) || !filepath.IsAbs(c.PasswordFile) {
-			errs = append(errs, fmt.Errorf("gateway.anonymous.%s: usernameFile and passwordFile must be absolute paths", r))
 		}
 	}
 	return errs

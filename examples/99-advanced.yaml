@@ -147,13 +147,8 @@ gateway:
     maxAge: 336h                     # ttl strategy; also: unreferenced layers after this long
     exclude: ['^docker\.io/library/(alpine|busybox|ubuntu)$']
   upstreamTimeout: 20s
-  # Off by default: credentials used ONLY for runners that have none for that
-  # registry (raises Docker Hub's anonymous limits). Shared by every anonymous
-  # runner: use an account without private repositories.
-  anonymous:
-    docker.io:
-      usernameFile: /etc/gha-scaleset/secrets/hub.user
-      passwordFile: /etc/gha-scaleset/secrets/hub.token
+  staleOnError: true                 # registry down: keep serving cached images (public: anyone;
+  staleMaxAge: 72h                   #   private: only runners that pulled them), never on 401/403/404
 
 # --- metrics (global: root only) -----------------------------------------------
 # Prometheus /metrics (+ /healthz, /readyz). Keep it on localhost or firewalled.

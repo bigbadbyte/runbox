@@ -301,6 +301,14 @@ func buildOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return list(func(c *Config) *[]string { return &c.Gateway.Eviction.Exclude })
 			}),
+		mk("gateway.staleOnError", kBool, "true", "Keep jobs running while a registry is unreachable: serve cached images (public ones to any runner, private ones only to a runner that pulled them before). Never on 401/403/404.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return boolean(func(c *Config) *bool { return &c.Gateway.StaleOnError })
+			}),
+		mk("gateway.staleMaxAge", kDuration, "168h", "With staleOnError: serve a cached image only if its last successful upstream check is newer than this.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return dur(func(c *Config) *Duration { return &c.Gateway.StaleMaxAge })
+			}),
 		mk("gateway.upstreamTimeout", kDuration, "30s", "Timeout for manifest requests to upstream registries (blob transfers: 30m).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return dur(func(c *Config) *Duration { return &c.Gateway.UpstreamTimeout })

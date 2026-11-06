@@ -37,7 +37,7 @@ func TestControlSocketRegisterSyncStats(t *testing.T) {
 	if err := c.Sync(ctx, []string{tokA, tokB}); err != nil {
 		t.Fatal(err)
 	}
-	if rs.Len() != 2 || rs.auth(tokA, "ghcr.io", nil) == nil {
+	if rs.Len() != 2 || func() bool { a, _ := rs.auth(tokA, "ghcr.io"); return a == nil }() {
 		t.Fatal("sync must keep existing runners' state and add new ones")
 	}
 	if err := c.Sync(ctx, []string{tokB}); err != nil {

@@ -60,20 +60,6 @@ func Schema() []byte {
 		"profile": profile, "volume": volumeSchema(false), "extraVolume": volumeSchema(true),
 		"profileVolume": nullable(volumeSchema(false)), "profileExtraVolume": nullable(volumeSchema(true)),
 	}
-	if gw, ok := root["properties"].(map[string]any)["gateway"].(map[string]any); ok {
-		gw["properties"].(map[string]any)["anonymous"] = map[string]any{
-			"type": "object",
-			"description": "Optional credentials the gateway uses ONLY for runners that have none for that registry (e.g. a Docker Hub account to raise anonymous pull limits). " +
-				"Shared by every runner that pulls anonymously: use an account without private repositories. Off by default.",
-			"additionalProperties": map[string]any{
-				"type": "object", "additionalProperties": false, "required": []string{"usernameFile", "passwordFile"},
-				"properties": map[string]any{
-					"usernameFile": map[string]any{"type": "string", "pattern": "^/.+"},
-					"passwordFile": map[string]any{"type": "string", "pattern": "^/.+"},
-				},
-			},
-		}
-	}
 	root["properties"].(map[string]any)["volumes"] = volumesSchema("")
 	profile["properties"].(map[string]any)["volumes"] = volumesSchema("profile")
 	// In a profile, an explicit null (`key: ~`) resets an inherited value to its

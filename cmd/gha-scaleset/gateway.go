@@ -42,17 +42,6 @@ func runGateway(res *config.Resolved, log *slog.Logger) error {
 	if len(regs) == 0 {
 		log.Warn("no profile routes any registry through the gateway (runner.registries); serving nothing")
 	}
-	anon := map[string]gateway.Creds{}
-	for r, c := range gc.Anonymous {
-		u, err1 := os.ReadFile(c.UsernameFile)
-		p, err2 := os.ReadFile(c.PasswordFile)
-		if err := errors.Join(err1, err2); err != nil {
-			return fmt.Errorf("gateway.anonymous.%s: %w", r, err)
-		}
-		anon[gateway.NormRegistry(r)] = gateway.Creds{Username: strings.TrimSpace(string(u)), Secret: strings.TrimSpace(string(p))}
-		log.Warn("gateway uses shared credentials for anonymous pulls", "registry", r)
-	}
-
 	if err := os.MkdirAll(gc.Dir, 0o750); err != nil {
 		return err
 	}
@@ -75,8 +64,13 @@ func runGateway(res *config.Resolved, log *slog.Logger) error {
 		return err
 	}
 	ev := gateway.NewEvictor(store, pol, nil)
+	tags, err := gateway.OpenTags(gc.Dir, nil)
+	if err != nil {
+		return fmt.Errorf("open tag index: %w", err)
+	}
 	runners := gateway.NewRunners()
-	gw := gateway.New(gateway.Options{Registries: regs, Anonymous: anon, Room: ev.Room,
+	gw := gateway.New(gateway.Options{Registries: regs, Room: ev.Room, Tags: tags,
+		StaleOnError: gc.StaleOnError, StaleMaxAge: gc.StaleMaxAge.Duration,
 		UpstreamTimeout: gc.UpstreamTimeout.Duration, Logger: log.With("component", "gateway")}, runners, store)
 	log.Info("gateway serving", "listen", gc.Listen, "registries", strings.Join(regs, ","),
 		"cached", store.Count(), "used", gateway.HumanBytes(store.Used()))
@@ -108,7 +102,13 @@ func runGateway(res *config.Resolved, log *slog.Logger) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if r := ev.Sweep(); r.Removed > 0 {
+				r := ev.Sweep()
+				if len(r.Digests) > 0 {
+					tags.Forget(r.Digests)
+				}
+				gw.Stats().Evicted.Add(int64(r.Removed))
+				gw.Stats().EvictedBytes.Add(r.Freed)
+				if r.Removed > 0 {
 					log.Info("cache sweep", "reason", r.Reason, "removed", r.Removed, "freed", gateway.HumanBytes(r.Freed),
 						"used", gateway.HumanBytes(r.After), "limit", gateway.HumanBytes(dec.Limit))
 				}

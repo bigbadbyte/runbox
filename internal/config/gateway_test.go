@@ -65,7 +65,6 @@ func TestGatewayValidation(t *testing.T) {
   listen: 10.213.0.1:5500
   storage: {limit: 80GiB, cap: hard, image: /srv/gha/cache.img, preallocate: true}
   eviction: {strategy: ttl, highWater: 95, lowWater: 60, sweepInterval: 1m, maxAge: 48h, exclude: ['^docker\.io/library/']}
-  anonymous: {docker.io: {usernameFile: /etc/x/u, passwordFile: /etc/x/p}}
 runner: {registries: [docker.io, 123456789012.dkr.ecr.eu-west-1.amazonaws.com, 10.0.0.5:5000]}
 `, nil, nil); err != nil {
 		t.Fatalf("valid gateway config rejected: %v", err)

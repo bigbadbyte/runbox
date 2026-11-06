@@ -61,11 +61,14 @@ type GatewayConfig struct {
 	// Control is the daemon <-> gateway unix socket.
 	Control string `yaml:"control"`
 	// Dir is the cache root.
-	Dir             string                `yaml:"dir"`
-	Storage         GatewayStorage        `yaml:"storage"`
-	Eviction        GatewayEviction       `yaml:"eviction"`
-	UpstreamTimeout Duration              `yaml:"upstreamTimeout"`
-	Anonymous       map[string]Credential `yaml:"anonymous,omitempty"`
+	Dir             string          `yaml:"dir"`
+	Storage         GatewayStorage  `yaml:"storage"`
+	Eviction        GatewayEviction `yaml:"eviction"`
+	UpstreamTimeout Duration        `yaml:"upstreamTimeout"`
+	// StaleOnError: serve cached images while their registry is unreachable
+	// (public images to anyone, private ones only to a runner that pulled them).
+	StaleOnError bool     `yaml:"staleOnError"`
+	StaleMaxAge  Duration `yaml:"staleMaxAge"`
 }
 
 // GatewayStorage bounds the cache.
@@ -84,12 +87,6 @@ type GatewayEviction struct {
 	SweepInterval Duration `yaml:"sweepInterval"`
 	MaxAge        Duration `yaml:"maxAge"`
 	Exclude       []string `yaml:"exclude"`
-}
-
-// Credential points at files holding a username and a password/token.
-type Credential struct {
-	UsernameFile string `yaml:"usernameFile"`
-	PasswordFile string `yaml:"passwordFile"`
 }
 
 // AppConfig holds GitHub App credentials.

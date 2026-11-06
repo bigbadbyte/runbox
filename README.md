@@ -195,6 +195,12 @@ Things to know:
 
 ## Metrics
 
+`/metrics` has segments, selectable with `?segments=` (default: all):
+`core` (runners, jobs), `go` (Go runtime, process), `gateway` (registry
+gateway, fetched over its control socket on each scrape;
+`gha_scaleset_gateway_up 0` when it doesn't answer). Prometheus:
+`params: {segments: [core,gateway]}` in the scrape config.
+
 `metrics.listen` (root only, e.g. `127.0.0.1:9464`; empty disables) serves:
 
 - `/metrics`: Prometheus text format
@@ -268,9 +274,18 @@ memory, per runner, until the runner is gone; never on disk, never logged.
 `sudo gha-registries off` as the first step (`gha-registries show` lists the
 routing).
 
-**Failures**: gateway down or unreachable → Docker falls back to the registry
-directly with the job's own credentials. Cache full (hard cap) → images pass
-through without being stored.
+**Failures**:
+- gateway down or unreachable → Docker falls back to the registry directly
+  with the job's own credentials.
+- **registry down** (timeout, connection error, 5xx; never on 401/403/404) →
+  with `gateway.staleOnError` (default on) the gateway serves the cached
+  image: public images (ones it once fetched without credentials) to any
+  runner, private ones only to a runner that already pulled them, as long as
+  the last successful check is within `gateway.staleMaxAge` (default 7 days).
+  Counted as `gha_scaleset_gateway_stale_served_total`.
+- cache full (hard cap) → images pass through without being stored. The cap
+  is exact: committed plus in-flight bytes, checked per written chunk, so
+  neither one large layer nor parallel pulls overshoot it.
 
 **Storage**: limit `gateway.storage.limit`, default
 `min(50 GiB, 30 % of the filesystem, 50 % of its free space at first start)`

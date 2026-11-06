@@ -1,8 +1,8 @@
 ---
 id: GHA-007
 title: Registry gateway hardening - serve public images during upstream outages, exact cap, metrics in the daemon's /metrics
-state: TODO
-owner: ""
+state: DONE
+owner: "dit-darius"
 priority: high
 depends: []
 created: 2026-11-06
@@ -86,15 +86,15 @@ Option, schema, code path (`Options.Anonymous`), README and the
 
 ## Acceptance criteria
 
-- [ ] `public` marker set only by anonymous 200s, persisted, tested.
-- [ ] Stale-on-error: outage test (upstream closed) serves cached public
+- [x] `public` marker set only by anonymous 200s, persisted, tested.
+- [x] Stale-on-error: outage test (upstream closed) serves cached public
       images and images this runner pulled before; never on 401/403/404;
       never for private entries to other runners; max age honoured.
-- [ ] Exact cap: single oversize blob and N concurrent downloads never exceed
+- [x] Exact cap: single oversize blob and N concurrent downloads never exceed
       the limit (tests); hard cap with image documented as default.
-- [ ] `gateway.anonymous` removed (schema, docs, examples).
-- [ ] `/metrics` includes gateway series; `segments` parameter; tests.
-- [ ] README updated; VERSION 0.3.2.
+- [x] `gateway.anonymous` removed (schema, docs, examples).
+- [x] `/metrics` includes gateway series; `segments` parameter; tests.
+- [x] README updated; VERSION 0.3.2.
 
 ## Validation
 
@@ -103,6 +103,24 @@ live check on bbb-invoices: stop outbound to a registry for the gateway user
 (iptables owner match) and pull a cached public image.
 
 ## Completion
-- Commit/PR:
-- Date:
+- Commit/PR: see `git log -- rfc/archive/GHA-007-gateway-outages-cap-metrics.md` (gha-scaleset 0.3.2)
+- Date: 2026-11-06
 - Notes:
+  - Public marker + tag index in `internal/gateway/tags.go` (`tags.json` in
+    the cache dir); stale-on-error in `Gateway.staleDigest`: only transport
+    errors/timeouts/5xx, public digests to anyone, private ones only to a
+    runner token that resolved the tag before; `staleMaxAge` from the last
+    successful check. Evicted digests are forgotten.
+  - Live outage test on bbb-invoices
+    ([script](../../tools/gha-scaleset/docs/spikes/registry-gateway-2026-11/outagetest.sh),
+    [results](../../tools/gha-scaleset/docs/spikes/registry-gateway-2026-11/outagetest-results-bbb-invoices-2026-11-06.txt)):
+    outbound https blocked for the scratch gateway's uid only; cached public
+    ghcr image served to the runner that pulled it and to one that never
+    did; an uncached tag got 502; normal path after the outage.
+  - Exact cap: per-chunk reservations in the store (`used + reserved <=
+    limit`), committed atomically; tests for one oversize blob and 8
+    concurrent writers (exactly two 400 B blobs of a 1000 B cap stored).
+    The physical cap (disk image created by the daemon) moved to GHA-009.
+  - `gateway.anonymous` removed (config, schema, example, code).
+  - `/metrics?segments=core,go,gateway`; the gateway segment is collected
+    from the control socket per scrape (`gha_scaleset_gateway_up`).

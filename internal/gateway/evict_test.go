@@ -235,3 +235,62 @@ func TestParseBytes(t *testing.T) {
 		}
 	}
 }
+
+// rfc GHA-007: a single blob larger than the remaining room is not stored,
+// even though each chunk alone would fit at the start.
+func TestHardCapSingleOversizeBlob(t *testing.T) {
+	s, clk := storeWithClock(t)
+	e := NewEvictor(s, Policy{Limit: 1000, HardCap: true}, clk.Now)
+	big := bytes.Repeat([]byte{7}, 5000)
+	w := s.NewBlobWriter(digestOf(big), "r/x", e.Room)
+	for i := 0; i < len(big); i += 100 {
+		if n, err := w.Write(big[i : i+100]); n != 100 || err != nil {
+			t.Fatal("stream must continue")
+		}
+	}
+	if err := w.Commit(); err != ErrFull {
+		t.Fatalf("want ErrFull, got %v", err)
+	}
+	if s.Used() != 0 || s.Reserved() != 0 {
+		t.Fatalf("used=%d reserved=%d", s.Used(), s.Reserved())
+	}
+}
+
+// Concurrent writers each start under the limit; together they must not
+// exceed it, and reservations are fully released afterwards.
+func TestHardCapConcurrentWriters(t *testing.T) {
+	s, clk := storeWithClock(t)
+	e := NewEvictor(s, Policy{Limit: 1000, HardCap: true}, clk.Now)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(seed byte) {
+			defer wg.Done()
+			b := bytes.Repeat([]byte{seed}, 400)
+			w := s.NewBlobWriter(digestOf(b), "r/x", e.Room)
+			for j := 0; j < len(b); j += 50 {
+				_, _ = w.Write(b[j : j+50])
+				if u, r := s.Usage(); u+r > 1000 {
+					t.Errorf("over limit mid-write: used=%d reserved=%d", u, r)
+				}
+			}
+			_ = w.Commit()
+		}(byte(i + 1))
+	}
+	wg.Wait()
+	if s.Used() > 1000 || s.Reserved() != 0 {
+		t.Fatalf("used=%d reserved=%d", s.Used(), s.Reserved())
+	}
+	if s.Used() != 800 { // exactly two 400 B blobs fit
+		t.Fatalf("expected 2 blobs stored (800 B), got %d", s.Used())
+	}
+}
+
+func TestHardCapManifest(t *testing.T) {
+	s, clk := storeWithClock(t)
+	NewEvictor(s, Policy{Limit: 100, HardCap: true}, clk.Now)
+	m := bytes.Repeat([]byte("x"), 200)
+	if err := s.PutManifest(digestOf(m), "application/json", "r/x", m, nil); err != ErrFull {
+		t.Fatalf("oversize manifest: %v", err)
+	}
+}
