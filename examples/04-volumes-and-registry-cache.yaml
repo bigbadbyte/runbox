@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../config.schema.json
 #
-# 04 - Persistent volumes + Docker Hub pull-through mirror.
+# 04 - Persistent volumes + registry cache.
 #
 # Two kinds of persistent host directories, both optional:
 #
@@ -32,9 +32,11 @@
 # Host setup (owned by the runner uid 1001):
 #   install -d -m 0750 -o 1001 -g 1001 /srv/gha/shared /srv/gha/repos /srv/gha/workflows
 #
-# registryMirror points each runner's private dockerd at a local registry:2
-# proxy (deploy/registry-mirror). Start setup-network.sh with GHA_MIRROR_PORT=5000
-# so the firewall lets runners reach it on the registry cache IP.
+# Registry cache: pulls from these registries (public and private images) are
+# cached on the host and shared by all runners; access is still decided by the
+# registry for each runner. Full explanation: 12-registry-cache.yaml.
+# (The older Docker Hub-only runner.registryMirror + deploy/registry-mirror is
+# legacy; the firewall opens its port when it points at the bridge IP.)
 url: https://github.com/bigbadbyte
 app:
   clientID: Iv23liEXAMPLEclient1
@@ -48,4 +50,8 @@ volumes:
   workflow:
     hostPath: /srv/gha/workflows  # mountPath defaults to /mnt/workflow
 runner:
-  registryMirror: http://10.213.0.1:5000
+  registries: [docker.io, ghcr.io]
+registryCache:
+  enabled: true
+  storage:
+    limit: 30GiB                  # ext4 image of exactly 30 GiB (cap: hard default)

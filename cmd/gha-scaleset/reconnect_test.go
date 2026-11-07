@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -141,5 +142,26 @@ func TestStorageSubcommandReadsConfig(t *testing.T) {
 	// as non-root it must stop at the root check, i.e. after loading the config
 	if os.Getuid() != 0 && !strings.Contains(string(out), "must run as root") {
 		t.Fatalf("unexpected output:\n%s", out)
+	}
+}
+
+func TestCacheHostPorts(t *testing.T) {
+	res := &config.Resolved{}
+	res.RegistryCache.Enabled = true
+	res.RegistryCache.Listen = "10.213.0.1:5500"
+	p1 := config.Profile{ID: "default"}
+	p1.Config = config.Default()
+	p1.Config.Run.RegistryMirror = "http://10.213.0.1:5000" // legacy mirror on the bridge IP
+	p2 := config.Profile{ID: "x"}
+	p2.Config = config.Default()
+	p2.Config.Run.RegistryMirror = "https://mirror.example.com:5001" // elsewhere: no host port
+	res.Profiles = []config.Profile{p1, p2}
+	if got := fmt.Sprint(cacheHostPorts(res, "10.213.0.1")); got != "[5000 5500]" {
+		t.Fatalf("host ports: %s", got)
+	}
+	res.RegistryCache.Enabled = false
+	res.Profiles = nil
+	if got := cacheHostPorts(res, "10.213.0.1"); len(got) != 0 {
+		t.Fatalf("no cache, no mirror: %v", got)
 	}
 }

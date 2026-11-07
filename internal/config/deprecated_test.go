@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -46,5 +47,25 @@ func TestDeprecatedFlagsAndEnv(t *testing.T) {
 	}
 	if n := len(Deprecations()); n == 0 {
 		t.Fatal("no deprecation notes for old env/flags")
+	}
+}
+
+// Docs must not describe removed/renamed things as current (0.6.0 rename).
+func TestNoStaleNamesInSchemaAndExamples(t *testing.T) {
+	stale := []string{"gha-scaleset gateway", "gha-gateway", "GHA_GATEWAY_", "/srv/gha/cache", "gateway.enabled",
+		"gateway-storage.sh", "created + firewalled by deploy/setup-network.sh", "no gateway for"}
+	check := func(name, s string) {
+		for _, x := range stale {
+			if strings.Contains(s, x) {
+				t.Errorf("%s mentions %q", name, x)
+			}
+		}
+	}
+	check("schema", string(Schema()))
+	ents, _ := os.ReadDir("../../examples")
+	for _, e := range ents {
+		b, _ := os.ReadFile("../../examples/" + e.Name())
+		check("examples/"+e.Name(), string(b))
+
 	}
 }

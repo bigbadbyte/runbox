@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -67,20 +69,37 @@ func networks(res *config.Resolved) []string {
 	return out
 }
 
-// cacheHostPorts: the registry cache port, opened on the bridge gateway IP.
-func cacheHostPorts(res *config.Resolved) []int {
-	if !res.RegistryCache.Enabled {
-		return nil
+// cacheHostPorts: TCP ports on the bridge gateway IP runners may reach: the
+// registry cache port, and the port of a legacy runner.registryMirror that
+// points at the bridge IP (deploy/registry-mirror). gw is the detected bridge
+// gateway IP (only mirrors on that IP open a host port).
+func cacheHostPorts(res *config.Resolved, gw string) []int {
+	seen := map[int]bool{}
+	var out []int
+	add := func(hostport string) {
+		h, p, err := net.SplitHostPort(hostport)
+		if err != nil {
+			return
+		}
+		n, err := strconv.Atoi(p)
+		if err != nil || seen[n] || (gw != "" && h != gw) {
+			return
+		}
+		seen[n] = true
+		out = append(out, n)
 	}
-	_, p, err := net.SplitHostPort(res.RegistryCache.Listen)
-	if err != nil {
-		return nil
+	if res.RegistryCache.Enabled {
+		add(res.RegistryCache.Listen)
 	}
-	n, err := strconv.Atoi(p)
-	if err != nil {
-		return nil
+	for _, p := range res.Profiles {
+		if m := p.Config.Run.RegistryMirror; m != "" {
+			if u, err := url.Parse(m); err == nil && u.Port() != "" {
+				add(u.Host)
+			}
+		}
 	}
-	return []int{n}
+	sort.Ints(out)
+	return out
 }
 
 func setupNetwork(ctx context.Context, dk *runtime.Docker, res *config.Resolved, log *slog.Logger, checkOnly bool) error {
@@ -113,7 +132,7 @@ func setupNetwork(ctx context.Context, dk *runtime.Docker, res *config.Resolved,
 	if _, err := exec.LookPath("iptables"); err != nil {
 		return errors.New("firewall: iptables not found")
 	}
-	ports := cacheHostPorts(res)
+	ports := cacheHostPorts(res, h.Gateway.String())
 	fw, host, jumps := netfw.Rules(h, allow, ports)
 	if checkOnly {
 		if err := netfw.Check(netfw.IPTables, fw, host, jumps); err != nil {

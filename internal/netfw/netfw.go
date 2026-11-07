@@ -7,7 +7,7 @@
 //     network.allow entry, then DROP every private/special range; the rest
 //     (the internet) passes.
 //   - host path (chain GHA-CI-IN from INPUT, -i <bridge>): established, the
-//     registry gateway port on the bridge gateway IP, network.allow entries
+//     registry cache port on the bridge gateway IP, network.allow entries
 //     that are host addresses, then DROP.
 //
 // IPv4 only; a runner network with IPv6 enabled is refused.
@@ -274,7 +274,7 @@ func detectDNS(in Inputs) []netip.Addr {
 type Rule []string
 
 // Rules generates the chain contents (flush + rules) and the jump rules.
-// hostPorts are TCP ports on the gateway IP runners may reach (registry gateway).
+// hostPorts are TCP ports on the gateway IP runners may reach (registry cache).
 func Rules(h Host, allow []Allow, hostPorts []int) (forward, host []Rule, jumps []Rule) {
 	fw := func(args ...string) { forward = append(forward, append(Rule{"-A", ChainForward}, args...)) }
 	fw("-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "RETURN")

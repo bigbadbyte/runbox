@@ -57,7 +57,8 @@ runner:
   # sysbox-runc: own unprivileged dockerd per runner, root maps to an
   # unprivileged host uid. Any other runtime means jobs get no isolated Docker.
   runtime: sysbox-runc
-  # Bridge network with the "internet only" firewall (deploy/setup-network.sh).
+  # Bridge network with the "internet only" firewall, created/adopted by the
+  # daemon at start (detected subnet/bridge/DNS; exceptions: network.allow).
   network: gha-ci
 
   # Limits per runner. Memory has no extra swap.

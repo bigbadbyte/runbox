@@ -272,7 +272,7 @@
               ]
             },
             "registries": {
-              "description": "Registries whose pulls go through the registry cache (needs registryCache.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no gateway for this profile. {profile: free override}",
+              "description": "Registries whose pulls go through the registry cache (needs registryCache.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no registry cache for this profile. {profile: free override}",
               "items": {
                 "minLength": 1,
                 "type": "string"
@@ -651,7 +651,7 @@
       "description": "",
       "properties": {
         "allow": {
-          "description": "Private destinations runners may reach despite the firewall: <ip|cidr>[:<port>[/tcp|/udp]] (no port = all ports, default tcp). Hostnames not accepted. Everything else about the network (subnet, gateway, bridge, DNS) is detected. {global: root only}",
+          "description": "Private destinations runners may reach despite the firewall: <ip|cidr>[:<port>[/tcp|/udp]] (no port = all ports, default tcp). Hostnames not accepted. Everything else about the network (subnet, bridge IP, bridge, DNS) is detected. {global: root only}",
           "items": {
             "minLength": 1,
             "type": "string"
@@ -664,7 +664,7 @@
     },
     "registryCache": {
       "additionalProperties": false,
-      "description": "Registry cache (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own service (gha-scaleset gateway).",
+      "description": "Registry cache (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own unprivileged service, gha-registry-cache (gha-scaleset registry-cache); with storage.cap: hard on an ext4 image of exactly storage.limit. See examples/12-registry-cache.yaml.",
       "properties": {
         "control": {
           "default": "/run/gha-registry-cache/control.sock",
@@ -857,7 +857,7 @@
         },
         "network": {
           "default": "gha-ci",
-          "description": "Docker network runners attach to (created + firewalled by deploy/setup-network.sh). {global: root only}",
+          "description": "Docker network runners attach to. Adopted if it exists, else created (first free /24 in 10.213.0.0/16); the daemon firewalls it at start (internet + DNS only; exceptions: network.allow). {global: root only}",
           "type": "string"
         },
         "pidsLimit": {
@@ -867,7 +867,7 @@
           "type": "integer"
         },
         "registries": {
-          "description": "Registries whose pulls go through the registry cache (needs registryCache.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no gateway for this profile. {profile: free override}",
+          "description": "Registries whose pulls go through the registry cache (needs registryCache.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no registry cache for this profile. {profile: free override}",
           "items": {
             "minLength": 1,
             "type": "string"

@@ -44,7 +44,10 @@ if [[ -n "$img" && "$lim" == 0 ]]; then
   echo "registryCache.storage.limit must be set explicitly for the disk image (cap: hard)"; exit 1
 fi
 
-# 2. user
+# 2. user (the old service must be stopped first: usermod refuses a user in use)
+if [[ -f /etc/systemd/system/gha-gateway.service ]]; then
+  systemctl stop gha-gateway || true
+fi
 if id gha-gateway >/dev/null 2>&1 && ! id gha-registry-cache >/dev/null 2>&1; then
   usermod -l gha-registry-cache gha-gateway
   groupmod -n gha-registry-cache gha-gateway
@@ -65,8 +68,10 @@ fi
 rm -f /etc/systemd/system/gha-scaleset.service.d/gateway.conf
 rmdir /etc/systemd/system/gha-scaleset.service.d 2>/dev/null || true
 install -m 0644 deploy/gha-registry-cache.service /etc/systemd/system/gha-registry-cache.service
+install -m 0644 deploy/gha-registry-cache-storage.service /etc/systemd/system/gha-registry-cache-storage.service
 if [[ "$dir" != "$NEWDIR" ]]; then
   sed -i "s#^ReadWritePaths=.*#ReadWritePaths=-$dir#" /etc/systemd/system/gha-registry-cache.service
+  sed -i "s#^ExecStop=-/bin/umount .*#ExecStop=-/bin/umount $dir#" /etc/systemd/system/gha-registry-cache-storage.service
 fi
 install -m 0640 -o root -g gha-registry-cache "$CFG" /etc/gha-scaleset/registry-cache.yaml
 rm -f /etc/gha-scaleset/gateway.yaml
@@ -82,10 +87,15 @@ install -d -m 0750 -o gha-registry-cache -g gha-registry-cache "$dir"
 
 # 5. start
 systemctl daemon-reload
-systemctl enable --now gha-registry-cache
+systemctl enable gha-registry-cache-storage gha-registry-cache
+systemctl start gha-registry-cache   # pulls in the storage unit first
 sleep 3
 systemctl is-active --quiet gha-registry-cache || { journalctl -u gha-registry-cache -n 30 --no-pager; exit 1; }
-findmnt -n -o SOURCE,FSTYPE,SIZE "$dir" || log "cache dir is a plain directory (storage.image: none or cap: soft)"
+if [[ -n "$img" ]]; then
+  findmnt -n -o SOURCE,FSTYPE,SIZE "$dir" || { log "ERROR: $img is not mounted at $dir on the host"; exit 1; }
+else
+  log "cache dir is a plain directory (storage.image: none or cap: soft)"
+fi
 systemctl restart gha-scaleset
 log "done. Rollback (if needed):"
 echo "  systemctl disable --now gha-registry-cache; umount $dir"

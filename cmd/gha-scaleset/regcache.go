@@ -52,7 +52,7 @@ func runRegistryCache(res *config.Resolved, log *slog.Logger) error {
 	configured, _ := config.ParseSize(gc.Storage.Limit)
 	total, free := fsSize(gc.Dir)
 	dec := regcache.DecideLimit(configured, total, free)
-	log.Info("registry cache limit "+dec.String(), "dir", gc.Dir, "cap", gc.Storage.Cap)
+	log.Info("registry cache "+dec.String(), "dir", gc.Dir, "cap", gc.Storage.Cap)
 
 	store, err := regcache.OpenStore(gc.Dir, nil)
 	if err != nil {
@@ -228,6 +228,15 @@ func prepareCacheStorage(res *config.Resolved, log *slog.Logger, owner string) e
 			_ = os.Rename(legacy, g.Dir)
 		}
 		return fmt.Errorf("registry cache image %s: %w", img, err)
+	}
+	// The mount must be real (and visible to us): copying into an unmounted
+	// dir would silently leave the cache on the host disk.
+	if !isMountpoint(g.Dir) {
+		if legacy != "" {
+			_ = os.Remove(g.Dir)
+			_ = os.Rename(legacy, g.Dir)
+		}
+		return fmt.Errorf("%s is not mounted at %s after setup (running in a private mount namespace? use gha-registry-cache-storage.service, not ExecStartPre=+ of the sandboxed unit)", img, g.Dir)
 	}
 	if legacy != "" {
 		out, err := exec.Command("cp", "-a", legacy+"/.", g.Dir+"/").CombinedOutput()

@@ -2,8 +2,11 @@
 Description=gha-scaleset registry cache (caching pull-through for runners, rfc GHA-006)
 Documentation=https://github.com/bigbadbyte/lib-devops/tree/main/tools/gha-scaleset
 # Listens on the gha-ci bridge IP, which gha-scaleset creates at start.
-After=network-online.target docker.service
+After=network-online.target docker.service gha-registry-cache-storage.service
 Wants=network-online.target
+# Disk cap (storage.cap: hard, default): gha-registry-cache-storage.service
+# mounts the ext4 image at registryCache.dir on the host first.
+Requires=gha-registry-cache-storage.service
 
 [Service]
 Type=simple
@@ -13,11 +16,6 @@ Group=gha-registry-cache
 # gha-registry-cache:gha-registry-cache inside RuntimeDirectory.
 RuntimeDirectory=gha-registry-cache
 RuntimeDirectoryMode=0750
-# Disk cap: with storage.cap: hard (default) the cache lives on an ext4 image of
-# exactly storage.limit (default <dir>.img), loop-mounted at registryCache.dir
-# before start. Runs as root ("+"); idempotent; moves an existing plain-dir
-# cache into a new image.
-ExecStartPre=+/usr/local/bin/gha-scaleset registry-cache-storage -owner gha-registry-cache -config /etc/gha-scaleset/registry-cache.yaml
 ExecStart=/usr/local/bin/gha-scaleset registry-cache -config /etc/gha-scaleset/registry-cache.yaml
 Restart=always
 RestartSec=5

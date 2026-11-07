@@ -11,8 +11,15 @@ GitHub Actions **runner scale sets** backed by plain Docker + **Sysbox**. No Kub
 - Each runner container runs under `sysbox-runc` with **its own `dockerd`**: no
   `--privileged`, no host `docker.sock`, root inside maps to an unprivileged host uid.
   `docker build`, `buildx`, `compose`, service containers all work inside the job.
-- Runners sit on their own bridge (`gha-ci`) with a firewall: internet + DNS only;
-  the host, other Docker networks (medo, twenty, ...), Tailscale and private ranges are blocked.
+- Runners sit on their own bridge (`gha-ci`) with a firewall the daemon sets up
+  itself: internet + DNS only; the host, other Docker networks, Tailscale and
+  private ranges are blocked (exceptions: `network.allow`).
+- Optional **registry cache** (`gha-registry-cache`): one host-wide cache of
+  public **and private** images for all runners, access still decided by the
+  registry per runner; on a size-capped disk image.
+- The daemon starts as root for setup, then runs as an **unprivileged user**
+  with only the capabilities it needs. Per-runner and total CPU/memory/disk/IO
+  limits; Prometheus metrics down to per-job resource use.
 
 ```
 GitHub ──long-poll──> gha-scaleset (systemd, host)
@@ -21,6 +28,35 @@ GitHub ──long-poll──> gha-scaleset (systemd, host)
      docker run --runtime=sysbox-runc --cpus 4 --memory 10g --network gha-ci
        └─ bbb-gha-runner: tini → entrypoint → private dockerd → run.sh (1 job) → exit
 ```
+
+## Quick start
+
+```bash
+# on a Linux host with Docker + Sysbox (sysbox-runc registered), from a release tarball:
+sudo ./deploy/install.sh                       # binary, unit, user gha-scaleset, runner image
+sudo install -m 0600 app.pem /etc/gha-scaleset/app.pem
+sudoedit /etc/gha-scaleset/config.yaml         # start from examples/01-minimal.yaml
+sudo gha-scaleset -config /etc/gha-scaleset/config.yaml -print-config   # what it will do
+sudo systemctl enable --now gha-scaleset       # creates network + firewall, then runs unprivileged
+sudo gha-scaleset -config /etc/gha-scaleset/config.yaml -check          # docker, firewall, GitHub
+# optional registry cache: examples/12-registry-cache.yaml, then
+sudo ./deploy/install-registry-cache.sh /etc/gha-scaleset/config.yaml
+sudo systemctl enable --now gha-registry-cache-storage gha-registry-cache && sudo systemctl restart gha-scaleset
+```
+
+Workflows: `runs-on: [self-hosted, linux, x64]` (the defaults) or the scale set name.
+
+**Contents:** [Behaviour](#behaviour) ·
+[Configuration](#configuration) · [Examples](#examples) ·
+[Profiles](#profiles-one-server-several-github-orgsreposclients) ·
+[Privileges, network and limits](#privileges-network-and-limits-rfc-gha-009) ·
+[Volumes](#volumes) · [Registry cache](#registry-cache-caching-public-and-private-images) ·
+[Metrics](#metrics) · [Runner image](#the-runner-image) ·
+[GitHub auth](#github-authentication) · [Operations](#operations) ·
+[Upgrading](#upgrading) · [Deploy (bbb-invoices)](#deploy-bbb-invoices) ·
+[Security model](#security-model-what-this-does-and-doesnt-protect) ·
+[CI drivers](#ci-drivers) · [Platforms](#platforms) · [CI/CD](#cicd-and-versioning) ·
+[Layout](#layout)
 
 ## Layout
 
@@ -33,19 +69,30 @@ GitHub ──long-poll──> gha-scaleset (systemd, host)
 | `internal/metrics` | Prometheus `/metrics`, `/healthz`, `/readyz` |
 | `internal/config` | option table (single source for defaults, flags, env, schema, help), profiles, validation |
 | `internal/scaler` | CI-agnostic scaling: accept jobs, keep `min(max, min+assigned)` runners, global budget, timeouts, per-job volumes |
-| `internal/runtime` | Docker API (owner-labelled containers), repo-volume slots + ID-mapped mounts (+ fakes for tests) |
+| `internal/runtime` | Docker API (owner-labelled containers), runner network, repo-volume slots + ID-mapped mounts (+ fakes for tests) |
+| `internal/regcache` | registry cache: per-runner tokens, upstream access check, content store, exact cap, eviction, stale-on-error, control socket |
+| `cmd/docker-credential-gha` | credential helper in the runner image: relays a job's `docker login` to the registry cache |
+| `internal/netfw` | runner firewall: detection (subnet, bridge, DNS) + rules, `network.allow`, gap-free apply, check |
+| `internal/privdrop` | root setup then re-exec as `user:` with exact capabilities |
+| `internal/diskimg` | ext4 disk images (loop mounts via syscalls): registry cache, `runner.diskMB` |
+| `internal/slices` | systemd slices for `limits.*` (all runners, per profile) |
+| `internal/resources` | per-runner cgroup v2 / netns / disk readings for metrics |
 | `config.schema.json` | JSON Schema of the config file (generated; CI fails if stale) |
 | `examples/` | config examples, each validated by the tests |
 | `image/` | runner image: official `actions-runner` + private dockerd entrypoint + job-started hook |
-| `deploy/` | `install.sh`, systemd units, `setup-network.sh` (legacy: the daemon sets up network + firewall itself since 0.5.0), optional registry mirror |
+| `deploy/` | `install.sh`, `install-registry-cache.sh`, systemd units (`gha-scaleset`, `gha-registry-cache`, `gha-registry-cache-storage`), `migrate-0.6.0.sh`; legacy: `setup-network.sh`, `registry-cache-storage.sh`, `registry-mirror/` |
+| `docs/` | spikes and benchmarks with scripts and raw results (evidence behind the RFCs) |
 
 ## Behaviour
 
 - **Scaling:** target = `min(maxRunners, minRunners + TotalAssignedJobs)`. Scale-down is
   natural (runners exit after their job); runners that never get a job are recycled after
   `idleTimeout` and deregistered from GitHub. `maxLifetime` hard-kills runaway runners.
-- **Daemon restart / upgrade:** idle runners are removed, **busy runners keep running** and
-  are re-adopted on start (their job is not killed). `-kill-busy-on-exit` changes that.
+- **Daemon restart / upgrade:** idle runners older than 2 min are removed, **busy runners
+  keep running** and are re-adopted on start (their job is not killed); younger idle ones
+  are kept too, because GitHub may already have assigned them a job that hasn't been
+  reported yet. Each runner's repo/workflow/job is remembered across restarts
+  (`/var/lib/gha-scaleset`). `-kill-busy-on-exit` removes everything on stop.
 - **GitHub session drops** (network, GitHub outage, rate limit): only the session is
   reconnected, with backoff. Runners, their capacity slots and housekeeping stay as they
   are; busy jobs keep running and keep exactly one slot. While the session is down no new
@@ -77,13 +124,32 @@ has all three forms: `runner.memoryMB` is `--runner.memoryMB 8192` and
   Editors pick it up via the `# yaml-language-server: $schema=...` line in the examples.
 - Effective config per profile: `gha-scaleset -config x.yaml -print-config`.
 - Everything, including the profile rules below: `gha-scaleset -h`.
-- [`examples/`](examples): minimal, opt-in label, big warm runners, volumes + mirror,
-  restricted runner group, repo-level PAT, flags/env only, multi-client,
-  clients-only template, extra volumes (incl. the host Docker socket), macOS, and
-  `99-advanced.yaml` with every option plus a fully specified and a minimal client.
+- Old names (`gateway:` etc., before 0.6.0) are still accepted with a
+  warning; see [Upgrading](#upgrading).
 
 Default labels are `[self-hosted, linux, x64]` plus the scale set name, so classic
 `runs-on: self-hosted` jobs land here.
+
+## Examples
+
+Every file in [`examples/`](examples) is validated against the schema and the
+loader by the tests; `99-advanced.yaml` must set every option (also enforced).
+
+| File | Shows |
+|---|---|
+| [`01-minimal.yaml`](examples/01-minimal.yaml) | org-level scale set with a GitHub App, all defaults |
+| [`02-dedicated-label-only.yaml`](examples/02-dedicated-label-only.yaml) | opt-in only: jobs must name the scale set |
+| [`03-warm-pool-big-runners.yaml`](examples/03-warm-pool-big-runners.yaml) | fewer, bigger runners, one kept warm |
+| [`04-volumes-and-registry-cache.yaml`](examples/04-volumes-and-registry-cache.yaml) | persistent shared / per-repo / per-workflow volumes + registry cache |
+| [`05-restricted-runner-group.yaml`](examples/05-restricted-runner-group.yaml) | limit which repositories can use the runners |
+| [`06-repo-level-pat.yaml`](examples/06-repo-level-pat.yaml) | one repository with a PAT instead of an App |
+| [`07-flags-and-env-only.sh`](examples/07-flags-and-env-only.sh) | no config file: flags and env |
+| [`08-multi-client.yaml`](examples/08-multi-client.yaml) | several GitHub orgs on one server within server-wide limits |
+| [`09-clients-only-root-as-template.yaml`](examples/09-clients-only-root-as-template.yaml) | clients only; the root is just limits + defaults |
+| [`10-extra-volumes.yaml`](examples/10-extra-volumes.yaml) | arbitrary host mounts, modes, the (unsafe) host Docker socket |
+| [`11-macos.yaml`](examples/11-macos.yaml) | macOS host driving a Linux VM's Docker |
+| [`12-registry-cache.yaml`](examples/12-registry-cache.yaml) | registry cache for public + private images, disk cap, outages, metrics |
+| [`99-advanced.yaml`](examples/99-advanced.yaml) | every option with reasoning: limits, unprivileged `user:`, `network.allow`, per-runner disk/IO, registry cache, a full and a minimal client |
 
 ## Profiles: one server, several GitHub orgs/repos/clients
 
@@ -97,10 +163,10 @@ Root values are limits, not just defaults:
 
 | Rule | Options |
 |---|---|
-| **Global**: root only | `logLevel`, `logFormat`, `metrics.listen`, `runner.runtime`, `runner.network` |
-| **Ceiling**: a profile may only lower it | `maxRunners`, `runner.cpus`, `runner.memoryMB`, `runner.pidsLimit`, `runner.maxLifetime`, `runner.idleTimeout` |
+| **Global**: root only | `logLevel`, `logFormat`, `metrics.listen`, `runner.runtime`, `runner.network`, `user`, `network.allow`, `registryCache.*` |
+| **Ceiling**: a profile may only lower it | `maxRunners`, `runner.cpus`, `runner.memoryMB`, `runner.pidsLimit`, `runner.diskMB`, `runner.ioReadMBps`, `runner.ioWriteMBps`, `runner.maxLifetime`, `runner.idleTimeout`, `limits.cpus`, `limits.memoryMB` |
 | **Floor**: a profile may only raise it | `minRunners` |
-| **Free**: inherited, freely overridable | `url`, `name`, `labels`, `runnerGroup`, `app.*`, `token`, `runner.image`, `runner.registryMirror`, `runner.namePrefix`, `volumes.*` (shared, repo, workflow) |
+| **Free**: inherited, freely overridable | `driver`, `url`, `name`, `labels`, `runnerGroup`, `app.*`, `token`, `runner.image`, `runner.registries`, `runner.registryMirror`, `runner.ioWeight`, `runner.namePrefix` (never inherited), `volumes.*` |
 
 - Root `maxRunners` is also the server-wide total: all profiles together never run
   more (extra jobs wait queued in GitHub). The sum of profiles' `minRunners` must fit in it.
@@ -184,8 +250,9 @@ Things to know:
    directories; the config refuses system paths for them and requires them not to
    nest in each other.
 4. **Not for Docker images.** Each runner's `dockerd` keeps images in its own
-   container storage, deleted with the runner. Use the registry mirror
-   (`deploy/registry-mirror`) and BuildKit caches, e.g.
+   container storage, deleted with the runner. Use the
+   [registry cache](#registry-cache-caching-public-and-private-images) for pulls
+   and BuildKit caches for layers, e.g.
    `--cache-to type=local,dest=$RUNNER_REPO_DIR/bk,mode=max`.
 5. **No size limit or eviction.** Add a timer such as
    `find /srv/gha -xdev -path '*/.slots' -prune -o -type f -atime +14 -print -delete`,
@@ -260,8 +327,14 @@ Plus the standard `go_*` and `process_*` collectors. Useful alerts:
 Every runner starts with an empty Docker, so every job pulls every image again.
 The registry cache (`gha-scaleset registry-cache`, its own service) caches images for
 all runners, **including private ones**, without ever handing a private image
-to a runner that couldn't pull it itself. Design and test evidence:
-[rfc GHA-006](../../rfc/archive/GHA-006-registry-caches.md).
+to a runner that couldn't pull it itself. Config walk-through:
+[`examples/12-registry-cache.yaml`](examples/12-registry-cache.yaml). Design and
+test evidence: [rfc GHA-006](../../rfc/archive/GHA-006-registry-caches.md),
+[GHA-007](../../rfc/archive/GHA-007-gateway-outages-cap-metrics.md); latest
+live checks: [private GHCR artifact](docs/spikes/registry-cache-image-2026-11/ghcrtest-results-bbb-invoices-2026-11-07.txt)
+(A logged in: fetched; B logged in: served from cache, zero upstream bytes;
+C without login: refused although cached),
+[disk image](docs/spikes/registry-cache-image-2026-11/storagetest-results-bbb-invoices-2026-11-07.txt).
 
 **How access works.** Each runner gets a random token. For every image a runner
 asks for, the registry cache asks the upstream registry first, *as that runner*: with
@@ -324,8 +397,8 @@ to `lowWater` every `sweepInterval`; `exclude` regexes are never evicted.
 **Setup** (once, after `deploy/install.sh`):
 ```bash
 # config: registryCache.enabled: true, runner.registries: [docker.io, ghcr.io, ...]
-sudo ./deploy/install-registry-cache.sh /etc/gha-scaleset/config.yaml   # user, unit, config copy
-sudo systemctl enable --now gha-registry-cache
+sudo ./deploy/install-registry-cache.sh /etc/gha-scaleset/config.yaml   # user, units, config copy
+sudo systemctl enable --now gha-registry-cache-storage gha-registry-cache
 sudo systemctl restart gha-scaleset   # opens the port for runners; -check probes the registry cache
 ```
 Re-run `install-registry-cache.sh` after config changes (the registry cache reads a copy,
@@ -334,17 +407,11 @@ The unit uses `ProtectHome=yes`: the registry cache binary must live outside `/h
 (the installer's `/usr/local/bin/gha-scaleset` is fine).
 The registry cache runs as `gha-registry-cache` with no Docker access, no capabilities and a
 read-only filesystem except its cache dir (`deploy/gha-registry-cache.service`). The
-daemon reaches it only over the control socket; runners only over
+disk image is mounted by a separate root oneshot,
+`gha-registry-cache-storage.service`, so the mount is in the host's mount
+namespace (the sandboxed unit's own namespace would hide it). The
+daemon reaches the cache only over the control socket; runners only over
 `registryCache.listen` on the runner network.
-
-**Renamed in 0.6.0** (was "registry gateway"): config `gateway:` →
-`registryCache:` (also `--gateway.*` flags and `GHA_SCALESET_GATEWAY_*` env;
-the old names still work until 0.7.0 with a warning), subcommand
-`gha-scaleset gateway` → `registry-cache`, unit `gha-gateway` →
-`gha-registry-cache` (user, `/run/gha-registry-cache/`), default dir
-`/srv/gha/cache` → `/srv/gha/registry-cache`, metrics
-`gha_scaleset_gateway_*` → `gha_scaleset_registry_cache_*` (segment
-`registry_cache`), runner env `GHA_GATEWAY_*` → `GHA_REGISTRY_CACHE_*`.
 
 ## The runner image
 
@@ -489,7 +556,15 @@ Prereqs already on the host: Docker 29 with `live-restore`, Sysbox 0.7.1 (`sysbo
    journalctl -fu gha-scaleset
    ```
 4. Point workflows at it: `runs-on: bbb-ci`. Keep host-deploy workflows on the old
-   `[self-hosted, nt-broker]` runner.
+   `[self-hosted, nt-broker]` runner. Note that `bbb-ci` also answers
+   `[self-hosted, linux, x64]`, so jobs with exactly those labels may land on
+   either runner; jobs that use the host Docker (and leave compose networks
+   behind) belong on `nt-broker` explicitly, everything else on `bbb-ci`.
+
+As deployed (2026-11-07): config `/home/bbb/gha-scaleset/config.yaml`
+(`user: gha-scaleset`, registry cache for docker.io/ghcr.io/quay.io/public.ecr.aws,
+50 GiB image), binary `/usr/local/bin/gha-scaleset`, releases under
+`/home/bbb/gha-scaleset/releases/`, metrics `127.0.0.1:9464`.
 
 ### Smoke test workflow
 
@@ -520,7 +595,8 @@ The daemon starts as root and does all privileged setup itself:
    detected. Runners reach the internet and the detected DNS servers; every
    private/special range (RFC1918, CGNAT incl. Tailscale, link-local,
    loopback, multicast) and the host itself are blocked, except the registry
-   registry cache port. The **only** setting is the exception list:
+   cache port (and a legacy `runner.registryMirror` on the bridge IP). The
+   **only** setting is the exception list:
 
    ```yaml
    network:
@@ -582,7 +658,37 @@ runner.
 | upgrade runner version | bump `RUNNER_VERSION` in `image/Dockerfile`, rebuild, update `runner.image` |
 | remove scale set | `gha-scaleset -config ... -delete-scaleset` |
 | registry cache status | `systemctl status gha-registry-cache`, `curl -s --unix-socket /run/gha-registry-cache/control.sock http://c/stats`, `findmnt /srv/gha/registry-cache` |
-| registry cache routing in a job | `gha-registries show` |
+| registry cache routing in a job | `gha-registries show` (bypass: `sudo gha-registries off`) |
+| firewall as installed vs. config | `gha-scaleset -config ... -check` (logs `firewall ok summary=...`) |
+| what runs where, resource use | `curl -s 127.0.0.1:9464/metrics?segments=runners` |
+| grow the registry cache | raise `registryCache.storage.limit`, re-run `install-registry-cache.sh`, `systemctl restart gha-registry-cache-storage gha-registry-cache` |
+
+## Upgrading
+
+Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
+when no runner is idle-young (see Behaviour) or just restart. Releases are
+immutable; keep the previous binary for rollback.
+
+**0.6.0** renamed the "registry gateway" to **registry cache** and made the
+disk image the default for `cap: hard`:
+
+| Before | Now |
+|---|---|
+| config `gateway:`, `--gateway.*`, `GHA_SCALESET_GATEWAY_*` | `registryCache:`, `--registryCache.*`, `GHA_SCALESET_REGISTRYCACHE_*` (old names warn, accepted until 0.7.0) |
+| `gha-scaleset gateway`, `gateway-config` | `gha-scaleset registry-cache`, `registry-cache-config` (old names still work) |
+| unit/user `gha-gateway`, `/run/gha-gateway/` | `gha-registry-cache`, `/run/gha-registry-cache/` |
+| `/srv/gha/cache` (plain dir) | `/srv/gha/registry-cache` on `/srv/gha/registry-cache.img` (ext4, size = `storage.limit`) |
+| `gateway-storage.sh` (ExecStartPre) | `gha-registry-cache-storage.service` (`gha-scaleset registry-cache-storage`) |
+| metrics `gha_scaleset_gateway_*`, segment `gateway` | `gha_scaleset_registry_cache_*`, segment `registry_cache` |
+| runner env `GHA_GATEWAY_*`, label `...gateway-token` | `GHA_REGISTRY_CACHE_*`, `...registry-cache-token` (both set/read, so older runner images keep working) |
+
+Migrate an existing host once with `sudo ./deploy/migrate-0.6.0.sh <config>`
+from the unpacked release (renames user/unit/dir, moves the existing cache into
+the new image, restarts both services; prints rollback commands).
+
+**0.5.0**: network + firewall moved into the daemon (drop `ExecStartPre`
+`setup-network.sh` and the `GHA_*` unit env); `user:` for the unprivileged
+daemon (install the binary outside `/home`).
 
 ## Security model (what this does and doesn't protect)
 

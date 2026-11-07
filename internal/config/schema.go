@@ -95,7 +95,7 @@ func Schema() []byte {
 var sectionDesc = map[string]string{
 	"app":           "GitHub App credentials (recommended). Set all three, or use token instead.",
 	"runner":        "How each per-job runner container is created.",
-	"registryCache": "Registry cache (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own service (gha-scaleset gateway).",
+	"registryCache": "Registry cache (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own unprivileged service, gha-registry-cache (gha-scaleset registry-cache); with storage.cap: hard on an ext4 image of exactly storage.limit. See examples/12-registry-cache.yaml.",
 	"storage":       "Cache size bound.",
 	"eviction":      "What the sweeper removes when the cache is above highWater.",
 }
