@@ -104,6 +104,9 @@ type Options struct {
 	BeforeRemove RetireHook
 	// Jobs persists runner -> job across daemon restarts (nil = memory only).
 	Jobs *JobStore
+	// PrepReadDelay bounds how long to wait for the container's job-started
+	// hook mark before reporting prep phases (default 20s).
+	PrepReadDelay time.Duration
 	// Disk, if set, gives each runner its own capped disk (runner.diskMB):
 	// Prepare before start (host dirs for /var/lib/docker and the work dir),
 	// Release after the container is confirmed gone (rfc GHA-009).
@@ -125,6 +128,7 @@ type runner struct {
 	started    time.Time
 	busy       bool
 	busySince  time.Time
+	phases     Phases // prep timeline (rfc: prep metrics)
 
 	// Retirement (rfc GHA-005). A runner stays in the map, keeping its budget
 	// slot, until its container is confirmed gone. retiring marks an attempt in
@@ -279,6 +283,7 @@ func (s *Scaler) HandleEvent(ctx context.Context, ev ci.Event) error {
 	}
 	for _, j := range ev.Started {
 		s.recordJobStarted(j)
+		s.notePrep(j)
 		s.markBusy(j.Runner, j.Job.Name, j.Job.Owner+"/"+j.Job.Repository, j.Job.WorkflowRef)
 		s.setJob(j)
 		s.attachJobVolumes(ctx, j)
@@ -391,10 +396,12 @@ func (s *Scaler) reconcile(ctx context.Context) error {
 }
 
 func (s *Scaler) startRunner(ctx context.Context, name string) error {
+	ph := Phases{Decided: s.o.Now()}
 	reg, err := s.pool.Register(ctx, name)
 	if err != nil {
 		return fmt.Errorf("register runner: %w", err)
 	}
+	ph.Registered = s.o.Now()
 	revoke := func() {
 		if reg.ID != "" {
 			_ = s.pool.Revoke(context.WithoutCancel(ctx), reg.ID)
@@ -442,6 +449,7 @@ func (s *Scaler) startRunner(ctx context.Context, name string) error {
 		}
 		spec.RegistryCache = runtime.CacheSpec{URL: s.o.CacheURL, Token: cacheToken, Registries: s.o.CacheRegistries}
 	}
+	ph.Prepared = s.o.Now()
 	id, err := s.rt.Start(ctx, spec)
 	if err != nil {
 		s.releaseSlots(name)
@@ -453,12 +461,15 @@ func (s *Scaler) startRunner(ctx context.Context, name string) error {
 		revoke()
 		return fmt.Errorf("start runner container: %w", err)
 	}
-	r := &runner{name: name, id: id, started: s.o.Now(), regID: reg.ID, cacheToken: cacheToken}
+	ph.Started = s.o.Now()
+	r := &runner{name: name, id: id, started: ph.Started, regID: reg.ID, cacheToken: cacheToken, phases: ph}
 	s.mu.Lock()
 	s.runners[name] = r
 	n := len(s.runners)
 	s.mu.Unlock()
-	s.log.Info("runner started", "name", name, "container", short(id), "runners", n)
+	s.log.Info("runner started", "name", name, "container", short(id), "runners", n,
+		"register", ph.Registered.Sub(ph.Decided).Round(time.Millisecond), "prepare", ph.Prepared.Sub(ph.Registered).Round(time.Millisecond),
+		"container", ph.Started.Sub(ph.Prepared).Round(time.Millisecond))
 	s.watch(r)
 	return nil
 }
@@ -532,6 +543,62 @@ func workflowFile(ref string) string {
 		return ref[i+1:]
 	}
 	return ref
+}
+
+// notePrep marks the job as started and, shortly after (the job-started hook
+// runs once the runner has fetched the job), reads the container's phases
+// and reports the full prep timeline once per runner.
+func (s *Scaler) notePrep(j ci.RunnerJob) {
+	name := j.Runner
+	s.mu.Lock()
+	r, ok := s.runners[name]
+	if !ok || !r.phases.JobStarted.IsZero() {
+		s.mu.Unlock()
+		return
+	}
+	r.phases.JobStarted = s.o.Now()
+	r.phases.Queued, r.phases.PoolAssigned, r.phases.RunnerAssigned = j.Job.QueuedAt, j.Job.PoolAssignedAt, j.Job.AssignedAt
+	id := r.id
+	s.mu.Unlock()
+	delay := s.o.PrepReadDelay
+	if delay == 0 {
+		delay = 20 * time.Second
+	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		// poll until the hook marked job_ready (or give up after ~delay)
+		deadline := time.Now().Add(delay)
+		var ph Phases
+		for {
+			s.mu.Lock()
+			r, ok := s.runners[name]
+			if ok {
+				ph = r.phases
+			}
+			s.mu.Unlock()
+			if !ok {
+				return
+			}
+			ctx, cancel := context.WithTimeout(s.bg, 5*time.Second)
+			b, err := s.rt.ReadFile(ctx, id, "/run/gha-phases")
+			cancel()
+			if err == nil {
+				ParseContainerPhases(strings.NewReader(string(b)), &ph)
+			}
+			if !ph.JobReady.IsZero() || time.Now().After(deadline) {
+				break
+			}
+			select {
+			case <-s.bg.Done():
+				return
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+		d, total := ph.Durations()
+		s.o.Metrics.Prep(d, total)
+		s.log.Info("runner prep", "runner", name, "job", j.Job.Name, "phases", ph.Summary())
+	}()
 }
 
 // jobKey returns the directory key of a per-job volume for a job.

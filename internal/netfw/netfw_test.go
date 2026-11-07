@@ -30,6 +30,8 @@ func TestDetectAdoptsExisting(t *testing.T) {
 }
 
 // Generated rules equal what setup-network.sh produced on bbb-invoices.
+// Same allow rules as setup-network.sh; blocked traffic is REJECTed (fails
+// fast) instead of DROPped (hung ~2 min per connect).
 func TestRulesMatchLegacyScript(t *testing.T) {
 	h, _ := Detect(bbb())
 	fw, host, jumps := Rules(h, nil, []int{5500})
@@ -40,13 +42,19 @@ func TestRulesMatchLegacyScript(t *testing.T) {
 		"-A GHA-CI -d 192.0.2.10 -p tcp --dport 53 -j RETURN",
 		"-A GHA-CI -d 192.0.2.11 -p udp --dport 53 -j RETURN",
 		"-A GHA-CI -d 192.0.2.11 -p tcp --dport 53 -j RETURN",
-		"-A GHA-CI -d 10.0.0.0/8 -j DROP", "-A GHA-CI -d 172.16.0.0/12 -j DROP", "-A GHA-CI -d 192.168.0.0/16 -j DROP",
-		"-A GHA-CI -d 100.64.0.0/10 -j DROP", "-A GHA-CI -d 169.254.0.0/16 -j DROP", "-A GHA-CI -d 127.0.0.0/8 -j DROP",
-		"-A GHA-CI -d 224.0.0.0/4 -j DROP", "-A GHA-CI -d 0.0.0.0/8 -j DROP", "-A GHA-CI -j RETURN"}, "\n")
+		"-A GHA-CI -d 10.0.0.0/8 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 10.0.0.0/8 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A GHA-CI -d 172.16.0.0/12 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 172.16.0.0/12 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A GHA-CI -d 192.168.0.0/16 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 192.168.0.0/16 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A GHA-CI -d 100.64.0.0/10 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 100.64.0.0/10 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A GHA-CI -d 169.254.0.0/16 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 169.254.0.0/16 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A GHA-CI -d 127.0.0.0/8 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 127.0.0.0/8 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A GHA-CI -d 224.0.0.0/4 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 224.0.0.0/4 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A GHA-CI -d 0.0.0.0/8 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 0.0.0.0/8 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A GHA-CI -j RETURN"}, "\n")
 	if got != want {
 		t.Fatalf("forward rules:\n%s\nwant:\n%s", got, want)
 	}
-	if join(host) != "-A GHA-CI-IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN\n-A GHA-CI-IN -d 10.213.0.1 -p tcp --dport 5500 -j RETURN\n-A GHA-CI-IN -j DROP" {
+	if join(host) != "-A GHA-CI-IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN\n-A GHA-CI-IN -d 10.213.0.1 -p tcp --dport 5500 -j RETURN\n-A GHA-CI-IN -p tcp -j REJECT --reject-with tcp-reset\n-A GHA-CI-IN -j REJECT --reject-with icmp-admin-prohibited" {
 		t.Fatalf("host rules:\n%s", join(host))
 	}
 	if join(jumps) != "DOCKER-USER -i br-gha-ci -j GHA-CI\nINPUT -i br-gha-ci -j GHA-CI-IN" {
@@ -66,7 +74,7 @@ func TestAllowRulesBeforeDrops(t *testing.T) {
 		if !strings.Contains(s, w) {
 			t.Errorf("missing %q", w)
 		}
-		if strings.Index(s, w) > strings.Index(s, "-j DROP") {
+		if strings.Index(s, w) > strings.Index(s, "-j REJECT") {
 			t.Errorf("%q after the drops", w)
 		}
 	}
@@ -163,4 +171,14 @@ func join(rs []Rule) string {
 		l[i] = strings.Join(r, " ")
 	}
 	return strings.Join(l, "\n")
+}
+
+func TestNothingIsSilentlyDropped(t *testing.T) {
+	h, _ := Detect(bbb())
+	fw, host, _ := Rules(h, nil, []int{5500})
+	for _, r := range append(fw, host...) {
+		if strings.Contains(strings.Join(r, " "), "-j DROP") {
+			t.Fatalf("DROP makes blocked connections hang: %v", r)
+		}
+	}
 }

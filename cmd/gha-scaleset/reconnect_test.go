@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
 	"log/slog"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -163,5 +165,39 @@ func TestCacheHostPorts(t *testing.T) {
 	res.Profiles = nil
 	if got := cacheHostPorts(res, "10.213.0.1"); len(got) != 0 {
 		t.Fatalf("no cache, no mirror: %v", got)
+	}
+}
+
+func TestCheckRunnerEndpoints(t *testing.T) {
+	h := netfw.Host{Network: "gha-ci", Subnet: netip.MustParsePrefix("10.214.5.0/24"), Gateway: netip.MustParseAddr("10.214.5.1")}
+	mk := func(listen, mirror string) *config.Resolved {
+		res := &config.Resolved{}
+		if listen != "" {
+			res.RegistryCache.Enabled, res.RegistryCache.Listen = true, listen
+		}
+		p := config.Profile{ID: "default"}
+		p.Config = config.Default()
+		p.Config.Run.RegistryMirror = mirror
+		res.Profiles = []config.Profile{p}
+		return res
+	}
+	// config copied from bbb-invoices to a host whose runner net is 10.214.5.0/24
+	if err := checkRunnerEndpoints(mk("10.213.0.1:5500", ""), h, nil); err == nil || !strings.Contains(err.Error(), "10.214.5.1") {
+		t.Fatalf("wrong cache IP accepted: %v", err)
+	}
+	if err := checkRunnerEndpoints(mk("10.214.5.1:5500", ""), h, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkRunnerEndpoints(mk("", "http://10.213.0.1:5000"), h, nil); err == nil {
+		t.Fatal("unreachable private mirror accepted")
+	}
+	al, _ := netfw.ParseAllowList([]string{"10.213.0.1:5000"}, h.Subnet)
+	if err := checkRunnerEndpoints(mk("", "http://10.213.0.1:5000"), h, al); err != nil {
+		t.Fatalf("allowed mirror refused: %v", err)
+	}
+	for _, ok := range []string{"http://10.214.5.1:5000", "https://mirror.gcr.io"} {
+		if err := checkRunnerEndpoints(mk("", ok), h, nil); err != nil {
+			t.Fatalf("%s refused: %v", ok, err)
+		}
 	}
 }

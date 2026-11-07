@@ -16,6 +16,7 @@ type Fake struct {
 	WaitErrs int
 	Started  []Spec
 	Removed  []string
+	Files    map[string][]byte // "<id>:<path>" -> content (ReadFile)
 }
 
 type fakeC struct {
@@ -195,4 +196,24 @@ func (f *Fake) IDs() []string {
 		out = append(out, id)
 	}
 	return out
+}
+
+// ReadFile returns Files[id+":"+path] (set by tests).
+func (f *Fake) ReadFile(_ context.Context, id, path string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if b, ok := f.Files[id+":"+path]; ok {
+		return b, nil
+	}
+	return nil, fmt.Errorf("no such file %s in %s", path, id)
+}
+
+// SetFile makes ReadFile(id, path) return content.
+func (f *Fake) SetFile(id, path, content string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Files == nil {
+		f.Files = map[string][]byte{}
+	}
+	f.Files[id+":"+path] = []byte(content)
 }

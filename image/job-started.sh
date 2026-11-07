@@ -7,7 +7,11 @@
 # GHA_SCALESET_JOB_MOUNTS is a ':'-separated list of their mount points.
 set -euo pipefail
 
-[[ -n "${GHA_SCALESET_JOB_MOUNTS:-}" ]] || exit 0
+# prep metrics (see gha-entrypoint): the job reached its runner
+mark() { printf '%s %s\n' "$1" "$(date +%s.%N)" >>/run/gha-phases 2>/dev/null || true; }
+mark job_hook
+
+[[ -n "${GHA_SCALESET_JOB_MOUNTS:-}" ]] || { mark job_ready; exit 0; }
 timeout=${RUNNER_VOLUME_WAIT_SECONDS:-${RUNNER_REPO_WAIT_SECONDS:-60}}
 IFS=: read -r -a mounts <<<"$GHA_SCALESET_JOB_MOUNTS"
 
@@ -24,6 +28,7 @@ for ((i = 0; i < timeout * 2; i++)); do
   done
   if ((${#missing[@]} == 0)); then
     echo "job volumes ready: ${mounts[*]}"
+    mark job_ready
     exit 0
   fi
   sleep 0.5

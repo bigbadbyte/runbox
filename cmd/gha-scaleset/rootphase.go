@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -131,6 +132,9 @@ func setupNetwork(ctx context.Context, dk *runtime.Docker, res *config.Resolved,
 	}
 	if _, err := exec.LookPath("iptables"); err != nil {
 		return errors.New("firewall: iptables not found")
+	}
+	if err := checkRunnerEndpoints(res, h, allow); err != nil {
+		return err
 	}
 	ports := cacheHostPorts(res, h.Gateway.String())
 	fw, host, jumps := netfw.Rules(h, allow, ports)
@@ -412,4 +416,56 @@ func unreachableFor(path, user string) string {
 		return path
 	}
 	return ""
+}
+
+// checkRunnerEndpoints refuses addresses runners are told to use but could
+// never reach: registryCache.listen must be the runner network's bridge IP
+// (the only host address the firewall opens), and a registryMirror on a
+// private address must be the bridge IP or covered by network.allow.
+// Typical cause: the config was copied from another host whose runner
+// network has a different subnet. Without this, every pull would wait for
+// the unreachable mirror first.
+func checkRunnerEndpoints(res *config.Resolved, h netfw.Host, allow []netfw.Allow) error {
+	gw := h.Gateway.String()
+	if res.RegistryCache.Enabled {
+		if host, _, err := net.SplitHostPort(res.RegistryCache.Listen); err == nil && host != gw {
+			return fmt.Errorf("registryCache.listen %s: runners on %s (%s) can only reach the cache on the bridge IP %s; set registryCache.listen: %s:<port> (the config may come from a host with another runner subnet)",
+				res.RegistryCache.Listen, h.Network, h.Subnet, gw, gw)
+		}
+	}
+	for _, p := range res.Profiles {
+		m := p.Config.Run.RegistryMirror
+		if m == "" {
+			continue
+		}
+		u, err := url.Parse(m)
+		if err != nil || u.Hostname() == "" {
+			continue
+		}
+		ip, err := netip.ParseAddr(u.Hostname())
+		if err != nil || !blockedAddr(ip) || u.Hostname() == gw {
+			continue // public or the bridge IP (opened): fine
+		}
+		ok := false
+		for _, a := range allow {
+			if a.Prefix.Contains(ip) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return fmt.Errorf("profile %s: runner.registryMirror %s is a private address runners can't reach (firewall); use the bridge IP %s, add it to network.allow, or drop it (registry cache: registryCache + runner.registries)",
+				p.ID, m, gw)
+		}
+	}
+	return nil
+}
+
+func blockedAddr(ip netip.Addr) bool {
+	for _, b := range netfw.Blocked {
+		if netip.MustParsePrefix(b).Contains(ip) {
+			return true
+		}
+	}
+	return false
 }

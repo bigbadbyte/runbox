@@ -52,6 +52,8 @@ type Recorder struct {
 	startup       *prometheus.HistogramVec // container start -> job started
 	jobDuration   *prometheus.HistogramVec // job started -> completed
 	queueWait     *prometheus.HistogramVec // job queued -> runner assigned (GitHub timestamps)
+	prepPhase     *prometheus.HistogramVec // per prep phase (register, prepare, container, boot, ...)
+	prepTotal     *prometheus.HistogramVec // decision to start a runner -> job's first step can run
 
 	ready atomic.Bool
 }
@@ -87,10 +89,16 @@ func New(version string) *Recorder {
 	r.restarts = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "profile_restarts_total", Help: "Profile listener restarts after errors."}, pl)
 	r.startup = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "runner_startup_seconds", Help: "Runner container start until its job started.", Buckets: durBuckets}, pl)
 	r.jobDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "job_duration_seconds", Help: "Job started until completed.", Buckets: durBuckets}, pl)
+	prepBuckets := []float64{0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 8, 13, 20, 30, 45, 60, 90, 120, 180, 300}
+	r.prepPhase = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "runner_prep_phase_seconds",
+		Help:    "Job wait, per phase (sequential, add up to runner_prep_seconds): queue (GitHub), dispatch (GitHub message to the daemon, incl. waiting for a free slot), register, prepare, container (gha-scaleset), boot, config, dockerd (runner image), runner_session (runner login + GitHub assignment), job_fetch (job download), volumes (per-job volumes). Warm runners skip register..dockerd.",
+		Buckets: prepBuckets}, append(pl, "phase"))
+	r.prepTotal = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "runner_prep_seconds",
+		Help: "Job handed to this scale set by GitHub (or queued, when GitHub reports it) until its first step can run: the sum of the prep phases.", Buckets: prepBuckets}, pl)
 	r.queueWait = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "job_queue_seconds", Help: "Job queued until a runner was assigned (GitHub timestamps).", Buckets: durBuckets}, pl)
 	for _, c := range []prometheus.Collector{r.info, r.globalMax, r.globalUsed, r.desired, r.runners, r.minRunners, r.maxRunners,
 		r.listenerUp, r.started, r.removed, r.removeFails, r.pendingRemove, r.startFailures, r.jobsStarted, r.jobsCompleted, r.acquired, r.capDeferred,
-		r.volAttach, r.restarts, r.startup, r.jobDuration, r.queueWait} {
+		r.volAttach, r.restarts, r.startup, r.jobDuration, r.queueWait, r.prepPhase, r.prepTotal} {
 		f(c)
 	}
 	r.info.WithLabelValues(version).Set(1)
@@ -308,6 +316,27 @@ func (p *Profile) CapDeferred() {
 }
 
 // JobStarted records a job start; startup is container start -> job start.
+// Prep records one runner's prep phases and total (seconds).
+func (p *Profile) Prep(phases map[string]time.Duration, total time.Duration) {
+	if p == nil {
+		return
+	}
+	for name, d := range phases {
+		p.r.prepPhase.With(withLabel(p.l, "phase", name)).Observe(d.Seconds())
+	}
+	if total > 0 {
+		p.r.prepTotal.With(p.l).Observe(total.Seconds())
+	}
+}
+
+func withLabel(l prometheus.Labels, k, v string) prometheus.Labels {
+	out := prometheus.Labels{k: v}
+	for a, b := range l {
+		out[a] = b
+	}
+	return out
+}
+
 func (p *Profile) JobStarted(startup, queued time.Duration) {
 	if p == nil {
 		return

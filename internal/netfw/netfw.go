@@ -4,11 +4,14 @@
 // Policy (same as the former deploy/setup-network.sh):
 //   - forward path (chain GHA-CI from DOCKER-USER, -i <bridge>): established
 //     traffic, then the detected upstream DNS servers (53/udp+tcp), then each
-//     network.allow entry, then DROP every private/special range; the rest
+//     network.allow entry, then REJECT every private/special range; the rest
 //     (the internet) passes.
 //   - host path (chain GHA-CI-IN from INPUT, -i <bridge>): established, the
 //     registry cache port on the bridge gateway IP, network.allow entries
-//     that are host addresses, then DROP.
+//     that are host addresses, then REJECT.
+//
+// REJECT (tcp-reset / icmp-admin-prohibited), never DROP: blocked
+// connections fail immediately instead of hanging in connect timeouts.
 //
 // IPv4 only; a runner network with IPv6 enabled is refused.
 package netfw
@@ -285,8 +288,13 @@ func Rules(h Host, allow []Allow, hostPorts []int) (forward, host []Rule, jumps 
 	for _, a := range allow {
 		fw(allowArgs(a)...)
 	}
+	// REJECT, not DROP: a blocked connection must fail at once. With DROP a
+	// job (or dockerd retrying a mirror/login) hangs ~2 min per attempt in
+	// TCP connect timeouts, which looks like a slow runner. Same protection:
+	// nothing gets through either way. TCP gets a reset, the rest ICMP.
 	for _, b := range Blocked {
-		fw("-d", b, "-j", "DROP")
+		fw("-d", b, "-p", "tcp", "-j", "REJECT", "--reject-with", "tcp-reset")
+		fw("-d", b, "-j", "REJECT", "--reject-with", "icmp-admin-prohibited")
 	}
 	fw("-j", "RETURN")
 
@@ -304,7 +312,8 @@ func Rules(h Host, allow []Allow, hostPorts []int) (forward, host []Rule, jumps 
 			}
 		}
 	}
-	hs("-j", "DROP")
+	hs("-p", "tcp", "-j", "REJECT", "--reject-with", "tcp-reset")
+	hs("-j", "REJECT", "--reject-with", "icmp-admin-prohibited")
 
 	jumps = []Rule{
 		{"DOCKER-USER", "-i", h.Bridge, "-j", ChainForward},

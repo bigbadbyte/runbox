@@ -97,6 +97,13 @@ Workflows: `runs-on: [self-hosted, linux, x64]` (the defaults) or the scale set 
   reconnected, with backoff. Runners, their capacity slots and housekeeping stay as they
   are; busy jobs keep running and keep exactly one slot. While the session is down no new
   runners are started (they couldn't be registered); timeouts and cleanup continue.
+- **Blocked destinations fail fast:** the runner firewall *rejects* (TCP reset / ICMP),
+  it never silently drops, so a job or the runner's dockerd that tries a blocked
+  address (a wrong mirror, a registry on another subnet, the host) gets an error at
+  once instead of hanging ~2 minutes per connection attempt. `-check` and startup
+  also refuse a `registryCache.listen` that is not the runner network's bridge IP
+  and a `runner.registryMirror` on an unreachable private address (typical when a
+  config is copied to a host with another runner subnet).
 - **Docker restart:** the host has `live-restore: true`, so runner containers survive a
   dockerd restart too.
 - **Failed container removal** (e.g. dockerd briefly unavailable): the runner stays
@@ -268,6 +275,34 @@ Things to know:
 `gha_scaleset_registry_cache_up 0` when it doesn't answer), `runners`
 (per-runner resources, below). Prometheus: `params: {segments: [core,registry_cache]}` in the
 scrape config.
+
+**Job wait / runner prep** (segment `core`): where the time goes between
+GitHub handing a job to the scale set and its first step. The phases are
+sequential and add up to the total:
+
+| `phase` | Who | What |
+|---|---|---|
+| `queue` | GitHub | queued → handed to the scale set (GitHub currently leaves this timestamp empty) |
+| `dispatch` | GitHub → daemon | message delivery to the daemon, incl. waiting for a free slot at `maxRunners` |
+| `register` | gha-scaleset | JIT registration at GitHub (one API call) |
+| `prepare` | gha-scaleset | volume slots, disk image, registry cache token |
+| `container` | gha-scaleset + Docker | `docker create` + start under Sysbox |
+| `boot`, `config` | runner image | entrypoint up; iptables backend, `daemon.json`, registry config |
+| `dockerd` | runner image | the runner's private dockerd until ready |
+| `runner_start` | runner image | dockerd ready → runner process launched |
+| `runner_session` | runner + GitHub | runner login, broker session, GitHub assigning it the job |
+| `job_fetch` | runner + GitHub | job download until the job-started hook runs |
+| `volumes` | gha-scaleset | waiting for per-job volumes |
+
+`gha_scaleset_runner_prep_phase_seconds{phase}` (histogram per phase),
+`gha_scaleset_runner_prep_seconds` (total), and one log line per job:
+`runner prep runner=... job=... phases="dispatch=0.08s register=0.75s ... total=16.53s"`.
+A runner that was already up when the job came (`minRunners`) skips
+`register`..`runner_start`. Measured on bbb-invoices (2026-11-07, 18 jobs,
+[results](docs/bench/runner-startup-2026-11/results.md)): **~15-17 s** from
+handoff to first step for a cold runner, of which gha-scaleset's own work
+(`register` + `prepare`) is **~0.5 s**; the rest is Docker/Sysbox, the
+runner's dockerd and GitHub's runner session.
 
 **Per-runner resources** (segment `runners`, Linux/cgroup v2), labelled
 `profile, scale_set, runner, repo, workflow, job`:
@@ -594,7 +629,8 @@ The daemon starts as root and does all privileged setup itself:
    `/etc/resolv.conf` without loopback stubs, else Docker's `dns`) are
    detected. Runners reach the internet and the detected DNS servers; every
    private/special range (RFC1918, CGNAT incl. Tailscale, link-local,
-   loopback, multicast) and the host itself are blocked, except the registry
+   loopback, multicast) and the host itself are blocked (rejected, so
+   connections fail at once instead of timing out), except the registry
    cache port (and a legacy `runner.registryMirror` on the bridge IP). The
    **only** setting is the exception list:
 

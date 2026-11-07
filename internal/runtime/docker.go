@@ -2,6 +2,7 @@
 package runtime
 
 import (
+	"archive/tar"
 	"context"
 	"errors"
 	"fmt"
@@ -136,6 +137,8 @@ type Runtime interface {
 	Pid(ctx context.Context, id string) (int, error)
 	// Wait returns when the container exits (or ctx ends).
 	Wait(ctx context.Context, id string) error
+	// ReadFile returns a small file from a container (running or exited).
+	ReadFile(ctx context.Context, id, path string) ([]byte, error)
 }
 
 // Docker implements Runtime on the local Docker Engine.
@@ -419,4 +422,19 @@ func firstNonEmpty(a ...string) string {
 		}
 	}
 	return ""
+}
+
+// ReadFile copies one small file out of a container via the Docker API (works
+// on exited containers, needs no capabilities). Max 1 MiB.
+func (d *Docker) ReadFile(ctx context.Context, id, path string) ([]byte, error) {
+	rc, _, err := d.c.CopyFromContainer(ctx, id, path)
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	tr := tar.NewReader(rc)
+	if _, err := tr.Next(); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(io.LimitReader(tr, 1<<20))
 }

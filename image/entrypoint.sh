@@ -3,6 +3,12 @@
 set -euo pipefail
 
 log() { echo "[gha-entrypoint] $*" >&2; }
+# Startup phases for gha-scaleset's prep metrics (read from the host via
+# /proc/<pid>/root): "<phase> <unix seconds with ns>". World-readable, no secrets.
+PHASES=/run/gha-phases
+mark() { printf '%s %s\n' "$1" "$(date +%s.%N)" >>"$PHASES"; }
+: >"$PHASES"; chown root:runner "$PHASES"; chmod 0664 "$PHASES"   # the job hook (uid runner) appends
+mark entrypoint
 # Drop to the runner user (uid 1001, groups runner/docker/sudo) keeping the environment.
 as_runner() { setpriv --reuid=runner --regid=runner --init-groups -- env HOME=/home/runner USER=runner LOGNAME=runner "$@"; }
 
@@ -35,21 +41,25 @@ echo "$daemon_json" > /etc/docker/daemon.json
 
 # Registry cache (rfc GHA-006): per-registry mirrors through the registry cache with
 # this runner's token, credential helper config. No-op without GHA_REGISTRY_CACHE_*.
+mark config
 /usr/local/bin/gha-registries render
 # The token is only for the credential helper (via its 0600 file); don't leak
 # it into the job environment.
 unset GHA_REGISTRY_CACHE_TOKEN GHA_GATEWAY_TOKEN
 
+mark dockerd_start
 dockerd --group docker >/var/log/dockerd.log 2>&1 &
 dockerd_pid=$!
-for _ in $(seq 1 60); do
+# 0.2 s polls: the readiness wait is part of every job's startup.
+for _ in $(seq 1 300); do
   if docker info >/dev/null 2>&1; then break; fi
   if ! kill -0 "$dockerd_pid" 2>/dev/null; then
     log "dockerd exited:"; tail -50 /var/log/dockerd.log >&2; exit 70
   fi
-  sleep 1
+  sleep 0.2
 done
 docker info >/dev/null 2>&1 || { log "dockerd not ready after 60s"; tail -50 /var/log/dockerd.log >&2; exit 70; }
+mark dockerd_ready
 log "dockerd ready ($(docker info --format '{{.ServerVersion}} {{.Driver}}'))"
 
 # --- persistent volumes (optional) ---------------------------------------------
@@ -68,6 +78,7 @@ cleanup() {
 trap cleanup EXIT
 
 cd /home/runner
+mark runner_start
 as_runner /home/runner/run.sh &
 runner_pid=$!
 trap 'kill -TERM "$runner_pid" 2>/dev/null' TERM INT

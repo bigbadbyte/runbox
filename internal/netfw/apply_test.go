@@ -68,13 +68,13 @@ func (f *fakeIPT) run(args ...string) (string, error) {
 	return "", nil
 }
 
-// checkGap: once installed, DOCKER-USER must always jump to a chain ending in DROP rules.
+// checkGap: once installed, DOCKER-USER must always jump to a chain with blocking rules.
 func (f *fakeIPT) checkGap() {
 	for _, r := range f.chains["DOCKER-USER"] {
 		if strings.HasPrefix(r, "-i br-gha-ci -j ") {
 			target := strings.TrimPrefix(r, "-i br-gha-ci -j ")
 			for _, x := range f.chains[target] {
-				if strings.Contains(x, "-j DROP") {
+				if strings.Contains(x, "-j REJECT") {
 					return
 				}
 			}

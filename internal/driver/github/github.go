@@ -136,7 +136,7 @@ func ToEvent(msg *scaleset.RunnerScaleSetMessage) ci.Event {
 
 func job(b scaleset.JobMessageBase) ci.Job {
 	return ci.Job{ID: b.JobID, Name: b.JobDisplayName, Owner: b.OwnerName, Repository: b.RepositoryName,
-		WorkflowRef: b.JobWorkflowRef, QueuedAt: b.QueueTime, AssignedAt: b.RunnerAssignTime}
+		WorkflowRef: b.JobWorkflowRef, QueuedAt: b.QueueTime, AssignedAt: b.RunnerAssignTime, PoolAssignedAt: b.ScaleSetAssignTime}
 }
 
 // Accept implements ci.Pool (AcquireJobs).

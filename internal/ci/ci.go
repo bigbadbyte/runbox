@@ -30,6 +30,9 @@ type Job struct {
 	WorkflowRef string    // pipeline definition reference, driver-specific format
 	QueuedAt    time.Time // zero if unknown
 	AssignedAt  time.Time // when the CI system assigned it to a runner; zero if unknown
+	// PoolAssignedAt: when the CI system handed it to this pool (GitHub:
+	// scaleSetAssignTime); zero if unknown.
+	PoolAssignedAt time.Time
 }
 
 // Event is one notification from a Pool's Run loop. Exactly one of the job
