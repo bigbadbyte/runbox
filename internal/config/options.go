@@ -294,7 +294,7 @@ func buildOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.RegistryCache.Dir })
 			}),
-		mk("registryCache.storage.limit", kString, "", "Cache size limit, e.g. 50GiB, 512MiB. Empty: min(50 GiB, 30% of the filesystem, 50% of its free space at first start); the decision is logged.",
+		mk("registryCache.storage.limit", kString, "", "Cache size limit, e.g. 50GiB, 512MiB; required with cap: hard (the disk image is exactly this size). Empty (cap: soft or image: none only): min(50 GiB, 30% of the filesystem, 50% of its free space at first start); the decision is logged.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.RegistryCache.Storage.Limit })
 			}),
@@ -302,11 +302,11 @@ func buildOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.RegistryCache.Storage.Cap })
 			}),
-		mk("registryCache.storage.preallocate", kBool, "false", "With storage.image: reserve the whole limit on disk up front (fallocate) instead of a sparse file.",
+		mk("registryCache.storage.preallocate", kBool, "false", "With the disk image (cap: hard): reserve the whole limit on disk up front (fallocate) instead of a sparse file.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.RegistryCache.Storage.Preallocate })
 			}),
-		mk("registryCache.storage.image", kString, "", "With cap: hard, the ext4 image file holding the cache, loop-mounted at registryCache.dir by the registry cache unit (root ExecStartPre). Empty: <dir>.img. \"none\": plain directory (the limit is then only enforced by the cache itself, not by the filesystem). Grows online when the limit grows; shrinking is refused.",
+		mk("registryCache.storage.image", kString, "", "With cap: hard, the ext4 image file holding the cache, loop-mounted at registryCache.dir on the host by gha-registry-cache-storage.service (gha-scaleset registry-cache-storage, root) before the cache starts. Empty: <dir>.img. \"none\": plain directory (the limit is then only enforced by the cache itself, not by the filesystem). Grows online when the limit grows; shrinking is refused.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.RegistryCache.Storage.Image })
 			}),

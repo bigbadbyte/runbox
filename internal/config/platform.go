@@ -96,8 +96,14 @@ func PlatformHelp() string {
 	fmt.Fprintf(&b, "  per-job volumes (repo, workflow) .......... %s\n", yes(c.JobVolumes))
 	fmt.Fprintf(&b, "  volume mode without x (noexec) ............ %s\n", yes(c.StagedMounts))
 	fmt.Fprintf(&b, "  nosuid,nodev on the shared volume ......... %s\n", yes(c.StagedMounts))
-	b.WriteString(`  Everything else (profiles, labels, limits, shared and extra volumes with
-  rwx/rx/rw/r... modes incl. read-only, metrics) works on every platform.
+	linux := c.OS == "linux"
+	fmt.Fprintf(&b, "  network + firewall setup (root) ........... %s\n", yes(linux))
+	fmt.Fprintf(&b, "  user: (drop privileges after setup) ....... %s\n", yes(linux))
+	fmt.Fprintf(&b, "  runner.diskMB, registry cache disk image .. %s\n", yes(linux))
+	fmt.Fprintf(&b, "  limits.* slices, runner.io* limits ........ %s\n", yes(linux))
+	fmt.Fprintf(&b, "  per-runner resource metrics (cgroup v2) ... %s\n", yes(linux))
+	b.WriteString(`  Everything else (profiles, labels, maxRunners/cpus/memory, shared and extra
+  volumes with rwx/rx/rw/r... modes incl. read-only, core metrics) works on every platform.
   On macOS the daemon drives a Docker engine inside a Linux VM (OrbStack, Colima,
   Lima): runners are Linux containers there. For Sysbox isolation the VM must run
   Sysbox; for the features marked NO, run gha-scaleset inside that Linux VM instead.

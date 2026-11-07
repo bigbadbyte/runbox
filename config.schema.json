@@ -763,12 +763,12 @@
               "type": "string"
             },
             "image": {
-              "description": "With cap: hard, the ext4 image file holding the cache, loop-mounted at registryCache.dir by the registry cache unit (root ExecStartPre). Empty: <dir>.img. \"none\": plain directory (the limit is then only enforced by the cache itself, not by the filesystem). Grows online when the limit grows; shrinking is refused. {global: root only}",
+              "description": "With cap: hard, the ext4 image file holding the cache, loop-mounted at registryCache.dir on the host by gha-registry-cache-storage.service (gha-scaleset registry-cache-storage, root) before the cache starts. Empty: <dir>.img. \"none\": plain directory (the limit is then only enforced by the cache itself, not by the filesystem). Grows online when the limit grows; shrinking is refused. {global: root only}",
               "pattern": "^(/.*)?$",
               "type": "string"
             },
             "limit": {
-              "description": "Cache size limit, e.g. 50GiB, 512MiB. Empty: min(50 GiB, 30% of the filesystem, 50% of its free space at first start); the decision is logged. {global: root only}",
+              "description": "Cache size limit, e.g. 50GiB, 512MiB; required with cap: hard (the disk image is exactly this size). Empty (cap: soft or image: none only): min(50 GiB, 30% of the filesystem, 50% of its free space at first start); the decision is logged. {global: root only}",
               "examples": [
                 "50GiB",
                 "512MiB"
@@ -778,7 +778,7 @@
             },
             "preallocate": {
               "default": false,
-              "description": "With storage.image: reserve the whole limit on disk up front (fallocate) instead of a sparse file. {global: root only}",
+              "description": "With the disk image (cap: hard): reserve the whole limit on disk up front (fallocate) instead of a sparse file. {global: root only}",
               "type": "boolean"
             }
           },

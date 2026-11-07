@@ -34,7 +34,7 @@ var version = "dev"
 func main() {
 	fs := flag.NewFlagSet("gha-scaleset", flag.ExitOnError)
 	cfgPath := fs.String("config", "", "YAML config file (optional; every key can also be given as a flag below)")
-	check := fs.Bool("check", false, "validate config, docker and GitHub credentials, then exit")
+	check := fs.Bool("check", false, "validate config, docker, runner network + firewall (installed rules == config), registry cache and GitHub credentials, then exit")
 	killBusy := fs.Bool("kill-busy-on-exit", false, "on shutdown also remove runners that are running a job")
 	deleteSet := fs.Bool("delete-scaleset", false, "delete the selected profiles' scale sets from GitHub and exit (requires -profile)")
 	printSchema := fs.Bool("print-schema", false, "print the config JSON Schema and exit")
@@ -46,7 +46,10 @@ func main() {
 		out := fs.Output()
 		fmt.Fprintf(out, "gha-scaleset %s: GitHub Actions runner scale sets on Docker + Sysbox\n\n"+
 			"Usage: gha-scaleset [-config file.yaml] [--<option> value ...] [--aux.<profile>.<option> value ...]\n"+
-			"       gha-scaleset registry-cache -config file.yaml    (registry cache service, rfc GHA-006)\n\n"+
+			"       gha-scaleset registry-cache -config file.yaml          registry cache service (gha-registry-cache.service)\n"+
+			"       gha-scaleset registry-cache-storage [-owner u] -config f  root: create/grow/mount the cache disk image (gha-registry-cache-storage.service)\n"+
+			"       gha-scaleset registry-cache-config -config f -key k    print one resolved registryCache value (scripts)\n"+
+			"Old names (< 0.6.0) still work: gateway, gateway-config, gateway: in YAML, --gateway.*, GHA_SCALESET_GATEWAY_*.\n\n"+
 			"Every config key is also a flag (--<dotted.key>) and an env variable (GHA_SCALESET_<KEY>,\n"+
 			"dots -> underscores). Precedence: defaults < config file < env < flags.\n"+
 			"Schema: gha-scaleset -print-schema. Effective config: gha-scaleset -print-config ...\n\n", version)
