@@ -1,27 +1,29 @@
 [Unit]
-Description=gha-scaleset registry gateway (caching pull-through for runners, rfc GHA-006)
+Description=gha-scaleset registry cache (caching pull-through for runners, rfc GHA-006)
 Documentation=https://github.com/bigbadbyte/lib-devops/tree/main/tools/gha-scaleset
-# Listens on the gha-ci bridge IP, which gha-scaleset's setup-network.sh creates.
+# Listens on the gha-ci bridge IP, which gha-scaleset creates at start.
 After=network-online.target docker.service
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=gha-gateway
-Group=gha-gateway
+User=gha-registry-cache
+Group=gha-registry-cache
 # The daemon (root today) talks to the control socket; it is created 0660
-# gha-gateway:gha-gateway inside RuntimeDirectory.
-RuntimeDirectory=gha-gateway
+# gha-registry-cache:gha-registry-cache inside RuntimeDirectory.
+RuntimeDirectory=gha-registry-cache
 RuntimeDirectoryMode=0750
-# Optional hard disk cap: with gateway.storage.image set, mount the ext4 image
-# at gateway.dir before starting (runs as root; idempotent; no-op otherwise).
-ExecStartPre=+/opt/gha-scaleset/gateway-storage.sh /etc/gha-scaleset/gateway.yaml
-ExecStart=/usr/local/bin/gha-scaleset gateway -config /etc/gha-scaleset/gateway.yaml
+# Disk cap: with storage.cap: hard (default) the cache lives on an ext4 image of
+# exactly storage.limit (default <dir>.img), loop-mounted at registryCache.dir
+# before start. Runs as root ("+"); idempotent; moves an existing plain-dir
+# cache into a new image.
+ExecStartPre=+/usr/local/bin/gha-scaleset registry-cache-storage -owner gha-registry-cache -config /etc/gha-scaleset/registry-cache.yaml
+ExecStart=/usr/local/bin/gha-scaleset registry-cache -config /etc/gha-scaleset/registry-cache.yaml
 Restart=always
 RestartSec=5
 TimeoutStopSec=30
 
-# Hardening. Unlike the daemon, the gateway needs no Docker socket, no mounts
+# Hardening. Unlike the daemon, the registry cache needs no Docker socket, no mounts
 # and no privileges: it parses untrusted input from every runner and holds
 # relayed job credentials in memory, so it gets the tightest sandbox.
 NoNewPrivileges=yes
@@ -53,10 +55,10 @@ SystemCallFilter=~@privileged @resources
 # Denied calls fail with EPERM instead of killing the process (the Go runtime
 # tries setrlimit(NOFILE) at start and ignores the error).
 SystemCallErrorNumber=EPERM
-# Only the cache (gateway.dir) is writable. Keep in sync with gateway.dir.
+# Only the cache (registryCache.dir) is writable. Keep in sync with registryCache.dir.
 # It must exist before start (systemd sets up the sandbox before
-# ExecStartPre); install-gateway.sh creates it. "-" = don't fail if missing.
-ReadWritePaths=-/srv/gha/cache
+# ExecStartPre); install-registry-cache.sh creates it. "-" = don't fail if missing.
+ReadWritePaths=-/srv/gha/registry-cache
 MemoryMax=1G
 TasksMax=512
 

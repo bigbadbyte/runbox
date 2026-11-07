@@ -34,7 +34,7 @@
 #
 # registryMirror points each runner's private dockerd at a local registry:2
 # proxy (deploy/registry-mirror). Start setup-network.sh with GHA_MIRROR_PORT=5000
-# so the firewall lets runners reach it on the gateway IP.
+# so the firewall lets runners reach it on the registry cache IP.
 url: https://github.com/bigbadbyte
 app:
   clientID: Iv23liEXAMPLEclient1

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -116,5 +118,28 @@ func TestUnreachableFor(t *testing.T) {
 	_ = os.Chmod(d+"/sub", 0o750)
 	if got := unreachableFor(bin, "nobody"); got != d+"/sub" {
 		t.Fatalf("want blocked at %s, got %q", d+"/sub", got)
+	}
+}
+
+// registry-cache-storage must see its -config (regression: the subcommand
+// was stripped twice, dropping "-config" and reading no config at all).
+func TestStorageSubcommandReadsConfig(t *testing.T) {
+	if os.Getenv("GHA_TEST_SUBPROC") == "1" {
+		os.Args = []string{"gha-scaleset", "registry-cache-storage", "-owner", "nobody", "-config", os.Getenv("GHA_TEST_CFG")}
+		main()
+		return
+	}
+	d := t.TempDir()
+	cfg := filepath.Join(d, "c.yaml")
+	_ = os.WriteFile(cfg, []byte("url: https://github.com/x\nname: t\ntoken: x\nrunner: {image: i, registries: [docker.io]}\nregistryCache: {enabled: true, dir: "+d+"/c, storage: {limit: 1GiB}}\n"), 0o600)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestStorageSubcommandReadsConfig$")
+	cmd.Env = append(os.Environ(), "GHA_TEST_SUBPROC=1", "GHA_TEST_CFG="+cfg)
+	out, _ := cmd.CombinedOutput()
+	if strings.Contains(string(out), "must be a full GitHub URL") {
+		t.Fatalf("config not read:\n%s", out)
+	}
+	// as non-root it must stop at the root check, i.e. after loading the config
+	if os.Getuid() != 0 && !strings.Contains(string(out), "must run as root") {
+		t.Fatalf("unexpected output:\n%s", out)
 	}
 }

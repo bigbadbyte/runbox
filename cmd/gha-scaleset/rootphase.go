@@ -67,12 +67,12 @@ func networks(res *config.Resolved) []string {
 	return out
 }
 
-// gatewayHostPorts: the registry gateway port, opened on the bridge gateway IP.
-func gatewayHostPorts(res *config.Resolved) []int {
-	if !res.Gateway.Enabled {
+// cacheHostPorts: the registry cache port, opened on the bridge gateway IP.
+func cacheHostPorts(res *config.Resolved) []int {
+	if !res.RegistryCache.Enabled {
 		return nil
 	}
-	_, p, err := net.SplitHostPort(res.Gateway.Listen)
+	_, p, err := net.SplitHostPort(res.RegistryCache.Listen)
 	if err != nil {
 		return nil
 	}
@@ -113,7 +113,7 @@ func setupNetwork(ctx context.Context, dk *runtime.Docker, res *config.Resolved,
 	if _, err := exec.LookPath("iptables"); err != nil {
 		return errors.New("firewall: iptables not found")
 	}
-	ports := gatewayHostPorts(res)
+	ports := cacheHostPorts(res)
 	fw, host, jumps := netfw.Rules(h, allow, ports)
 	if checkOnly {
 		if err := netfw.Check(netfw.IPTables, fw, host, jumps); err != nil {

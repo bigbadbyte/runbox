@@ -1,29 +1,32 @@
 #!/bin/bash
-# Root helper for gha-gateway.service (ExecStartPre=+): prepares the cache
-# directory and, when gateway.storage.image is set, a hard-capped ext4 image of
-# exactly the configured limit, loop-mounted at gateway.dir. Idempotent.
+# LEGACY (0.6.0): the unit now runs `gha-scaleset registry-cache-storage`,
+# which also makes the disk image the default for cap: hard. Kept for units
+# installed before 0.6.0.
+# Root helper for gha-registry-cache.service (ExecStartPre=+): prepares the cache
+# directory and, when registryCache.storage.image is set, a hard-capped ext4 image of
+# exactly the configured limit, loop-mounted at registryCache.dir. Idempotent.
 #
-#   gateway-storage.sh <config.yaml>
+#   registry-cache-storage.sh <config.yaml>
 #
 # The limit must be set explicitly for the image (the default min(...) rule
 # depends on free space and would change on every start; see rfc GHA-006 §5).
 # Growing an existing image (larger limit) is done online with resize2fs;
-# shrinking is refused (stop the gateway, move or delete the image).
+# shrinking is refused (stop the registry cache, move or delete the image).
 set -euo pipefail
 CFG=${1:?config}
 BIN=${GHA_SCALESET_BIN:-/usr/local/bin/gha-scaleset}
-USER_=${GHA_GATEWAY_USER:-gha-gateway}
+USER_=${GHA_REGISTRY_CACHE_USER:-gha-registry-cache}
 
-val() { "$BIN" gateway-config -config "$CFG" -key "$1"; }
-DIR=$(val gateway.dir)
-IMG=$(val gateway.storage.image)
-LIMIT=$(val gateway.storage.limitBytes)
-PREALLOC=$(val gateway.storage.preallocate)
+val() { "$BIN" registry-cache-config -config "$CFG" -key "$1"; }
+DIR=$(val registryCache.dir)
+IMG=$(val registryCache.storage.image)
+LIMIT=$(val registryCache.storage.limitBytes)
+PREALLOC=$(val registryCache.storage.preallocate)
 
 install -d -m 0750 -o "$USER_" -g "$USER_" "$DIR"
 [[ -n "$IMG" ]] || exit 0
 
-[[ "$LIMIT" -gt 0 ]] || { echo "gateway.storage.image needs an explicit gateway.storage.limit" >&2; exit 1; }
+[[ "$LIMIT" -gt 0 ]] || { echo "registryCache.storage.image needs an explicit registryCache.storage.limit" >&2; exit 1; }
 if [[ ! -e "$IMG" ]]; then
   install -d -m 0750 "$(dirname "$IMG")"
   if [[ "$PREALLOC" == true ]]; then
@@ -40,7 +43,7 @@ if [[ "$LIMIT" -gt "$size" ]]; then
   if [[ "$PREALLOC" == true ]]; then fallocate -l "$LIMIT" "$IMG"; else truncate -s "$LIMIT" "$IMG"; fi
   grew=1
 elif [[ "$LIMIT" -lt "$size" ]]; then
-  echo "refusing to shrink $IMG ($size -> $LIMIT bytes); stop the gateway and recreate it" >&2
+  echo "refusing to shrink $IMG ($size -> $LIMIT bytes); stop the registry cache and recreate it" >&2
   exit 1
 fi
 if ! mountpoint -q "$DIR"; then

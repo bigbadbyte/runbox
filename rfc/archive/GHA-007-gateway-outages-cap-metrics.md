@@ -124,3 +124,21 @@ live check on bbb-invoices: stop outbound to a registry for the gateway user
   - `gateway.anonymous` removed (config, schema, example, code).
   - `/metrics?segments=core,go,gateway`; the gateway segment is collected
     from the control socket per scrape (`gha_scaleset_gateway_up`).
+
+## Follow-up (0.6.0, 2026-11-07)
+
+- The plan said "disk image as default for the hard cap"; 0.3.2 only made
+  the logical cap exact and the image stayed opt-in (`storage.image`), so
+  bbb-invoices ran `cap: hard` on a plain directory (operator noticed).
+  Fixed in 0.6.0: `cap: hard` defaults to `<dir>.img`, loop-mounted by the
+  unit's root `ExecStartPre` (`gha-scaleset registry-cache-storage`, Go,
+  syscall loop setup; replaces `gateway-storage.sh`); existing plain-dir
+  caches are moved into the image; `storage.image: none` opts out. Live
+  check: [script](../../tools/gha-scaleset/docs/spikes/registry-cache-image-2026-11/storagetest.sh),
+  [results](../../tools/gha-scaleset/docs/spikes/registry-cache-image-2026-11/storagetest-results-bbb-invoices-2026-11-07.txt) (11/11).
+- Renamed "registry gateway" to **registry cache** everywhere (config
+  `registryCache:`, unit/user `gha-registry-cache`, metrics
+  `gha_scaleset_registry_cache_*`); old config/flag/env names accepted
+  until 0.7.0 with a warning; runners of older images keep working (both
+  env names set, old token label read).
+

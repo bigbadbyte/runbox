@@ -22,9 +22,9 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/diskimg"
 	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/driver/github" // registers driver "github"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/gateway"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/regcache"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
 )
@@ -46,7 +46,7 @@ func main() {
 		out := fs.Output()
 		fmt.Fprintf(out, "gha-scaleset %s: GitHub Actions runner scale sets on Docker + Sysbox\n\n"+
 			"Usage: gha-scaleset [-config file.yaml] [--<option> value ...] [--aux.<profile>.<option> value ...]\n"+
-			"       gha-scaleset gateway -config file.yaml    (registry gateway service, rfc GHA-006)\n\n"+
+			"       gha-scaleset registry-cache -config file.yaml    (registry cache service, rfc GHA-006)\n\n"+
 			"Every config key is also a flag (--<dotted.key>) and an env variable (GHA_SCALESET_<KEY>,\n"+
 			"dots -> underscores). Precedence: defaults < config file < env < flags.\n"+
 			"Schema: gha-scaleset -print-schema. Effective config: gha-scaleset -print-config ...\n\n", version)
@@ -56,21 +56,20 @@ func main() {
 		fmt.Fprint(out, "\nOptions:\n")
 		fs.PrintDefaults()
 	}
-	// `gha-scaleset gateway [flags]`: the registry gateway service.
-	// `gha-scaleset gateway-config -config f -key k`: print one resolved
-	// gateway value (for deploy/gateway-storage.sh; no secrets).
+	// `gha-scaleset registry-cache [flags]` (alias: gateway): the registry cache service.
+	// `gha-scaleset registry-cache-config -config f -key k`: print one resolved
+	// registry cache value (for deploy/registry-cache-storage.sh; no secrets).
 	osArgs := os.Args[1:]
-	gatewayMode := len(osArgs) > 0 && osArgs[0] == "gateway"
-	gatewayKey := ""
-	if gatewayMode {
-		osArgs = osArgs[1:]
-	}
-	if len(osArgs) > 0 && osArgs[0] == "gateway-config" {
-		gatewayMode = true
+	cacheMode := len(osArgs) > 0 && (osArgs[0] == "registry-cache" || osArgs[0] == "gateway")
+	// `gha-scaleset registry-cache-storage -config f [-owner user]`: root
+	// ExecStartPre of the registry cache unit (dir + disk image).
+	storageMode, storageOwner := false, "gha-registry-cache"
+	if len(osArgs) > 0 && osArgs[0] == "registry-cache-storage" {
+		storageMode, cacheMode = true, true
 		var rest []string
 		for i := 1; i < len(osArgs); i++ {
-			if osArgs[i] == "-key" && i+1 < len(osArgs) {
-				gatewayKey = osArgs[i+1]
+			if osArgs[i] == "-owner" && i+1 < len(osArgs) {
+				storageOwner = osArgs[i+1]
 				i++
 				continue
 			}
@@ -78,6 +77,24 @@ func main() {
 		}
 		osArgs = rest
 	}
+	cacheKey := ""
+	if cacheMode && !storageMode { // storageMode already consumed its subcommand
+		osArgs = osArgs[1:]
+	}
+	if len(osArgs) > 0 && (osArgs[0] == "registry-cache-config" || osArgs[0] == "gateway-config") {
+		cacheMode = true
+		var rest []string
+		for i := 1; i < len(osArgs); i++ {
+			if osArgs[i] == "-key" && i+1 < len(osArgs) {
+				cacheKey = osArgs[i+1]
+				i++
+				continue
+			}
+			rest = append(rest, osArgs[i])
+		}
+		osArgs = rest
+	}
+	osArgs = config.RenameDeprecatedArgs(osArgs)
 	args, auxFlags, err := config.ExtractAuxArgs(osArgs)
 	if err != nil {
 		fatalConfig(err)
@@ -124,24 +141,35 @@ func main() {
 		fatalConfig(err)
 	}
 	resolve := config.Resolve
-	if gatewayMode {
+	if cacheMode {
 		resolve = config.ResolveWithoutSecrets
 	}
 	res, err := resolve(cfg, auxEnv, auxFlags)
 	if err != nil {
 		fatalConfig(err)
 	}
-	if gatewayKey != "" {
-		v, err := gatewayValue(res, gatewayKey)
+	if cacheKey != "" {
+		v, err := cacheValue(res, cacheKey)
 		if err != nil {
 			fatalConfig(err)
 		}
 		fmt.Println(v)
 		return
 	}
-	if gatewayMode {
-		if err := runGateway(res, newLogger(res.LogLevel, res.LogFormat)); err != nil {
-			fmt.Fprintln(os.Stderr, "gateway:", err)
+	if cacheMode {
+		clog := newLogger(res.LogLevel, res.LogFormat)
+		for _, d := range config.Deprecations() {
+			clog.Warn("deprecated config", "note", d)
+		}
+		if storageMode {
+			if err := prepareCacheStorage(res, clog, storageOwner); err != nil {
+				fmt.Fprintln(os.Stderr, "registry-cache-storage:", err)
+				os.Exit(1)
+			}
+			return
+		}
+		if err := runRegistryCache(res, clog); err != nil {
+			fmt.Fprintln(os.Stderr, "registry-cache:", err)
 			os.Exit(1)
 		}
 		return
@@ -157,6 +185,9 @@ func main() {
 		fatalConfig(errors.New("-delete-scaleset needs an explicit -profile list"))
 	}
 	log := newLogger(res.LogLevel, res.LogFormat)
+	for _, d := range config.Deprecations() {
+		log.Warn("deprecated config", "note", d)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -185,10 +216,10 @@ func main() {
 	var rec *metrics.Recorder
 	if res.MetricsListen != "" && !*check && !*deleteSet {
 		rec = metrics.New(version)
-		if res.Gateway.Enabled {
+		if res.RegistryCache.Enabled {
 			gwReg := prometheus.NewRegistry()
-			gwReg.MustRegister(metrics.NewGatewayCollector(gateway.NewClient(res.Gateway.Control)))
-			rec.AddSegment("gateway", gwReg)
+			gwReg.MustRegister(metrics.NewRegistryCacheCollector(regcache.NewClient(res.RegistryCache.Control)))
+			rec.AddSegment("registry_cache", gwReg)
 		}
 		addr, err := rec.Serve(ctx, res.MetricsListen, log)
 		if err != nil {
@@ -259,20 +290,20 @@ func runAll(ctx context.Context, res *config.Resolved, log *slog.Logger, rec *me
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
-	if res.Gateway.Enabled {
-		if err := probeGateway(ctx, res, log); err != nil {
+	if res.RegistryCache.Enabled {
+		if err := probeCache(ctx, res, log); err != nil {
 			// Not fatal: runners fall back to direct pulls; start order of
-			// gha-gateway and gha-scaleset must not matter.
-			log.Warn("registry gateway check failed; runners will pull directly until it works", "err", err)
+			// gha-registry-cache and gha-scaleset must not matter.
+			log.Warn("registry cache check failed; runners will pull directly until it works", "err", err)
 		} else {
-			log.Info("registry gateway ok", "listen", res.Gateway.Listen)
+			log.Info("registry cache ok", "listen", res.RegistryCache.Listen)
 		}
 	}
 	if checkOnly {
 		return nil
 	}
 
-	gw := newGatewayLink(res, log)
+	gw := newCacheLink(res, log)
 	if gw != nil {
 		go gw.syncLoop(ctx)
 	}
@@ -370,7 +401,7 @@ func fatalConfig(err error) {
 // keep exactly one budget slot across any number of reconnects (rfc GHA-004).
 // Errors only restart this profile's session and never affect other profiles.
 func runProfile(ctx context.Context, dk runtime.Runtime, p config.Profile, pool ci.Pool,
-	log *slog.Logger, budget *scaler.Budget, pm *metrics.Profile, rec *metrics.Recorder, killBusy, deleteSet bool, gw *gatewayLink) error {
+	log *slog.Logger, budget *scaler.Budget, pm *metrics.Profile, rec *metrics.Recorder, killBusy, deleteSet bool, gw *cacheLink) error {
 
 	if deleteSet {
 		return pool.Delete(ctx)
@@ -503,7 +534,7 @@ var sessionBackoff = 5 * time.Second
 
 // newScaler builds the profile's Scaler from its config.
 func newScaler(p config.Profile, pool ci.Pool, dk runtime.Runtime, log *slog.Logger,
-	budget *scaler.Budget, pm *metrics.Profile, rec *metrics.Recorder, gw *gatewayLink) (*scaler.Scaler, error) {
+	budget *scaler.Budget, pm *metrics.Profile, rec *metrics.Recorder, gw *cacheLink) (*scaler.Scaler, error) {
 	cfg := p.Config
 	mounts, err := startMounts(p, runtime.HostStager{Dir: stageDir})
 	if err != nil {
@@ -540,25 +571,25 @@ func newScaler(p config.Profile, pool ci.Pool, dk runtime.Runtime, log *slog.Log
 		tmpl.IODev = dev
 	}
 	return scaler.New(scaler.Options{
-		Metrics:           pm,
-		BudgetMetrics:     func(used int) { rec.SetGlobalUsed(used) },
-		BeforeRemove:      activeResMetrics.beforeRemove(p.ID, cfg.Name),
-		Jobs:              scaler.OpenJobStore(stateDir(), runtime.OwnerKey(p.ID, cfg.Name)),
-		Profile:           p.ID,
-		Budget:            budget,
-		JobVolumes:        jobVolumes(cfg),
-		ScaleSetName:      cfg.Name,
-		MinRunners:        cfg.MinRunners,
-		MaxRunners:        cfg.MaxRunners,
-		NamePrefix:        cfg.Run.NamePrefix,
-		MaxLifetime:       cfg.Run.MaxLifetime.Duration,
-		IdleTimeout:       cfg.Run.IdleTimeout.Duration,
-		Logger:            log.With("component", "scaler"),
-		Gateway:           gw.client(p),
-		GatewayURL:        gw.url(),
-		GatewayRegistries: gw.registries(p),
-		Disk:              disk,
-		Template:          tmpl,
+		Metrics:         pm,
+		BudgetMetrics:   func(used int) { rec.SetGlobalUsed(used) },
+		BeforeRemove:    activeResMetrics.beforeRemove(p.ID, cfg.Name),
+		Jobs:            scaler.OpenJobStore(stateDir(), runtime.OwnerKey(p.ID, cfg.Name)),
+		Profile:         p.ID,
+		Budget:          budget,
+		JobVolumes:      jobVolumes(cfg),
+		ScaleSetName:    cfg.Name,
+		MinRunners:      cfg.MinRunners,
+		MaxRunners:      cfg.MaxRunners,
+		NamePrefix:      cfg.Run.NamePrefix,
+		MaxLifetime:     cfg.Run.MaxLifetime.Duration,
+		IdleTimeout:     cfg.Run.IdleTimeout.Duration,
+		Logger:          log.With("component", "scaler"),
+		RegistryCache:   gw.client(p),
+		CacheURL:        gw.url(),
+		CacheRegistries: gw.registries(p),
+		Disk:            disk,
+		Template:        tmpl,
 	}, pool, dk), nil
 }
 

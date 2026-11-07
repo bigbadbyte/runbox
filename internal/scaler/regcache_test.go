@@ -12,27 +12,27 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 )
 
-type fakeGateway struct {
+type fakeCache struct {
 	mu   sync.Mutex
 	reg  map[string]bool
 	ops  []string
 	fail bool
 }
 
-func newFakeGateway() *fakeGateway { return &fakeGateway{reg: map[string]bool{}} }
+func newFakeCache() *fakeCache { return &fakeCache{reg: map[string]bool{}} }
 
-func (f *fakeGateway) Register(_ context.Context, t string) error {
+func (f *fakeCache) Register(_ context.Context, t string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.ops = append(f.ops, "reg")
 	if f.fail {
-		return errors.New("gateway down")
+		return errors.New("registry cache down")
 	}
 	f.reg[t] = true
 	return nil
 }
 
-func (f *fakeGateway) Unregister(_ context.Context, t string) error {
+func (f *fakeCache) Unregister(_ context.Context, t string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.ops = append(f.ops, "unreg")
@@ -40,7 +40,7 @@ func (f *fakeGateway) Unregister(_ context.Context, t string) error {
 	return nil
 }
 
-func (f *fakeGateway) Sync(_ context.Context, ts []string) error {
+func (f *fakeCache) Sync(_ context.Context, ts []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reg = map[string]bool{}
@@ -50,20 +50,20 @@ func (f *fakeGateway) Sync(_ context.Context, ts []string) error {
 	return nil
 }
 
-func (f *fakeGateway) registered() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.reg) }
+func (f *fakeCache) registered() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.reg) }
 
-func gwScaler(t *testing.T, rt runtime.Runtime, gw Gateway) *Scaler {
+func gwScaler(t *testing.T, rt runtime.Runtime, gw RegistryCache) *Scaler {
 	t.Helper()
 	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 3, NamePrefix: "gha-default-",
 		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, RemoveRetry: time.Minute,
-		Gateway: gw, GatewayURL: "http://10.213.0.1:5500", GatewayRegistries: []string{"docker.io", "ghcr.io"}}, &fakePool{}, rt)
+		RegistryCache: gw, CacheURL: "http://10.213.0.1:5500", CacheRegistries: []string{"docker.io", "ghcr.io"}}, &fakePool{}, rt)
 	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
 	return s
 }
 
-func TestRunnerGetsGatewayTokenRegisteredAndUnregistered(t *testing.T) {
+func TestRunnerGetsCacheTokenRegisteredAndUnregistered(t *testing.T) {
 	rt := runtime.NewFake()
-	gw := newFakeGateway()
+	gw := newFakeCache()
 	s := gwScaler(t, rt, gw)
 	_ = s.HandleEvent(context.Background(), ev(stats(2)))
 	if rt.Count() != 2 || gw.registered() != 2 {
@@ -71,9 +71,9 @@ func TestRunnerGetsGatewayTokenRegisteredAndUnregistered(t *testing.T) {
 	}
 	toks := map[string]bool{}
 	for _, sp := range rt.Started {
-		g := sp.Gateway
+		g := sp.RegistryCache
 		if g.URL != "http://10.213.0.1:5500" || len(g.Token) < 40 || len(g.Registries) != 2 || !gw.reg[g.Token] {
-			t.Fatalf("bad gateway spec: %+v", g)
+			t.Fatalf("bad registry cache spec: %+v", g)
 		}
 		toks[g.Token] = true
 	}
@@ -87,42 +87,42 @@ func TestRunnerGetsGatewayTokenRegisteredAndUnregistered(t *testing.T) {
 	if gw.registered() != 1 || rt.Count() != 1 {
 		t.Fatalf("after completion: registered=%d containers=%d", gw.registered(), rt.Count())
 	}
-	if gw.reg[rt.Started[0].Gateway.Token] {
+	if gw.reg[rt.Started[0].RegistryCache.Token] {
 		t.Fatal("retired runner's token still registered")
 	}
-	if got := len(s.GatewayTokens()); got != 1 {
-		t.Fatalf("GatewayTokens: %d", got)
+	if got := len(s.CacheTokens()); got != 1 {
+		t.Fatalf("CacheTokens: %d", got)
 	}
 }
 
-func TestGatewayDownStillStartsRunners(t *testing.T) {
+func TestCacheDownStillStartsRunners(t *testing.T) {
 	rt := runtime.NewFake()
-	gw := newFakeGateway()
+	gw := newFakeCache()
 	gw.fail = true
 	s := gwScaler(t, rt, gw)
 	_ = s.HandleEvent(context.Background(), ev(stats(1)))
 	if rt.Count() != 1 {
-		t.Fatal("runner must start even if the gateway is unreachable")
+		t.Fatal("runner must start even if the registry cache is unreachable")
 	}
-	if rt.Started[0].Gateway.Token == "" {
-		t.Fatal("runner should still get gateway config (it registers on the next sync)")
+	if rt.Started[0].RegistryCache.Token == "" {
+		t.Fatal("runner should still get registry cache config (it registers on the next sync)")
 	}
 }
 
-func TestNoGatewayNoToken(t *testing.T) {
+func TestNoCacheNoToken(t *testing.T) {
 	rt := runtime.NewFake()
 	s := gwScaler(t, rt, nil)
 	_ = s.HandleEvent(context.Background(), ev(stats(1)))
-	if rt.Started[0].Gateway.Token != "" || rt.Started[0].Gateway.URL != "" {
-		t.Fatalf("no gateway configured but spec has %+v", rt.Started[0].Gateway)
+	if rt.Started[0].RegistryCache.Token != "" || rt.Started[0].RegistryCache.URL != "" {
+		t.Fatalf("no registry cache configured but spec has %+v", rt.Started[0].RegistryCache)
 	}
 }
 
-func TestAdoptReRegistersGatewayToken(t *testing.T) {
+func TestAdoptReRegistersCacheToken(t *testing.T) {
 	rt := runtime.NewFake()
-	rt.Add("default/ci", runtime.Container{ID: "old", Name: "gha-default-old", Running: true, Created: time.Now(), GatewayToken: "tokTOKtokTOKtokTOKtok"})
-	rt.Add("default/ci", runtime.Container{ID: "dead", Name: "gha-default-dead", Running: false, GatewayToken: "deadDEADdeadDEADdead"})
-	gw := newFakeGateway()
+	rt.Add("default/ci", runtime.Container{ID: "old", Name: "gha-default-old", Running: true, Created: time.Now(), CacheToken: "tokTOKtokTOKtokTOKtok"})
+	rt.Add("default/ci", runtime.Container{ID: "dead", Name: "gha-default-dead", Running: false, CacheToken: "deadDEADdeadDEADdead"})
+	gw := newFakeCache()
 	s := gwScaler(t, rt, gw)
 	if err := s.Adopt(context.Background()); err != nil {
 		t.Fatal(err)
@@ -135,7 +135,7 @@ func TestAdoptReRegistersGatewayToken(t *testing.T) {
 func TestStartFailureUnregistersToken(t *testing.T) {
 	rt := runtime.NewFake()
 	rt.StartErr = errors.New("boom")
-	gw := newFakeGateway()
+	gw := newFakeCache()
 	s := gwScaler(t, rt, gw)
 	_ = s.HandleEvent(context.Background(), ev(stats(1)))
 	if gw.registered() != 0 {

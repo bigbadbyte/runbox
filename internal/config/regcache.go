@@ -14,69 +14,84 @@ import (
 // Docker Hub name for unqualified images like "busybox".
 var reRegistry = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$`)
 
-// validate checks the global gateway section.
-func (g GatewayConfig) validate() []error {
+// validate checks the global registryCache section.
+func (g RegistryCacheConfig) validate() []error {
 	var errs []error
 	if !g.Enabled {
 		return errs
 	}
 	if host, port, err := net.SplitHostPort(g.Listen); err != nil || port == "" || net.ParseIP(host) == nil {
-		errs = append(errs, fmt.Errorf("gateway.listen: %q must be ip:port (the runner network's gateway IP, e.g. 10.213.0.1:5500)", g.Listen))
+		errs = append(errs, fmt.Errorf("registryCache.listen: %q must be ip:port (the runner network's gateway IP, e.g. 10.213.0.1:5500)", g.Listen))
 	} else if ip := net.ParseIP(host); ip.IsUnspecified() {
-		errs = append(errs, fmt.Errorf("gateway.listen: %q would expose the gateway on every interface; bind the runner network's gateway IP", g.Listen))
+		errs = append(errs, fmt.Errorf("registryCache.listen: %q would expose the registry cache on every interface; bind the runner network's gateway IP", g.Listen))
 	}
-	for k, p := range map[string]string{"gateway.control": g.Control, "gateway.dir": g.Dir} {
+	for k, p := range map[string]string{"registryCache.control": g.Control, "registryCache.dir": g.Dir} {
 		if !filepath.IsAbs(p) {
 			errs = append(errs, fmt.Errorf("%s: %q must be an absolute path", k, p))
 		}
 	}
-	if g.Storage.Image != "" {
-		if !filepath.IsAbs(g.Storage.Image) {
-			errs = append(errs, fmt.Errorf("gateway.storage.image: %q must be an absolute path", g.Storage.Image))
+	if img := g.Storage.Image; img != "" && img != "none" {
+		if !filepath.IsAbs(img) {
+			errs = append(errs, fmt.Errorf("registryCache.storage.image: %q must be an absolute path (or \"none\")", img))
 		}
 		if g.Storage.Cap != "hard" {
-			errs = append(errs, fmt.Errorf("gateway.storage.image needs storage.cap: hard"))
+			errs = append(errs, fmt.Errorf("registryCache.storage.image needs storage.cap: hard"))
+		}
+		if filepath.Clean(img) == filepath.Clean(g.Dir) || strings.HasPrefix(filepath.Clean(img), filepath.Clean(g.Dir)+"/") {
+			errs = append(errs, fmt.Errorf("registryCache.storage.image %q must not be inside registryCache.dir", img))
 		}
 	}
 	if _, err := ParseSize(g.Storage.Limit); err != nil {
-		errs = append(errs, fmt.Errorf("gateway.storage.limit: %w", err))
+		errs = append(errs, fmt.Errorf("registryCache.storage.limit: %w", err))
 	}
 	switch g.Storage.Cap {
 	case "hard", "soft":
 	default:
-		errs = append(errs, fmt.Errorf("gateway.storage.cap: %q not one of hard|soft", g.Storage.Cap))
+		errs = append(errs, fmt.Errorf("registryCache.storage.cap: %q not one of hard|soft", g.Storage.Cap))
 	}
 	switch g.Eviction.Strategy {
 	case "lru", "oldest", "ttl":
 	default:
-		errs = append(errs, fmt.Errorf("gateway.eviction.strategy: %q not one of lru|oldest|ttl", g.Eviction.Strategy))
+		errs = append(errs, fmt.Errorf("registryCache.eviction.strategy: %q not one of lru|oldest|ttl", g.Eviction.Strategy))
 	}
 	e := g.Eviction
 	if e.LowWater <= 0 || e.HighWater > 100 || e.LowWater >= e.HighWater {
-		errs = append(errs, fmt.Errorf("gateway.eviction: need 0 < lowWater (%d) < highWater (%d) <= 100", e.LowWater, e.HighWater))
+		errs = append(errs, fmt.Errorf("registryCache.eviction: need 0 < lowWater (%d) < highWater (%d) <= 100", e.LowWater, e.HighWater))
 	}
 	if e.SweepInterval.Duration < 10e9 {
-		errs = append(errs, fmt.Errorf("gateway.eviction.sweepInterval: at least 10s"))
+		errs = append(errs, fmt.Errorf("registryCache.eviction.sweepInterval: at least 10s"))
 	}
 	for _, x := range e.Exclude {
 		if _, err := regexp.Compile(x); err != nil {
-			errs = append(errs, fmt.Errorf("gateway.eviction.exclude %q: %w", x, err))
+			errs = append(errs, fmt.Errorf("registryCache.eviction.exclude %q: %w", x, err))
 		}
 	}
 	return errs
 }
 
-// checkRegistries validates a profile's runner.registries against the gateway.
-func checkRegistries(c *Config, gw GatewayConfig) []error {
+// ImagePath is the effective disk image of the cache ("" = plain directory):
+// cap: hard defaults to <dir>.img, "none" opts out.
+func (g RegistryCacheConfig) ImagePath() string {
+	switch {
+	case g.Storage.Cap != "hard" || g.Storage.Image == "none":
+		return ""
+	case g.Storage.Image != "":
+		return g.Storage.Image
+	}
+	return filepath.Clean(g.Dir) + ".img"
+}
+
+// checkRegistries validates a profile's runner.registries against the registry cache.
+func checkRegistries(c *Config, gw RegistryCacheConfig) []error {
 	var errs []error
 	if len(c.Run.Registries) == 0 {
 		return nil
 	}
 	if !gw.Enabled {
-		return []error{fmt.Errorf("runner.registries is set but gateway.enabled is false")}
+		return []error{fmt.Errorf("runner.registries is set but registryCache.enabled is false")}
 	}
 	if c.Run.RegistryMirror != "" {
-		errs = append(errs, fmt.Errorf("runner.registryMirror and runner.registries both set: with the gateway, drop registryMirror"))
+		errs = append(errs, fmt.Errorf("runner.registryMirror and runner.registries both set: with the registry cache, drop registryMirror"))
 	}
 	seen := map[string]bool{}
 	for _, r := range c.Run.Registries {
@@ -92,7 +107,7 @@ func checkRegistries(c *Config, gw GatewayConfig) []error {
 	return errs
 }
 
-// ParseSize parses gateway sizes ("50GiB", "512MiB", "10G", "1500"); "" = 0.
+// ParseSize parses cache sizes ("50GiB", "512MiB", "10G", "1500"); "" = 0.
 func ParseSize(s string) (int64, error) {
 	s = strings.TrimSpace(s)
 	if s == "" || s == "0" {

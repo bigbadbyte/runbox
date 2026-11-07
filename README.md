@@ -196,10 +196,10 @@ Things to know:
 ## Metrics
 
 `/metrics` has segments, selectable with `?segments=` (default: all):
-`core` (runners, jobs), `go` (Go runtime, process), `gateway` (registry
-gateway, fetched over its control socket on each scrape;
-`gha_scaleset_gateway_up 0` when it doesn't answer), `runners` (per-runner
-resources, below). Prometheus: `params: {segments: [core,gateway]}` in the
+`core` (runners, jobs), `go` (Go runtime, process), `registry_cache`
+(fetched over its control socket on each scrape;
+`gha_scaleset_registry_cache_up 0` when it doesn't answer), `runners`
+(per-runner resources, below). Prometheus: `params: {segments: [core,registry_cache]}` in the
 scrape config.
 
 **Per-runner resources** (segment `runners`, Linux/cgroup v2), labelled
@@ -255,16 +255,16 @@ Plus the standard `go_*` and `process_*` collectors. Useful alerts:
 `gha_scaleset_global_runners >= gha_scaleset_global_max_runners` for 30m (saturation),
 `gha_scaleset_runners_pending_removal > 0` for 10m (Docker can't remove containers).
 
-## Registry gateway (caching public and private images)
+## Registry cache (caching public and private images)
 
 Every runner starts with an empty Docker, so every job pulls every image again.
-The registry gateway (`gha-scaleset gateway`, its own service) caches images for
+The registry cache (`gha-scaleset registry-cache`, its own service) caches images for
 all runners, **including private ones**, without ever handing a private image
 to a runner that couldn't pull it itself. Design and test evidence:
 [rfc GHA-006](../../rfc/archive/GHA-006-registry-caches.md).
 
 **How access works.** Each runner gets a random token. For every image a runner
-asks for, the gateway asks the upstream registry first, *as that runner*: with
+asks for, the registry cache asks the upstream registry first, *as that runner*: with
 the credentials the job logged in with (`docker login`, `docker/login-action`,
 the runner's own login for `container:`/`services:`), or anonymously. Upstream's
 answer (200/401/403/404) is the answer. Only after upstream said yes does the
@@ -273,7 +273,7 @@ exactly what anonymous access allows, even if the private image is fully cached.
 
 **What jobs need to do: nothing**, except for buildx:
 
-| Job does | Through the gateway? |
+| Job does | Through the registry cache? |
 |---|---|
 | `docker pull/run`, `services:`, `container:`, `docker://` actions | yes, for every registry in `runner.registries` |
 | `docker build` (default builder) | yes |
@@ -282,12 +282,12 @@ exactly what anonymous access allows, even if the private image is fully cached.
 
 The registry comes from the image name: `busybox` is `docker.io`,
 `quay.io/x/y` is `quay.io`. Each image only ever goes to its own registry
-(directly, or through the gateway); there is no fallback to *other*
+(directly, or through the registry cache); there is no fallback to *other*
 registries.
 
 **Private images**: log in as usual; the runner image's credential helper
 (`docker-credential-gha`) stores the login locally (so direct pulls keep working)
-and relays it to the gateway for this runner. Credentials stay in the gateway's
+and relays it to the registry cache for this runner. Credentials stay in the registry cache's
 memory, per runner, until the runner is gone; never on disk, never logged.
 
 **Bypass**: per profile with `runner.registries: ~`; per job with
@@ -295,40 +295,56 @@ memory, per runner, until the runner is gone; never on disk, never logged.
 routing).
 
 **Failures**:
-- gateway down or unreachable → Docker falls back to the registry directly
+- registry cache down or unreachable → Docker falls back to the registry directly
   with the job's own credentials.
 - **registry down** (timeout, connection error, 5xx; never on 401/403/404) →
-  with `gateway.staleOnError` (default on) the gateway serves the cached
+  with `registryCache.staleOnError` (default on) the registry cache serves the cached
   image: public images (ones it once fetched without credentials) to any
   runner, private ones only to a runner that already pulled them, as long as
-  the last successful check is within `gateway.staleMaxAge` (default 7 days).
-  Counted as `gha_scaleset_gateway_stale_served_total`.
+  the last successful check is within `registryCache.staleMaxAge` (default 7 days).
+  Counted as `gha_scaleset_registry_cache_stale_served_total`.
 - cache full (hard cap) → images pass through without being stored. The cap
   is exact: committed plus in-flight bytes, checked per written chunk, so
   neither one large layer nor parallel pulls overshoot it.
 
-**Storage**: limit `gateway.storage.limit`, default
+**Storage**: limit `registryCache.storage.limit`, default
 `min(50 GiB, 30 % of the filesystem, 50 % of its free space at first start)`
-(the decision is logged). `cap: hard` never stores beyond the limit; with
-`storage.image` the cache lives in an ext4 image of exactly that size so it can
-never use more disk. The sweeper evicts `lru`/`oldest`/`ttl` from `highWater`
+(the decision is logged). `cap: hard` (default) puts the cache on an ext4
+image of exactly the limit (`storage.image`, default `<dir>.img`, sparse unless
+`preallocate`), loop-mounted at `registryCache.dir` by the unit's root
+`ExecStartPre` (`gha-scaleset registry-cache-storage`), so it can never use more
+disk; the cache itself also never stores beyond the limit. This needs an
+explicit `storage.limit` (the free-space default would change the image size).
+A larger limit grows the image online; a smaller one is refused. An existing
+plain-directory cache is moved into the image on the first start.
+`storage.image: none` keeps a plain directory (limit enforced by the cache
+only); `cap: soft` lets the sweeper enforce it. The sweeper evicts `lru`/`oldest`/`ttl` from `highWater`
 to `lowWater` every `sweepInterval`; `exclude` regexes are never evicted.
 
 **Setup** (once, after `deploy/install.sh`):
 ```bash
-# config: gateway.enabled: true, runner.registries: [docker.io, ghcr.io, ...]
-sudo ./deploy/install-gateway.sh /etc/gha-scaleset/config.yaml   # user, unit, firewall port drop-in
-sudo systemctl enable --now gha-gateway
-sudo systemctl restart gha-scaleset   # opens the port for runners; -check probes the gateway
+# config: registryCache.enabled: true, runner.registries: [docker.io, ghcr.io, ...]
+sudo ./deploy/install-registry-cache.sh /etc/gha-scaleset/config.yaml   # user, unit, config copy
+sudo systemctl enable --now gha-registry-cache
+sudo systemctl restart gha-scaleset   # opens the port for runners; -check probes the registry cache
 ```
-Re-run `install-gateway.sh` after config changes (the gateway reads a copy,
-`/etc/gha-scaleset/gateway.yaml`, so the main config stays root-only).
-The unit uses `ProtectHome=yes`: the gateway binary must live outside `/home`
+Re-run `install-registry-cache.sh` after config changes (the registry cache reads a copy,
+`/etc/gha-scaleset/registry-cache.yaml`, so the main config stays root-only).
+The unit uses `ProtectHome=yes`: the registry cache binary must live outside `/home`
 (the installer's `/usr/local/bin/gha-scaleset` is fine).
-The gateway runs as `gha-gateway` with no Docker access, no capabilities and a
-read-only filesystem except its cache dir (`deploy/gha-gateway.service`). The
+The registry cache runs as `gha-registry-cache` with no Docker access, no capabilities and a
+read-only filesystem except its cache dir (`deploy/gha-registry-cache.service`). The
 daemon reaches it only over the control socket; runners only over
-`gateway.listen` on the runner network.
+`registryCache.listen` on the runner network.
+
+**Renamed in 0.6.0** (was "registry gateway"): config `gateway:` →
+`registryCache:` (also `--gateway.*` flags and `GHA_SCALESET_GATEWAY_*` env;
+the old names still work until 0.7.0 with a warning), subcommand
+`gha-scaleset gateway` → `registry-cache`, unit `gha-gateway` →
+`gha-registry-cache` (user, `/run/gha-registry-cache/`), default dir
+`/srv/gha/cache` → `/srv/gha/registry-cache`, metrics
+`gha_scaleset_gateway_*` → `gha_scaleset_registry_cache_*` (segment
+`registry_cache`), runner env `GHA_GATEWAY_*` → `GHA_REGISTRY_CACHE_*`.
 
 ## The runner image
 
@@ -336,7 +352,7 @@ daemon reaches it only over the control socket; runners only over
 `ghcr.io/actions/actions-runner` plus a startup script that launches a private
 `dockerd` before the runner (the official image ships Docker binaries but expects
 an external daemon), Compose, `iptables`/`nftables`, `tini`, a few build tools, and
-the job-started hook for repo volumes, and the registry gateway client
+the job-started hook for repo volumes, and the registry cache client
 (`docker-credential-gha`, `gha-registries`). It is built from the tool root
 (`docker build -f image/Dockerfile .`), because the credential helper is built
 from `cmd/`. Any image with the same contract works, but
@@ -504,7 +520,7 @@ The daemon starts as root and does all privileged setup itself:
    detected. Runners reach the internet and the detected DNS servers; every
    private/special range (RFC1918, CGNAT incl. Tailscale, link-local,
    loopback, multicast) and the host itself are blocked, except the registry
-   gateway port. The **only** setting is the exception list:
+   registry cache port. The **only** setting is the exception list:
 
    ```yaml
    network:
@@ -565,8 +581,8 @@ runner.
 | change limits | edit config, `systemctl restart gha-scaleset` |
 | upgrade runner version | bump `RUNNER_VERSION` in `image/Dockerfile`, rebuild, update `runner.image` |
 | remove scale set | `gha-scaleset -config ... -delete-scaleset` |
-| gateway status / cache | `systemctl status gha-gateway`, `curl -s --unix-socket /run/gha-gateway/control.sock http://gw/stats` |
-| gateway routing in a job | `gha-registries show` |
+| registry cache status | `systemctl status gha-registry-cache`, `curl -s --unix-socket /run/gha-registry-cache/control.sock http://c/stats`, `findmnt /srv/gha/registry-cache` |
+| registry cache routing in a job | `gha-registries show` |
 
 ## Security model (what this does and doesn't protect)
 
@@ -579,7 +595,7 @@ lacks), poisoning via the persistent volumes (see above), exfiltration of the jo
 secrets to the internet, abuse of outbound internet.
 
 The daemon itself has the host Docker socket (root-equivalent) and the GitHub App key;
-it never runs job code. The registry gateway holds relayed job registry
+it never runs job code. The registry cache holds relayed job registry
 credentials in memory (per runner, dropped when the runner is gone) and parses
 input from every runner, so it runs as its own unprivileged, sandboxed user
 without Docker access. A runner can only get cached content that the upstream

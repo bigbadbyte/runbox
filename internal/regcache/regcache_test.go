@@ -1,4 +1,4 @@
-package gateway
+package regcache
 
 import (
 	"encoding/json"
@@ -109,7 +109,7 @@ func (u *upstream) push(t *testing.T, repo, tag string) v1.Image {
 }
 
 type fixture struct {
-	gw      *Gateway
+	gw      *RegistryCache
 	runners *Runners
 	store   *Store
 	srv     *httptest.Server
@@ -138,8 +138,8 @@ func newFixture(t *testing.T, mode string, room func(int64) bool) *fixture {
 
 const tokA, tokB = "runnerAAAAAAAAAAAAAAAAAAAAAAAAAA", "runnerBBBBBBBBBBBBBBBBBBBBBBBBBB"
 
-// pull pulls repo:tag through the gateway as runner tok, the way containerd
-// does with a mirror path: the gateway is the "registry" and the path carries
+// pull pulls repo:tag through the registry cache as runner tok, the way containerd
+// does with a mirror path: the registry cache is the "registry" and the path carries
 // /r/<tok>/<registry>. Returns the image digest or the HTTP status of the
 // failure.
 func (f *fixture) pull(t *testing.T, tok, repo, tag string) (v1.Hash, int) {
@@ -156,7 +156,7 @@ func (f *fixture) pull(t *testing.T, tok, repo, tag string) (v1.Hash, int) {
 	if err != nil {
 		return v1.Hash{}, statusOf(err)
 	}
-	// force every blob through the gateway
+	// force every blob through the registry cache
 	layers, err := img.Layers()
 	if err != nil {
 		return v1.Hash{}, statusOf(err)
@@ -310,7 +310,7 @@ func TestTagMovesUpstreamNeverStale(t *testing.T) {
 	img2 := f.up.push(t, "lib/app", "latest")
 	d2, _ := img2.Digest()
 	if d, _ := f.pull(t, tokA, "lib/app", "latest"); d != d2 {
-		t.Fatalf("tag moved upstream but gateway served %v, want %v", d, d2)
+		t.Fatalf("tag moved upstream but the registry cache served %v, want %v", d, d2)
 	}
 }
 

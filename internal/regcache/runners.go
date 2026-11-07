@@ -1,4 +1,4 @@
-package gateway
+package regcache
 
 import (
 	"crypto/subtle"
@@ -74,7 +74,7 @@ func (rs *Runners) Unregister(token string) {
 }
 
 // Sync replaces the registered set with tokens (daemon re-sync after a
-// gateway or daemon restart). Runners in both keep their state.
+// registry cache or daemon restart). Runners in both keep their state.
 func (rs *Runners) Sync(tokens []string) {
 	keep := make(map[string]struct{}, len(tokens))
 	for _, t := range tokens {

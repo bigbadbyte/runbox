@@ -25,8 +25,8 @@ install -d -m 0750 -o 1001 -g 1001 /srv/gha/shared /srv/gha/repos /srv/gha/workf
 # Docker access through the docker group, no login, no home.
 id gha-scaleset >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin gha-scaleset
 usermod -aG docker gha-scaleset
-# gateway control socket (if the registry gateway is used)
-getent group gha-gateway >/dev/null && usermod -aG gha-gateway gha-scaleset
+# registry cache control socket (if the registry cache is used)
+getent group gha-registry-cache >/dev/null && usermod -aG gha-registry-cache gha-scaleset
 
 # Runner image (builds locally; nothing is pushed anywhere).
 RV=$(grep -oP '^ARG RUNNER_VERSION=\K.*' image/Dockerfile)

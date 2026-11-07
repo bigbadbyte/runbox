@@ -1,4 +1,4 @@
-package gateway
+package regcache
 
 import (
 	"context"
@@ -19,9 +19,9 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
 
-// Options configures a Gateway.
+// Options configures a RegistryCache.
 type Options struct {
-	// Registries the gateway may contact, by name as used in image references
+	// Registries the registry cache may contact, by name as used in image references
 	// ("docker.io", "ghcr.io", "123.dkr.ecr.eu-west-1.amazonaws.com", ...).
 	// Requests for any other registry are refused (no open proxy).
 	Registries []string
@@ -47,8 +47,8 @@ type Options struct {
 	Logger    *slog.Logger
 }
 
-// Gateway serves the runner-facing registry API.
-type Gateway struct {
+// RegistryCache serves the runner-facing registry API.
+type RegistryCache struct {
 	o        Options
 	runners  *Runners
 	store    *Store
@@ -70,8 +70,8 @@ type Stats struct {
 	Evicted, EvictedBytes         atomic.Int64 // removed by the sweeper
 }
 
-// New creates a Gateway.
-func New(o Options, runners *Runners, store *Store) *Gateway {
+// New creates a RegistryCache.
+func New(o Options, runners *Runners, store *Store) *RegistryCache {
 	if o.UpstreamTimeout <= 0 {
 		o.UpstreamTimeout = 30 * time.Second
 	}
@@ -87,7 +87,7 @@ func New(o Options, runners *Runners, store *Store) *Gateway {
 	if o.Transport == nil {
 		o.Transport = remote.DefaultTransport
 	}
-	g := &Gateway{o: o, runners: runners, store: store, allowed: map[string]bool{}, insecure: map[string]bool{}, log: o.Logger}
+	g := &RegistryCache{o: o, runners: runners, store: store, allowed: map[string]bool{}, insecure: map[string]bool{}, log: o.Logger}
 	for _, r := range o.Registries {
 		g.allowed[NormRegistry(r)] = true
 	}
@@ -97,8 +97,8 @@ func New(o Options, runners *Runners, store *Store) *Gateway {
 	return g
 }
 
-// Stats returns the gateway's counters.
-func (g *Gateway) Stats() *Stats { return &g.stats }
+// Stats returns the registry cache's counters.
+func (g *RegistryCache) Stats() *Stats { return &g.stats }
 
 var (
 	reManifest = regexp.MustCompile(`^/v2/r/([A-Za-z0-9_-]{16,128})/([^/]+)/(.+)/manifests/([^/]+)$`)
@@ -110,7 +110,7 @@ var (
 
 // ServeHTTP implements the read-only OCI distribution API subset Docker,
 // containerd and BuildKit use for pulls.
-func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (g *RegistryCache) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Docker-Distribution-API-Version", "registry/2.0")
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeErr(w, http.StatusMethodNotAllowed, "UNSUPPORTED", "pull only")
@@ -133,7 +133,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // check validates token, registry and repository. Returns the normalized
 // registry or writes an error.
-func (g *Gateway) check(w http.ResponseWriter, token, reg, repo string) (string, bool) {
+func (g *RegistryCache) check(w http.ResponseWriter, token, reg, repo string) (string, bool) {
 	if !g.runners.Known(token) {
 		g.stats.UnknownRunner.Add(1)
 		writeErr(w, http.StatusUnauthorized, "UNAUTHORIZED", "unknown runner")
@@ -141,7 +141,7 @@ func (g *Gateway) check(w http.ResponseWriter, token, reg, repo string) (string,
 	}
 	reg = NormRegistry(reg)
 	if !g.allowed[reg] {
-		writeErr(w, http.StatusNotFound, "NAME_UNKNOWN", "registry not served by this gateway")
+		writeErr(w, http.StatusNotFound, "NAME_UNKNOWN", "registry not served by this registry cache")
 		return "", false
 	}
 	if !reRepo.MatchString(repo) {
@@ -151,7 +151,7 @@ func (g *Gateway) check(w http.ResponseWriter, token, reg, repo string) (string,
 	return reg, true
 }
 
-func (g *Gateway) repoRef(reg, repo string) (name.Repository, error) {
+func (g *RegistryCache) repoRef(reg, repo string) (name.Repository, error) {
 	opts := []name.Option{name.StrictValidation}
 	if g.insecure[reg] {
 		opts = append(opts, name.Insecure)
@@ -163,7 +163,7 @@ func (g *Gateway) repoRef(reg, repo string) (name.Repository, error) {
 	return name.NewRepository(host+"/"+repo, opts...)
 }
 
-func (g *Gateway) remoteOpts(ctx context.Context, auth authn.Authenticator) []remote.Option {
+func (g *RegistryCache) remoteOpts(ctx context.Context, auth authn.Authenticator) []remote.Option {
 	return []remote.Option{remote.WithAuth(auth), remote.WithContext(ctx), remote.WithTransport(g.o.Transport)}
 }
 
@@ -178,7 +178,7 @@ func upstreamStatus(err error) int {
 	return http.StatusBadGateway
 }
 
-func (g *Gateway) manifest(w http.ResponseWriter, r *http.Request, token, reg, repo, ref string) {
+func (g *RegistryCache) manifest(w http.ResponseWriter, r *http.Request, token, reg, repo, ref string) {
 	reg, ok := g.check(w, token, reg, repo)
 	if !ok {
 		return
@@ -265,7 +265,7 @@ func (g *Gateway) manifest(w http.ResponseWriter, r *http.Request, token, reg, r
 // staleDigest decides whether a cached manifest may be served for ref while
 // upstream answered code. Only outages qualify (no answer, timeout, 5xx);
 // 401/403/404 and other client errors are upstream's decision.
-func (g *Gateway) staleDigest(token, reg, repo, ref string, code int) (string, bool) {
+func (g *RegistryCache) staleDigest(token, reg, repo, ref string, code int) (string, bool) {
 	if !g.o.StaleOnError || g.o.Tags == nil {
 		return "", false
 	}
@@ -330,7 +330,7 @@ func children(body []byte) []string {
 	return out
 }
 
-func (g *Gateway) blob(w http.ResponseWriter, r *http.Request, token, reg, repo, dg string) {
+func (g *RegistryCache) blob(w http.ResponseWriter, r *http.Request, token, reg, repo, dg string) {
 	reg, ok := g.check(w, token, reg, repo)
 	if !ok {
 		return
@@ -407,7 +407,7 @@ func writeErr(w http.ResponseWriter, code int, errCode, msg string) {
 		// Registries always challenge on 401; clients (containerd, BuildKit,
 		// go-containerregistry) treat a bare 401 as a hard error instead of
 		// "this mirror can't serve it" and fall back less predictably.
-		w.Header().Set("WWW-Authenticate", `Basic realm="gha-scaleset gateway"`)
+		w.Header().Set("WWW-Authenticate", `Basic realm="gha-scaleset registry cache"`)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)

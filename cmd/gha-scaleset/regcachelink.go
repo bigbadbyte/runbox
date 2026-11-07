@@ -11,16 +11,16 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/gateway"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/regcache"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
 )
 
-// gatewayLink is the daemon side of the registry gateway (rfc GHA-006): one
+// cacheLink is the daemon side of the registry cache (rfc GHA-006): one
 // control-socket client for all profiles, and a periodic re-sync of every
-// live runner token (after a gateway restart, or if a register call failed).
-// A nil *gatewayLink means "no gateway"; all methods are nil-safe.
-type gatewayLink struct {
-	c      *gateway.Client
+// live runner token (after a registry cache restart, or if a register call failed).
+// A nil *cacheLink means "no registry cache"; all methods are nil-safe.
+type cacheLink struct {
+	c      *regcache.Client
 	listen string
 	log    *slog.Logger
 
@@ -28,14 +28,14 @@ type gatewayLink struct {
 	scalers []*scaler.Scaler
 }
 
-func newGatewayLink(res *config.Resolved, log *slog.Logger) *gatewayLink {
-	if !res.Gateway.Enabled {
+func newCacheLink(res *config.Resolved, log *slog.Logger) *cacheLink {
+	if !res.RegistryCache.Enabled {
 		return nil
 	}
-	return &gatewayLink{c: gateway.NewClient(res.Gateway.Control), listen: res.Gateway.Listen, log: log.With("component", "gateway-link")}
+	return &cacheLink{c: regcache.NewClient(res.RegistryCache.Control), listen: res.RegistryCache.Listen, log: log.With("component", "registry-cache-link")}
 }
 
-func (g *gatewayLink) url() string {
+func (g *cacheLink) url() string {
 	if g == nil {
 		return ""
 	}
@@ -43,26 +43,26 @@ func (g *gatewayLink) url() string {
 }
 
 // client returns the control client for a profile that routes registries
-// through the gateway (nil otherwise: that profile's runners pull directly).
-func (g *gatewayLink) client(p config.Profile) scaler.Gateway {
+// through the registry cache (nil otherwise: that profile's runners pull directly).
+func (g *cacheLink) client(p config.Profile) scaler.RegistryCache {
 	if g == nil || len(p.Run.Registries) == 0 {
 		return nil
 	}
 	return g.c
 }
 
-func (g *gatewayLink) registries(p config.Profile) []string {
+func (g *cacheLink) registries(p config.Profile) []string {
 	if g == nil {
 		return nil
 	}
 	out := make([]string, 0, len(p.Run.Registries))
 	for _, r := range p.Run.Registries {
-		out = append(out, gateway.NormRegistry(r))
+		out = append(out, regcache.NormRegistry(r))
 	}
 	return out
 }
 
-func (g *gatewayLink) track(s *scaler.Scaler) {
+func (g *cacheLink) track(s *scaler.Scaler) {
 	if g == nil {
 		return
 	}
@@ -71,20 +71,20 @@ func (g *gatewayLink) track(s *scaler.Scaler) {
 	g.mu.Unlock()
 }
 
-// syncOnce pushes the full set of live runner tokens to the gateway.
-func (g *gatewayLink) syncOnce(ctx context.Context) error {
+// syncOnce pushes the full set of live runner tokens to the registry cache.
+func (g *cacheLink) syncOnce(ctx context.Context) error {
 	g.mu.Lock()
 	scs := append([]*scaler.Scaler{}, g.scalers...)
 	g.mu.Unlock()
 	toks := []string{}
 	for _, s := range scs {
-		toks = append(toks, s.GatewayTokens()...)
+		toks = append(toks, s.CacheTokens()...)
 	}
 	return g.c.Sync(ctx, toks)
 }
 
 // syncLoop re-syncs every 30s; logs only on state changes (up <-> down).
-func (g *gatewayLink) syncLoop(ctx context.Context) {
+func (g *cacheLink) syncLoop(ctx context.Context) {
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
 	up := true
@@ -92,10 +92,10 @@ func (g *gatewayLink) syncLoop(ctx context.Context) {
 		err := g.syncOnce(ctx)
 		switch {
 		case err != nil && up:
-			g.log.Warn("registry gateway unreachable; runners pull directly from registries until it is back", "err", err)
+			g.log.Warn("registry cache unreachable; runners pull directly from registries until it is back", "err", err)
 			up = false
 		case err == nil && !up:
-			g.log.Info("registry gateway reachable again; runner tokens re-synced")
+			g.log.Info("registry cache reachable again; runner tokens re-synced")
 			up = true
 		}
 		select {
@@ -106,15 +106,15 @@ func (g *gatewayLink) syncLoop(ctx context.Context) {
 	}
 }
 
-// probeGateway checks the control socket and the runner-facing API: it
+// probeCache checks the control socket and the runner-facing API: it
 // registers a throwaway token, asks for the /v2/ ping and (if any profile
 // routes a registry) a manifest HEAD of a tiny public image, then unregisters.
-func probeGateway(ctx context.Context, res *config.Resolved, log *slog.Logger) error {
-	c := gateway.NewClient(res.Gateway.Control)
+func probeCache(ctx context.Context, res *config.Resolved, log *slog.Logger) error {
+	c := regcache.NewClient(res.RegistryCache.Control)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if _, err := c.Stats(ctx); err != nil {
-		return fmt.Errorf("control socket %s: %w", res.Gateway.Control, err)
+		return fmt.Errorf("control socket %s: %w", res.RegistryCache.Control, err)
 	}
 	b := make([]byte, 24)
 	_, _ = rand.Read(b)
@@ -123,7 +123,7 @@ func probeGateway(ctx context.Context, res *config.Resolved, log *slog.Logger) e
 		return err
 	}
 	defer func() { _ = c.Unregister(context.WithoutCancel(ctx), tok) }()
-	base := "http://" + res.Gateway.Listen
+	base := "http://" + res.RegistryCache.Listen
 	hc := &http.Client{Timeout: 15 * time.Second}
 	get := func(method, url string) (int, error) {
 		req, _ := http.NewRequestWithContext(ctx, method, url, nil)
@@ -141,15 +141,15 @@ func probeGateway(ctx context.Context, res *config.Resolved, log *slog.Logger) e
 	probe := map[string]string{"docker.io": "library/busybox/manifests/latest", "ghcr.io": "containerd/busybox/manifests/1.36"}
 	for _, p := range res.Profiles {
 		for _, r := range p.Run.Registries {
-			path, ok := probe[gateway.NormRegistry(r)]
+			path, ok := probe[regcache.NormRegistry(r)]
 			if !ok {
 				continue
 			}
-			code, err := get(http.MethodHead, base+"/v2/r/"+tok+"/"+gateway.NormRegistry(r)+"/"+path)
+			code, err := get(http.MethodHead, base+"/v2/r/"+tok+"/"+regcache.NormRegistry(r)+"/"+path)
 			if err != nil || code != 200 {
-				return fmt.Errorf("pull probe %s via gateway: %d %v", r, code, err)
+				return fmt.Errorf("pull probe %s via the registry cache: %d %v", r, code, err)
 			}
-			log.Debug("gateway pull probe ok", "registry", r)
+			log.Debug("registry cache pull probe ok", "registry", r)
 			return nil // one registry is enough to prove the path
 		}
 	}

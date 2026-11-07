@@ -4,7 +4,7 @@
 ARG RUNNER_VERSION=2.338.1
 ARG GO_VERSION=1.27.3
 
-# docker-credential-gha (registry gateway credential relay), static, built from
+# docker-credential-gha (registry cache credential relay), static, built from
 # this tool's sources (build context: tools/gha-scaleset, see Makefile).
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS credhelper
 ARG TARGETOS TARGETARCH

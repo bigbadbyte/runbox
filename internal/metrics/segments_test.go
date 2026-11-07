@@ -34,38 +34,38 @@ func scrapeSeg(t *testing.T, r *Recorder, q string) (int, string) {
 func TestSegments(t *testing.T) {
 	r := New("1.2.3")
 	gw := prometheus.NewRegistry()
-	gw.MustRegister(NewGatewayCollector(fakeStats{m: map[string]int64{"blobHits": 7, "usedBytes": 1024, "staleServed": 2}}))
-	r.AddSegment("gateway", gw)
+	gw.MustRegister(NewRegistryCacheCollector(fakeStats{m: map[string]int64{"blobHits": 7, "usedBytes": 1024, "staleServed": 2}}))
+	r.AddSegment("registry_cache", gw)
 
 	_, all := scrapeSeg(t, r, "")
-	for _, want := range []string{"gha_scaleset_build_info", "go_goroutines", "gha_scaleset_gateway_up 1", "gha_scaleset_gateway_blob_hits_total 7", "gha_scaleset_gateway_stale_served_total 2"} {
+	for _, want := range []string{"gha_scaleset_build_info", "go_goroutines", "gha_scaleset_registry_cache_up 1", "gha_scaleset_registry_cache_blob_hits_total 7", "gha_scaleset_registry_cache_stale_served_total 2"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("default scrape lacks %q", want)
 		}
 	}
-	_, onlyGW := scrapeSeg(t, r, "?segments=gateway")
-	if strings.Contains(onlyGW, "go_goroutines") || strings.Contains(onlyGW, "gha_scaleset_build_info") || !strings.Contains(onlyGW, "gateway_cache_used_bytes 1024") {
-		t.Errorf("segments=gateway leaked other segments or lacks gateway:\n%s", onlyGW)
+	_, onlyGW := scrapeSeg(t, r, "?segments=registry_cache")
+	if strings.Contains(onlyGW, "go_goroutines") || strings.Contains(onlyGW, "gha_scaleset_build_info") || !strings.Contains(onlyGW, "registry_cache_used_bytes 1024") {
+		t.Errorf("segments=registry_cache leaked other segments or lacks it:\n%s", onlyGW)
 	}
 	_, coreGo := scrapeSeg(t, r, "?segments=core,go")
-	if strings.Contains(coreGo, "gateway_") || !strings.Contains(coreGo, "go_goroutines") {
+	if strings.Contains(coreGo, "registry_cache_") || !strings.Contains(coreGo, "go_goroutines") {
 		t.Error("segments=core,go wrong")
 	}
 	if code, _ := scrapeSeg(t, r, "?segments=nope"); code != 400 {
 		t.Errorf("unknown segment: %d", code)
 	}
-	if got := strings.Join(r.Segments(), ","); got != "core,go,gateway" {
+	if got := strings.Join(r.Segments(), ","); got != "core,go,registry_cache" {
 		t.Errorf("segments: %s", got)
 	}
 }
 
-func TestGatewayDown(t *testing.T) {
+func TestRegistryCacheDown(t *testing.T) {
 	r := New("1")
 	gw := prometheus.NewRegistry()
-	gw.MustRegister(NewGatewayCollector(fakeStats{err: errors.New("no socket")}))
-	r.AddSegment("gateway", gw)
-	_, out := scrapeSeg(t, r, "?segments=gateway")
-	if !strings.Contains(out, "gha_scaleset_gateway_up 0") || strings.Contains(out, "blob_hits") {
-		t.Errorf("gateway down: %s", out)
+	gw.MustRegister(NewRegistryCacheCollector(fakeStats{err: errors.New("no socket")}))
+	r.AddSegment("registry_cache", gw)
+	_, out := scrapeSeg(t, r, "?segments=registry_cache")
+	if !strings.Contains(out, "gha_scaleset_registry_cache_up 0") || strings.Contains(out, "blob_hits") {
+		t.Errorf("registry cache down: %s", out)
 	}
 }

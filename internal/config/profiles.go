@@ -85,7 +85,7 @@ type Resolved struct {
 	MetricsListen string
 	GlobalMin     int // root minRunners: floor for every profile
 	GlobalMax     int // root maxRunners: cap across all profiles together
-	Gateway       GatewayConfig
+	RegistryCache RegistryCacheConfig
 	// rfc GHA-009 (root only)
 	User     string        // drop to this user after the root phase ("" = stay root)
 	Network  NetworkConfig // firewall exceptions
@@ -252,6 +252,7 @@ func ApplyRootVolumes(c *Config, env, flags []AuxOverride) error {
 // AuxEnv parses GHA_SCALESET_AUX_<PROFILE>_<KEY>=value entries ("_" in the
 // profile part stands for "-"). The longest matching option suffix wins.
 func AuxEnv(environ []string) ([]AuxOverride, error) {
+	environ = renameDeprecatedAuxEnv(environ)
 	const prefix = "GHA_SCALESET_AUX_"
 	var out []AuxOverride
 	var errs []error
@@ -422,8 +423,8 @@ func Resolve(root *Config, env, flags []AuxOverride) (*Resolved, error) {
 }
 
 // ResolveWithoutSecrets resolves like Resolve but never reads secret files
-// (the GitHub App key). For `gha-scaleset gateway`, which runs as an
-// unprivileged user and only needs the gateway section and runner.registries.
+// (the GitHub App key). For `gha-scaleset registry-cache`, which runs as an
+// unprivileged user and only needs the registry cache section and runner.registries.
 func ResolveWithoutSecrets(root *Config, env, flags []AuxOverride) (*Resolved, error) {
 	return resolve(HostCapabilities(), root, env, flags, true)
 }
@@ -458,7 +459,7 @@ func resolve(caps Capabilities, root *Config, env, flags []AuxOverride, skipSecr
 	sort.Strings(sorted)
 
 	res := &Resolved{LogLevel: root.LogLevel, LogFormat: root.LogFormat, MetricsListen: root.Metrics.Listen,
-		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners, Gateway: root.Gateway,
+		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners, RegistryCache: root.RegistryCache,
 		User: root.User, Network: root.Network, Limits: root.Limits}
 	if root.URL != "" || len(sorted) == 0 {
 		p := root.clone()
@@ -505,7 +506,7 @@ func resolve(caps Capabilities, root *Config, env, flags []AuxOverride, skipSecr
 	var perrs []error
 	for _, p := range res.Profiles {
 		perrs = append(perrs, caps.check(p.ID, p.Config)...)
-		for _, e := range checkRegistries(p.Config, root.Gateway) {
+		for _, e := range checkRegistries(p.Config, root.RegistryCache) {
 			perrs = append(perrs, prefixErr(profilePath(p.ID), e))
 		}
 	}
@@ -543,7 +544,7 @@ func validateGlobal(c *Config) error {
 			errs = append(errs, fmt.Errorf("metrics.listen: %q is not host:port (e.g. 127.0.0.1:9464)", l))
 		}
 	}
-	errs = append(errs, c.Gateway.validate()...)
+	errs = append(errs, c.RegistryCache.validate()...)
 	if u := c.User; u == "root" || u == "0" {
 		errs = append(errs, errors.New("user: root is the default; leave it empty to stay root"))
 	}

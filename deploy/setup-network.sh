@@ -3,7 +3,7 @@
 #   - docker bridge network "gha-ci" (own subnet, no inter-container traffic)
 #   - firewall: runners reach the internet only; never the host, other docker
 #     networks, Tailscale, or private/link-local ranges (except upstream DNS and
-#     the optional registry mirror port on the gateway).
+#     the optional registry mirror port on the registry cache).
 # Safe to re-run.
 #
 # LEGACY (rfc GHA-009): since 0.5.0 the daemon does this itself at start when
@@ -17,7 +17,7 @@ SUBNET=${GHA_SUBNET:-10.213.0.0/24}
 GW=${GHA_GW:-10.213.0.1}
 BR=${GHA_BRIDGE:-br-gha-ci}
 MIRROR_PORT=${GHA_MIRROR_PORT:-}        # e.g. 5000 if deploy/registry-mirror is used (legacy)
-GATEWAY_PORT=${GHA_GATEWAY_PORT:-}      # registry gateway port on $GW (rfc GHA-006), e.g. 5500
+GATEWAY_PORT=${GHA_REGISTRY_CACHE_PORT:-}      # registry cache port on $GW (rfc GHA-006), e.g. 5500
 CHAIN=GHA-CI
 CHAIN_IN=GHA-CI-IN
 
@@ -77,4 +77,4 @@ if docker network inspect "$NET" -f '{{.EnableIPv6}}' | grep -q true; then
   log "WARNING: $NET has IPv6 enabled; rules above are IPv4 only"; exit 1
 fi
 
-log "firewall ok: $BR -> internet only (dns: ${DNS:-none}, mirror port: ${MIRROR_PORT:-none}, gateway port: ${GATEWAY_PORT:-none})"
+log "firewall ok: $BR -> internet only (dns: ${DNS:-none}, mirror port: ${MIRROR_PORT:-none}, registry cache port: ${GATEWAY_PORT:-none})"

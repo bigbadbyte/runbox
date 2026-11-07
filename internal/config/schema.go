@@ -93,11 +93,11 @@ func Schema() []byte {
 }
 
 var sectionDesc = map[string]string{
-	"app":      "GitHub App credentials (recommended). Set all three, or use token instead.",
-	"runner":   "How each per-job runner container is created.",
-	"gateway":  "Registry gateway (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own service (gha-scaleset gateway).",
-	"storage":  "Cache size bound.",
-	"eviction": "What the sweeper removes when the cache is above highWater.",
+	"app":           "GitHub App credentials (recommended). Set all three, or use token instead.",
+	"runner":        "How each per-job runner container is created.",
+	"registryCache": "Registry cache (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own service (gha-scaleset gateway).",
+	"storage":       "Cache size bound.",
+	"eviction":      "What the sweeper removes when the cache is above highWater.",
 }
 
 func volumeSchema(extra bool) map[string]any {
@@ -216,10 +216,10 @@ func (o option) schema() map[string]any {
 		s["pattern"] = "^(/.*)?$"
 	case "runner.registryMirror":
 		s["pattern"] = "^(https?://.+)?$"
-	case "gateway.storage.limit":
+	case "registryCache.storage.limit":
 		s["pattern"] = `^([0-9]+(\.[0-9]+)?\s*(B|K|KB|KiB|M|MB|MiB|G|GB|GiB|T|TB|TiB)?)?$`
 		s["examples"] = []string{"50GiB", "512MiB"}
-	case "gateway.control", "gateway.dir", "gateway.storage.image":
+	case "registryCache.control", "registryCache.dir", "registryCache.storage.image":
 		s["pattern"] = "^(/.*)?$"
 	}
 	return s

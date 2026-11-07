@@ -42,12 +42,12 @@ type Config struct {
 	// Global (root-only) settings.
 	// User: after the root setup phase, run as this user (rfc GHA-009).
 	// "" = stay root.
-	User      string        `yaml:"user"`
-	Network   NetworkConfig `yaml:"network"`
-	LogLevel  string        `yaml:"logLevel"`
-	LogFormat string        `yaml:"logFormat"`
-	Metrics   MetricsConfig `yaml:"metrics"`
-	Gateway   GatewayConfig `yaml:"gateway"`
+	User          string              `yaml:"user"`
+	Network       NetworkConfig       `yaml:"network"`
+	LogLevel      string              `yaml:"logLevel"`
+	LogFormat     string              `yaml:"logFormat"`
+	Metrics       MetricsConfig       `yaml:"metrics"`
+	RegistryCache RegistryCacheConfig `yaml:"registryCache"`
 
 	// Aux profiles: name -> raw overrides of any non-global key (see profiles.go).
 	Aux map[string]yaml.Node `yaml:"aux,omitempty"`
@@ -71,36 +71,36 @@ type MetricsConfig struct {
 	Listen string `yaml:"listen"`
 }
 
-// GatewayConfig is the registry gateway (rfc GHA-006). Global: one gateway
+// RegistryCacheConfig is the registry cache (rfc GHA-006). Global: one registry cache
 // per host serves every profile; profiles choose which registries go through
 // it with runner.registries.
-type GatewayConfig struct {
+type RegistryCacheConfig struct {
 	Enabled bool `yaml:"enabled"`
 	// Listen is the address runners reach (the gha-ci gateway IP).
 	Listen string `yaml:"listen"`
-	// Control is the daemon <-> gateway unix socket.
+	// Control is the daemon <-> registry cache unix socket.
 	Control string `yaml:"control"`
 	// Dir is the cache root.
-	Dir             string          `yaml:"dir"`
-	Storage         GatewayStorage  `yaml:"storage"`
-	Eviction        GatewayEviction `yaml:"eviction"`
-	UpstreamTimeout Duration        `yaml:"upstreamTimeout"`
+	Dir             string        `yaml:"dir"`
+	Storage         CacheStorage  `yaml:"storage"`
+	Eviction        CacheEviction `yaml:"eviction"`
+	UpstreamTimeout Duration      `yaml:"upstreamTimeout"`
 	// StaleOnError: serve cached images while their registry is unreachable
 	// (public images to anyone, private ones only to a runner that pulled them).
 	StaleOnError bool     `yaml:"staleOnError"`
 	StaleMaxAge  Duration `yaml:"staleMaxAge"`
 }
 
-// GatewayStorage bounds the cache.
-type GatewayStorage struct {
+// CacheStorage bounds the cache.
+type CacheStorage struct {
 	Limit       string `yaml:"limit"` // e.g. 50GiB; empty = default rule
 	Cap         string `yaml:"cap"`   // hard | soft
 	Preallocate bool   `yaml:"preallocate"`
 	Image       string `yaml:"image"` // backing file for cap: hard
 }
 
-// GatewayEviction configures the sweeper.
-type GatewayEviction struct {
+// CacheEviction configures the sweeper.
+type CacheEviction struct {
 	Strategy      string   `yaml:"strategy"`
 	HighWater     int      `yaml:"highWater"`
 	LowWater      int      `yaml:"lowWater"`
@@ -136,7 +136,7 @@ type RunnerConfig struct {
 	IOWriteMBps    int64  `yaml:"ioWriteMBps"`
 	IOWeight       int64  `yaml:"ioWeight"`
 	RegistryMirror string `yaml:"registryMirror"`
-	// Registries routed through the gateway (when gateway.enabled), e.g.
+	// Registries routed through the registry cache (when registryCache.enabled), e.g.
 	// [docker.io, ghcr.io]. Empty/null = all pulls go direct to upstream.
 	Registries  []string `yaml:"registries"`
 	MaxLifetime Duration `yaml:"maxLifetime"`
@@ -188,6 +188,9 @@ func LoadFile(c *Config, path string) error {
 	if err != nil {
 		return err
 	}
+	if b, err = renameDeprecatedYAML(b, path); err != nil {
+		return err
+	}
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
 	if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) { // empty file is fine
@@ -196,13 +199,13 @@ func LoadFile(c *Config, path string) error {
 	return nil
 }
 
-const placeholderKey = "-----BEGIN PRIVATE KEY-----\n(not read in gateway mode)\n-----END PRIVATE KEY-----\n"
+const placeholderKey = "-----BEGIN PRIVATE KEY-----\n(not read in registry cache mode)\n-----END PRIVATE KEY-----\n"
 
 // Finalize finalizes c as the root ("default") profile.
 func (c *Config) Finalize() error { return c.finalize(DefaultProfile, false) }
 
 // finalize derives dependent defaults, reads the App key and validates.
-// finalize: skipSecrets (gateway mode) never reads the GitHub App key file.
+// finalize: skipSecrets (registry cache mode) never reads the GitHub App key file.
 func (c *Config) finalize(profile string, skipSecrets bool) error {
 	if c.Volumes == nil {
 		c.Volumes = VolumesConfig{}
@@ -220,7 +223,7 @@ func (c *Config) finalize(profile string, skipSecrets bool) error {
 			"(a profile inherits the root's; override the other one with \"\" to switch)")
 	}
 	if c.App.PrivateKeyFile != "" && skipSecrets {
-		// Gateway mode: never read the GitHub App key (the gateway user can't
+		// RegistryCache mode: never read the GitHub App key (the registry cache user can't
 		// and mustn't); validation treats the key as present.
 		c.App.PrivateKey = placeholderKey
 	} else if c.App.PrivateKeyFile != "" {

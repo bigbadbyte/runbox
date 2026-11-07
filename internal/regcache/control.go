@@ -1,4 +1,4 @@
-package gateway
+package regcache
 
 import (
 	"bytes"
@@ -23,8 +23,8 @@ import (
 //	GET    /stats               counters and storage
 //
 // The socket's file permissions are the access control (0660, owned by the
-// gateway user, group of the daemon).
-func Control(rs *Runners, g *Gateway, st *Store, limit func() int64) http.Handler {
+// registry cache user, group of the daemon).
+func Control(rs *Runners, g *RegistryCache, st *Store, limit func() int64) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /runners/{token}", func(w http.ResponseWriter, r *http.Request) {
 		t := r.PathValue("token")
@@ -124,7 +124,7 @@ func CredsHandler(rs *Runners) http.Handler {
 }
 
 // Public combines the registry API and the credential relay on one handler.
-func Public(g *Gateway, rs *Runners) http.Handler {
+func Public(g *RegistryCache, rs *Runners) http.Handler {
 	creds := CredsHandler(rs)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/_gha/") {
@@ -135,7 +135,7 @@ func Public(g *Gateway, rs *Runners) http.Handler {
 	})
 }
 
-// Client talks to a gateway's control socket (used by the daemon).
+// Client talks to the registry cache's control socket (used by the daemon).
 type Client struct {
 	hc *http.Client
 }
@@ -155,7 +155,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any) error {
 		b, _ := json.Marshal(body)
 		rd = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://gateway"+path, rd)
+	req, err := http.NewRequestWithContext(ctx, method, "http://registry-cache"+path, rd)
 	if err != nil {
 		return err
 	}
@@ -166,7 +166,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any) error {
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("gateway %s %s: %d %s", method, path, resp.StatusCode, strings.TrimSpace(string(msg)))
+		return fmt.Errorf("registry cache %s %s: %d %s", method, path, resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
 	return nil
 }
@@ -181,7 +181,7 @@ func (c *Client) Unregister(ctx context.Context, token string) error {
 	return c.do(ctx, http.MethodDelete, "/runners/"+token, nil)
 }
 
-// Sync replaces the gateway's runner set.
+// Sync replaces the registry cache's runner set.
 func (c *Client) Sync(ctx context.Context, tokens []string) error {
 	if tokens == nil {
 		tokens = []string{}
@@ -189,9 +189,9 @@ func (c *Client) Sync(ctx context.Context, tokens []string) error {
 	return c.do(ctx, http.MethodPut, "/runners", tokens)
 }
 
-// Stats returns the gateway's counters.
+// Stats returns the registry cache's counters.
 func (c *Client) Stats(ctx context.Context) (map[string]int64, error) {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://gateway/stats", nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://registry-cache/stats", nil)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, err

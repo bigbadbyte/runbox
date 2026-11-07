@@ -55,8 +55,8 @@ func TestRunnerImageHooksAreValidScriptPaths(t *testing.T) {
 	}
 }
 
-// The runner image must ship the gateway client pieces (rfc GHA-006).
-func TestRunnerImageShipsGatewayClient(t *testing.T) {
+// The runner image must ship the registry cache client pieces (rfc GHA-006).
+func TestRunnerImageShipsRegistryCacheClient(t *testing.T) {
 	b, err := os.ReadFile("../../image/Dockerfile")
 	if err != nil {
 		t.Fatal(err)
@@ -67,8 +67,8 @@ func TestRunnerImageShipsGatewayClient(t *testing.T) {
 		}
 	}
 	ep, _ := os.ReadFile("../../image/entrypoint.sh")
-	if !strings.Contains(string(ep), "gha-registries render") || !strings.Contains(string(ep), "unset GHA_GATEWAY_TOKEN") {
-		t.Error("entrypoint must render gateway config and drop the token from the job env")
+	if !strings.Contains(string(ep), "gha-registries render") || !strings.Contains(string(ep), "unset GHA_REGISTRY_CACHE_TOKEN") {
+		t.Error("entrypoint must render registry cache config and drop the token from the job env")
 	}
 	di, _ := os.ReadFile("../../.dockerignore")
 	for _, want := range []string{"!cmd/docker-credential-gha/", "!image/", "!go.mod"} {

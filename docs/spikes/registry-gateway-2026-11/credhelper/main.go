@@ -82,11 +82,11 @@ func logf(format string, a ...any) {
 	}
 }
 
-// gatewayConf returns the gateway URL and runner token: env first, else
+// cacheConf returns the gateway URL and runner token: env first, else
 // ~/.config/gha/gateway.env (written by the entrypoint, mode 0600). Docker
 // invokes credential helpers with the caller's environment, which the runner
 // worker does not always pass through, so the file is the reliable source.
-func gatewayConf() (string, string) {
+func cacheConf() (string, string) {
 	base, tok := os.Getenv("GHA_GATEWAY_URL"), os.Getenv("GHA_GATEWAY_TOKEN")
 	if base != "" && tok != "" {
 		return base, tok
@@ -109,7 +109,7 @@ func gatewayConf() (string, string) {
 }
 
 func relay(method, path string, body any) {
-	base, tok := gatewayConf()
+	base, tok := cacheConf()
 	if base == "" || tok == "" {
 		return
 	}

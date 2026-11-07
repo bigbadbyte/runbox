@@ -51,9 +51,9 @@ func (s *Scaler) Runners() []RunnerInfo {
 // confirmed gone (resource metrics: final sample, per-job summary).
 type RetireHook func(RunnerInfo)
 
-// Gateway is the registry gateway control client the scaler needs (rfc
-// GHA-006). nil = no gateway.
-type Gateway interface {
+// RegistryCache is the registry cache control client the scaler needs (rfc
+// GHA-006). nil = no registry cache.
+type RegistryCache interface {
 	Register(ctx context.Context, token string) error
 	Unregister(ctx context.Context, token string) error
 	Sync(ctx context.Context, tokens []string) error
@@ -94,11 +94,11 @@ type Options struct {
 	Metrics    *metrics.Profile // nil = disabled
 	// BudgetMetrics, if set, receives the global budget usage after each step.
 	BudgetMetrics func(used int)
-	// Gateway: registry gateway control client and what runners get. Runners
-	// start even if the gateway can't be reached (they fall back to upstream).
-	Gateway           Gateway
-	GatewayURL        string
-	GatewayRegistries []string
+	// RegistryCache: registry cache control client and what runners get. Runners
+	// start even if the registry cache can't be reached (they fall back to upstream).
+	RegistryCache   RegistryCache
+	CacheURL        string
+	CacheRegistries []string
 	// BeforeRemove, if set, is called with the runner snapshot right before
 	// its container is removed (last chance to read its cgroup and disk).
 	BeforeRemove RetireHook
@@ -117,14 +117,14 @@ type RunnerDisk interface {
 }
 
 type runner struct {
-	name      string
-	id        string // container id
-	regID     string // CI-system runner id from the registration (for Revoke)
-	gwToken   string // registry gateway token ("" = none)
-	job       JobInfo
-	started   time.Time
-	busy      bool
-	busySince time.Time
+	name       string
+	id         string // container id
+	regID      string // CI-system runner id from the registration (for Revoke)
+	cacheToken string // registry cache token ("" = none)
+	job        JobInfo
+	started    time.Time
+	busy       bool
+	busySince  time.Time
 
 	// Retirement (rfc GHA-005). A runner stays in the map, keeping its budget
 	// slot, until its container is confirmed gone. retiring marks an attempt in
@@ -201,14 +201,14 @@ func (s *Scaler) Adopt(ctx context.Context) error {
 		if known {
 			continue
 		}
-		r := &runner{name: c.Name, id: c.ID, started: c.Created, busy: true, busySince: s.o.Now(), gwToken: c.GatewayToken}
+		r := &runner{name: c.Name, id: c.ID, started: c.Created, busy: true, busySince: s.o.Now(), cacheToken: c.CacheToken}
 		if j, ok := s.o.Jobs.get(c.Name); ok {
 			r.job = j
 		}
 		s.o.Budget.Force(s.slot(c.Name))
-		if r.gwToken != "" && s.o.Gateway != nil && c.Running {
-			if err := s.o.Gateway.Register(ctx, r.gwToken); err != nil {
-				s.log.Warn("re-register adopted runner with registry gateway failed; it pulls directly until the next sync", "name", c.Name, "err", err)
+		if r.cacheToken != "" && s.o.RegistryCache != nil && c.Running {
+			if err := s.o.RegistryCache.Register(ctx, r.cacheToken); err != nil {
+				s.log.Warn("re-register adopted runner with registry cache failed; it pulls directly until the next sync", "name", c.Name, "err", err)
 			}
 		}
 		s.mu.Lock()
@@ -241,20 +241,20 @@ func (s *Scaler) SetOnline(on bool) {
 	s.mu.Unlock()
 }
 
-// gatewayEnabled reports whether runners of this scaler use the gateway.
-func (s *Scaler) gatewayEnabled() bool {
-	return s.o.Gateway != nil && s.o.GatewayURL != "" && len(s.o.GatewayRegistries) > 0
+// cacheEnabled reports whether runners of this scaler use the registry cache.
+func (s *Scaler) cacheEnabled() bool {
+	return s.o.RegistryCache != nil && s.o.CacheURL != "" && len(s.o.CacheRegistries) > 0
 }
 
-// GatewayTokens returns the gateway tokens of all tracked runners (for a
-// process-wide re-sync after a gateway restart).
-func (s *Scaler) GatewayTokens() []string {
+// CacheTokens returns the registry cache tokens of all tracked runners (for a
+// process-wide re-sync after a registry cache restart).
+func (s *Scaler) CacheTokens() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []string
 	for _, r := range s.runners {
-		if r.gwToken != "" {
-			out = append(out, r.gwToken)
+		if r.cacheToken != "" {
+			out = append(out, r.cacheToken)
 		}
 	}
 	return out
@@ -432,28 +432,28 @@ func (s *Scaler) startRunner(ctx context.Context, name string) error {
 			}
 		}
 	}
-	var gwToken string
-	if s.gatewayEnabled() {
-		gwToken = randToken()
+	var cacheToken string
+	if s.cacheEnabled() {
+		cacheToken = randToken()
 		// Register before the container starts so its first pull is served.
-		// A failure only means this runner pulls directly (gateway fallback).
-		if err := s.o.Gateway.Register(ctx, gwToken); err != nil {
-			s.log.Warn("registry gateway unreachable; runner pulls directly", "name", name, "err", err)
+		// A failure only means this runner pulls directly (registry cache fallback).
+		if err := s.o.RegistryCache.Register(ctx, cacheToken); err != nil {
+			s.log.Warn("registry cache unreachable; runner pulls directly", "name", name, "err", err)
 		}
-		spec.Gateway = runtime.GatewaySpec{URL: s.o.GatewayURL, Token: gwToken, Registries: s.o.GatewayRegistries}
+		spec.RegistryCache = runtime.CacheSpec{URL: s.o.CacheURL, Token: cacheToken, Registries: s.o.CacheRegistries}
 	}
 	id, err := s.rt.Start(ctx, spec)
 	if err != nil {
 		s.releaseSlots(name)
 		releaseDisk()
-		if gwToken != "" {
-			_ = s.o.Gateway.Unregister(context.WithoutCancel(ctx), gwToken)
+		if cacheToken != "" {
+			_ = s.o.RegistryCache.Unregister(context.WithoutCancel(ctx), cacheToken)
 		}
 		// Unregister the runner so it doesn't linger as offline in the CI system.
 		revoke()
 		return fmt.Errorf("start runner container: %w", err)
 	}
-	r := &runner{name: name, id: id, started: s.o.Now(), regID: reg.ID, gwToken: gwToken}
+	r := &runner{name: name, id: id, started: s.o.Now(), regID: reg.ID, cacheToken: cacheToken}
 	s.mu.Lock()
 	s.runners[name] = r
 	n := len(s.runners)
@@ -640,7 +640,7 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 	if r.why == "" {
 		r.why = why // first reason wins (metrics label)
 	}
-	id, regID, neverBusy, gwToken := r.id, r.regID, !r.busy, r.gwToken
+	id, regID, neverBusy, cacheToken := r.id, r.regID, !r.busy, r.cacheToken
 	info := RunnerInfo{Name: r.name, Container: r.id, Busy: r.busy, Started: r.started, Job: r.job}
 	first := r.attempts == 0
 	s.mu.Unlock()
@@ -678,11 +678,11 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 			s.log.Warn("release runner disk image", "name", name, "err", err)
 		}
 	}
-	if gwToken != "" && s.o.Gateway != nil {
+	if cacheToken != "" && s.o.RegistryCache != nil {
 		// Drops the runner's relayed credentials and grants. A failure is
 		// harmless: the next periodic sync removes the token.
-		if err := s.o.Gateway.Unregister(context.WithoutCancel(ctx), gwToken); err != nil {
-			s.log.Debug("unregister runner from registry gateway", "name", name, "err", err)
+		if err := s.o.RegistryCache.Unregister(context.WithoutCancel(ctx), cacheToken); err != nil {
+			s.log.Debug("unregister runner from registry cache", "name", name, "err", err)
 		}
 	}
 	if neverBusy && regID != "" {
@@ -811,7 +811,7 @@ func reasonLabel(why string) string {
 
 func (s *Scaler) owner() string { return runtime.OwnerKey(s.o.Profile, s.o.ScaleSetName) }
 
-// randToken returns a 256-bit URL-safe random token (runner gateway token).
+// randToken returns a 256-bit URL-safe random token (runner registry cache token).
 func randToken() string {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)

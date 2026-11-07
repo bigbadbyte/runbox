@@ -1,4 +1,4 @@
-// Package gateway is the registry gateway of rfc GHA-006: one caching
+// Package regcache is the registry cache of rfc GHA-006: one caching
 // pull-through endpoint for every enabled registry and every runner, that
 // caches public AND private images and serves cached content to a runner only
 // after the upstream registry confirmed, with that runner's own credentials,
@@ -20,6 +20,6 @@
 //     otherwise fetched upstream with the runner's credentials (itself the
 //     access check), streamed, hash-verified and stored.
 //
-// Runner tokens and relayed credentials live in memory only. The gateway
+// Runner tokens and relayed credentials live in memory only. The registry cache
 // needs no Docker access and no privileges.
-package gateway
+package regcache

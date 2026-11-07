@@ -33,7 +33,7 @@ func (f *fakeGW) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == "/_gha/creds":
 		var b map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&b)
-		f.creds[hostOf(b["registry"])] = b["username"] // the real gateway normalizes too
+		f.creds[hostOf(b["registry"])] = b["username"] // the real registry cache normalizes too
 	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/_gha/creds/"):
 		delete(f.creds, strings.TrimPrefix(r.URL.Path, "/_gha/creds/"))
 	}
@@ -45,12 +45,12 @@ func setup(t *testing.T, gwURL, tok string) string {
 	h := t.TempDir()
 	t.Setenv("HOME", h)
 	t.Setenv("GHA_CREDSTORE", "")
-	t.Setenv("GHA_GATEWAY_URL", "")
-	t.Setenv("GHA_GATEWAY_TOKEN", "")
+	t.Setenv("GHA_REGISTRY_CACHE_URL", "")
+	t.Setenv("GHA_REGISTRY_CACHE_TOKEN", "")
 	if gwURL != "" {
 		d := filepath.Join(h, ".config", "gha")
 		_ = os.MkdirAll(d, 0o700)
-		_ = os.WriteFile(filepath.Join(d, "gateway.env"), []byte("GHA_GATEWAY_URL="+gwURL+"\nGHA_GATEWAY_TOKEN="+tok+"\n"), 0o600)
+		_ = os.WriteFile(filepath.Join(d, "registry-cache.env"), []byte("GHA_REGISTRY_CACHE_URL="+gwURL+"\nGHA_REGISTRY_CACHE_TOKEN="+tok+"\n"), 0o600)
 	}
 	return h
 }
@@ -100,7 +100,7 @@ func TestStoreGetEraseRelays(t *testing.T) {
 	}
 }
 
-func TestNoGatewayIsPlainStore(t *testing.T) {
+func TestNoCacheIsPlainStore(t *testing.T) {
 	setup(t, "", "")
 	if err := run("store", []byte(`{"ServerURL":"docker.io","Username":"u","Secret":"p"}`), io.Discard); err != nil {
 		t.Fatal(err)
@@ -111,10 +111,10 @@ func TestNoGatewayIsPlainStore(t *testing.T) {
 	}
 }
 
-func TestGatewayDownNeverFailsLogin(t *testing.T) {
+func TestCacheDownNeverFailsLogin(t *testing.T) {
 	h := setup(t, "http://127.0.0.1:1", "tokenTOKENtokenTOKEN")
 	if err := run("store", []byte(`{"ServerURL":"ghcr.io","Username":"u","Secret":"p"}`), io.Discard); err != nil {
-		t.Fatalf("login must succeed with the gateway down: %v", err)
+		t.Fatalf("login must succeed with the registry cache down: %v", err)
 	}
 	log, _ := os.ReadFile(filepath.Join(h, ".docker", "gha-credstore.log"))
 	if !strings.Contains(string(log), "relay POST /_gha/creds failed") {

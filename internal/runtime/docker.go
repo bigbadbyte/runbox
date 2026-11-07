@@ -29,10 +29,13 @@ const (
 	LabelOwner = "io.bbb.gha-scaleset.owner"
 	// LabelProfile is informational (docker ps --filter label=...profile=gloss).
 	LabelProfile = "io.bbb.gha-scaleset.profile"
-	// LabelGatewayToken carries the runner's registry gateway token so a
+	// LabelCacheToken carries the runner's registry cache token so a
 	// restarted daemon can re-register its adopted runners (rfc GHA-006).
 	// Visible to Docker API users only, who are root-equivalent anyway.
-	LabelGatewayToken = "io.bbb.gha-scaleset.gateway-token"
+	LabelCacheToken = "io.bbb.gha-scaleset.registry-cache-token"
+	// labelCacheTokenOld: runners started by < 0.6.0 (read only, so a daemon
+	// upgrade re-registers their tokens).
+	labelCacheTokenOld = "io.bbb.gha-scaleset.gateway-token"
 )
 
 // OwnerKey builds the ownership key for a profile's scale set.
@@ -78,19 +81,19 @@ type Spec struct {
 	// rslave so the directory attached on JobStarted propagates in.
 	JobSlots       []JobSlot
 	RegistryMirror string
-	// Gateway: registry gateway client config for this runner (empty URL = none).
-	Gateway GatewaySpec
+	// RegistryCache: registry cache client config for this runner (empty URL = none).
+	RegistryCache CacheSpec
 	// Env: CI-driver registration env (e.g. ACTIONS_RUNNER_INPUT_JITCONFIG).
 	Env map[string]string
 	// Entrypoint overrides the image entrypoint (diagnostics only; empty = image default).
 	Entrypoint []string
 }
 
-// GatewaySpec is what a runner needs to use the registry gateway.
-type GatewaySpec struct {
+// CacheSpec is what a runner needs to use the registry cache.
+type CacheSpec struct {
 	URL        string   // http://<gateway ip>:<port>
 	Token      string   // this runner's token
-	Registries []string // registries routed through the gateway
+	Registries []string // registries routed through the registry cache
 }
 
 // VolumeMount is a bind mount applied at container start. Source may be a
@@ -115,8 +118,8 @@ type Container struct {
 	Name    string
 	Running bool
 	Created time.Time
-	// GatewayToken is the runner's registry gateway token ("" = none).
-	GatewayToken string
+	// CacheToken is the runner's registry cache token ("" = none).
+	CacheToken string
 }
 
 // Runtime is what the scaler needs from a container engine. Implemented by Docker
@@ -217,8 +220,11 @@ func (d *Docker) Start(ctx context.Context, s Spec) (string, error) {
 	if s.RegistryMirror != "" {
 		env = append(env, "DOCKERD_REGISTRY_MIRROR="+s.RegistryMirror)
 	}
-	if g := s.Gateway; g.URL != "" && g.Token != "" && len(g.Registries) > 0 {
-		env = append(env, "GHA_GATEWAY_URL="+g.URL, "GHA_GATEWAY_TOKEN="+g.Token,
+	if g := s.RegistryCache; g.URL != "" && g.Token != "" && len(g.Registries) > 0 {
+		env = append(env, "GHA_REGISTRY_CACHE_URL="+g.URL, "GHA_REGISTRY_CACHE_TOKEN="+g.Token,
+			"GHA_REGISTRY_CACHE_REGISTRIES="+strings.Join(g.Registries, ","),
+			// runner images built before 0.6.0 read the old names
+			"GHA_GATEWAY_URL="+g.URL, "GHA_GATEWAY_TOKEN="+g.Token,
 			"GHA_GATEWAY_REGISTRIES="+strings.Join(g.Registries, ","))
 	}
 	for _, vm := range s.Mounts {
@@ -291,8 +297,8 @@ func (d *Docker) Start(ctx context.Context, s Spec) (string, error) {
 			LabelRunner:   s.Name,
 		},
 	}
-	if s.Gateway.Token != "" {
-		cfg.Labels[LabelGatewayToken] = s.Gateway.Token
+	if s.RegistryCache.Token != "" {
+		cfg.Labels[LabelCacheToken] = s.RegistryCache.Token
 	}
 	created, err := d.c.ContainerCreate(ctx, cfg, hc, nil, nil, s.Name)
 	if err != nil {
@@ -344,11 +350,11 @@ func (d *Docker) List(ctx context.Context, owner string) ([]Container, error) {
 			name = strings.TrimPrefix(c.Names[0], "/")
 		}
 		out = append(out, Container{
-			ID:           c.ID,
-			Name:         name,
-			Running:      c.State == "running",
-			Created:      time.Unix(c.Created, 0),
-			GatewayToken: c.Labels[LabelGatewayToken],
+			ID:         c.ID,
+			Name:       name,
+			Running:    c.State == "running",
+			Created:    time.Unix(c.Created, 0),
+			CacheToken: firstNonEmpty(c.Labels[LabelCacheToken], c.Labels[labelCacheTokenOld]),
 		})
 	}
 	return out, nil
@@ -405,3 +411,12 @@ func short(id string) string {
 // devPath turns "major:minor" into the /dev/block/<maj:min> path Docker
 // accepts for blkio limits.
 func devPath(majmin string) string { return "/dev/block/" + majmin }
+
+func firstNonEmpty(a ...string) string {
+	for _, s := range a {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
+}

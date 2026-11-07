@@ -258,7 +258,7 @@ func buildOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.RegistryMirror })
 			}),
-		mk("runner.registries", kStringList, "", "Registries whose pulls go through the registry gateway (needs gateway.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no gateway for this profile.",
+		mk("runner.registries", kStringList, "", "Registries whose pulls go through the registry cache (needs registryCache.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no gateway for this profile.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return list(func(c *Config) *[]string { return &c.Run.Registries })
 			}),
@@ -278,73 +278,73 @@ func buildOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Metrics.Listen })
 			}),
-		mk("gateway.enabled", kBool, "false", "Run pulls of runner.registries through the registry gateway (gha-scaleset gateway, own service). Caches public and private images; a runner gets cached content only after the upstream registry accepted that runner's own credentials (rfc GHA-006).",
+		mk("registryCache.enabled", kBool, "false", "Run pulls of runner.registries through the registry cache (gha-scaleset registry-cache, own service). Caches public and private images; a runner gets cached content only after the upstream registry accepted that runner's own credentials (rfc GHA-006).",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return boolean(func(c *Config) *bool { return &c.Gateway.Enabled })
+				return boolean(func(c *Config) *bool { return &c.RegistryCache.Enabled })
 			}),
-		mk("gateway.listen", kString, "10.213.0.1:5500", "Address the gateway listens on and runners reach (the runner network's gateway IP; opened in the runner firewall).",
+		mk("registryCache.listen", kString, "10.213.0.1:5500", "Address the registry cache listens on and runners reach (the runner network's gateway IP; opened in the runner firewall).",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return str(func(c *Config) *string { return &c.Gateway.Listen })
+				return str(func(c *Config) *string { return &c.RegistryCache.Listen })
 			}),
-		mk("gateway.control", kString, "/run/gha-gateway/control.sock", "Unix socket between daemon and gateway (runner registration). Never exposed to runners.",
+		mk("registryCache.control", kString, "/run/gha-registry-cache/control.sock", "Unix socket between daemon and registry cache (runner registration). Never exposed to runners.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return str(func(c *Config) *string { return &c.Gateway.Control })
+				return str(func(c *Config) *string { return &c.RegistryCache.Control })
 			}),
-		mk("gateway.dir", kString, "/srv/gha/cache", "Cache directory (owned by the gateway user).",
+		mk("registryCache.dir", kString, "/srv/gha/registry-cache", "Cache directory (owned by the registry cache user).",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return str(func(c *Config) *string { return &c.Gateway.Dir })
+				return str(func(c *Config) *string { return &c.RegistryCache.Dir })
 			}),
-		mk("gateway.storage.limit", kString, "", "Cache size limit, e.g. 50GiB, 512MiB. Empty: min(50 GiB, 30% of the filesystem, 50% of its free space at first start); the decision is logged.",
+		mk("registryCache.storage.limit", kString, "", "Cache size limit, e.g. 50GiB, 512MiB. Empty: min(50 GiB, 30% of the filesystem, 50% of its free space at first start); the decision is logged.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return str(func(c *Config) *string { return &c.Gateway.Storage.Limit })
+				return str(func(c *Config) *string { return &c.RegistryCache.Storage.Limit })
 			}),
-		mk("gateway.storage.cap", kString, "hard", "hard: never store beyond the limit (full cache = images pass through uncached; with storage.image the disk itself is capped). soft: the sweeper enforces the limit.",
+		mk("registryCache.storage.cap", kString, "hard", "hard: the cache lives on an ext4 image of exactly the limit (storage.image, default <dir>.img), so it can never use more disk; it also never stores beyond the limit (full = images pass through uncached). soft: plain directory, the sweeper enforces the limit.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return str(func(c *Config) *string { return &c.Gateway.Storage.Cap })
+				return str(func(c *Config) *string { return &c.RegistryCache.Storage.Cap })
 			}),
-		mk("gateway.storage.preallocate", kBool, "false", "With storage.image: reserve the whole limit on disk up front (fallocate) instead of a sparse file.",
+		mk("registryCache.storage.preallocate", kBool, "false", "With storage.image: reserve the whole limit on disk up front (fallocate) instead of a sparse file.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return boolean(func(c *Config) *bool { return &c.Gateway.Storage.Preallocate })
+				return boolean(func(c *Config) *bool { return &c.RegistryCache.Storage.Preallocate })
 			}),
-		mk("gateway.storage.image", kString, "", "Optional ext4 image file of exactly the limit, loop-mounted at gateway.dir by the gateway unit (root ExecStartPre), so the cache can never use more disk. Empty: plain directory.",
+		mk("registryCache.storage.image", kString, "", "With cap: hard, the ext4 image file holding the cache, loop-mounted at registryCache.dir by the registry cache unit (root ExecStartPre). Empty: <dir>.img. \"none\": plain directory (the limit is then only enforced by the cache itself, not by the filesystem). Grows online when the limit grows; shrinking is refused.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return str(func(c *Config) *string { return &c.Gateway.Storage.Image })
+				return str(func(c *Config) *string { return &c.RegistryCache.Storage.Image })
 			}),
-		mk("gateway.eviction.strategy", kString, "lru", "What to evict above highWater: lru (least recently used), oldest (first stored), ttl (only entries older than maxAge).",
+		mk("registryCache.eviction.strategy", kString, "lru", "What to evict above highWater: lru (least recently used), oldest (first stored), ttl (only entries older than maxAge).",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return str(func(c *Config) *string { return &c.Gateway.Eviction.Strategy })
+				return str(func(c *Config) *string { return &c.RegistryCache.Eviction.Strategy })
 			}),
-		mk("gateway.eviction.highWater", kInt, "90", "Sweep when the cache exceeds this percent of the limit.",
+		mk("registryCache.eviction.highWater", kInt, "90", "Sweep when the cache exceeds this percent of the limit.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return integer(func(c *Config) *int { return &c.Gateway.Eviction.HighWater })
+				return integer(func(c *Config) *int { return &c.RegistryCache.Eviction.HighWater })
 			}),
-		mk("gateway.eviction.lowWater", kInt, "80", "Sweep down to this percent of the limit.",
+		mk("registryCache.eviction.lowWater", kInt, "80", "Sweep down to this percent of the limit.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return integer(func(c *Config) *int { return &c.Gateway.Eviction.LowWater })
+				return integer(func(c *Config) *int { return &c.RegistryCache.Eviction.LowWater })
 			}),
-		mk("gateway.eviction.sweepInterval", kDuration, "5m", "How often the sweeper runs.",
+		mk("registryCache.eviction.sweepInterval", kDuration, "5m", "How often the sweeper runs.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return dur(func(c *Config) *Duration { return &c.Gateway.Eviction.SweepInterval })
+				return dur(func(c *Config) *Duration { return &c.RegistryCache.Eviction.SweepInterval })
 			}),
-		mk("gateway.eviction.maxAge", kDuration, "720h", "ttl strategy: entries older than this are evicted. Any strategy: layers no cached image refers to are removed after this long unused.",
+		mk("registryCache.eviction.maxAge", kDuration, "720h", "ttl strategy: entries older than this are evicted. Any strategy: layers no cached image refers to are removed after this long unused.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return dur(func(c *Config) *Duration { return &c.Gateway.Eviction.MaxAge })
+				return dur(func(c *Config) *Duration { return &c.RegistryCache.Eviction.MaxAge })
 			}),
-		mk("gateway.eviction.exclude", kStringList, "", "Regexes on <registry>/<repository> never evicted, e.g. ^docker\\.io/library/(alpine|busybox)$.",
+		mk("registryCache.eviction.exclude", kStringList, "", "Regexes on <registry>/<repository> never evicted, e.g. ^docker\\.io/library/(alpine|busybox)$.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return list(func(c *Config) *[]string { return &c.Gateway.Eviction.Exclude })
+				return list(func(c *Config) *[]string { return &c.RegistryCache.Eviction.Exclude })
 			}),
-		mk("gateway.staleOnError", kBool, "true", "Keep jobs running while a registry is unreachable: serve cached images (public ones to any runner, private ones only to a runner that pulled them before). Never on 401/403/404.",
+		mk("registryCache.staleOnError", kBool, "true", "Keep jobs running while a registry is unreachable: serve cached images (public ones to any runner, private ones only to a runner that pulled them before). Never on 401/403/404.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return boolean(func(c *Config) *bool { return &c.Gateway.StaleOnError })
+				return boolean(func(c *Config) *bool { return &c.RegistryCache.StaleOnError })
 			}),
-		mk("gateway.staleMaxAge", kDuration, "168h", "With staleOnError: serve a cached image only if its last successful upstream check is newer than this.",
+		mk("registryCache.staleMaxAge", kDuration, "168h", "With staleOnError: serve a cached image only if its last successful upstream check is newer than this.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return dur(func(c *Config) *Duration { return &c.Gateway.StaleMaxAge })
+				return dur(func(c *Config) *Duration { return &c.RegistryCache.StaleMaxAge })
 			}),
-		mk("gateway.upstreamTimeout", kDuration, "30s", "Timeout for manifest requests to upstream registries (blob transfers: 30m).",
+		mk("registryCache.upstreamTimeout", kDuration, "30s", "Timeout for manifest requests to upstream registries (blob transfers: 30m).",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return dur(func(c *Config) *Duration { return &c.Gateway.UpstreamTimeout })
+				return dur(func(c *Config) *Duration { return &c.RegistryCache.UpstreamTimeout })
 			}),
 		mk("logLevel", kString, "info", "Log level.",
 			func() (func(*Config, string) error, func(*Config) string) {
@@ -356,8 +356,8 @@ func buildOptions() []option {
 			}),
 	}
 	for i := range o {
-		if strings.HasPrefix(o[i].key, "gateway.") {
-			o[i].rootOnly = true // one gateway per host
+		if strings.HasPrefix(o[i].key, "registryCache.") {
+			o[i].rootOnly = true // one registry cache per host
 		}
 		switch o[i].key {
 		case "driver":
@@ -370,13 +370,13 @@ func buildOptions() []option {
 		case "runner.ioWeight":
 			o[i].min = fptr(0)
 			o[i].max = fptr(10000)
-		case "gateway.storage.cap":
+		case "registryCache.storage.cap":
 			o[i].enum = []string{"hard", "soft"}
 			o[i].rootOnly = true
-		case "gateway.eviction.strategy":
+		case "registryCache.eviction.strategy":
 			o[i].enum = []string{"lru", "oldest", "ttl"}
 			o[i].rootOnly = true
-		case "gateway.eviction.highWater", "gateway.eviction.lowWater":
+		case "registryCache.eviction.highWater", "registryCache.eviction.lowWater":
 			o[i].min = fptr(1)
 			o[i].rootOnly = true
 		case "logLevel":
@@ -463,6 +463,7 @@ func Flags(fs *flag.FlagSet) func(c *Config) error {
 // upper-case, e.g. GHA_SCALESET_APP_CLIENTID). Lets secrets like the token stay
 // out of argv. Precedence: defaults < file < env < flags.
 func ApplyEnv(c *Config, getenv func(string) (string, bool)) error {
+	getenv = deprecatedEnv(getenv)
 	// Exact names only, so GHA_SCALESET_AUX_* (see AuxEnv) never matches here.
 	for _, o := range options {
 		if strings.HasPrefix(o.key, "volumes.") {

@@ -1,4 +1,4 @@
-package gateway
+package regcache
 
 import (
 	"crypto/sha256"

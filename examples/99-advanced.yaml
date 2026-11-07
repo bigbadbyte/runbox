@@ -69,7 +69,7 @@ runner:
   ioWriteMBps: 200
   ioWeight: 100              # 1-10000, share vs other runners under contention
 
-  # Pulls from these registries go through the registry gateway (see gateway:
+  # Pulls from these registries go through the registry cache (see registryCache:
   # below): cached, also private images, each runner checked upstream with its
   # own job's login. Others go direct. busybox = docker.io/library/busybox.
   registries: [docker.io, ghcr.io, quay.io, public.ecr.aws]
@@ -128,11 +128,7 @@ volumes:
     mode: rw
     unsafe: true
 
-# --- registry gateway (global: root only) --------------------------------------
-# One gateway per host (own service: gha-scaleset gateway, unprivileged, no
-# Docker access). Caches public AND private images; a runner only gets cached
-# content after the upstream registry accepted THAT runner's credentials (from
-# the job's docker login, relayed by the runner image's credential helper).
+# --- privileges, limits, firewall (global: root only, rfc GHA-009) -----------
 # Total for all runners together (systemd slice gha-runners.slice).
 limits:
   cpus: 12
@@ -147,15 +143,20 @@ user: gha-scaleset
 network:
   allow: [10.20.0.15:5443, 10.30.0.0/24, 192.168.1.5:53/udp]
 
-gateway:
+# --- registry cache (global: root only) --------------------------------------
+# One per host (own service: gha-scaleset registry-cache, unprivileged, no
+# Docker access). Caches public AND private images; a runner only gets cached
+# content after the upstream registry accepted THAT runner's credentials (from
+# the job's docker login, relayed by the runner image's credential helper).
+registryCache:
   enabled: true
-  listen: 10.213.0.1:5500            # gha-ci gateway IP; opened in the runner firewall
-  control: /run/gha-gateway/control.sock
-  dir: /srv/gha/cache
+  listen: 10.213.0.1:5500            # gha-ci bridge IP; opened in the runner firewall
+  control: /run/gha-registry-cache/control.sock
+  dir: /srv/gha/registry-cache
   storage:
     limit: 80GiB                     # "" = min(50 GiB, 30 % of fs, 50 % of free), logged
     cap: hard                        # hard: never store beyond the limit | soft: sweeper only
-    image: /srv/gha/cache.img        # ext4 image of exactly the limit, loop-mounted at dir
+    image: /srv/gha/registry-cache.img  # ext4 image of exactly the limit, loop-mounted at dir
     preallocate: true                # reserve the space now (fallocate) instead of sparse
   eviction:
     strategy: lru                    # lru | oldest | ttl
@@ -210,7 +211,7 @@ aux:
       ioReadMBps: 200
       ioWriteMBps: 100
       ioWeight: 50
-      # This client opts out of the gateway (registries: ~ / []) and uses its
+      # This client opts out of the registry cache (registries: ~ / []) and uses its
       # own Docker Hub mirror instead (legacy, Docker Hub only).
       registries: []
       registryMirror: http://10.213.0.1:5000

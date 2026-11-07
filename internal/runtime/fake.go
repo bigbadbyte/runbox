@@ -36,7 +36,7 @@ func (f *Fake) Start(_ context.Context, s Spec) (string, error) {
 	}
 	f.seq++
 	id := fmt.Sprintf("cid-%d", f.seq)
-	f.byID[id] = &fakeC{c: Container{ID: id, Name: s.Name, Running: true, Created: time.Now(), GatewayToken: s.Gateway.Token}, set: s.Owner, done: make(chan struct{})}
+	f.byID[id] = &fakeC{c: Container{ID: id, Name: s.Name, Running: true, Created: time.Now(), CacheToken: s.RegistryCache.Token}, set: s.Owner, done: make(chan struct{})}
 	f.Started = append(f.Started, s)
 	return id, nil
 }

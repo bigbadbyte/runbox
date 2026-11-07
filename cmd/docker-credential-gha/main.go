@@ -1,16 +1,16 @@
 // docker-credential-gha is the Docker credential helper of the gha-scaleset
 // runner image (rfc GHA-006). It behaves like a plain file credential store
 // (so the job's own direct pulls and pushes keep working) and additionally
-// relays logins to the registry gateway for this runner, so that the gateway
+// relays logins to the registry cache for this runner, so that the registry cache
 // can check the job's access upstream and serve cached private images.
 //
 // Docker calls it as `docker-credential-gha store|get|erase|list` with JSON on
 // stdin (https://github.com/docker/docker-credential-helpers). The runner image
 // sets "credsStore": "gha" in the runner user's ~/.docker/config.json.
 //
-// Gateway URL and runner token: ~/.config/gha/gateway.env (0600, written by the
+// Registry cache URL and runner token: ~/.config/gha/registry-cache.env (0600, written by the
 // image entrypoint). Docker does not pass the job's environment to every helper
-// call, so env vars are only a fallback. A missing file means "no gateway":
+// call, so env vars are only a fallback. A missing file means "no registry cache":
 // the helper then is just a file store.
 //
 // Relay failures never fail `docker login`: the job must not break because the
@@ -100,25 +100,29 @@ func logf(format string, a ...any) {
 	}
 }
 
-// gatewayConf returns gateway URL and runner token ("" if no gateway).
-func gatewayConf() (string, string) {
+// cacheConf returns registry cache URL and runner token ("" if none).
+func cacheConf() (string, string) {
 	base, tok := "", ""
-	if b, err := os.ReadFile(filepath.Join(home(), ".config", "gha", "gateway.env")); err == nil {
+	b, err := os.ReadFile(filepath.Join(home(), ".config", "gha", "registry-cache.env"))
+	if err != nil {
+		b, err = os.ReadFile(filepath.Join(home(), ".config", "gha", "gateway.env")) // images < 0.6.0
+	}
+	if err == nil {
 		for _, l := range strings.Split(string(b), "\n") {
 			k, v, _ := strings.Cut(strings.TrimSpace(l), "=")
 			switch k {
-			case "GHA_GATEWAY_URL":
+			case "GHA_REGISTRY_CACHE_URL", "GHA_GATEWAY_URL":
 				base = v
-			case "GHA_GATEWAY_TOKEN":
+			case "GHA_REGISTRY_CACHE_TOKEN", "GHA_GATEWAY_TOKEN":
 				tok = v
 			}
 		}
 	}
 	if base == "" {
-		base = os.Getenv("GHA_GATEWAY_URL")
+		base = os.Getenv("GHA_REGISTRY_CACHE_URL")
 	}
 	if tok == "" {
-		tok = os.Getenv("GHA_GATEWAY_TOKEN")
+		tok = os.Getenv("GHA_REGISTRY_CACHE_TOKEN")
 	}
 	return base, tok
 }
@@ -126,7 +130,7 @@ func gatewayConf() (string, string) {
 var client = &http.Client{Timeout: 3 * time.Second}
 
 func relay(method, path string, body any) {
-	base, tok := gatewayConf()
+	base, tok := cacheConf()
 	if base == "" || tok == "" {
 		return
 	}
@@ -148,7 +152,7 @@ func relay(method, path string, body any) {
 	}
 	resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		logf("relay %s %s: gateway answered %d", method, path, resp.StatusCode)
+		logf("relay %s %s: registry cache answered %d", method, path, resp.StatusCode)
 		return
 	}
 	logf("relayed %s %s", method, path)

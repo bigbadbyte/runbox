@@ -97,7 +97,7 @@ func New(version string) *Recorder {
 	return r
 }
 
-// AddSegment registers an extra metrics segment (e.g. "gateway", "runners").
+// AddSegment registers an extra metrics segment (e.g. "registry_cache", "runners").
 // Call before Serve.
 func (r *Recorder) AddSegment(name string, g prometheus.Gatherer) {
 	if r == nil {
@@ -131,7 +131,7 @@ func (r *Recorder) gatherer(q string) (prometheus.Gatherers, error) {
 	return out, nil
 }
 
-// Handler serves /metrics[?segments=core,go,gateway,runners], /healthz
+// Handler serves /metrics[?segments=core,go,registry_cache,runners], /healthz
 // (process alive) and /readyz (all profiles passed preflight).
 func (r *Recorder) Handler() http.Handler {
 	mux := http.NewServeMux()
