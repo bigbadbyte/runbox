@@ -20,6 +20,12 @@ permissions:
   contents: read
 
 jobs:
+  # Baseline: the same job on a GitHub-hosted runner (GitHub's own startup).
+  hosted:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "github-hosted step-1 at $(date +%s.%N)"; docker info --format '{{.ServerVersion}}'
+
   single:
     runs-on: bbb-ci
     steps: &steps
