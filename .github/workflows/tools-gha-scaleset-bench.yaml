@@ -6,8 +6,10 @@ name: tools/gha-scaleset — startup benchmark
 # gha_scaleset_runner_prep_phase_seconds; each job here prints the runner's
 # own view (/run/gha-phases) next to GitHub's timestamps.
 #
-# matrix.n jobs start at once: with maxRunners 4 the first 4 start right
-# away, the rest wait for a slot (that wait is queueing, not overhead).
+# Two jobs: `single` (one job, the colleague's case) and `burst` (8 at once:
+# with maxRunners 4 the first 4 start right away, the rest wait for a slot,
+# which is queueing, not overhead). runs-on: bbb-ci, so the old nt-broker
+# runner (which also answers `self-hosted`) never takes one.
 
 on:
   push:
@@ -18,16 +20,12 @@ permissions:
   contents: read
 
 jobs:
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4, 5, 6]
-    runs-on: self-hosted
-    steps:
+  single:
+    runs-on: bbb-ci
+    steps: &steps
       - name: prep phases (runner's own clock)
         run: |
-          echo "runner: $RUNNER_NAME  job ${{ github.job }}#${{ matrix.n }}  run ${{ github.run_id }}"
+          echo "runner: $RUNNER_NAME  job ${{ github.job }}  run ${{ github.run_id }}"
           echo "step-1 started at $(date +%s.%N)"
           cat /run/gha-phases 2>/dev/null || echo "(image without phase marks)"
           awk 'NR==1{t0=$2} {printf "  %-14s +%.2fs\n", $1, $2-t0}' /run/gha-phases 2>/dev/null || true
@@ -43,3 +41,12 @@ jobs:
             s=$(date +%s.%N); curl -s -m 30 -o /dev/null "http://$t/" || true
             echo "$t refused after $(echo "$(date +%s.%N) - $s" | bc)s"
           done
+
+  burst:
+    needs: single
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: bbb-ci
+    steps: *steps
