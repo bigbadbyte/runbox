@@ -669,8 +669,10 @@ Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
 
-**0.6.0** renamed the "registry gateway" to **registry cache** and made the
-disk image the default for `cap: hard`:
+**0.6.0 / 0.6.1** renamed the "registry gateway" to **registry cache** and made the
+disk image the default for `cap: hard` (use 0.6.1: in 0.6.0 the image was
+mounted from the sandboxed unit's own mount namespace, invisible to the host,
+and the storage subcommand ignored `-config`):
 
 | Before | Now |
 |---|---|
@@ -682,7 +684,7 @@ disk image the default for `cap: hard`:
 | metrics `gha_scaleset_gateway_*`, segment `gateway` | `gha_scaleset_registry_cache_*`, segment `registry_cache` |
 | runner env `GHA_GATEWAY_*`, label `...gateway-token` | `GHA_REGISTRY_CACHE_*`, `...registry-cache-token` (both set/read, so older runner images keep working) |
 
-Migrate an existing host once with `sudo ./deploy/migrate-0.6.0.sh <config>`
+Migrate an existing host once with `sudo ./deploy/migrate-0.6.0.sh <config>` (0.6.1 release)
 from the unpacked release (renames user/unit/dir, moves the existing cache into
 the new image, restarts both services; prints rollback commands).
 
