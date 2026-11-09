@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -42,6 +43,9 @@ type Options struct {
 	// Tags persists tag -> digest and the public marker (required for
 	// StaleOnError; nil disables it).
 	Tags *Tags
+	// Rules override UpstreamTimeout, StaleOnError, StaleMaxAge and caching
+	// per image (rfc GHA-010); nil = the values above for every image.
+	Rules *Rules
 	// Transport for upstream requests (tests); nil = remote.DefaultTransport.
 	Transport http.RoundTripper
 	Logger    *slog.Logger
@@ -68,6 +72,46 @@ type Stats struct {
 	UpstreamHEAD, UpstreamGET     atomic.Int64
 	NotStored                     atomic.Int64 // streamed but not cached (full, mismatch)
 	Evicted, EvictedBytes         atomic.Int64 // removed by the sweeper
+
+	mu          sync.Mutex
+	evictedBy   map[string][2]int64 // reason -> {objects, bytes}
+	ruleBytes   map[string]int64    // rule -> bytes held (last sweep)
+	pinnedBytes int64
+}
+
+// RecordSweep adds a sweep's evictions and the current per-rule usage.
+func (s *Stats) RecordSweep(r SweepResult, byRule map[string]int64, pinned int64) {
+	s.Evicted.Add(int64(r.Removed))
+	s.EvictedBytes.Add(r.Freed)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.evictedBy == nil {
+		s.evictedBy = map[string][2]int64{}
+	}
+	for reason, b := range r.ByReason {
+		v := s.evictedBy[reason]
+		v[0] += int64(r.CountByReason[reason])
+		v[1] += b
+		s.evictedBy[reason] = v
+	}
+	s.ruleBytes = byRule
+	s.pinnedBytes = pinned
+}
+
+// Labeled returns the per-reason and per-rule numbers as flat keys for
+// /stats: "evicted:<reason>", "evictedBytes:<reason>", "ruleBytes:<rule>".
+func (s *Stats) Labeled() (map[string]int64, int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]int64{}
+	for reason, v := range s.evictedBy {
+		out["evicted:"+reason] = v[0]
+		out["evictedBytes:"+reason] = v[1]
+	}
+	for rule, b := range s.ruleBytes {
+		out["ruleBytes:"+rule] = b
+	}
+	return out, s.pinnedBytes
 }
 
 // New creates a RegistryCache.
@@ -192,14 +236,15 @@ func (g *RegistryCache) manifest(w http.ResponseWriter, r *http.Request, token, 
 		writeErr(w, http.StatusBadRequest, "NAME_INVALID", err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), g.o.UpstreamTimeout)
+	key := grantKey(reg, repo)
+	set := g.settings(key)
+	ctx, cancel := context.WithTimeout(r.Context(), set.UpstreamTimeout)
 	defer cancel()
 	auth, anonymous := g.runners.auth(token, reg)
 	var mref name.Reference = rr.Tag(ref)
 	if strings.HasPrefix(ref, "sha256:") {
 		mref = rr.Digest(ref)
 	}
-	key := grantKey(reg, repo)
 	// The access decision: upstream, as this runner. Never from cache alone,
 	// except during an upstream outage for images known to be public or
 	// already pulled by this runner (stale-on-error).
@@ -209,7 +254,7 @@ func (g *RegistryCache) manifest(w http.ResponseWriter, r *http.Request, token, 
 	stale := false
 	if err != nil {
 		code := upstreamStatus(err)
-		if d, ok := g.staleDigest(token, reg, repo, ref, code); ok {
+		if d, ok := g.staleDigest(set, token, reg, repo, ref, code); ok {
 			dg, stale = d, true
 		} else {
 			g.stats.Refused.Add(1)
@@ -246,7 +291,9 @@ func (g *RegistryCache) manifest(w http.ResponseWriter, r *http.Request, token, 
 			return
 		}
 		body, mt = d.Manifest, string(d.MediaType)
-		if err := g.store.PutManifest(dg, mt, key, body, g.o.Room); err != nil {
+		if !set.Cache {
+			g.stats.NotStored.Add(1) // cache: false for this image (rfc GHA-010)
+		} else if err := g.store.PutManifest(dg, mt, key, body, g.o.Room); err != nil {
 			g.stats.NotStored.Add(1)
 			g.log.Warn("manifest not cached", "digest", dg[:19], "err", err)
 		}
@@ -262,11 +309,27 @@ func (g *RegistryCache) manifest(w http.ResponseWriter, r *http.Request, token, 
 	}
 }
 
+// settings returns the effective per-image settings for "<registry>/<repo>".
+func (g *RegistryCache) settings(key string) Settings {
+	if g.o.Rules == nil {
+		return Settings{Rule: DefaultRule, StaleOnError: g.o.StaleOnError, StaleMaxAge: g.o.StaleMaxAge,
+			UpstreamTimeout: g.o.UpstreamTimeout, Cache: true}
+	}
+	s := g.o.Rules.For(key)
+	if s.UpstreamTimeout <= 0 {
+		s.UpstreamTimeout = g.o.UpstreamTimeout
+	}
+	if s.StaleMaxAge <= 0 {
+		s.StaleMaxAge = g.o.StaleMaxAge
+	}
+	return s
+}
+
 // staleDigest decides whether a cached manifest may be served for ref while
 // upstream answered code. Only outages qualify (no answer, timeout, 5xx);
 // 401/403/404 and other client errors are upstream's decision.
-func (g *RegistryCache) staleDigest(token, reg, repo, ref string, code int) (string, bool) {
-	if !g.o.StaleOnError || g.o.Tags == nil {
+func (g *RegistryCache) staleDigest(set Settings, token, reg, repo, ref string, code int) (string, bool) {
+	if !set.StaleOnError || g.o.Tags == nil {
 		return "", false
 	}
 	if code < 500 && code != http.StatusGatewayTimeout && code != http.StatusBadGateway {
@@ -286,7 +349,7 @@ func (g *RegistryCache) staleDigest(token, reg, repo, ref string, code int) (str
 		}
 		dg, checked = d, at
 	}
-	if time.Since(checked) > g.o.StaleMaxAge {
+	if time.Since(checked) > set.StaleMaxAge {
 		return "", false
 	}
 	if _, public := g.o.Tags.Public(dg); public {
@@ -385,6 +448,12 @@ func (g *RegistryCache) blob(w http.ResponseWriter, r *http.Request, token, reg,
 	}
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodHead {
+		return
+	}
+	if !g.settings(key).Cache { // cache: false (rfc GHA-010): stream only
+		n, _ := io.Copy(w, rc)
+		g.stats.BytesUpstream.Add(n)
+		g.stats.NotStored.Add(1)
 		return
 	}
 	bw := g.store.NewBlobWriter(dg, key, g.o.Room)

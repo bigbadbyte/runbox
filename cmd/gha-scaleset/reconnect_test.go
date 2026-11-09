@@ -201,3 +201,34 @@ func TestCheckRunnerEndpoints(t *testing.T) {
 		}
 	}
 }
+
+func TestCacheRulesFromConfig(t *testing.T) {
+	d := func(x time.Duration) *config.Duration { return &config.Duration{Duration: x} }
+	f := false
+	gc := config.RegistryCacheConfig{StaleOnError: true, StaleMaxAge: config.Duration{Duration: 168 * time.Hour},
+		UpstreamTimeout: config.Duration{Duration: 30 * time.Second}}
+	gc.Eviction.MaxAge = config.Duration{Duration: 720 * time.Hour}
+	gc.Rules = []config.CacheRule{
+		{Match: `^docker\.io/`, Eviction: &config.RuleEviction{MaxAge: d(24 * time.Hour)}, StaleOnError: &f},
+		{Match: `^ghcr\.io/`, Eviction: &config.RuleEviction{Pin: true}, UpstreamTimeout: d(5 * time.Second)},
+		{Match: `^docker\.io/`, Eviction: &config.RuleEviction{MaxAge: d(time.Hour)}, StaleMaxAge: d(48 * time.Hour)},
+	}
+	r := cacheRules(gc)
+	if s := r.For("docker.io/x/y"); s.MaxAge != 24*time.Hour || s.StaleOnError || s.UpstreamTimeout != 30*time.Second {
+		t.Fatalf("docker rule: %+v", s)
+	}
+	if s := r.For("ghcr.io/o/a"); !s.Pin || s.UpstreamTimeout != 5*time.Second || !s.StaleOnError {
+		t.Fatalf("ghcr rule: %+v", s)
+	}
+	if s := r.For("quay.io/x"); s.MaxAge != 720*time.Hour || s.Rule != "default" {
+		t.Fatalf("default: %+v", s)
+	}
+	w := strings.Join(ruleWarnings(gc), "\n")
+	if !strings.Contains(w, "rules[2]") || !strings.Contains(w, "never applies") {
+		t.Fatalf("shadowed rule not warned: %s", w)
+	}
+	gc.Rules = []config.CacheRule{{Match: "x", Eviction: &config.RuleEviction{MaxAge: d(24 * time.Hour)}, StaleMaxAge: d(72 * time.Hour)}}
+	if w := strings.Join(ruleWarnings(gc), "\n"); !strings.Contains(w, "effective outage window is 24h") {
+		t.Fatalf("staleMaxAge > maxAge not warned: %q", w)
+	}
+}

@@ -184,13 +184,15 @@ func (o option) schema() map[string]any {
 		s["type"] = "number"
 	case kDuration:
 		s["type"] = "string"
-		s["pattern"] = `^([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$`
+		s["pattern"] = durationPattern
 	case kStringList:
 		s["type"] = "array"
 		s["items"] = map[string]any{"type": "string", "minLength": 1}
 		s["uniqueItems"] = true
 	case kBool:
 		s["type"] = "boolean"
+	case kRules:
+		s = rulesSchema()
 	}
 	if o.def != "" {
 		s["default"] = o.jsonDefault()
@@ -247,3 +249,33 @@ func (o option) jsonDefault() any {
 	}
 	return o.def
 }
+
+// rulesSchema: registryCache.rules (rfc GHA-010); CLI/env take it as JSON.
+func rulesSchema() map[string]any {
+	dur := func(desc string) map[string]any {
+		return map[string]any{"type": "string", "pattern": durationPattern, "description": desc}
+	}
+	ev := obj()
+	ev["description"] = "Per-image eviction: a TTL or a pin (not both)."
+	ep := ev["properties"].(map[string]any)
+	ep["maxAge"] = dur("Evict this image this long after its last use (pull), e.g. 7d, 36h. Default: registryCache.eviction.maxAge.")
+	ep["pin"] = map[string]any{"type": "boolean", "description": "Never evict: no TTL, not when the cache is full. The hard cap still holds (new images pass through uncached when pinned data fills the cache)."}
+	r := obj()
+	r["description"] = "Overrides for images whose \"<registry>/<repo>\" matches; unset keys keep the registryCache defaults."
+	r["required"] = []string{"match"}
+	rp := r["properties"].(map[string]any)
+	rp["match"] = map[string]any{"type": "string", "minLength": 1, "description": "Go regexp on <registry>/<repo>, e.g. '^docker\\.io/library/(alpine|busybox)$' or '^ghcr\\.io/my-org/'."}
+	rp["eviction"] = ev
+	rp["staleOnError"] = map[string]any{"type": "boolean", "description": "Serve this image from cache while its registry is unreachable."}
+	rp["staleMaxAge"] = dur("With staleOnError: only if the last successful upstream check is newer than this.")
+	rp["upstreamTimeout"] = dur("Timeout of the upstream manifest check for this image (1s..10m).")
+	rp["cache"] = map[string]any{"type": "boolean", "description": "false: pass through, never stored (access checks still apply)."}
+	return map[string]any{
+		"type":        "array",
+		"description": "Per-image rules (rfc GHA-010), first match wins. Override eviction.maxAge (or pin), staleOnError, staleMaxAge, upstreamTimeout, or disable caching, for matching images. eviction.exclude entries act as leading pin rules. CLI/env: the same list as JSON. {global: root only}",
+		"items":       r,
+	}
+}
+
+// durationPattern: Go durations plus a leading days part ("7d", "1d12h", "36h").
+const durationPattern = `^(([0-9]+(\.[0-9]+)?d)([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$`

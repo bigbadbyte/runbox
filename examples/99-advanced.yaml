@@ -159,16 +159,33 @@ registryCache:
     cap: hard                        # hard: never store beyond the limit | soft: sweeper only
     image: /srv/gha/registry-cache.img  # ext4 image of exactly the limit, loop-mounted at dir
     preallocate: true                # reserve the space now (fallocate) instead of sparse
+  # Defaults for every image; rules below override them per image.
   eviction:
-    strategy: lru                    # lru | oldest | ttl
+    strategy: lru                    # order when the cache is full: lru | oldest | ttl (= TTLs only)
     highWater: 90                    # sweep above 90 % of the limit ...
     lowWater: 75                     # ... down to 75 %
     sweepInterval: 2m
-    maxAge: 336h                     # ttl strategy; also: unreferenced layers after this long
-    exclude: ['^docker\.io/library/(alpine|busybox|ubuntu)$']
+    maxAge: 14d                      # TTL: evicted 14 days after the last pull
+    exclude: ['^docker\.io/library/(alpine|busybox|ubuntu)$']   # = pin rules (never evicted)
   upstreamTimeout: 20s
   staleOnError: true                 # registry down: keep serving cached images (public: anyone;
   staleMaxAge: 72h                   #   private: only runners that pulled them), never on 401/403/404
+  # Per image, first match on "<registry>/<repo>" wins (rfc GHA-010). A rule
+  # sets only what it changes; everything else keeps the defaults above.
+  rules:
+    - match: '^ghcr\.io/bigbadbyte/.+-pr-'      # PR builds: short-lived
+      eviction: {maxAge: 1d}
+    - match: '^ghcr\.io/bigbadbyte/'            # our private images
+      eviction: {maxAge: 30d}
+      staleOnError: false                       # outage: fail rather than run a possibly revoked image
+      upstreamTimeout: 10s
+    - match: '^docker\.io/(bitnami|library)/postgres$'
+      eviction: {pin: true}                     # service container of every job: never evicted
+    - match: '^docker\.io/huge-org/ml-base$'
+      cache: false                              # 40 GB image: pass through, never stored
+    - match: '^docker\.io/'
+      eviction: {maxAge: 7d}
+      staleMaxAge: 7d
 
 # --- metrics (global: root only) -----------------------------------------------
 # Prometheus /metrics (+ /healthz, /readyz). Keep it on localhost or firewalled.

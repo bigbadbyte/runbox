@@ -2,6 +2,8 @@ package regcache
 
 import (
 	"net/http"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -122,3 +124,42 @@ func mustDigest(t *testing.T, f *fixture, repo, tag string) string {
 }
 
 var _ = http.StatusOK
+
+// rfc GHA-010: per-image rules on the request path.
+func TestRulesOnRequestPath(t *testing.T) {
+	f := newFixture(t, "", nil)
+	f.up.push(t, "lib/keep", "1")
+	f.up.push(t, "lib/nostale", "1")
+	f.up.push(t, "lib/nocache", "1")
+	off := false
+	f.gw.o.Rules = rules(0,
+		Rule{Match: regexp.MustCompile(`/lib/nostale$`), StaleOnError: &off},
+		Rule{Match: regexp.MustCompile(`/lib/nocache$`), NoCache: true})
+	f.gw.o.Rules.Default = Settings{Rule: DefaultRule, StaleOnError: true, StaleMaxAge: time.Hour, UpstreamTimeout: 3 * time.Second, Cache: true}
+	f.runners.Register(tokA)
+	before := f.store.Count()
+	for _, r := range []string{"lib/keep", "lib/nostale", "lib/nocache"} {
+		if _, code := f.pull(t, tokA, r, "1"); code != 200 {
+			t.Fatalf("pull %s: %d", r, code)
+		}
+	}
+	// nocache stored nothing: only keep + nostale objects were added
+	afterKeep := f.store.Count()
+	for _, c := range f.store.Snapshot() {
+		for _, r := range c.Repos {
+			if strings.HasSuffix(r, "/lib/nocache") {
+				t.Fatalf("cache: false image stored: %s", c.Digest[:19])
+			}
+		}
+	}
+	if afterKeep <= before {
+		t.Fatal("nothing cached at all")
+	}
+	f.up.srv.Close() // outage
+	if _, code := f.pull(t, tokA, "lib/keep", "1"); code != 200 {
+		t.Fatalf("default staleOnError: cached image should be served in outage, got %d", code)
+	}
+	if _, code := f.pull(t, tokA, "lib/nostale", "1"); code == 200 {
+		t.Fatal("rule staleOnError: false must not serve from cache during an outage")
+	}
+}

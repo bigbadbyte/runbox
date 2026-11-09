@@ -1,7 +1,7 @@
 ---
 id: GHA-010
 title: Registry cache - per-image rules (TTL, pin, stale-on-error, timeouts), whole-image eviction
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: medium
 depends: [GHA-007]
@@ -111,8 +111,9 @@ Only these keys; `strategy`, `highWater`, `lowWater`, `sweepInterval`,
 
 ### Ownership persisted
 
-`<dir>/repos.json`: digest → `[<registry>/<repo>, ...]`, written atomically
-on change (debounced) and loaded at start. Objects missing from it (caches
+`<dir>/meta.json`: digest → repos + last use, written atomically at most
+once a minute when something changed, after sweeps that removed objects, and
+on shutdown; loaded at start (the recorded last use wins over file mtimes). Objects missing from it (caches
 from before this change) get only the defaults until pulled again.
 
 ### Prompt space
@@ -122,29 +123,44 @@ rate-limited to one per 10 s), instead of waiting for `sweepInterval`.
 
 ### Metrics
 
-- `gha_scaleset_registry_cache_evicted_total{reason="ttl|full|orphan"}`,
-  `..._evicted_bytes_total{reason}` (replacing the unlabelled pair).
+- `gha_scaleset_registry_cache_evicted_by_reason_total{reason="ttl|full|orphan"}`,
+  `..._evicted_bytes_by_reason_total{reason}` (the unlabelled totals stay).
 - `gha_scaleset_registry_cache_rule_bytes{rule="<index>:<match>"}`: bytes
   held per rule (defaults: `rule="default"`), `..._pinned_bytes`.
 
 ## Acceptance criteria
 
-- [ ] `registryCache.rules` in config, schema, flags/env (YAML-only is fine
+- [x] `registryCache.rules` in config, schema, flags/env (YAML-only is fine
       for a list of objects; `-print-config` shows them), validation
       (regex compiles, `match` required, unknown keys refused).
-- [ ] `exclude` = pin rules; existing configs unchanged in behaviour except
+- [x] `exclude` = pin rules; existing configs unchanged in behaviour except
       `maxAge` semantics under `strategy: ttl` (documented).
-- [ ] Per-image `staleOnError`, `staleMaxAge`, `upstreamTimeout`, `cache: false`
+- [x] Per-image `staleOnError`, `staleMaxAge`, `upstreamTimeout`, `cache: false`
       honoured on the request path.
-- [ ] Whole-image eviction with shared-layer protection; tests: TTL per
+- [x] Whole-image eviction with shared-layer protection; tests: TTL per
       rule, pin under size pressure, shared layer kept, orphan GC, `7d`.
-- [ ] Ownership survives restart (test).
-- [ ] Sweep on hard-cap refusal (test).
-- [ ] Metrics above; README, example 12, `99-advanced.yaml`.
-- [ ] Deployed on bbb-invoices; live check that a rule's TTL removes an
+- [x] Ownership survives restart (test).
+- [x] Sweep on hard-cap refusal (test).
+- [x] Metrics above; README, example 12, `99-advanced.yaml`.
+- [x] Deployed on bbb-invoices; live check that a rule's TTL removes an
       image's files from disk and a pinned image survives a full sweep.
 
 ## Completion
-- Commit/PR:
-- Date:
+- Commit/PR: see `git log -- rfc/archive/GHA-010-registry-cache-per-image-rules.md` (gha-scaleset 0.7.0)
+- Date: 2026-11-07
 - Notes:
+  - Rules on the CLI/env are a JSON list (`--registryCache.rules='[...]'`);
+    durations accept a `d` unit everywhere (`7d`, `1d12h`).
+  - Eviction rewritten around images (`internal/regcache/evict.go`): image =
+    root manifest/index + transitive children present in the store; TTL per
+    image from its newest use; objects shared with a remaining image are
+    kept; loose objects (no image) count as single-object images under size
+    pressure and as orphans for TTL. The sweeper reads manifests without
+    touching them (else every sweep would reset all TTLs).
+  - Live check on bbb-invoices with a scratch cache and real Docker Hub
+    pulls ([script](../../tools/gha-scaleset/docs/spikes/registry-cache-rules-2026-11/rulestest.sh),
+    [results](../../tools/gha-scaleset/docs/spikes/registry-cache-rules-2026-11/results-bbb-invoices-2026-11-07.txt)):
+    `cache: false` stored nothing; a 20 s rule TTL deleted busybox's manifest
+    and layers from disk in one sweep (7 objects, 2.1 MiB) after a cache
+    restart (meta persisted); with the limit cut to 1 MiB the unpinned image
+    was evicted whole while the `exclude` and `pin` images stayed.

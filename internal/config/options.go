@@ -1,8 +1,10 @@
 package config
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
+	"gopkg.in/yaml.v3"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,6 +46,7 @@ const (
 	kStringList
 	kDuration
 	kBool
+	kRules // registryCache.rules: list of objects (YAML/JSON)
 )
 
 // option is the single source of truth for one config key.
@@ -341,6 +344,27 @@ func buildOptions() []option {
 		mk("registryCache.staleMaxAge", kDuration, "168h", "With staleOnError: serve a cached image only if its last successful upstream check is newer than this.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return dur(func(c *Config) *Duration { return &c.RegistryCache.StaleMaxAge })
+			}),
+		mk("registryCache.rules", kRules, "", "Per-image rules (rfc GHA-010), first match on <registry>/<repo> wins; each overrides eviction.maxAge or sets eviction.pin, staleOnError, staleMaxAge, upstreamTimeout, or cache: false for matching images. YAML list in the file; on the CLI/env as JSON, e.g. --registryCache.rules='[{\"match\":\"^docker\\\\.io/\",\"eviction\":{\"maxAge\":\"7d\"}}]'.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return func(c *Config, v string) error {
+						var rs []CacheRule
+						if strings.TrimSpace(v) != "" {
+							dec := yaml.NewDecoder(strings.NewReader(v))
+							dec.KnownFields(true)
+							if err := dec.Decode(&rs); err != nil {
+								return fmt.Errorf("registryCache.rules: %w", err)
+							}
+						}
+						c.RegistryCache.Rules = rs
+						return nil
+					}, func(c *Config) string {
+						if len(c.RegistryCache.Rules) == 0 {
+							return ""
+						}
+						b, _ := json.Marshal(c.RegistryCache.Rules)
+						return string(b)
+					}
 			}),
 		mk("registryCache.upstreamTimeout", kDuration, "30s", "Timeout for manifest requests to upstream registries (blob transfers: 30m).",
 			func() (func(*Config, string) error, func(*Config) string) {

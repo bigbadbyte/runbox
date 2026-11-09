@@ -64,16 +64,30 @@ func runRegistryCache(res *config.Resolved, log *slog.Logger) error {
 	for _, x := range gc.Eviction.Exclude {
 		pol.Exclude = append(pol.Exclude, regexp.MustCompile(x)) // validated at load
 	}
+	rules := cacheRules(gc)
+	pol.Rules = rules
 	if err := pol.Validate(); err != nil {
 		return err
 	}
 	ev := regcache.NewEvictor(store, pol, nil)
+	for _, w := range ruleWarnings(gc) {
+		log.Warn("registry cache rule", "note", w)
+	}
+	byRule, pinned := ev.Usage()
+	if pol.HardCap && dec.Limit > 0 && pinned > dec.Limit {
+		return fmt.Errorf("pinned images already hold %s, more than the limit %s: unpin some (registryCache.rules eviction.pin / eviction.exclude) or raise storage.limit",
+			regcache.HumanBytes(pinned), regcache.HumanBytes(dec.Limit))
+	}
+	if dec.Limit > 0 && pinned*2 > dec.Limit {
+		log.Warn("pinned images hold more than half of the cache; new images may not fit", "pinned", regcache.HumanBytes(pinned), "limit", regcache.HumanBytes(dec.Limit))
+	}
+	log.Info("registry cache rules", "rules", len(gc.Rules), "pinned", regcache.HumanBytes(pinned), "byRule", fmt.Sprint(humanMap(byRule)))
 	tags, err := regcache.OpenTags(gc.Dir, nil)
 	if err != nil {
 		return fmt.Errorf("open tag index: %w", err)
 	}
 	runners := regcache.NewRunners()
-	gw := regcache.New(regcache.Options{Registries: regs, Room: ev.Room, Tags: tags,
+	gw := regcache.New(regcache.Options{Registries: regs, Room: ev.Room, Tags: tags, Rules: rules,
 		StaleOnError: gc.StaleOnError, StaleMaxAge: gc.StaleMaxAge.Duration,
 		UpstreamTimeout: gc.UpstreamTimeout.Duration, Logger: log.With("component", "registry-cache")}, runners, store)
 	log.Info("registry cache serving", "listen", gc.Listen, "registries", strings.Join(regs, ","),
@@ -98,24 +112,45 @@ func runRegistryCache(res *config.Resolved, log *slog.Logger) error {
 	go func() { errc <- pubSrv.Serve(pub) }()
 	go func() { errc <- ctlSrv.Serve(ctl) }()
 
+	// Sweeps: every sweepInterval, and right away (at most every 10s) when
+	// the hard cap refuses a write, so space frees up for the next pull.
+	kick := make(chan struct{}, 1)
+	store.OnFull(func() {
+		select {
+		case kick <- struct{}{}:
+		default:
+		}
+	})
+	sweep := func(why string) {
+		r := ev.Sweep()
+		if len(r.Digests) > 0 {
+			tags.Forget(r.Digests)
+		}
+		byRule, pinned := ev.Usage()
+		gw.Stats().RecordSweep(r, byRule, pinned)
+		if r.Removed > 0 {
+			log.Info("cache sweep", "trigger", why, "reason", r.Reason, "images", r.Images, "removed", r.Removed,
+				"freed", regcache.HumanBytes(r.Freed), "used", regcache.HumanBytes(r.After), "limit", regcache.HumanBytes(dec.Limit))
+		}
+	}
+	sweep("start")
 	go func() {
 		t := time.NewTicker(gc.Eviction.SweepInterval.Duration)
 		defer t.Stop()
+		var last time.Time
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				r := ev.Sweep()
-				if len(r.Digests) > 0 {
-					tags.Forget(r.Digests)
+				sweep("interval")
+				last = time.Now()
+			case <-kick:
+				if time.Since(last) < 10*time.Second {
+					continue
 				}
-				gw.Stats().Evicted.Add(int64(r.Removed))
-				gw.Stats().EvictedBytes.Add(r.Freed)
-				if r.Removed > 0 {
-					log.Info("cache sweep", "reason", r.Reason, "removed", r.Removed, "freed", regcache.HumanBytes(r.Freed),
-						"used", regcache.HumanBytes(r.After), "limit", regcache.HumanBytes(dec.Limit))
-				}
+				sweep("cache full")
+				last = time.Now()
 			}
 		}
 	}()
@@ -132,6 +167,9 @@ func runRegistryCache(res *config.Resolved, log *slog.Logger) error {
 	_ = pubSrv.Shutdown(sctx)
 	_ = ctlSrv.Shutdown(sctx)
 	_ = os.Remove(gc.Control)
+	if err := store.SaveMeta(true); err != nil {
+		log.Warn("save cache metadata", "err", err)
+	}
 	log.Info("registry cache stopped")
 	return nil
 }
@@ -286,4 +324,73 @@ func isMountpoint(dir string) bool {
 		}
 	}
 	return false
+}
+
+// cacheRules builds per-image rules (rfc GHA-010) from config; nil without
+// rules (then the plain defaults apply, as before).
+func cacheRules(gc config.RegistryCacheConfig) *regcache.Rules {
+	def := regcache.Settings{Rule: regcache.DefaultRule, MaxAge: gc.Eviction.MaxAge.Duration, StaleOnError: gc.StaleOnError,
+		StaleMaxAge: gc.StaleMaxAge.Duration, UpstreamTimeout: gc.UpstreamTimeout.Duration, Cache: true}
+	r := &regcache.Rules{Default: def}
+	for i, c := range gc.Rules {
+		x := regcache.Rule{Name: regcache.RuleName(i, c.Match), Match: regexp.MustCompile(c.Match), StaleOnError: c.StaleOnError}
+		if c.Eviction != nil {
+			x.Pin = c.Eviction.Pin
+			if c.Eviction.MaxAge != nil {
+				x.MaxAge = c.Eviction.MaxAge.Duration
+			}
+		}
+		if c.StaleMaxAge != nil {
+			x.StaleMaxAge = c.StaleMaxAge.Duration
+		}
+		if c.UpstreamTimeout != nil {
+			x.UpstreamTimeout = c.UpstreamTimeout.Duration
+		}
+		if c.Cache != nil && !*c.Cache {
+			x.NoCache = true
+		}
+		r.List = append(r.List, x)
+	}
+	return r
+}
+
+// ruleWarnings: settings that can't do what they seem to (rfc GHA-010).
+func ruleWarnings(gc config.RegistryCacheConfig) []string {
+	var out []string
+	for i, c := range gc.Rules {
+		maxAge := gc.Eviction.MaxAge.Duration
+		pin := false
+		if c.Eviction != nil {
+			pin = c.Eviction.Pin
+			if c.Eviction.MaxAge != nil {
+				maxAge = c.Eviction.MaxAge.Duration
+			}
+		}
+		stale := gc.StaleMaxAge.Duration
+		if c.StaleMaxAge != nil {
+			stale = c.StaleMaxAge.Duration
+		}
+		on := gc.StaleOnError
+		if c.StaleOnError != nil {
+			on = *c.StaleOnError
+		}
+		if on && !pin && stale > maxAge {
+			out = append(out, fmt.Sprintf("rules[%d] (%s): staleMaxAge %s > maxAge %s: images are deleted after maxAge since last use, so the effective outage window is %s",
+				i, c.Match, stale, maxAge, maxAge))
+		}
+		for j := 0; j < i; j++ {
+			if gc.Rules[j].Match == c.Match {
+				out = append(out, fmt.Sprintf("rules[%d] (%s) never applies: rules[%d] has the same match", i, c.Match, j))
+			}
+		}
+	}
+	return out
+}
+
+func humanMap(m map[string]int64) map[string]string {
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = regcache.HumanBytes(v)
+	}
+	return out
 }

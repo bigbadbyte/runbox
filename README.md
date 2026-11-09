@@ -415,19 +415,65 @@ routing).
   is exact: committed plus in-flight bytes, checked per written chunk, so
   neither one large layer nor parallel pulls overshoot it.
 
-**Storage**: limit `registryCache.storage.limit`, default
-`min(50 GiB, 30 % of the filesystem, 50 % of its free space at first start)`
-(the decision is logged). `cap: hard` (default) puts the cache on an ext4
-image of exactly the limit (`storage.image`, default `<dir>.img`, sparse unless
-`preallocate`), loop-mounted at `registryCache.dir` by the unit's root
-`ExecStartPre` (`gha-scaleset registry-cache-storage`), so it can never use more
-disk; the cache itself also never stores beyond the limit. This needs an
-explicit `storage.limit` (the free-space default would change the image size).
-A larger limit grows the image online; a smaller one is refused. An existing
-plain-directory cache is moved into the image on the first start.
-`storage.image: none` keeps a plain directory (limit enforced by the cache
-only); `cap: soft` lets the sweeper enforce it. The sweeper evicts `lru`/`oldest`/`ttl` from `highWater`
-to `lowWater` every `sweepInterval`; `exclude` regexes are never evicted.
+**Storage**: limit `registryCache.storage.limit`. `cap: hard` (default) puts
+the cache on an ext4 image of exactly the limit (`storage.image`, default
+`<dir>.img`, sparse unless `preallocate`), loop-mounted at `registryCache.dir`
+by `gha-registry-cache-storage.service`, so it can never use more disk; the
+cache itself also never stores beyond the limit. This needs an explicit
+limit (the free-space default would change the image size). A larger limit
+grows the image online; a smaller one is refused. `storage.image: none`
+keeps a plain directory; `cap: soft` lets the sweeper enforce the limit.
+
+**Eviction**: the sweeper runs every `sweepInterval`, and right away when
+the hard cap refuses a write (at most every 10 s). It works on **whole
+images** (a manifest or index with all it references) and deletes their
+files from disk:
+
+1. **TTL**: an image unused for its `maxAge` (default
+   `eviction.maxAge`, 30 days; counted from the last pull) is deleted.
+2. **Orphans**: objects no cached image references any more, after the
+   default `maxAge`.
+3. **Full**: above `highWater` %, whole images go in `strategy` order (`lru`:
+   least recently used; `oldest`: first stored; `ttl`: never by size, only
+   TTLs) until `lowWater` %.
+
+A layer still used by another cached image is never deleted with the first.
+**Pinned** images are never evicted, by TTL or size; the hard cap still
+holds (when pins fill the cache, new images pass through uncached; pins above
+the limit refuse to start, above half of it warn).
+
+**Per-image rules** (`registryCache.rules`, rfc
+[GHA-010](../../rfc/archive/GHA-010-registry-cache-per-image-rules.md)): first
+`match` (regexp on `<registry>/<repo>`, e.g. `docker.io/library/busybox`)
+wins, and overrides only what it sets:
+
+```yaml
+registryCache:
+  eviction: {maxAge: 30d, exclude: ['^docker\.io/library/alpine$']}   # defaults
+  staleOnError: true
+  rules:
+    - {match: '^ghcr\.io/my-org/.+-pr-', eviction: {maxAge: 1d}}
+    - {match: '^ghcr\.io/my-org/', staleOnError: false, upstreamTimeout: 10s}
+    - {match: '^docker\.io/library/postgres$', eviction: {pin: true}}
+    - {match: '^docker\.io/huge/ml$', cache: false}
+```
+
+| Rule key | Default from | Meaning |
+|---|---|---|
+| `eviction.maxAge` | `eviction.maxAge` | TTL since last use (`7d`, `36h`, ...) |
+| `eviction.pin` | `eviction.exclude` | never evicted (excludes `maxAge`) |
+| `staleOnError`, `staleMaxAge` | same keys | outage behaviour for these images |
+| `upstreamTimeout` | same key | upstream manifest check timeout |
+| `cache` | `true` | `false`: pass through, never stored |
+
+`eviction.exclude` entries act as pin rules ahead of `rules`. A layer shared by
+images of different rules follows the most protective one (pin, then the
+longest `maxAge`). An image deleted by its TTL can't be served during an
+outage, so the outage window is `min(maxAge, staleMaxAge)` (a rule with
+`staleMaxAge > maxAge` logs a warning). Which images belong to which rule, and
+their last use, survive restarts (`<dir>/meta.json`). Metrics:
+`..._rule_bytes{rule}`, `..._pinned_bytes`,
+`..._evicted_by_reason_total{reason="ttl|full|orphan"}`.
 
 **Setup** (once, after `deploy/install.sh`):
 ```bash

@@ -61,19 +61,40 @@ registryCache:
     # preallocate: true        # reserve the 50 GiB now instead of a sparse file
     # image: none              # plain directory instead (limit then only
     #                          #   enforced by the cache, not the filesystem)
+  # Defaults for every image. Whole images are evicted (manifest + layers;
+  # a layer another cached image still uses stays).
   eviction:
-    strategy: lru              # evict least recently used above highWater
-    # base images used by every job: never evicted
+    strategy: lru              # when the cache is above highWater: least recently used image first
+    maxAge: 30d                # TTL: an image unused for 30 days is deleted from disk
+    # base images used by every job: never evicted (same as eviction.pin rules)
     exclude: ['^docker\.io/library/(alpine|busybox|ubuntu|debian)$']
   # Registry down (timeout/5xx, never 401/403/404): keep jobs running from the
   # cache, public images for anyone, private ones only for runners that pulled
-  # them, up to staleMaxAge after the last successful check.
+  # them, up to staleMaxAge after the last successful check. An image deleted
+  # by its TTL can't be served, so the outage window is min(maxAge, staleMaxAge).
   staleOnError: true
-  staleMaxAge: 168h
+  staleMaxAge: 7d
+  # Per image (rfc GHA-010): first rule whose match regexp matches
+  # "<registry>/<repo>" wins; it overrides only what it sets.
+  rules:
+    - match: '^ghcr\.io/bigbadbyte/.+-pr-'     # PR images: gone a day after the last pull
+      eviction: {maxAge: 1d}
+    - match: '^ghcr\.io/bigbadbyte/'           # our private images
+      staleOnError: false                      # outage: fail instead of serving them
+      upstreamTimeout: 10s
+    - match: '^docker\.io/library/postgres$'   # service container of most jobs
+      eviction: {pin: true}                    # never evicted, neither by TTL nor when full
+    - match: '^docker\.io/'
+      eviction: {maxAge: 7d}
+  # Rule keys: eviction.maxAge | eviction.pin, staleOnError, staleMaxAge,
+  # upstreamTimeout, cache (false: pass through, never stored). Cache-wide
+  # only: strategy, highWater, lowWater, sweepInterval, storage.*.
 
 metrics:
   # registry cache series: /metrics?segments=registry_cache
   #   gha_scaleset_registry_cache_{up,used_bytes,limit_bytes,objects,
   #   blob_hits_total,blob_misses_total,bytes_served_total,upstream_bytes_total,
-  #   refused_total,stale_served_total,...}
+  #   refused_total,stale_served_total,pinned_bytes,...}
+  #   ..._rule_bytes{rule="<index>:<match>"|"default"}
+  #   ..._evicted_by_reason_total{reason="ttl|full|orphan"}, ..._evicted_bytes_by_reason_total
   listen: 127.0.0.1:9464

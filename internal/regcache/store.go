@@ -3,6 +3,7 @@ package regcache
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash"
@@ -40,6 +41,89 @@ type Store struct {
 	// limit, if > 0, is a hard cap on used+reserved (rfc GHA-007): a write
 	// that would cross it is not stored (the client stream is unaffected).
 	limit int64
+	// onFull, if set, is called (without the lock) when a write is refused by
+	// the hard cap (rfc GHA-010: sweep right away instead of at the next tick).
+	onFull func()
+
+	// meta persistence (rfc GHA-010): repos and last use per object survive
+	// restarts in <dir>/meta.json, saved at most every metaEvery.
+	dirty     bool
+	lastSave  time.Time
+	metaEvery time.Duration
+}
+
+// OnFull registers a callback for writes refused by the hard cap.
+func (s *Store) OnFull(f func()) {
+	s.mu.Lock()
+	s.onFull = f
+	s.mu.Unlock()
+}
+
+func (s *Store) full() {
+	s.mu.Lock()
+	f := s.onFull
+	s.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
+type metaEntry struct {
+	Repos    []string  `json:"repos,omitempty"`
+	LastUsed time.Time `json:"lastUsed"`
+}
+
+func (s *Store) metaPath() string { return filepath.Join(s.dir, "meta.json") }
+
+func (s *Store) loadMeta() {
+	b, err := os.ReadFile(s.metaPath())
+	if err != nil {
+		return
+	}
+	var m map[string]metaEntry
+	if json.Unmarshal(b, &m) != nil {
+		return
+	}
+	for d, e := range m {
+		o, ok := s.idx[d]
+		if !ok {
+			continue
+		}
+		for _, r := range e.Repos {
+			o.repos[r] = struct{}{}
+		}
+		// recorded last use wins over the file mtime (which is only the store time)
+		if !e.LastUsed.IsZero() {
+			o.lastUsed = e.LastUsed
+		}
+	}
+}
+
+// SaveMeta writes repos + last use of every object (atomic). force=false
+// saves only if something changed and metaEvery has passed.
+func (s *Store) SaveMeta(force bool) error {
+	s.mu.Lock()
+	if !force && (!s.dirty || s.now().Sub(s.lastSave) < s.metaEvery) {
+		s.mu.Unlock()
+		return nil
+	}
+	m := make(map[string]metaEntry, len(s.idx))
+	for d, o := range s.idx {
+		e := metaEntry{LastUsed: o.lastUsed}
+		for r := range o.repos {
+			e.Repos = append(e.Repos, r)
+		}
+		sort.Strings(e.Repos)
+		m[d] = e
+	}
+	s.dirty = false
+	s.lastSave = s.now()
+	s.mu.Unlock()
+	b, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(s.dir, "tmp"), s.metaPath(), b)
 }
 
 // SetLimit makes the store refuse to keep more than limit bytes
@@ -98,7 +182,7 @@ func OpenStore(dir string, now func() time.Time) (*Store, error) {
 	if now == nil {
 		now = time.Now
 	}
-	s := &Store{dir: dir, now: now, idx: map[string]*object{}, inUse: map[string]int{}}
+	s := &Store{dir: dir, now: now, idx: map[string]*object{}, inUse: map[string]int{}, metaEvery: time.Minute}
 	for _, d := range []string{"blobs/sha256", "manifests/sha256", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o750); err != nil {
 			return nil, err
@@ -132,6 +216,7 @@ func OpenStore(dir string, now func() time.Time) (*Store, error) {
 			return nil, err
 		}
 	}
+	s.loadMeta()
 	return s, nil
 }
 
@@ -166,6 +251,7 @@ func (s *Store) touch(digest, repo string) {
 		if repo != "" {
 			o.repos[repo] = struct{}{}
 		}
+		s.dirty = true
 	}
 }
 
@@ -214,15 +300,32 @@ func (s *Store) Manifest(digest, repo string) ([]byte, string, bool) {
 	return body, strings.TrimSpace(string(mt)), true
 }
 
+// ManifestNoTouch reads a cached manifest without marking it used (the
+// sweeper builds the image graph with it; touching would reset TTLs).
+func (s *Store) ManifestNoTouch(digest string) ([]byte, string, bool) {
+	if !reDigest.MatchString(digest) {
+		return nil, "", false
+	}
+	p := s.path(true, digest)
+	body, err1 := os.ReadFile(p)
+	mt, err2 := os.ReadFile(p + ".type")
+	if err1 != nil || err2 != nil || digestOf(body) != digest {
+		return nil, "", false
+	}
+	return body, strings.TrimSpace(string(mt)), true
+}
+
 // PutManifest stores a manifest after verifying its digest.
 func (s *Store) PutManifest(digest, mediaType, repo string, body []byte, room func(int64) bool) error {
 	if digestOf(body) != digest {
 		return errors.New("manifest digest mismatch")
 	}
 	if room != nil && !room(int64(len(body))) {
+		s.full()
 		return ErrFull
 	}
 	if !s.reserve(int64(len(body))) {
+		s.full()
 		return ErrFull
 	}
 	defer s.unreserve(int64(len(body)))
@@ -277,12 +380,14 @@ func (w *BlobWriter) Write(p []byte) (int, error) {
 	}
 	if w.room != nil && !w.room(int64(len(p))) {
 		w.abortFile()
+		w.s.full()
 		return len(p), nil
 	}
 	// Reserve this chunk against the hard cap before it hits the disk, so
 	// neither one large blob nor concurrent writers can overshoot.
 	if !w.s.reserve(int64(len(p))) {
 		w.abortFile()
+		w.s.full()
 		return len(p), nil
 	}
 	w.reserved += int64(len(p))
@@ -361,6 +466,7 @@ func (s *Store) add(digest string, manifest bool, size int64, repo string) {
 
 func (s *Store) addLocked(digest string, manifest bool, size int64, repo string) {
 	now := s.now()
+	s.dirty = true
 	if o, ok := s.idx[digest]; ok {
 		o.lastUsed = now
 		if repo != "" {
@@ -386,6 +492,7 @@ func (s *Store) Remove(digest string) int64 {
 	}
 	delete(s.idx, digest)
 	s.used -= o.size
+	s.dirty = true
 	s.mu.Unlock()
 	p := s.path(o.manifest, digest)
 	_ = os.Remove(p)

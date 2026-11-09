@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Registry names usable in runner.registries: a host
@@ -64,6 +65,34 @@ func (g RegistryCacheConfig) validate() []error {
 	for _, x := range e.Exclude {
 		if _, err := regexp.Compile(x); err != nil {
 			errs = append(errs, fmt.Errorf("registryCache.eviction.exclude %q: %w", x, err))
+		}
+	}
+	for i, r := range g.Rules {
+		at := fmt.Sprintf("registryCache.rules[%d]", i)
+		if r.Match == "" {
+			errs = append(errs, fmt.Errorf("%s.match: required (regexp on <registry>/<repo>, e.g. '^docker\\.io/library/')", at))
+		} else if _, err := regexp.Compile(r.Match); err != nil {
+			errs = append(errs, fmt.Errorf("%s.match %q: %w", at, r.Match, err))
+		}
+		if ev := r.Eviction; ev != nil {
+			if ev.Pin && ev.MaxAge != nil {
+				errs = append(errs, fmt.Errorf("%s.eviction: pin and maxAge exclude each other (pinned images never expire)", at))
+			}
+			if ev.MaxAge != nil && ev.MaxAge.Duration <= 0 {
+				errs = append(errs, fmt.Errorf("%s.eviction.maxAge: must be > 0 (use pin: true to never evict)", at))
+			}
+			if ev.Pin && r.Cache != nil && !*r.Cache {
+				errs = append(errs, fmt.Errorf("%s: eviction.pin with cache: false makes no sense", at))
+			}
+		}
+		if r.StaleMaxAge != nil && r.StaleMaxAge.Duration <= 0 {
+			errs = append(errs, fmt.Errorf("%s.staleMaxAge: must be > 0", at))
+		}
+		if r.UpstreamTimeout != nil && (r.UpstreamTimeout.Duration < time.Second || r.UpstreamTimeout.Duration > 10*time.Minute) {
+			errs = append(errs, fmt.Errorf("%s.upstreamTimeout: between 1s and 10m", at))
+		}
+		if r.Eviction == nil && r.StaleOnError == nil && r.StaleMaxAge == nil && r.UpstreamTimeout == nil && r.Cache == nil {
+			errs = append(errs, fmt.Errorf("%s (match %q): sets nothing (eviction, staleOnError, staleMaxAge, upstreamTimeout or cache)", at, r.Match))
 		}
 	}
 	return errs

@@ -4,6 +4,7 @@ import (
 	"flag"
 	"strings"
 	"testing"
+	"time"
 )
 
 const gwBase = `url: https://github.com/bigbadbyte
@@ -150,5 +151,57 @@ func TestCacheImagePath(t *testing.T) {
 	}
 	if _, err := resolveFile(t, gwBase+"registryCache: {enabled: true, storage: {image: none}}\n", nil, nil); err != nil {
 		t.Errorf("image: none rejected: %v", err)
+	}
+}
+
+func TestParseDurationDays(t *testing.T) {
+	ok := map[string]time.Duration{"7d": 168 * time.Hour, "1d12h": 36 * time.Hour, "1.5d": 36 * time.Hour, "36h": 36 * time.Hour, "90m": 90 * time.Minute}
+	for in, want := range ok {
+		if got, err := ParseDuration(in); err != nil || got != want {
+			t.Errorf("%s -> %v %v, want %v", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "d", "7", "7dd", "h", "-1d", "xd"} {
+		if _, err := ParseDuration(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestCacheRulesConfig(t *testing.T) {
+	r, err := resolveFile(t, gwBase+`registryCache:
+  enabled: true
+  eviction: {maxAge: 30d}
+  rules:
+    - match: '^docker\.io/.+'
+      eviction: {maxAge: 7d}
+      staleOnError: true
+    - match: '^docker\.io/library/busybox$'
+      eviction: {pin: true}
+    - {match: '^ghcr\.io/', staleOnError: false, staleMaxAge: 2d, upstreamTimeout: 10s, cache: false}
+runner: {registries: [docker.io, ghcr.io]}
+`, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := r.RegistryCache.Rules
+	if len(rs) != 3 || rs[0].Eviction.MaxAge.Duration != 168*time.Hour || !*rs[0].StaleOnError || !rs[1].Eviction.Pin ||
+		*rs[2].Cache || rs[2].UpstreamTimeout.Duration != 10*time.Second || r.RegistryCache.Eviction.MaxAge.Duration != 720*time.Hour {
+		t.Fatalf("rules: %+v", rs)
+	}
+	bad := map[string]string{
+		"no match":          `[{eviction: {maxAge: 1d}}]`,
+		"bad regexp":        `[{match: '(', eviction: {maxAge: 1d}}]`,
+		"pin and maxAge":    `[{match: x, eviction: {pin: true, maxAge: 1d}}]`,
+		"pin without cache": `[{match: x, eviction: {pin: true}, cache: false}]`,
+		"empty rule":        `[{match: x}]`,
+		"unknown key":       `[{match: x, ttl: 1d}]`,
+		"bad duration":      `[{match: x, eviction: {maxAge: 7days}}]`,
+		"timeout too low":   `[{match: x, upstreamTimeout: 1ms}]`,
+	}
+	for name, rules := range bad {
+		if _, err := resolveFile(t, gwBase+"registryCache: {enabled: true, rules: "+rules+"}\n", nil, nil); err == nil {
+			t.Errorf("%s accepted", name)
+		}
 	}
 }

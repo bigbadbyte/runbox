@@ -195,7 +195,7 @@
             "idleTimeout": {
               "default": "30m",
               "description": "Runners that never get a job are recycled after this long (above minRunners). {profile: may only lower root value}",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
               "type": [
                 "string",
                 "null"
@@ -240,7 +240,7 @@
             "maxLifetime": {
               "default": "6h",
               "description": "Hard cap on a runner container's lifetime (Go duration). {profile: may only lower root value}",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
               "type": [
                 "string",
                 "null"
@@ -711,7 +711,7 @@
             "maxAge": {
               "default": "720h",
               "description": "ttl strategy: entries older than this are evicted. Any strategy: layers no cached image refers to are removed after this long unused. {global: root only}",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
               "type": "string"
             },
             "strategy": {
@@ -727,7 +727,7 @@
             "sweepInterval": {
               "default": "5m",
               "description": "How often the sweeper runs. {global: root only}",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
               "type": "string"
             }
           },
@@ -738,10 +738,63 @@
           "description": "Address the registry cache listens on and runners reach (the runner network's gateway IP; opened in the runner firewall). {global: root only}",
           "type": "string"
         },
+        "rules": {
+          "description": "Per-image rules (rfc GHA-010), first match wins. Override eviction.maxAge (or pin), staleOnError, staleMaxAge, upstreamTimeout, or disable caching, for matching images. eviction.exclude entries act as leading pin rules. CLI/env: the same list as JSON. {global: root only}",
+          "items": {
+            "additionalProperties": false,
+            "description": "Overrides for images whose \"<registry>/<repo>\" matches; unset keys keep the registryCache defaults.",
+            "properties": {
+              "cache": {
+                "description": "false: pass through, never stored (access checks still apply).",
+                "type": "boolean"
+              },
+              "eviction": {
+                "additionalProperties": false,
+                "description": "Per-image eviction: a TTL or a pin (not both).",
+                "properties": {
+                  "maxAge": {
+                    "description": "Evict this image this long after its last use (pull), e.g. 7d, 36h. Default: registryCache.eviction.maxAge.",
+                    "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+                    "type": "string"
+                  },
+                  "pin": {
+                    "description": "Never evict: no TTL, not when the cache is full. The hard cap still holds (new images pass through uncached when pinned data fills the cache).",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              },
+              "match": {
+                "description": "Go regexp on <registry>/<repo>, e.g. '^docker\\.io/library/(alpine|busybox)$' or '^ghcr\\.io/my-org/'.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "staleMaxAge": {
+                "description": "With staleOnError: only if the last successful upstream check is newer than this.",
+                "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+                "type": "string"
+              },
+              "staleOnError": {
+                "description": "Serve this image from cache while its registry is unreachable.",
+                "type": "boolean"
+              },
+              "upstreamTimeout": {
+                "description": "Timeout of the upstream manifest check for this image (1s..10m).",
+                "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "match"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "staleMaxAge": {
           "default": "168h",
           "description": "With staleOnError: serve a cached image only if its last successful upstream check is newer than this. {global: root only}",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
           "type": "string"
         },
         "staleOnError": {
@@ -787,7 +840,7 @@
         "upstreamTimeout": {
           "default": "30s",
           "description": "Timeout for manifest requests to upstream registries (blob transfers: 30m). {global: root only}",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
           "type": "string"
         }
       },
@@ -812,7 +865,7 @@
         "idleTimeout": {
           "default": "30m",
           "description": "Runners that never get a job are recycled after this long (above minRunners). {profile: may only lower root value}",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
           "type": "string"
         },
         "image": {
@@ -842,7 +895,7 @@
         "maxLifetime": {
           "default": "6h",
           "description": "Hard cap on a runner container's lifetime (Go duration). {profile: may only lower root value}",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
           "type": "string"
         },
         "memoryMB": {

@@ -171,6 +171,8 @@ func TestHardCapRoom(t *testing.T) {
 	}
 }
 
+// An orphan layer (no cached image lists it) goes after the default TTL; a
+// layer of an image that is still in use stays (rfc GHA-010: whole images).
 func TestUnreferencedBlobGC(t *testing.T) {
 	s, clk := storeWithClock(t)
 	layer := putBlob(t, s, "r/x", 100, 1)
@@ -180,10 +182,11 @@ func TestUnreferencedBlobGC(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk.Add(800 * time.Hour)
+	_, _, _ = s.Manifest(digestOf(man), "r/x") // the image is pulled again: its TTL restarts
 	p := Policy{Strategy: EvictLRU, MaxAge: 720 * time.Hour}
 	_ = p.Validate()
 	res := NewEvictor(s, p, clk.Now).Sweep()
-	if has(s, orphan) == true || !has(s, layer) || res.Reason != "unreferenced" {
+	if has(s, orphan) || !has(s, layer) || res.Reason != "unreferenced" {
 		t.Fatalf("gc: %+v layer=%v orphan=%v", res, has(s, layer), has(s, orphan))
 	}
 }

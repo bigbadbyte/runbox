@@ -8,11 +8,13 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,6 +91,26 @@ type RegistryCacheConfig struct {
 	// (public images to anyone, private ones only to a runner that pulled them).
 	StaleOnError bool     `yaml:"staleOnError"`
 	StaleMaxAge  Duration `yaml:"staleMaxAge"`
+	// Rules override the defaults above per image (rfc GHA-010): first rule
+	// whose match regexp matches "<registry>/<repo>" wins.
+	Rules []CacheRule `yaml:"rules"`
+}
+
+// CacheRule overrides cache settings for matching images (rfc GHA-010).
+// Unset fields keep the registryCache defaults.
+type CacheRule struct {
+	Match           string        `yaml:"match"`
+	Eviction        *RuleEviction `yaml:"eviction,omitempty"`
+	StaleOnError    *bool         `yaml:"staleOnError,omitempty"`
+	StaleMaxAge     *Duration     `yaml:"staleMaxAge,omitempty"`
+	UpstreamTimeout *Duration     `yaml:"upstreamTimeout,omitempty"`
+	Cache           *bool         `yaml:"cache,omitempty"`
+}
+
+// RuleEviction is the per-image part of eviction: a TTL or a pin.
+type RuleEviction struct {
+	MaxAge *Duration `yaml:"maxAge,omitempty" json:"maxAge,omitempty"`
+	Pin    bool      `yaml:"pin,omitempty" json:"pin,omitempty"`
 }
 
 // CacheStorage bounds the cache.
@@ -159,14 +181,41 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 // MarshalYAML renders the duration as a string.
 func (d Duration) MarshalYAML() (any, error) { return d.String(), nil }
 
+// MarshalJSON renders the duration as a string ("168h0m0s").
+func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(d.String()) }
+
 // Set parses a Go duration string.
 func (d *Duration) Set(s string) error {
-	v, err := time.ParseDuration(s)
+	v, err := ParseDuration(s)
 	if err != nil {
-		return fmt.Errorf("invalid duration %q: %w", s, err)
+		return err
 	}
 	d.Duration = v
 	return nil
+}
+
+// ParseDuration is time.ParseDuration plus a "d" (24h) unit: "7d", "1d12h".
+func ParseDuration(s string) (time.Duration, error) {
+	in := strings.TrimSpace(s)
+	var days float64
+	if i := strings.Index(in, "d"); i > 0 {
+		n, err := strconv.ParseFloat(in[:i], 64)
+		if err != nil || n < 0 {
+			return 0, fmt.Errorf("invalid duration %q", s)
+		}
+		days, in = n, in[i+1:]
+	}
+	var rest time.Duration
+	if in != "" {
+		v, err := time.ParseDuration(in)
+		if err != nil {
+			return 0, fmt.Errorf("invalid duration %q: %w", s, err)
+		}
+		rest = v
+	} else if days == 0 {
+		return 0, fmt.Errorf("invalid duration %q", s)
+	}
+	return time.Duration(days*24*float64(time.Hour)) + rest, nil
 }
 
 // Default returns a Config populated with built-in defaults only.

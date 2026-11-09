@@ -61,7 +61,8 @@ func Control(rs *Runners, g *RegistryCache, st *Store, limit func() int64) http.
 			lim = limit()
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]int64{
+		lab, pinned := s.Labeled()
+		out := map[string]int64{
 			"runners": int64(rs.Len()), "objects": int64(st.Count()), "usedBytes": st.Used(), "limitBytes": lim,
 			"manifestHits": s.ManifestHits.Load(), "manifestMisses": s.ManifestMisses.Load(),
 			"blobHits": s.BlobHits.Load(), "blobMisses": s.BlobMisses.Load(),
@@ -69,8 +70,12 @@ func Control(rs *Runners, g *RegistryCache, st *Store, limit func() int64) http.
 			"refused": s.Refused.Load(), "unknownRunner": s.UnknownRunner.Load(),
 			"upstreamHEAD": s.UpstreamHEAD.Load(), "upstreamGET": s.UpstreamGET.Load(), "notStored": s.NotStored.Load(),
 			"staleServed": s.StaleServed.Load(), "evicted": s.Evicted.Load(), "evictedBytes": s.EvictedBytes.Load(),
-			"reservedBytes": st.Reserved(),
-		})
+			"reservedBytes": st.Reserved(), "pinnedBytes": pinned,
+		}
+		for k, v := range lab {
+			out[k] = v
+		}
+		_ = json.NewEncoder(w).Encode(out)
 	})
 	return mux
 }

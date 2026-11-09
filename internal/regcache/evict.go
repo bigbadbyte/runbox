@@ -8,24 +8,26 @@ import (
 	"time"
 )
 
-// Strategy picks eviction order.
+// Strategy orders evictions when the cache is above highWater.
 type Strategy string
 
 const (
-	EvictLRU    Strategy = "lru"    // least recently used first
-	EvictOldest Strategy = "oldest" // first stored first
-	EvictTTL    Strategy = "ttl"    // only objects older than MaxAge, oldest first
+	EvictLRU    Strategy = "lru"    // least recently used image first
+	EvictOldest Strategy = "oldest" // first stored image first
+	EvictTTL    Strategy = "ttl"    // no size-based eviction at all: only TTLs
 )
 
-// Policy configures the cap and sweeper (rfc GHA-006 §5).
+// Policy configures the cap and the sweeper (rfc GHA-006 §5, GHA-010).
 type Policy struct {
 	Limit     int64 // bytes; 0 = unlimited
 	HardCap   bool  // refuse to store beyond Limit (Room); soft = sweeper only
-	HighWater int   // percent of Limit that triggers a sweep (default 90)
+	HighWater int   // percent of Limit that triggers a size sweep (default 90)
 	LowWater  int   // percent to sweep down to (default 80)
 	Strategy  Strategy
-	MaxAge    time.Duration    // ttl strategy and unreferenced-blob GC (default 720h)
-	Exclude   []*regexp.Regexp // registry/repo patterns never evicted
+	MaxAge    time.Duration    // default TTL since last use (default 720h)
+	Exclude   []*regexp.Regexp // registry/repo patterns never evicted (= pin rules)
+	// Rules: per-image settings (rfc GHA-010). nil = defaults (MaxAge, Exclude).
+	Rules *Rules
 }
 
 // Validate checks a policy and fills defaults.
@@ -64,7 +66,9 @@ type Evictor struct {
 	mu  sync.Mutex // one sweep at a time
 }
 
-// NewEvictor returns an evictor; p must be validated.
+// NewEvictor returns an evictor and installs the hard cap on the store
+// (exact: committed + in-flight bytes, enforced per written chunk). p must be
+// validated.
 func NewEvictor(s *Store, p Policy, now func() time.Time) *Evictor {
 	if now == nil {
 		now = time.Now
@@ -74,9 +78,6 @@ func NewEvictor(s *Store, p Policy, now func() time.Time) *Evictor {
 	}
 	return &Evictor{s: s, p: p, now: now}
 }
-
-// NewEvictor also installs the hard cap on the store (exact: committed +
-// in-flight bytes, enforced per written chunk).
 
 // Room implements Options.Room: quick pre-check before starting an object
 // (the store's reservation is the exact enforcement).
@@ -88,106 +89,268 @@ func (e *Evictor) Room(n int64) bool {
 	return u+r+n <= e.p.Limit
 }
 
+// Eviction reasons (metrics label).
+const (
+	ReasonTTL    = "ttl"
+	ReasonFull   = "full"
+	ReasonOrphan = "orphan"
+)
+
 // SweepResult reports one sweep.
 type SweepResult struct {
 	Before, After int64
-	Removed       int
-	Freed         int64
+	Removed       int   // objects
+	Freed         int64 // bytes
+	Images        int   // whole images evicted
 	Reason        string
-	Digests       map[string]bool // removed digests (to forget tag/public state)
+	Digests       map[string]bool  // removed digests (to forget tag/public state)
+	ByReason      map[string]int64 // bytes freed per reason
+	CountByReason map[string]int   // objects removed per reason
 }
 
-func (e *Evictor) excluded(c Candidate) bool {
+// settingsFor is the effective rule of an object: the strongest among the
+// images (repos) it belongs to; objects without known repos get defaults.
+func (e *Evictor) settingsFor(repos []string) Settings {
+	def := e.defaults()
+	if len(repos) == 0 {
+		return def
+	}
+	var best Settings
+	for i, r := range repos {
+		s := e.settingsOf(r)
+		if i == 0 || stronger(s, best) {
+			best = s
+		}
+	}
+	return best
+}
+
+func (e *Evictor) defaults() Settings {
+	if e.p.Rules != nil {
+		d := e.p.Rules.Default
+		if d.MaxAge == 0 {
+			d.MaxAge = e.p.MaxAge
+		}
+		return d
+	}
+	return Settings{Rule: DefaultRule, MaxAge: e.p.MaxAge, Cache: true}
+}
+
+func (e *Evictor) settingsOf(repo string) Settings {
 	for _, re := range e.p.Exclude {
-		for _, r := range c.Repos {
-			if re.MatchString(r) {
-				return true
-			}
+		if re.MatchString(repo) {
+			s := e.defaults()
+			s.Rule, s.Pin, s.MaxAge = "exclude:"+re.String(), true, 0
+			return s
 		}
 	}
-	return false
+	s := e.defaults()
+	if e.p.Rules != nil {
+		s = e.p.Rules.For(repo)
+	}
+	if s.MaxAge == 0 && !s.Pin {
+		s.MaxAge = e.p.MaxAge
+	}
+	return s
 }
 
-// Sweep evicts according to the policy. Objects being read and excluded
-// repositories are never removed.
-func (e *Evictor) Sweep() SweepResult {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	res := SweepResult{Before: e.s.Used()}
-	cands := e.s.Snapshot()
-	now := e.now()
-	var victims []Candidate
-	switch {
-	case e.p.Strategy == EvictTTL:
-		for _, c := range cands {
-			if now.Sub(c.Stored) > e.p.MaxAge && !e.excluded(c) {
-				victims = append(victims, c)
-			}
-		}
-		sort.Slice(victims, func(i, j int) bool { return victims[i].Stored.Before(victims[j].Stored) })
-		res.Reason = "ttl"
-	case e.p.Limit > 0 && res.Before*100 > e.p.Limit*int64(e.p.HighWater):
-		target := e.p.Limit * int64(e.p.LowWater) / 100
-		ordered := make([]Candidate, 0, len(cands))
-		for _, c := range cands {
-			if !e.excluded(c) {
-				ordered = append(ordered, c)
-			}
-		}
-		if e.p.Strategy == EvictOldest {
-			sort.Slice(ordered, func(i, j int) bool { return ordered[i].Stored.Before(ordered[j].Stored) })
-		} else {
-			sort.Slice(ordered, func(i, j int) bool { return ordered[i].LastUsed.Before(ordered[j].LastUsed) })
-		}
-		used := res.Before
-		for _, c := range ordered {
-			if used <= target {
-				break
-			}
-			victims = append(victims, c)
-			used -= c.Size
-		}
-		res.Reason = fmt.Sprintf("above high water (%d%%), %s", e.p.HighWater, e.p.Strategy)
-	}
-	// Unreferenced old blobs go too (no cached manifest names them).
-	if len(victims) == 0 {
-		victims = e.unreferenced(cands, now)
-		if len(victims) > 0 {
-			res.Reason = "unreferenced"
-		}
-	}
-	for _, v := range victims {
-		if n := e.s.Remove(v.Digest); n > 0 {
-			res.Removed++
-			res.Freed += n
-			if res.Digests == nil {
-				res.Digests = map[string]bool{}
-			}
-			res.Digests[v.Digest] = true
-		}
-	}
-	res.After = e.s.Used()
-	return res
+// image is a cached manifest/index with everything it references.
+type image struct {
+	root     string
+	objects  map[string]bool // root + transitive children present in the store
+	lastUsed time.Time       // newest use of any of its objects
+	stored   time.Time       // first store of its root
+	size     int64           // bytes only this image holds (computed per sweep)
+	set      Settings
 }
 
-// unreferenced returns blobs older than MaxAge that no cached manifest lists.
-func (e *Evictor) unreferenced(cands []Candidate, now time.Time) []Candidate {
-	ref := map[string]bool{}
+// graph builds images from the store snapshot. Child manifests of an index
+// belong to the index's image; an object may belong to several images.
+func (e *Evictor) graph(cands []Candidate) (map[string]*image, map[string]Candidate, map[string][]string) {
+	byDg := make(map[string]Candidate, len(cands))
+	for _, c := range cands {
+		byDg[c.Digest] = c
+	}
+	kids := map[string][]string{} // manifest -> referenced digests (present)
+	isChild := map[string]bool{}
 	for _, c := range cands {
 		if !c.Manifest {
 			continue
 		}
-		if body, _, ok := e.s.Manifest(c.Digest, ""); ok {
-			for _, d := range children(body) {
-				ref[d] = true
+		body, _, ok := e.s.ManifestNoTouch(c.Digest)
+		if !ok {
+			continue
+		}
+		for _, d := range children(body) {
+			kids[c.Digest] = append(kids[c.Digest], d)
+			if bc, ok := byDg[d]; ok && bc.Manifest {
+				isChild[d] = true
 			}
 		}
 	}
-	var out []Candidate
+	imgs := map[string]*image{}
+	users := map[string][]string{} // object -> image roots using it
 	for _, c := range cands {
-		if !c.Manifest && !ref[c.Digest] && now.Sub(c.LastUsed) > e.p.MaxAge && !e.excluded(c) {
-			out = append(out, c)
+		if !c.Manifest || isChild[c.Digest] {
+			continue
+		}
+		im := &image{root: c.Digest, objects: map[string]bool{}, stored: c.Stored}
+		var walk func(d string)
+		walk = func(d string) {
+			if im.objects[d] {
+				return
+			}
+			oc, ok := byDg[d]
+			if !ok {
+				return
+			}
+			im.objects[d] = true
+			if oc.LastUsed.After(im.lastUsed) {
+				im.lastUsed = oc.LastUsed
+			}
+			for _, k := range kids[d] {
+				walk(k)
+			}
+		}
+		walk(c.Digest)
+		im.set = e.settingsFor(byDg[c.Digest].Repos)
+		imgs[c.Digest] = im
+		for d := range im.objects {
+			users[d] = append(users[d], c.Digest)
 		}
 	}
-	return out
+	return imgs, byDg, users
+}
+
+// Sweep removes, in this order: images past their TTL (since last use),
+// orphan objects (no cached image references them) past the default TTL,
+// then, above highWater (lru/oldest), whole images until lowWater. Pinned
+// images are never removed; an object shared with an image that stays is
+// kept.
+func (e *Evictor) Sweep() SweepResult {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	res := SweepResult{Before: e.s.Used(), ByReason: map[string]int64{}, CountByReason: map[string]int{}}
+	now := e.now()
+	cands := e.s.Snapshot()
+	imgs, byDg, users := e.graph(cands)
+	gone := map[string]bool{} // images being removed
+
+	remove := func(im *image, reason string) {
+		gone[im.root] = true
+		res.Images++
+		for d := range im.objects {
+			keep := false
+			for _, u := range users[d] {
+				if !gone[u] {
+					keep = true // still used by an image that stays
+					break
+				}
+			}
+			if keep {
+				continue
+			}
+			if n := e.s.Remove(d); n > 0 {
+				res.Removed++
+				res.Freed += n
+				res.ByReason[reason] += n
+				res.CountByReason[reason]++
+				if res.Digests == nil {
+					res.Digests = map[string]bool{}
+				}
+				res.Digests[d] = true
+			}
+		}
+	}
+
+	// 1. TTL per image
+	var expired []*image
+	for _, im := range imgs {
+		if !im.set.Pin && im.set.MaxAge > 0 && now.Sub(im.lastUsed) > im.set.MaxAge {
+			expired = append(expired, im)
+		}
+	}
+	sort.Slice(expired, func(i, j int) bool { return expired[i].lastUsed.Before(expired[j].lastUsed) })
+	for _, im := range expired {
+		remove(im, ReasonTTL)
+	}
+
+	// 2. orphans: objects no image references, past their own TTL
+	for d, c := range byDg {
+		if len(users[d]) > 0 || c.Manifest && imgs[d] != nil {
+			continue
+		}
+		set := e.settingsFor(c.Repos)
+		if set.Pin || now.Sub(c.LastUsed) <= set.MaxAge {
+			continue
+		}
+		if n := e.s.Remove(d); n > 0 {
+			res.Removed++
+			res.Freed += n
+			res.ByReason[ReasonOrphan] += n
+			res.CountByReason[ReasonOrphan]++
+			if res.Digests == nil {
+				res.Digests = map[string]bool{}
+			}
+			res.Digests[d] = true
+		}
+	}
+
+	// 3. size: whole images (and loose objects no image references, as
+	// single-object "images"), never pinned ones
+	if e.p.Strategy != EvictTTL && e.p.Limit > 0 && e.s.Used()*100 > e.p.Limit*int64(e.p.HighWater) {
+		target := e.p.Limit * int64(e.p.LowWater) / 100
+		var order []*image
+		for _, im := range imgs {
+			if !gone[im.root] && !im.set.Pin {
+				order = append(order, im)
+			}
+		}
+		for d, c := range byDg {
+			if len(users[d]) > 0 || res.Digests[d] {
+				continue
+			}
+			if set := e.settingsFor(c.Repos); !set.Pin {
+				order = append(order, &image{root: d, objects: map[string]bool{d: true}, lastUsed: c.LastUsed, stored: c.Stored, set: set})
+			}
+		}
+		if e.p.Strategy == EvictOldest {
+			sort.Slice(order, func(i, j int) bool { return order[i].stored.Before(order[j].stored) })
+		} else {
+			sort.Slice(order, func(i, j int) bool { return order[i].lastUsed.Before(order[j].lastUsed) })
+		}
+		for _, im := range order {
+			if e.s.Used() <= target {
+				break
+			}
+			remove(im, ReasonFull)
+		}
+	}
+
+	switch {
+	case res.ByReason[ReasonFull] > 0:
+		res.Reason = fmt.Sprintf("above high water (%d%%), %s", e.p.HighWater, e.p.Strategy)
+	case res.ByReason[ReasonTTL] > 0:
+		res.Reason = ReasonTTL
+	case res.ByReason[ReasonOrphan] > 0:
+		res.Reason = "unreferenced"
+	}
+	res.After = e.s.Used()
+	_ = e.s.SaveMeta(res.Removed > 0)
+	return res
+}
+
+// Usage per rule: bytes held by images of each rule (an object shared by
+// several rules counts once, for its strongest rule), and pinned bytes.
+func (e *Evictor) Usage() (byRule map[string]int64, pinned int64) {
+	cands := e.s.Snapshot()
+	byRule = map[string]int64{}
+	for _, c := range cands {
+		set := e.settingsFor(c.Repos)
+		byRule[set.Rule] += c.Size
+		if set.Pin {
+			pinned += c.Size
+		}
+	}
+	return byRule, pinned
 }
