@@ -243,6 +243,37 @@ the first step and **fails the job** rather than letting it run without them.
 Slots are removed with the runner; the data stays. Owner/repo/workflow names are
 validated, so a job can't name a path outside `hostPath`.
 
+**In container jobs and nested containers** (`container:`, `services:`,
+`docker run`, compose): volumes are mounted into the runner container only.
+Nested containers run on the runner's private dockerd, so a workflow passes
+them on with the runner-side path:
+
+```yaml
+jobs:
+  build:
+    runs-on: bbb-ci
+    container:
+      image: node:22
+      volumes: [/mnt/repo:/mnt/repo, /mnt/shared:/mnt/shared]
+    services:
+      db: {image: postgres:16, volumes: ['/mnt/workflow/pg:/var/lib/postgresql/data']}
+    steps:
+      - run: docker run --rm -v /mnt/repo:/cache alpine ls /cache   # plain docker run / compose: same
+```
+
+Measured on `bbb-ci` (2026-11-09,
+[workflow](../../.github/workflows/tools-gha-scaleset-containers.yaml),
+[results](docs/spikes/container-jobs-2026-11/results-bbb-invoices-2026-11-09.txt)):
+
+| | plain job | `container:` job / nested container |
+|---|---|---|
+| `/mnt/shared`, `/mnt/repo`, `/mnt/workflow` | mounted | only if listed in `volumes:` / `-v`; then the same data (also the per-job `repo`/`workflow` dirs) |
+| `$RUNNER_SHARED_DIR` & co. | set | **unset**: use the paths `/mnt/...` |
+| write | as uid 1001 | as root: yes (files then belong to root on the host); as another uid: **no** (dirs are 0750 uid 1001), run as 1001 or `--user 1001` |
+| mount flags (`ro`, `noexec`, `nosuid,nodev`) | enforced | inherited by the nested mount; root in the nested container (even `--privileged`) can't remount them |
+| registry cache | yes | yes: pulls are done by the runner's dockerd (a `docker:` CLI image in a container job gets the runner's socket) |
+| `docker login` inside the container job | relayed to the cache | *not measured*: the container job has its own `~/.docker/config.json` without the runner's credential helper (it was empty in the test), so a login there most likely stays there and private images then pull uncached; logging in from a plain job keeps the cache in the loop |
+
 Things to know:
 
 1. **Concurrent jobs share them.** Two jobs of the same workflow (matrix legs,
