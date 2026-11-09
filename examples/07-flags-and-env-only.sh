@@ -8,6 +8,9 @@
 # Handy for containers/systemd drop-ins and for overriding one value of a file:
 #   gha-scaleset -config /etc/gha-scaleset/config.yaml --maxRunners 1
 #
+# Lists of objects (registryCache.rules) take JSON on the CLI/env:
+#   --registryCache.rules '[{"match":"^docker\\.io/library/postgres$","eviction":{"pin":true}}]'
+#
 # Inspect the merged result without starting:  ... -print-config
 # Validate config + docker + GitHub credentials: ... -check
 
@@ -26,5 +29,11 @@ exec gha-scaleset \
   --volumes.repo.hostPath /srv/gha/repos \
   --volumes.repo.mountPath /mnt/repo \
   --volumes.workflow.hostPath /srv/gha/workflows \
+  --runner.registries docker.io,ghcr.io \
+  --registryCache.enabled true \
+  --registryCache.storage.limit 30GiB \
+  --registryCache.eviction.maxAge 14d \
+  --registryCache.rules '[{"match":"^ghcr\\.io/bigbadbyte/.+-pr-","eviction":{"maxAge":"1d"},"staleMaxAge":"1d"}]' \
+  --user gha-scaleset \
   --logFormat json \
   "$@"

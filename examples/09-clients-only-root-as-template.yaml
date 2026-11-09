@@ -15,7 +15,12 @@ app:                           # one App (ours), installed in each client org
 runner:
   cpus: 4                      # ceiling for every client
   memoryMB: 8192
+  diskMB: 30720                # each runner's own disk capped at 30 GiB (ceiling)
   maxLifetime: 2h
+limits:                        # all clients' runners together (gha-runners.slice)
+  cpus: 12
+  memoryMB: 32768
+user: gha-scaleset             # run unprivileged after setup
 logFormat: json
 
 aux:
@@ -27,6 +32,7 @@ aux:
     url: https://github.com/globex
     name: globex-ci
     maxRunners: 2              # small client: at most 2 of the 8 slots
+    limits: {cpus: 4, memoryMB: 8192}   # and at most 4 CPUs / 8 GiB of the 12 / 32
     app: {installationID: 778}
   initech:
     # Single repository instead of an org.

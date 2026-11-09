@@ -205,3 +205,26 @@ runner: {registries: [docker.io, ghcr.io]}
 		}
 	}
 }
+
+// Rules given as JSON (CLI/env) round-trip through -print-config's rendering.
+func TestRulesJSONRoundTrip(t *testing.T) {
+	o, _ := optionByKey("registryCache.rules")
+	c := Default()
+	in := `[{"match":"^ghcr\\.io/x-pr-","eviction":{"maxAge":"1d"},"staleMaxAge":"1d"},{"match":"^docker\\.io/library/postgres$","eviction":{"pin":true}},{"match":"y","cache":false,"upstreamTimeout":"10s","staleOnError":false}]`
+	if err := o.set(c, in); err != nil {
+		t.Fatal(err)
+	}
+	out := o.get(c)
+	for _, want := range []string{`"match":"^ghcr\\.io/x-pr-"`, `"eviction":{"maxAge":"24h0m0s"}`, `"eviction":{"pin":true}`, `"cache":false`, `"staleOnError":false`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rendered rules lack %s:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "null") || strings.Contains(out, `"Match"`) {
+		t.Errorf("rendered rules not tidy: %s", out)
+	}
+	c2 := Default()
+	if err := o.set(c2, out); err != nil || len(c2.RegistryCache.Rules) != 3 || !c2.RegistryCache.Rules[1].Eviction.Pin {
+		t.Fatalf("round trip: %v %+v", err, c2.RegistryCache.Rules)
+	}
+}

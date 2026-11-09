@@ -79,6 +79,7 @@ registryCache:
   rules:
     - match: '^ghcr\.io/bigbadbyte/.+-pr-'     # PR images: gone a day after the last pull
       eviction: {maxAge: 1d}
+      staleMaxAge: 1d                          # (the outage window can't outlive the TTL anyway)
     - match: '^ghcr\.io/bigbadbyte/'           # our private images
       staleOnError: false                      # outage: fail instead of serving them
       upstreamTimeout: 10s

@@ -175,6 +175,7 @@ registryCache:
   rules:
     - match: '^ghcr\.io/bigbadbyte/.+-pr-'      # PR builds: short-lived
       eviction: {maxAge: 1d}
+      staleMaxAge: 1d                           # <= maxAge, else the daemon warns
     - match: '^ghcr\.io/bigbadbyte/'            # our private images
       eviction: {maxAge: 30d}
       staleOnError: false                       # outage: fail rather than run a possibly revoked image

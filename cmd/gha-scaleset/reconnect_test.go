@@ -232,3 +232,52 @@ func TestCacheRulesFromConfig(t *testing.T) {
 		t.Fatalf("staleMaxAge > maxAge not warned: %q", w)
 	}
 }
+
+// examples/07-flags-and-env-only.sh must parse: run it with -print-config
+// against this binary (the YAML examples are checked in internal/config).
+func TestFlagsExampleParses(t *testing.T) {
+	if os.Getenv("GHA_TEST_SUBPROC_07") == "1" {
+		os.Args = append([]string{"gha-scaleset"}, strings.Fields(os.Getenv("GHA_TEST_ARGS"))...)
+		os.Args = append(os.Args, "--registryCache.rules", os.Getenv("GHA_TEST_RULES"), "-print-config")
+		main()
+		return
+	}
+	b, err := os.ReadFile("../../examples/07-flags-and-env-only.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// collect the flags after "exec gha-scaleset"
+	var args []string
+	rules := ""
+	in := false
+	for _, l := range strings.Split(string(b), "\n") {
+		l = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(l), "\\"))
+		if strings.HasPrefix(l, "exec gha-scaleset") {
+			in = true
+			continue
+		}
+		if !in || l == "" || l == `"$@"` {
+			continue
+		}
+		if strings.HasPrefix(l, "--registryCache.rules ") {
+			rules = strings.Trim(strings.TrimPrefix(l, "--registryCache.rules "), "'")
+			continue
+		}
+		args = append(args, strings.Fields(l)...)
+	}
+	d := t.TempDir()
+	key := filepath.Join(d, "app.pem")
+	_ = os.WriteFile(key, []byte("-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\n"), 0o600)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestFlagsExampleParses$")
+	cmd.Env = append(os.Environ(), "GHA_TEST_SUBPROC_07=1", "GHA_TEST_ARGS="+strings.Join(args, " "), "GHA_TEST_RULES="+rules,
+		"GHA_SCALESET_APP_PRIVATEKEYFILE="+key)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("example 07 does not parse: %v\n%s", err, out)
+	}
+	for _, want := range []string{"registryCache.enabled=true", "user=gha-scaleset", `"maxAge":"24h0m0s"`, "runner.registries=docker.io,ghcr.io"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("example 07 -print-config lacks %q", want)
+		}
+	}
+}

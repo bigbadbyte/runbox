@@ -99,12 +99,12 @@ type RegistryCacheConfig struct {
 // CacheRule overrides cache settings for matching images (rfc GHA-010).
 // Unset fields keep the registryCache defaults.
 type CacheRule struct {
-	Match           string        `yaml:"match"`
-	Eviction        *RuleEviction `yaml:"eviction,omitempty"`
-	StaleOnError    *bool         `yaml:"staleOnError,omitempty"`
-	StaleMaxAge     *Duration     `yaml:"staleMaxAge,omitempty"`
-	UpstreamTimeout *Duration     `yaml:"upstreamTimeout,omitempty"`
-	Cache           *bool         `yaml:"cache,omitempty"`
+	Match           string        `yaml:"match" json:"match"`
+	Eviction        *RuleEviction `yaml:"eviction,omitempty" json:"eviction,omitempty"`
+	StaleOnError    *bool         `yaml:"staleOnError,omitempty" json:"staleOnError,omitempty"`
+	StaleMaxAge     *Duration     `yaml:"staleMaxAge,omitempty" json:"staleMaxAge,omitempty"`
+	UpstreamTimeout *Duration     `yaml:"upstreamTimeout,omitempty" json:"upstreamTimeout,omitempty"`
+	Cache           *bool         `yaml:"cache,omitempty" json:"cache,omitempty"`
 }
 
 // RuleEviction is the per-image part of eviction: a TTL or a pin.

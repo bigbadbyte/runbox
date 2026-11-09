@@ -33,9 +33,10 @@ runner:
   # the default image is multi-arch; Docker picks linux/arm64 automatically
   cpus: 4
   memoryMB: 6144
-  # network + firewall: the daemon can't set them up from macOS (needs the
-  # VM's iptables); create the network once inside the VM, e.g. with
-  # deploy/setup-network.sh, or run the linux-arm64 binary inside the VM.
+  # network + firewall: on Linux the daemon sets them up itself; from macOS
+  # it can't reach the VM's iptables. Create them once inside the VM with
+  # deploy/setup-network.sh (legacy script, same rules), or run the
+  # linux-arm64 binary inside the VM instead.
 volumes:
   shared:
     hostPath: /Users/ci/gha/shared     # rwx (default); no nosuid,nodev on macOS

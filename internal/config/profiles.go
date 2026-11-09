@@ -91,6 +91,9 @@ type Resolved struct {
 	Network  NetworkConfig // firewall exceptions
 	Limits   LimitsConfig  // server-wide slice for all runners
 	Profiles []Profile     // root first (if active), then aux by name
+	// rootCfg: the fully resolved root config (for -print-config of the
+	// global keys; never used to run anything).
+	rootCfg *Config
 }
 
 // Names returns the active profile names.
@@ -459,7 +462,7 @@ func resolve(caps Capabilities, root *Config, env, flags []AuxOverride, skipSecr
 	sort.Strings(sorted)
 
 	res := &Resolved{LogLevel: root.LogLevel, LogFormat: root.LogFormat, MetricsListen: root.Metrics.Listen,
-		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners, RegistryCache: root.RegistryCache,
+		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners, RegistryCache: root.RegistryCache, rootCfg: root,
 		User: root.User, Network: root.Network, Limits: root.Limits}
 	if root.URL != "" || len(sorted) == 0 {
 		p := root.clone()

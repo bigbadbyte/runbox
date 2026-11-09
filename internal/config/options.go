@@ -614,8 +614,22 @@ func (o option) numeric(c *Config) (float64, bool) {
 // active profile as "[profile]" sections (secrets masked).
 func Dump(r *Resolved) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "logLevel=%s\nlogFormat=%s\nmetrics.listen=%s\nglobal.minRunners=%d\nglobal.maxRunners=%d\n",
-		r.LogLevel, r.LogFormat, r.MetricsListen, r.GlobalMin, r.GlobalMax)
+	fmt.Fprintf(&b, "global.minRunners=%d\nglobal.maxRunners=%d\n", r.GlobalMin, r.GlobalMax)
+	// global (root-only) keys, from the resolved root
+	if r.rootCfg != nil {
+		for _, o := range options {
+			if !o.rootOnly {
+				continue
+			}
+			v := o.get(r.rootCfg)
+			if o.secret && v != "" {
+				v = "***"
+			}
+			fmt.Fprintf(&b, "%s=%s\n", o.key, v)
+		}
+	} else {
+		fmt.Fprintf(&b, "logLevel=%s\nlogFormat=%s\nmetrics.listen=%s\n", r.LogLevel, r.LogFormat, r.MetricsListen)
+	}
 	for _, p := range r.Profiles {
 		fmt.Fprintf(&b, "\n[%s]\n", p.ID)
 		for _, o := range options {

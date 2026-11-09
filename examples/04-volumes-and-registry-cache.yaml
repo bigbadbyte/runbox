@@ -55,3 +55,6 @@ registryCache:
   enabled: true
   storage:
     limit: 30GiB                  # ext4 image of exactly 30 GiB (cap: hard default)
+  eviction:
+    maxAge: 14d                   # unused images are deleted after 14 days
+  # Per-image TTLs, pins, outage behaviour: see 12-registry-cache.yaml.
