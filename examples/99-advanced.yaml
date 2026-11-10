@@ -3,7 +3,7 @@
 # 99 - Advanced: every option, with the reasoning for each value.
 #
 # Equivalent CLI flag for any key: --<dotted.key>, e.g. --runner.resources.max.memoryMB 16384
-# Equivalent env variable:          GHA_SCALESET_<KEY>, e.g. GHA_SCALESET_RUNNER_MEMORYMB
+# Equivalent env variable:          GHA_SCALESET_<KEY>, e.g. GHA_SCALESET_RUNNER_RESOURCES_MAX_MEMORYMB
 # Precedence: built-in defaults < this file < env < flags.
 
 # --- registration --------------------------------------------------------------

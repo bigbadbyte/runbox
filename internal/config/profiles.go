@@ -11,7 +11,7 @@ package config
 //   - Precedence per profile: root (defaults < file < env < flags) < aux file < aux env < aux flags.
 //   - Global keys (logLevel, logFormat, metrics.*, runner.runtime, runner.network) are root-only.
 //   - Bounded keys: the root value is an absolute limit. Ceilings (maxRunners,
-//     runner.cpus/memoryMB/pidsLimit/maxLifetime/idleTimeout) may only be lowered
+//     runner.resources.max.*, maxLifetime, idleTimeout) may only be lowered
 //     by a profile; floors (minRunners) may only be raised.
 //   - Runner bounds: the root minRunners/maxRunners are absolute. A profile may
 //     only lower maxRunners and raise minRunners; all profiles together never run

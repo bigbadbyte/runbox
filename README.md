@@ -74,7 +74,7 @@ Workflows: `runs-on: [self-hosted, linux, x64]` (the defaults) or the scale set 
 | `cmd/docker-credential-gha` | credential helper in the runner image: relays a job's `docker login` to the registry cache |
 | `internal/netfw` | runner firewall: detection (subnet, bridge, DNS) + rules, `network.allow`, gap-free apply, check |
 | `internal/privdrop` | root setup then re-exec as `user:` with exact capabilities |
-| `internal/diskimg` | ext4 disk images (loop mounts via syscalls): registry cache, `runner.diskMB` |
+| `internal/diskimg` | ext4 disk images (loop mounts via syscalls): registry cache, `runner.resources.max.diskMB` |
 | `internal/slices` | systemd slices for `limits.*` (all runners, per profile) |
 | `internal/resources` | per-runner cgroup v2 / netns / disk readings for metrics |
 | `config.schema.json` | JSON Schema of the config file (generated; CI fails if stale) |
@@ -1015,7 +1015,7 @@ names the replacement, in YAML (root and `aux.*`), flags and env:
 |---|---|
 | `runner.cpus`, `memoryMB`, `diskMB`, `ioReadMBps`, `ioWriteMBps` | `runner.resources.max.<same name>` |
 | `runner.pidsLimit` | `runner.resources.max.pids` |
-| `runner.ioWeight` | gone: `io.weight` follows `runner.resources.min.cpus` (100 per guaranteed CPU) |
+| `runner.ioWeight` | gone: the I/O weight follows `runner.resources.min.cpus` (100 per guaranteed CPU; only with the BFQ I/O scheduler, see Runner resources) |
 | `--runner.cpus`, `GHA_SCALESET_RUNNER_CPUS`, ... | `--runner.resources.max.cpus`, `GHA_SCALESET_RUNNER_RESOURCES_MAX_CPUS`, ... |
 
 Migrate a config file in place (keeps comments, writes
