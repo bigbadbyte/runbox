@@ -1,7 +1,7 @@
 name: tools/gha-scaleset — startup benchmark
 
 # Measures how long a job waits for a gha-scaleset runner and where the time
-# goes. Triggered by pushes to bench/gha-scaleset-* branches (or manually), so
+# goes. Triggered by pushes to bench/gha-scaleset-startup-* branches (or manually), so
 # it never runs on main. The daemon exports the same phases as
 # gha_scaleset_runner_prep_phase_seconds; each job here prints the runner's
 # own view (/run/gha-phases) next to GitHub's timestamps.
@@ -13,7 +13,7 @@ name: tools/gha-scaleset — startup benchmark
 
 on:
   push:
-    branches: ['bench/gha-scaleset-*']
+    branches: ['bench/gha-scaleset-startup-*']
   workflow_dispatch:
 
 permissions:
