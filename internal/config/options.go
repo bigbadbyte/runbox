@@ -281,6 +281,18 @@ func buildOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Metrics.Listen })
 			}),
+		mk("metrics.runLabels", kBool, "false", "Add workflow_run_id, job_id and event to every gha_scaleset_runner_* and runner_container_* series, so no join with gha_scaleset_runner_job_info is needed. No extra series in the daemon (a runner runs one job), but it changes the label set of all runner series (recording rules and dashboards matching exact label sets) and an idle runner's series restart when it picks up its job (rfc GHA-013).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return boolean(func(c *Config) *bool { return &c.Metrics.RunLabels })
+			}),
+		mk("metrics.exemplars", kBool, "true", "Attach an exemplar {workflow_run_id, runner, event} to every observation of the job histograms (gha_scaleset_job_*, job_container_*, job_duration/queue, runner_startup/prep): which run is behind a bucket, no extra series. Served in the OpenMetrics format when the scraper asks for it (Prometheus stores them with --enable-feature=exemplar-storage, others ignore them). false: plain text format only, as before 0.10.0. Note: OpenMetrics writes le=\"16.0\" where text has le=\"16\"; Prometheus 3 normalises it, Prometheus 2 starts new _bucket series (quantile queries unaffected).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return boolean(func(c *Config) *bool { return &c.Metrics.Exemplars })
+			}),
+		mk("metrics.nativeHistograms", kBool, "false", "Also expose every histogram as a Prometheus native histogram (sparse buckets, ~9% wide), in the protobuf format only. The classic _bucket/_sum/_count series stay as they are, so text scrapers (vmagent, Vector, curl) see no change. Prometheus: --enable-feature=native-histograms (2.40+); keep the classic series with always_scrape_classic_histograms: true.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return boolean(func(c *Config) *bool { return &c.Metrics.NativeHistograms })
+			}),
 		mk("metrics.perRun.enabled", kBool, "false", "Also export the per-job histograms per workflow run: gha_scaleset_run_job_* (and run_job_container_*) with workflow_run_id and event labels, next to the unchanged gha_scaleset_job_* ones. High cardinality: ~85 series per job (~2 KiB daemon memory, ~18 KiB of /metrics); Prometheus keeps scraped series for its own retention regardless of metrics.perRun.ttl. Off by default (rfc GHA-013).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.Metrics.PerRun.Enabled })
@@ -398,7 +410,7 @@ func buildOptions() []option {
 		switch o[i].key {
 		case "driver":
 			o[i].enum = Drivers
-		case "metrics.listen", "metrics.perRun.enabled", "metrics.perRun.ttl", "user", "network.allow":
+		case "metrics.listen", "metrics.perRun.enabled", "metrics.perRun.ttl", "metrics.runLabels", "metrics.exemplars", "metrics.nativeHistograms", "user", "network.allow":
 			o[i].rootOnly = true
 		case "metrics.perRun.maxRuns":
 			o[i].min = fptr(1)
@@ -643,7 +655,7 @@ func Dump(r *Resolved) string {
 			fmt.Fprintf(&b, "%s=%s\n", o.key, v)
 		}
 	} else {
-		fmt.Fprintf(&b, "logLevel=%s\nlogFormat=%s\nmetrics.listen=%s\nmetrics.perRun.enabled=%t\n", r.LogLevel, r.LogFormat, r.MetricsListen, r.PerRun.Enabled)
+		fmt.Fprintf(&b, "logLevel=%s\nlogFormat=%s\nmetrics.listen=%s\nmetrics.perRun.enabled=%t\n", r.LogLevel, r.LogFormat, r.MetricsListen, r.Metrics.PerRun.Enabled)
 	}
 	for _, p := range r.Profiles {
 		fmt.Fprintf(&b, "\n[%s]\n", p.ID)

@@ -426,6 +426,49 @@ They are served in their own segment, so a separate (slower) scrape job
 can take them, or a scrape can leave them out: `/metrics?segments=per_run`
 vs. `?segments=core,go,runners` (plus `registry_cache` if used).
 
+**Run labels on runner series** (`metrics.runLabels: true`, default off):
+`workflow_run_id`, `job_id`, `event` go on every `gha_scaleset_runner_*`
+and `gha_scaleset_runner_container_*` series, so you can filter directly:
+`gha_scaleset_runner_memory_bytes{workflow_run_id="21667643306",type="anon"}`.
+That adds no series in the daemon (a runner runs one job), but it changes the
+label set of all runner series (recording rules, dashboards matching exact
+label sets) and an idle runner's series restart when it picks up its job
+(the idle part keeps the labels empty).
+
+**Exemplars** (`metrics.exemplars`, default **on**): every observation of the
+label-free histograms (`gha_scaleset_job_*`, `job_container_*`,
+`job_duration_seconds`, `job_queue_seconds`, `runner_startup_seconds`,
+`runner_prep_seconds`, `runner_prep_phase_seconds`) carries one sample
+`{workflow_run_id, runner, event}`, so a heatmap dot leads to the run behind
+it, without any extra series. Exemplars exist only in the OpenMetrics format;
+`/metrics` serves it when the scraper asks (Prometheus does), else plain text
+as before. Prometheus keeps them with `--enable-feature=exemplar-storage`; in
+Grafana enable "Exemplars" on the query and add a data link to
+`https://github.com/<org>/<repo>/actions/runs/${__value.raw}` on
+`workflow_run_id`. Note: OpenMetrics writes `le="16.0"` where the text format
+has `le="16"`. Prometheus 3 normalises that; **Prometheus 2 starts new
+`_bucket` series**, so queries pinned to an exact `le` value need adjusting
+(`histogram_quantile`, `sum by (le)` are fine). `metrics.exemplars: false`
+restores the plain text format exactly.
+
+**Native histograms** (`metrics.nativeHistograms`, default off): every
+histogram above (and `run_job_*`) also carries a native form: one series
+per label set with sparse ~9%-wide buckets, queried as
+`histogram_quantile(0.95, sum(rate(gha_scaleset_job_memory_peak_bytes[1d])))`,
+`histogram_count(...)`, `histogram_sum(...)`, `histogram_fraction(0, 2e9, ...)`.
+The native form only travels in the protobuf exposition, requested only by
+native-aware scrapers (Prometheus with `--enable-feature=native-histograms`,
+2.40+; add `always_scrape_classic_histograms: true` to keep `_bucket` too).
+Text scrapers (vmagent, Vector, curl) see exactly the classic series. For
+`run_job_*` this is what cuts the cost in a native-aware TSDB: 1 series per
+label set instead of ~13. Grafana 10+ draws them in heatmaps.
+
+**Job summary log line**: on removal of a runner that ran a job the daemon
+logs `job summary run=… event=… repo=… workflow=… job=… runner=… job_mode=…
+cpu_s=… mem_peak=… io_read=… io_write=… net_rx=… net_tx=… disk=…` (bytes),
+regardless of the metrics settings, e.g.
+`journalctl -u gha-scaleset | grep 'job summary' | grep run=21667643306`.
+
 Per-run observations are kept in `$STATE_DIRECTORY/per-run-metrics.json`
 and re-exported after a restart. Jobs whose run id GitHub didn't send are
 left out.

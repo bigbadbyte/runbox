@@ -308,6 +308,11 @@ func (s *Scaler) HandleEvent(ctx context.Context, ev ci.Event) error {
 	return err
 }
 
+// runOf: exemplar labels of a job (rfc GHA-013).
+func runOf(j ci.RunnerJob) metrics.Run {
+	return metrics.Run{WorkflowRunID: j.Job.RunID, Runner: j.Runner, Event: j.Job.Event}
+}
+
 func (s *Scaler) recordJobStarted(j ci.RunnerJob) {
 	if s.o.Metrics == nil {
 		return
@@ -321,7 +326,7 @@ func (s *Scaler) recordJobStarted(j ci.RunnerJob) {
 	if q, a := j.Job.QueuedAt, j.Job.AssignedAt; !q.IsZero() && !a.IsZero() && a.After(q) {
 		queued = a.Sub(q)
 	}
-	s.o.Metrics.JobStarted(startup, queued)
+	s.o.Metrics.JobStarted(startup, queued, runOf(j))
 }
 
 func (s *Scaler) recordJobCompleted(j ci.RunnerJob) {
@@ -334,7 +339,7 @@ func (s *Scaler) recordJobCompleted(j ci.RunnerJob) {
 		d = s.o.Now().Sub(r.busySince)
 	}
 	s.mu.Unlock()
-	s.o.Metrics.JobCompleted(j.Result, d)
+	s.o.Metrics.JobCompleted(j.Result, d, runOf(j))
 }
 
 // publishState exports current counts (and the shared budget) to metrics.
@@ -601,7 +606,7 @@ func (s *Scaler) notePrep(j ci.RunnerJob) {
 			}
 		}
 		d, total := ph.Durations()
-		s.o.Metrics.Prep(d, total)
+		s.o.Metrics.Prep(d, total, runOf(j))
 		s.log.Info("runner prep", "runner", name, "job", j.Job.Name, "phases", ph.Summary())
 	}()
 }

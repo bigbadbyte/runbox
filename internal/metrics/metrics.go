@@ -55,11 +55,18 @@ type Recorder struct {
 	prepPhase     *prometheus.HistogramVec // per prep phase (register, prepare, container, boot, ...)
 	prepTotal     *prometheus.HistogramVec // decision to start a runner -> job's first step can run
 
+	opts Options
+
 	ready atomic.Bool
 }
 
-// New creates a Recorder with its own registry (plus Go and process collectors).
-func New(version string) *Recorder {
+// New creates a Recorder with its own registry (plus Go and process
+// collectors). opts: optional; DefaultOptions when omitted.
+func New(version string, opts ...Options) *Recorder {
+	o := DefaultOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
 	reg := prometheus.NewRegistry()
 	goReg := prometheus.NewRegistry()
 	goReg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
@@ -67,7 +74,11 @@ func New(version string) *Recorder {
 	pl := []string{"profile", "scale_set"}
 	durBuckets := []float64{5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400}
 
-	r := &Recorder{reg: reg, segs: map[string]prometheus.Gatherer{"core": reg, "go": goReg}, segOrder: []string{"core", "go"}}
+	r := &Recorder{reg: reg, segs: map[string]prometheus.Gatherer{"core": reg, "go": goReg}, segOrder: []string{"core", "go"}, opts: o}
+	hv := func(h prometheus.HistogramOpts, labels []string) *prometheus.HistogramVec {
+		h.Namespace = ns
+		return prometheus.NewHistogramVec(o.histOpts(h), labels)
+	}
 	r.info = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "build_info", Help: "Build info (value is always 1)."}, []string{"version"})
 	r.globalMax = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: ns, Name: "global_max_runners", Help: "Server-wide runner cap (root maxRunners)."})
 	r.globalUsed = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: ns, Name: "global_runners", Help: "Runner containers counted against the server-wide cap."})
@@ -87,15 +98,15 @@ func New(version string) *Recorder {
 	r.capDeferred = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "global_cap_deferrals_total", Help: "Runner starts deferred because the server-wide cap was reached."}, pl)
 	r.volAttach = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "volume_attach_total", Help: "Per-job volume attachments, by kind and result."}, append(pl, "kind", "result"))
 	r.restarts = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "profile_restarts_total", Help: "Profile listener restarts after errors."}, pl)
-	r.startup = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "runner_startup_seconds", Help: "Runner container start until its job started.", Buckets: durBuckets}, pl)
-	r.jobDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "job_duration_seconds", Help: "Job started until completed.", Buckets: durBuckets}, pl)
+	r.startup = hv(prometheus.HistogramOpts{Name: "runner_startup_seconds", Help: "Runner container start until its job started.", Buckets: durBuckets}, pl)
+	r.jobDuration = hv(prometheus.HistogramOpts{Name: "job_duration_seconds", Help: "Job started until completed.", Buckets: durBuckets}, pl)
 	prepBuckets := []float64{0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 8, 13, 20, 30, 45, 60, 90, 120, 180, 300}
-	r.prepPhase = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "runner_prep_phase_seconds",
+	r.prepPhase = hv(prometheus.HistogramOpts{Name: "runner_prep_phase_seconds",
 		Help:    "Job wait, per phase (sequential, add up to runner_prep_seconds): queue (GitHub), dispatch (GitHub message to the daemon, incl. waiting for a free slot), register, prepare, container (gha-scaleset), boot, config, dockerd (runner image), runner_session (runner login + GitHub assignment), job_fetch (job download), volumes (per-job volumes). Warm runners skip register..dockerd.",
 		Buckets: prepBuckets}, append(pl, "phase"))
-	r.prepTotal = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "runner_prep_seconds",
+	r.prepTotal = hv(prometheus.HistogramOpts{Name: "runner_prep_seconds",
 		Help: "Job handed to this scale set by GitHub (or queued, when GitHub reports it) until its first step can run: the sum of the prep phases.", Buckets: prepBuckets}, pl)
-	r.queueWait = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "job_queue_seconds", Help: "Job queued until a runner was assigned (GitHub timestamps).", Buckets: durBuckets}, pl)
+	r.queueWait = hv(prometheus.HistogramOpts{Name: "job_queue_seconds", Help: "Job queued until a runner was assigned (GitHub timestamps).", Buckets: durBuckets}, pl)
 	for _, c := range []prometheus.Collector{r.info, r.globalMax, r.globalUsed, r.desired, r.runners, r.minRunners, r.maxRunners,
 		r.listenerUp, r.started, r.removed, r.removeFails, r.pendingRemove, r.startFailures, r.jobsStarted, r.jobsCompleted, r.acquired, r.capDeferred,
 		r.volAttach, r.restarts, r.startup, r.jobDuration, r.queueWait, r.prepPhase, r.prepTotal} {
@@ -149,7 +160,9 @@ func (r *Recorder) Handler() http.Handler {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		promhttp.HandlerFor(g, promhttp.HandlerOpts{}).ServeHTTP(w, req)
+		// OpenMetrics (only format with exemplars) when the scraper asks for
+		// it; protobuf (native histograms) is negotiated by promhttp anyway.
+		promhttp.HandlerFor(g, promhttp.HandlerOpts{EnableOpenMetrics: r.opts.Exemplars}).ServeHTTP(w, req)
 	})
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
@@ -317,15 +330,15 @@ func (p *Profile) CapDeferred() {
 
 // JobStarted records a job start; startup is container start -> job start.
 // Prep records one runner's prep phases and total (seconds).
-func (p *Profile) Prep(phases map[string]time.Duration, total time.Duration) {
+func (p *Profile) Prep(phases map[string]time.Duration, total time.Duration, run Run) {
 	if p == nil {
 		return
 	}
 	for name, d := range phases {
-		p.r.prepPhase.With(withLabel(p.l, "phase", name)).Observe(d.Seconds())
+		p.r.opts.observe(p.r.prepPhase.With(withLabel(p.l, "phase", name)), d.Seconds(), run)
 	}
 	if total > 0 {
-		p.r.prepTotal.With(p.l).Observe(total.Seconds())
+		p.r.opts.observe(p.r.prepTotal.With(p.l), total.Seconds(), run)
 	}
 }
 
@@ -337,21 +350,21 @@ func withLabel(l prometheus.Labels, k, v string) prometheus.Labels {
 	return out
 }
 
-func (p *Profile) JobStarted(startup, queued time.Duration) {
+func (p *Profile) JobStarted(startup, queued time.Duration, run Run) {
 	if p == nil {
 		return
 	}
 	p.r.jobsStarted.With(p.l).Inc()
 	if startup > 0 {
-		p.r.startup.With(p.l).Observe(startup.Seconds())
+		p.r.opts.observe(p.r.startup.With(p.l), startup.Seconds(), run)
 	}
 	if queued > 0 {
-		p.r.queueWait.With(p.l).Observe(queued.Seconds())
+		p.r.opts.observe(p.r.queueWait.With(p.l), queued.Seconds(), run)
 	}
 }
 
 // JobCompleted records a completed job and its duration (0 = unknown).
-func (p *Profile) JobCompleted(result string, d time.Duration) {
+func (p *Profile) JobCompleted(result string, d time.Duration, run Run) {
 	if p == nil {
 		return
 	}
@@ -360,7 +373,7 @@ func (p *Profile) JobCompleted(result string, d time.Duration) {
 	}
 	p.r.jobsCompleted.With(p.with("result", result)).Inc()
 	if d > 0 {
-		p.r.jobDuration.With(p.l).Observe(d.Seconds())
+		p.r.opts.observe(p.r.jobDuration.With(p.l), d.Seconds(), run)
 	}
 }
 

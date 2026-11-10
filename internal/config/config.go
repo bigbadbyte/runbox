@@ -73,6 +73,12 @@ type MetricsConfig struct {
 	Listen string `yaml:"listen"`
 	// PerRun: optional per-workflow-run job histograms (rfc GHA-013).
 	PerRun PerRunMetrics `yaml:"perRun"`
+	// RunLabels: workflow_run_id, job_id, event on every runner series.
+	RunLabels bool `yaml:"runLabels"`
+	// Exemplars: run id exemplars on the job histograms (OpenMetrics).
+	Exemplars bool `yaml:"exemplars"`
+	// NativeHistograms: native form next to the classic _bucket series.
+	NativeHistograms bool `yaml:"nativeHistograms"`
 }
 
 // PerRunMetrics: gha_scaleset_run_job_* histograms labelled with

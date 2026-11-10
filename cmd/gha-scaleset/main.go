@@ -218,7 +218,7 @@ func main() {
 
 	var rec *metrics.Recorder
 	if res.MetricsListen != "" && !*check && !*deleteSet {
-		rec = metrics.New(version)
+		rec = metrics.New(version, metricsOptions(res.Metrics))
 		if res.RegistryCache.Enabled {
 			gwReg := prometheus.NewRegistry()
 			gwReg.MustRegister(metrics.NewRegistryCacheCollector(regcache.NewClient(res.RegistryCache.Control)))
@@ -310,7 +310,7 @@ func runAll(ctx context.Context, res *config.Resolved, log *slog.Logger, rec *me
 	if gw != nil {
 		go gw.syncLoop(ctx)
 	}
-	rm := newResMetrics(rec, dk, res.PerRun, log)
+	rm := newResMetrics(rec, dk, res.Metrics, log)
 	go rm.diskLoop(ctx)
 	activeResMetrics = rm
 	// Root maxRunners caps all profiles together; per-profile maxRunners caps each.

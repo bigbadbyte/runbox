@@ -32,6 +32,7 @@ type PerRun struct {
 	mu   sync.Mutex
 	obs  []PerRunObs
 	fams map[string]perRunFamily
+	opts Options // NativeHistograms (set by EnablePerRun)
 }
 
 // PerRunObs is one observation of one job.
@@ -159,9 +160,7 @@ func (p *PerRun) Collect(ch chan<- prometheus.Metric) {
 	type agg struct {
 		fam    perRunFamily
 		labels []string
-		count  uint64
-		sum    float64
-		bkt    map[float64]uint64
+		values []float64
 	}
 	p.mu.Lock()
 	var data []byte
@@ -178,28 +177,21 @@ func (p *PerRun) Collect(ch chan<- prometheus.Metric) {
 		k := o.Family + "\xff" + strings.Join(o.Labels, "\xff")
 		a := groups[k]
 		if a == nil {
-			a = &agg{fam: f, labels: o.Labels, bkt: make(map[float64]uint64, len(f.buckets))}
-			for _, b := range f.buckets {
-				a.bkt[b] = 0
-			}
+			a = &agg{fam: f, labels: o.Labels}
 			groups[k] = a
 			order = append(order, k)
 		}
-		a.count++
-		a.sum += o.Value
-		for _, b := range f.buckets {
-			if o.Value <= b {
-				a.bkt[b]++ // cumulative
-			}
-		}
+		a.values = append(a.values, o.Value)
 	}
+	opts := p.opts
 	p.mu.Unlock()
 	if data != nil {
 		p.save(data)
 	}
 	for _, k := range order {
 		a := groups[k]
-		if m, err := prometheus.NewConstHistogram(a.fam.desc, a.count, a.sum, a.bkt, a.labels...); err == nil {
+		ho := opts.histOpts(prometheus.HistogramOpts{Buckets: a.fam.buckets})
+		if m, err := buildHistogram(a.fam.desc, ho, a.values, a.labels); err == nil {
 			ch <- m
 		}
 	}

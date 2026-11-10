@@ -32,7 +32,8 @@ type resMetrics struct {
 
 // newResMetrics returns nil where cgroup v2 isn't available (non-Linux).
 // perRun (rfc GHA-013) is only used when enabled.
-func newResMetrics(rec *metrics.Recorder, rt runtime.Runtime, perRun config.PerRunMetrics, log *slog.Logger) *resMetrics {
+func newResMetrics(rec *metrics.Recorder, rt runtime.Runtime, mc config.MetricsConfig, log *slog.Logger) *resMetrics {
+	perRun := mc.PerRun
 	if rec == nil || goruntime.GOOS != "linux" {
 		return nil
 	}
@@ -40,7 +41,8 @@ func newResMetrics(rec *metrics.Recorder, rt runtime.Runtime, perRun config.PerR
 		return nil
 	}
 	m := &resMetrics{pid: map[string]int{}}
-	m.c = metrics.NewRunnerCollector(resources.NewReader(), m.lookupPid(rt), runnerDiskDirs)
+	m.c = metrics.NewRunnerCollector(resources.NewReader(), m.lookupPid(rt), runnerDiskDirs, metricsOptions(mc))
+	m.c.SetLogger(log.Info)
 	m.c.EnableNested(runnerDockerDir)
 	if perRun.Enabled {
 		path := filepath.Join(stateDir(), "per-run-metrics.json")
@@ -219,4 +221,9 @@ func mountSourceOf(id, target string) string {
 		}
 	}
 	return ""
+}
+
+// metricsOptions maps the metrics.* switches (rfc GHA-013).
+func metricsOptions(mc config.MetricsConfig) metrics.Options {
+	return metrics.Options{Exemplars: mc.Exemplars, NativeHistograms: mc.NativeHistograms, RunLabels: mc.RunLabels}
 }

@@ -179,14 +179,14 @@ type nestedDescs struct {
 	jobCPU, jobMemPeak              *prometheus.HistogramVec
 }
 
-func newNestedDescs(runnerLabels []string, jobLabels []string) nestedDescs {
+func newNestedDescs(runnerLabels []string, jobLabels []string, o Options) nestedDescs {
 	cl := append(append([]string{}, runnerLabels...), "job_mode", "container", "image", "role", "service")
 	d := func(name, help string, extra ...string) *prometheus.Desc {
 		return prometheus.NewDesc(prometheus.BuildFQName(ns, "runner_container", name), help, append(append([]string{}, cl...), extra...), nil)
 	}
 	jl := append(append([]string{}, jobLabels...), "job_mode", "role", "image")
 	h := func(name, help string, buckets []float64) *prometheus.HistogramVec {
-		return prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Subsystem: "job_container", Name: name, Help: help, Buckets: buckets}, jl)
+		return prometheus.NewHistogramVec(o.histOpts(prometheus.HistogramOpts{Namespace: ns, Subsystem: "job_container", Name: name, Help: help, Buckets: buckets}), jl)
 	}
 	return nestedDescs{
 		cpu:        d("cpu_seconds_total", "CPU time of a container started inside the runner's job (rfc GHA-012); role: job (container:), service, action (docker:// steps), step (docker run, compose, ...).", "mode"),

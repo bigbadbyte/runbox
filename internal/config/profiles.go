@@ -83,7 +83,7 @@ type Resolved struct {
 	LogLevel      string
 	LogFormat     string
 	MetricsListen string
-	PerRun        PerRunMetrics // rfc GHA-013 (root only)
+	Metrics       MetricsConfig // root metrics.* (rfc GHA-013)
 	GlobalMin     int           // root minRunners: floor for every profile
 	GlobalMax     int           // root maxRunners: cap across all profiles together
 	RegistryCache RegistryCacheConfig
@@ -462,7 +462,7 @@ func resolve(caps Capabilities, root *Config, env, flags []AuxOverride, skipSecr
 	}
 	sort.Strings(sorted)
 
-	res := &Resolved{LogLevel: root.LogLevel, LogFormat: root.LogFormat, MetricsListen: root.Metrics.Listen, PerRun: root.Metrics.PerRun,
+	res := &Resolved{LogLevel: root.LogLevel, LogFormat: root.LogFormat, MetricsListen: root.Metrics.Listen, Metrics: root.Metrics,
 		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners, RegistryCache: root.RegistryCache, rootCfg: root,
 		User: root.User, Network: root.Network, Limits: root.Limits}
 	if root.URL != "" || len(sorted) == 0 {
