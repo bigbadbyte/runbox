@@ -1,0 +1,30 @@
+name: tools/gha-scaleset — nested container metrics probe
+
+# Live check for rfc GHA-012 on a SCRATCH scale set (runs-on: gha-ctr-probe,
+# started by tools/gha-scaleset/docs/spikes/nested-metrics-2026-11/probe.sh):
+# a container job with a service and a docker run step, and a plain job.
+# Each job runs ~40 s so the daemon's 5 s sampling sees every container.
+
+on:
+  push:
+    branches: ['bench/gha-scaleset-nested-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  in-container:
+    runs-on: gha-ctr-probe
+    container: {image: debian:12-slim}
+    services:
+      db:
+        image: redis:7-alpine
+    steps:
+      - run: timeout 15 sh -c 'while :; do :; done' || true     # load in the job container
+      - run: head -c 200m /dev/zero > /tmp/f && sleep 10 && rm /tmp/f
+  on-host:
+    runs-on: gha-ctr-probe
+    steps:
+      - run: timeout 15 sh -c 'while :; do :; done' || true     # load on the runner itself
+      - run: docker run --rm --name probe-step alpine:3.20 sh -c 'timeout 15 sh -c "while :; do :; done"; true'
