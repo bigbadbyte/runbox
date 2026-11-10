@@ -1,7 +1,9 @@
 name: tools/gha-scaleset — container jobs probe
 
 # What a `container:` job, `services:`, `docker run` and compose see of
-# gha-scaleset's volumes, env and registry cache. Runs only on a SCRATCH
+# gha-scaleset's volumes, env and registry cache; also the live check for
+# per-nested-container metrics (rfc GHA-012: the `load-*` jobs run long
+# enough for the daemon's 5 s sampling). Runs only on a SCRATCH
 # scale set (`runs-on: gha-ctr-probe`, created by
 # tools/gha-scaleset/docs/spikes/container-jobs-2026-11/probe.sh on the server
 # while the test runs), triggered by pushing bench/gha-scaleset-ctr-* branches.
@@ -128,3 +130,20 @@ jobs:
           docker version --format '{{.Server.Version}}' >/dev/null 2>&1 && p daemon ok "runner's dockerd via the mounted socket" || p daemon FAIL "$(docker version 2>&1 | tail -1)"
           s=$(date +%s); docker pull -q busybox:1.36 >/dev/null 2>&1 && p pull-public ok "$(( $(date +%s) - s ))s" || p pull-public FAIL ""
           p docker-config info "$(cat ~/.docker/config.json 2>/dev/null | tr -d '\n ' | head -c 100 || echo none)"
+
+  load-in-container:
+    needs: host
+    runs-on: gha-ctr-probe
+    container: {image: debian:12-slim}
+    services:
+      db: {image: redis:7-alpine}
+    steps:
+      - run: timeout 15 sh -c 'while :; do :; done' || true
+      - run: head -c 200m /dev/zero | tail -c 1 >/dev/null; sleep 8
+
+  load-on-host:
+    needs: host
+    runs-on: gha-ctr-probe
+    steps:
+      - run: timeout 15 sh -c 'while :; do :; done' || true
+      - run: docker run --rm --name probe-step alpine:3.20 sh -c 'timeout 15 sh -c "while :; do :; done"; true'
