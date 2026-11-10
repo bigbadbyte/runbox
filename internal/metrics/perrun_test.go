@@ -1,0 +1,189 @@
+package metrics
+
+import (
+	"fmt"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+)
+
+func perRunRec(t *testing.T, ttl time.Duration, maxRuns int, path string) (*RunnerCollector, *fakeRunners, *Recorder, *PerRun, *time.Time) {
+	t.Helper()
+	c := NewRunnerCollector(cgFixture(t, "cid1"), nil, nil)
+	now := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	p := NewPerRun(ttl, maxRuns, path, nil)
+	p.now = func() time.Time { return now }
+	c.EnablePerRun(p)
+	src := &fakeRunners{}
+	c.Add(src)
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(c)
+	pr := prometheus.NewRegistry()
+	pr.MustRegister(p)
+	rec := New("1")
+	rec.AddSegment("runners", reg)
+	rec.AddSegment("per_run", pr)
+	return c, src, rec, p, &now
+}
+
+func runSnap(run string) RunnerSnapshot {
+	return RunnerSnapshot{Name: "r-" + run, Container: "cid1", Repo: "bigbadbyte/lib-devops", Workflow: "ci.yml", Job: "test",
+		RunID: "job-" + run, WorkflowRunID: run, Event: "push"}
+}
+
+func TestPerRunHistograms(t *testing.T) {
+	c, src, rec, _, _ := perRunRec(t, time.Hour, 10, "")
+	// job_info carries the run while the job runs
+	src.rs = []RunnerSnapshot{runSnap("1001")}
+	_, out := scrapeSeg(t, rec, "?segments=runners,per_run")
+	if !strings.Contains(out, `event="push"`) || !strings.Contains(out, `workflow_run_id="1001"`) || !strings.Contains(out, `job_id="job-1001"`) {
+		t.Errorf("job_info without run labels:\n%s", grepLines(out, "job_info"))
+	}
+	src.rs = nil
+	c.Finish("default", "bbb-ci", runSnap("1001"))
+	c.Finish("default", "bbb-ci", runSnap("1002"))
+	_, out = scrapeSeg(t, rec, "?segments=runners,per_run")
+	for _, want := range []string{
+		// unchanged family: both runs in one histogram
+		`gha_scaleset_job_cpu_seconds_count{job="test",job_mode="host",profile="default",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml"} 2`,
+		// per-run family: one each
+		`gha_scaleset_run_job_cpu_seconds_count{event="push",job="test",job_mode="host",profile="default",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml",workflow_run_id="1001"} 1`,
+		`gha_scaleset_run_job_cpu_seconds_sum{event="push",job="test",job_mode="host",profile="default",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml",workflow_run_id="1002"} 5`,
+		`gha_scaleset_run_job_cpu_seconds_bucket{event="push",job="test",job_mode="host",profile="default",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml",workflow_run_id="1001",le="16"} 1`,
+		`gha_scaleset_run_job_cpu_seconds_bucket{event="push",job="test",job_mode="host",profile="default",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml",workflow_run_id="1001",le="4"} 0`,
+		`gha_scaleset_run_job_io_bytes_count{event="push",job="test",job_mode="host",op="write"`,
+		`gha_scaleset_run_job_network_bytes_count{direction="rx"`,
+		`gha_scaleset_run_job_memory_peak_bytes_count{`,
+		`gha_scaleset_run_job_disk_used_bytes_count{`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
+
+func TestPerRunOffByDefault(t *testing.T) {
+	c := NewRunnerCollector(cgFixture(t, "cid1"), nil, nil)
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(c)
+	rec := New("1")
+	rec.AddSegment("runners", reg)
+	c.Finish("default", "bbb-ci", runSnap("1001"))
+	if _, out := scrapeSeg(t, rec, "?segments=runners,per_run"); strings.Contains(out, "gha_scaleset_run_job_") {
+		t.Error("per-run families exported without EnablePerRun")
+	}
+}
+
+func TestPerRunTTL(t *testing.T) {
+	c, _, rec, p, now := perRunRec(t, time.Hour, 10, "")
+	c.Finish("default", "bbb-ci", runSnap("1001"))
+	*now = now.Add(30 * time.Minute)
+	c.Finish("default", "bbb-ci", runSnap("1002"))
+	*now = now.Add(31 * time.Minute) // 1001 is 61 min old, 1002 31 min
+	_, out := scrapeSeg(t, rec, "?segments=runners,per_run")
+	if strings.Contains(out, `workflow_run_id="1001"`) || !strings.Contains(out, `workflow_run_id="1002"`) {
+		t.Errorf("ttl: want only 1002:\n%s", grepLines(out, "run_job_cpu_seconds_count"))
+	}
+	*now = now.Add(time.Hour)
+	if _, out = scrapeSeg(t, rec, "?segments=runners,per_run"); strings.Contains(out, "gha_scaleset_run_job_") || p.Len() != 0 {
+		t.Errorf("all expired, still %d observations", p.Len())
+	}
+	// the unchanged family keeps both
+	if !strings.Contains(out, `gha_scaleset_job_cpu_seconds_count{job="test",job_mode="host",profile="default",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml"} 2`) {
+		t.Error("expiry touched gha_scaleset_job_*")
+	}
+}
+
+func TestPerRunMaxRuns(t *testing.T) {
+	c, _, rec, _, now := perRunRec(t, 24*time.Hour, 2, "")
+	for _, run := range []string{"1", "2", "3"} {
+		c.Finish("default", "bbb-ci", runSnap(run))
+		*now = now.Add(time.Minute)
+	}
+	c.Finish("default", "bbb-ci", runSnap("2")) // a later job of run 2: run 2 is now the newest
+	c.Finish("default", "bbb-ci", runSnap("4"))
+	_, out := scrapeSeg(t, rec, "?segments=runners,per_run")
+	for run, want := range map[string]bool{"1": false, "2": true, "3": false, "4": true} {
+		if got := strings.Contains(out, `workflow_run_id="`+run+`"`); got != want {
+			t.Errorf("run %s exported=%v want %v", run, got, want)
+		}
+	}
+	if !strings.Contains(out, `gha_scaleset_run_job_cpu_seconds_count{event="push",job="test",job_mode="host",profile="default",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml",workflow_run_id="2"} 2`) {
+		t.Error("two jobs of run 2 with the same labels must share one histogram (count 2)")
+	}
+}
+
+func TestPerRunPersisted(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "per-run-metrics.json")
+	c, _, _, _, now := perRunRec(t, time.Hour, 10, path)
+	c.Finish("default", "bbb-ci", runSnap("1001"))
+	// restart 10 min later: still there
+	c2, _, rec2, p2, now2 := perRunRec(t, time.Hour, 10, path)
+	_ = c2
+	*now2 = now.Add(10 * time.Minute)
+	if _, out := scrapeSeg(t, rec2, "?segments=runners,per_run"); !strings.Contains(out, `gha_scaleset_run_job_cpu_seconds_count{event="push",job="test",job_mode="host",profile="default",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml",workflow_run_id="1001"} 1`) {
+		t.Errorf("run lost across restart (%d obs)", p2.Len())
+	}
+	// restart after the ttl: dropped at load
+	p3 := NewPerRun(time.Hour, 10, path, nil)
+	p3.now = func() time.Time { return now.Add(2 * time.Hour) }
+	p3.mu.Lock()
+	p3.pruneLocked()
+	p3.mu.Unlock()
+	if p3.Len() != 0 {
+		t.Errorf("expired observations survived a restart: %d", p3.Len())
+	}
+}
+
+func TestPerRunSkipsJobsWithoutRun(t *testing.T) {
+	c, _, _, p, _ := perRunRec(t, time.Hour, 10, "")
+	s := runSnap("")
+	c.Finish("default", "bbb-ci", s)
+	if p.Len() != 0 {
+		t.Errorf("job without workflow_run_id recorded: %d", p.Len())
+	}
+}
+
+// TestPerRunCost measures daemon memory and scrape size per run (4 jobs),
+// the numbers the README quotes. Run with -v.
+func TestPerRunCost(t *testing.T) {
+	if testing.Short() {
+		t.Skip("sizing")
+	}
+	const runs, jobs = 500, 4
+	c, _, rec, _, _ := perRunRec(t, 24*time.Hour, runs, "")
+	base := func() uint64 {
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	_, out0 := scrapeSeg(t, rec, "?segments=runners,per_run")
+	before := base()
+	for i := 0; i < runs; i++ {
+		for j := 0; j < jobs; j++ {
+			s := runSnap(fmt.Sprint(100000 + i))
+			s.Job = fmt.Sprint("job", j)
+			c.Finish("default", "bbb-ci", s)
+		}
+	}
+	heap := base() - before
+	_, out := scrapeSeg(t, rec, "?segments=runners,per_run")
+	series := strings.Count(out, "\ngha_scaleset_run_job_")
+	t.Logf("per run (%d jobs): %d series, %.1f KiB stored, %.1f KiB scrape; per series %d B scrape",
+		jobs, series/runs, float64(heap)/runs/1024, float64(len(out)-len(out0))/runs/1024, (len(out)-len(out0))/series)
+}
+
+func grepLines(s, sub string) string {
+	var b strings.Builder
+	for _, l := range strings.Split(s, "\n") {
+		if strings.Contains(l, sub) {
+			b.WriteString(l + "\n")
+		}
+	}
+	return b.String()
+}

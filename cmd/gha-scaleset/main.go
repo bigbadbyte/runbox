@@ -310,7 +310,7 @@ func runAll(ctx context.Context, res *config.Resolved, log *slog.Logger, rec *me
 	if gw != nil {
 		go gw.syncLoop(ctx)
 	}
-	rm := newResMetrics(rec, dk)
+	rm := newResMetrics(rec, dk, res.PerRun, log)
 	go rm.diskLoop(ctx)
 	activeResMetrics = rm
 	// Root maxRunners caps all profiles together; per-profile maxRunners caps each.

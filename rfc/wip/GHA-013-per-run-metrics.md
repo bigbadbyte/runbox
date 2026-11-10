@@ -49,25 +49,26 @@ metrics:
   network_bytes, disk_used_bytes) and `gha_scaleset_run_job_container_<name>`
   (cpu_seconds, memory_peak_bytes), same buckets, labels of the original
   plus `workflow_run_id`, `event`.
+- No run attempt label: the scale set messages don't carry one.
 - Observed together with the existing ones (runner removal); one
   observation per job.
 - Expiry: per job, `ttl` after its observation; `maxRuns` counts distinct
   `workflow_run_id`s, oldest (by last observation) evicted first.
-- Persisted to `<state dir>/per-run.json` (observations, not buckets) and
+- Persisted to `<state dir>/per-run-metrics.json` (observations, not buckets) and
   re-exported at start, so a restart doesn't drop runs inside their TTL.
 - Not bounded by this: Prometheus keeps scraped series for its own
   retention. Documented with the cost formula
-  (`runs within ttl x ~120 series per job x ~170 B` in the daemon) and a
+  (jobs within ttl x ~85 series; the daemon stores observations, ~2 KiB per job) and a
   relabel snippet to drop the family.
 
 ## Acceptance criteria
 
-- [ ] `job_info` with `workflow_run_id`, `event`, `job_id` (+ `run_id` kept).
-- [ ] `metrics.perRun.{enabled,ttl,maxRuns}`: config, schema, flags/env,
+- [x] `job_info` with `workflow_run_id`, `event`, `job_id` (+ `run_id` kept).
+- [x] `metrics.perRun.{enabled,ttl,maxRuns}`: config, schema, flags/env,
       `-print-config`, examples (99-advanced, 12), README.
-- [ ] `gha_scaleset_run_job_*` families, same buckets, expiry by TTL and cap,
+- [x] `gha_scaleset_run_job_*` families, same buckets, expiry by TTL and cap,
       persisted across restarts; tests for all three.
-- [ ] Measured memory per run (test) and documented.
+- [x] Measured (TestPerRunCost): ~85 series, ~2 KiB daemon memory, ~18 KiB scrape per job; documented.
 - [ ] Live check on bbb-invoices: two runs of the same workflow at once
       are distinguishable by `workflow_run_id`; series gone after a short TTL.
 

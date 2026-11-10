@@ -546,7 +546,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/profile"
       },
-      "description": "Extra GitHub connections served by the same daemon (other orgs/repos/Apps/clients). Each entry is a profile: one scale set + listener, with its values overriding the root for that profile only. The root is the \"default\" profile and is active only when it has a url. CLI: --aux.<profile>.<key>, env: GHA_SCALESET_AUX_<PROFILE>_<KEY>. logLevel, logFormat, metrics.listen, runner.runtime and runner.network are global (root only). Root values are absolute limits: a profile may only lower maxRunners, runner.cpus/memoryMB/pidsLimit/maxLifetime/idleTimeout and only raise minRunners; all profiles together never exceed the root maxRunners, and the sum of profile minRunners must fit within it. Profiles of different GitHub owners must not share volumes.shared.hostPath.",
+      "description": "Extra GitHub connections served by the same daemon (other orgs/repos/Apps/clients). Each entry is a profile: one scale set + listener, with its values overriding the root for that profile only. The root is the \"default\" profile and is active only when it has a url. CLI: --aux.<profile>.<key>, env: GHA_SCALESET_AUX_<PROFILE>_<KEY>. logLevel, logFormat, metrics.*, runner.runtime and runner.network are global (root only). Root values are absolute limits: a profile may only lower maxRunners, runner.cpus/memoryMB/pidsLimit/maxLifetime/idleTimeout and only raise minRunners; all profiles together never exceed the root maxRunners, and the sum of profile minRunners must fit within it. Profiles of different GitHub owners must not share volumes.shared.hostPath.",
       "propertyNames": {
         "not": {
           "const": "default"
@@ -629,6 +629,30 @@
         "listen": {
           "description": "Address for the Prometheus endpoint (/metrics, plus /healthz and /readyz), e.g. 127.0.0.1:9464. Empty disables. Binding a public address exposes runner/job counts per profile; prefer localhost or a firewalled port. {global: root only}",
           "type": "string"
+        },
+        "perRun": {
+          "additionalProperties": false,
+          "description": "",
+          "properties": {
+            "enabled": {
+              "default": false,
+              "description": "Also export the per-job histograms per workflow run: gha_scaleset_run_job_* (and run_job_container_*) with workflow_run_id and event labels, next to the unchanged gha_scaleset_job_* ones. High cardinality: ~85 series per job (~2 KiB daemon memory, ~18 KiB of /metrics); Prometheus keeps scraped series for its own retention regardless of metrics.perRun.ttl. Off by default (rfc GHA-013). {global: root only}",
+              "type": "boolean"
+            },
+            "maxRuns": {
+              "default": 2000,
+              "description": "Safety cap on workflow runs kept in the per-run histograms; the oldest (by last finished job) are dropped first, with a log line. {global: root only}",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "ttl": {
+              "default": "24h",
+              "description": "How long a job's per-run series stay exported after the job ended (daemon memory and scrape size only). Kept across daemon restarts. {global: root only}",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+              "type": "string"
+            }
+          },
+          "type": "object"
         }
       },
       "type": "object"

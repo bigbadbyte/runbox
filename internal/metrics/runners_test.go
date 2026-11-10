@@ -56,7 +56,7 @@ func TestRunnerCollector(t *testing.T) {
 		`gha_scaleset_runner_memory_bytes{job="test",profile="default",repo="bigbadbyte/lib-devops",runner="gha-bbb-ci-1",scale_set="bbb-ci",type="anon",workflow="ci.yml"} 1.048576e+06`,
 		`gha_scaleset_runner_io_bytes_total{device="8:0"`,
 		`gha_scaleset_runner_disk_used_bytes{`,
-		`gha_scaleset_runner_job_info{job="test",job_mode="host",profile="default",repo="bigbadbyte/lib-devops",run_id="42"`,
+		`gha_scaleset_runner_job_info{event="",job="test",job_id="42",job_mode="host",profile="default",repo="bigbadbyte/lib-devops",run_id="42"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s", want)
@@ -140,7 +140,7 @@ func TestNestedContainers(t *testing.T) {
 		`gha_scaleset_runner_container_cpu_seconds_total{container="1f2e3d_node22_aa11bb",image="node:22",job="test",job_mode="container",mode="user",profile="default",repo="o/r",role="job",runner="gha-bbb-ci-1",scale_set="bbb-ci",service="",workflow="ci.yml"} 3`,
 		`gha_scaleset_runner_container_memory_peak_bytes{container="63ceaa62272b4c4ca3c3e825ac925f3c_postgres16_cc22dd",image="postgres:16",job="test",job_mode="container",profile="default",repo="o/r",role="service",runner="gha-bbb-ci-1",scale_set="bbb-ci",service="db",workflow="ci.yml"} 4.194304e+06`,
 		`role="step"`,
-		`gha_scaleset_runner_job_info{job="test",job_mode="container",`,
+		`gha_scaleset_runner_job_info{event="",job="test",job_id=`, `job_mode="container"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s", want)

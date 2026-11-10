@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
@@ -29,7 +31,8 @@ type resMetrics struct {
 }
 
 // newResMetrics returns nil where cgroup v2 isn't available (non-Linux).
-func newResMetrics(rec *metrics.Recorder, rt runtime.Runtime) *resMetrics {
+// perRun (rfc GHA-013) is only used when enabled.
+func newResMetrics(rec *metrics.Recorder, rt runtime.Runtime, perRun config.PerRunMetrics, log *slog.Logger) *resMetrics {
 	if rec == nil || goruntime.GOOS != "linux" {
 		return nil
 	}
@@ -39,6 +42,15 @@ func newResMetrics(rec *metrics.Recorder, rt runtime.Runtime) *resMetrics {
 	m := &resMetrics{pid: map[string]int{}}
 	m.c = metrics.NewRunnerCollector(resources.NewReader(), m.lookupPid(rt), runnerDiskDirs)
 	m.c.EnableNested(runnerDockerDir)
+	if perRun.Enabled {
+		path := filepath.Join(stateDir(), "per-run-metrics.json")
+		pr := metrics.NewPerRun(perRun.TTL.Duration, perRun.MaxRuns, path, log.Warn)
+		m.c.EnablePerRun(pr)
+		preg := prometheus.NewRegistry()
+		preg.MustRegister(pr)
+		rec.AddSegment("per_run", preg)
+		log.Info("per-run metrics enabled", "ttl", perRun.TTL.Duration, "maxRuns", perRun.MaxRuns, "state", path)
+	}
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(m.c)
 	rec.AddSegment("runners", reg)
@@ -122,7 +134,8 @@ func (s scalerSource) RunnerSnapshots() []metrics.RunnerSnapshot {
 }
 
 func snapshot(r scaler.RunnerInfo) metrics.RunnerSnapshot {
-	return metrics.RunnerSnapshot{Name: r.Name, Container: r.Container, Repo: r.Job.Repo, Workflow: r.Job.Workflow, Job: r.Job.Job, RunID: r.Job.RunID}
+	return metrics.RunnerSnapshot{Name: r.Name, Container: r.Container, Repo: r.Job.Repo, Workflow: r.Job.Workflow, Job: r.Job.Job, RunID: r.Job.RunID,
+		WorkflowRunID: r.Job.WorkflowRunID, Event: r.Job.Event}
 }
 
 var reUpper = regexp.MustCompile(`upperdir=([^,]+)`)

@@ -33,6 +33,10 @@ type Job struct {
 	// PoolAssignedAt: when the CI system handed it to this pool (GitHub:
 	// scaleSetAssignTime); zero if unknown.
 	PoolAssignedAt time.Time
+	// RunID: the pipeline run the job belongs to (GitHub: workflowRunId, the
+	// number in /actions/runs/<id>); "" if unknown. Event: what triggered
+	// it (GitHub eventName: push, pull_request, ...).
+	RunID, Event string
 }
 
 // Event is one notification from a Pool's Run loop. Exactly one of the job

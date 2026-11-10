@@ -71,6 +71,16 @@ type NetworkConfig struct {
 type MetricsConfig struct {
 	// Listen address for /metrics, /healthz, /readyz, e.g. 127.0.0.1:9464. Empty disables.
 	Listen string `yaml:"listen"`
+	// PerRun: optional per-workflow-run job histograms (rfc GHA-013).
+	PerRun PerRunMetrics `yaml:"perRun"`
+}
+
+// PerRunMetrics: gha_scaleset_run_job_* histograms labelled with
+// workflow_run_id. Off by default (high cardinality).
+type PerRunMetrics struct {
+	Enabled bool     `yaml:"enabled"`
+	TTL     Duration `yaml:"ttl"`     // drop a job's series this long after it ended
+	MaxRuns int      `yaml:"maxRuns"` // cap on distinct runs kept; oldest dropped first
 }
 
 // RegistryCacheConfig is the registry cache (rfc GHA-006). Global: one registry cache

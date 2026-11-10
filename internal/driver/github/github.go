@@ -136,7 +136,8 @@ func ToEvent(msg *scaleset.RunnerScaleSetMessage) ci.Event {
 
 func job(b scaleset.JobMessageBase) ci.Job {
 	return ci.Job{ID: b.JobID, Name: b.JobDisplayName, Owner: b.OwnerName, Repository: b.RepositoryName,
-		WorkflowRef: b.JobWorkflowRef, QueuedAt: b.QueueTime, AssignedAt: b.RunnerAssignTime, PoolAssignedAt: b.ScaleSetAssignTime}
+		WorkflowRef: b.JobWorkflowRef, QueuedAt: b.QueueTime, AssignedAt: b.RunnerAssignTime, PoolAssignedAt: b.ScaleSetAssignTime,
+		RunID: runIDString(b.WorkflowRunID), Event: b.EventName}
 }
 
 // Accept implements ci.Pool (AcquireJobs).
@@ -351,4 +352,11 @@ func labelNames(ls []scaleset.Label) []string {
 
 func sysInfo(version string, id int) scaleset.SystemInfo {
 	return scaleset.SystemInfo{System: "gha-scaleset", Subsystem: "docker-sysbox", Version: version, CommitSHA: "NA", ScaleSetID: id}
+}
+
+func runIDString(id int64) string {
+	if id <= 0 {
+		return ""
+	}
+	return strconv.FormatInt(id, 10)
 }

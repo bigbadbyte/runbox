@@ -24,7 +24,11 @@ type JobInfo struct {
 	Repo     string // owner/repo
 	Workflow string // workflow file name (e.g. ci.yml), "" if unknown
 	Job      string // job display name
-	RunID    string // CI-system job id
+	RunID    string // CI-system job id (GitHub: jobId, a UUID)
+	// WorkflowRunID: the run the job belongs to (GitHub: workflowRunId, the
+	// number in /actions/runs/<id>); Event: what triggered it.
+	WorkflowRunID string `json:",omitempty"`
+	Event         string `json:",omitempty"`
 }
 
 // RunnerInfo is a snapshot of one tracked runner (for resource metrics).
@@ -531,7 +535,8 @@ func (s *Scaler) setJob(j ci.RunnerJob) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r, ok := s.runners[j.Runner]; ok {
-		r.job = JobInfo{Repo: j.Job.Owner + "/" + j.Job.Repository, Workflow: workflowFile(j.Job.WorkflowRef), Job: j.Job.Name, RunID: j.Job.ID}
+		r.job = JobInfo{Repo: j.Job.Owner + "/" + j.Job.Repository, Workflow: workflowFile(j.Job.WorkflowRef), Job: j.Job.Name, RunID: j.Job.ID,
+			WorkflowRunID: j.Job.RunID, Event: j.Job.Event}
 		s.o.Jobs.put(j.Runner, r.job)
 	}
 }

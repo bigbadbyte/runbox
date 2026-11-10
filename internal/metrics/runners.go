@@ -19,6 +19,7 @@ type RunnerSource interface {
 // RunnerSnapshot identifies one runner container and its job.
 type RunnerSnapshot struct {
 	Name, Container, Repo, Workflow, Job, RunID string
+	WorkflowRunID, Event                        string // rfc GHA-013
 	Pid                                         int
 }
 
@@ -44,6 +45,25 @@ type RunnerCollector struct {
 
 	nested *nestedTracker // rfc GHA-012; nil = off
 	nd     nestedDescs
+
+	perRun *PerRun // rfc GHA-013; nil = off
+}
+
+// EnablePerRun also records every job summary per workflow run into p
+// (families gha_scaleset_run_job_*, same buckets as gha_scaleset_job_*).
+// p is a collector of its own: register it (segment "per_run").
+func (c *RunnerCollector) EnablePerRun(p *PerRun) {
+	jl := []string{"profile", "scale_set", "repo", "workflow", "job", "job_mode"}
+	cl := append(append([]string{}, jl...), "role", "image")
+	cpuB, bytesB := prometheus.ExponentialBuckets(1, 4, 10), prometheus.ExponentialBuckets(16<<20, 4, 9)
+	p.family("job_cpu_seconds", "CPU seconds used per job.", jl, cpuB)
+	p.family("job_memory_peak_bytes", "Peak memory per job.", jl, bytesB)
+	p.family("job_io_bytes", "Block I/O bytes per job.", append(append([]string{}, jl...), "op"), bytesB)
+	p.family("job_network_bytes", "Network bytes per job.", append(append([]string{}, jl...), "direction"), bytesB)
+	p.family("job_disk_used_bytes", "Disk used by the runner at job end.", jl, bytesB)
+	p.family("job_container_cpu_seconds", "CPU seconds per nested container and job.", cl, cpuB)
+	p.family("job_container_memory_peak_bytes", "Peak memory per nested container and job.", cl, bytesB)
+	c.perRun = p
 }
 
 // EnableNested turns on per-nested-container metrics; dockerDir returns a
@@ -88,7 +108,7 @@ func NewRunnerCollector(r *resources.Reader, pid func(context.Context, string) (
 		netPackets: d("network_packets_total", "Network packets.", "direction"),
 		netErrors:  d("network_errors_total", "Network errors.", "direction"),
 		diskUsed:   d("disk_used_bytes", "Disk used by the runner (writable layer, its own Docker data); refreshed every 60s.", "mount"),
-		info:       d("job_info", "1 for the job a runner is running; job_mode: container (the job runs in a `container:` image) or host (on the runner itself).", "run_id", "job_mode"),
+		info:       d("job_info", "1 for the job a runner is running (absent while the runner is idle); workflow_run_id: the number in /actions/runs/<id>; event: what triggered the run; job_id: GitHub's job id (run_id: same, deprecated); job_mode: container (the job runs in a `container:` image) or host (on the runner itself).", "run_id", "job_mode", "workflow_run_id", "event", "job_id"),
 		jobCPU:     h("cpu_seconds", "CPU seconds used per job.", prometheus.ExponentialBuckets(1, 4, 10)),
 		jobMemPeak: h("memory_peak_bytes", "Peak memory per job.", bytesB),
 		jobIO:      h("io_bytes", "Block I/O bytes per job.", bytesB, "op"),
@@ -204,7 +224,7 @@ func (c *RunnerCollector) Collect(ch chan<- prometheus.Metric) {
 			}
 			c.mu.Unlock()
 			if r.Repo != "" || r.Job != "" {
-				g(c.info, prometheus.GaugeValue, 1, r.RunID, mode)
+				g(c.info, prometheus.GaugeValue, 1, r.RunID, mode, r.WorkflowRunID, r.Event, r.RunID)
 			}
 		}
 	}
@@ -294,26 +314,35 @@ func (c *RunnerCollector) Finish(profile, scaleSet string, r RunnerSnapshot) {
 		c.nested.forget(r.Container)
 		return
 	}
+	var runObs []PerRunObs
+	observe := func(h *prometheus.HistogramVec, fam string, v float64, labels ...string) {
+		h.WithLabelValues(labels...).Observe(v)
+		if c.perRun != nil {
+			runObs = append(runObs, PerRunObs{Family: fam, Labels: labels, Value: v})
+		}
+	}
+	defer func() { c.perRun.add(r.WorkflowRunID, r.Event, runObs) }()
 	rn := c.nested.refresh(r.Container)
 	mode := rn.mode()
 	for _, ns := range rn.samples(true) { // incl. containers that already ended
 		jl := []string{profile, scaleSet, r.Repo, r.Workflow, r.Job, mode, ns.n.Role, ns.n.Image}
-		c.nd.jobCPU.WithLabelValues(jl...).Observe(ns.cpuUser + ns.cpuSys)
-		c.nd.jobMemPeak.WithLabelValues(jl...).Observe(ns.peak)
+		observe(c.nd.jobCPU, "job_container_cpu_seconds", ns.cpuUser+ns.cpuSys, jl...)
+		observe(c.nd.jobMemPeak, "job_container_memory_peak_bytes", ns.peak, jl...)
 	}
 	c.nested.forget(r.Container)
 	lv := []string{profile, scaleSet, r.Repo, r.Workflow, r.Job, mode}
-	c.jobCPU.WithLabelValues(lv...).Observe(s.CPUUserSec + s.CPUSystemSec)
-	c.jobMemPeak.WithLabelValues(lv...).Observe(s.MemPeak)
+	with := func(extra string) []string { return append(append([]string{}, lv...), extra) }
+	observe(c.jobCPU, "job_cpu_seconds", s.CPUUserSec+s.CPUSystemSec, lv...)
+	observe(c.jobMemPeak, "job_memory_peak_bytes", s.MemPeak, lv...)
 	var rd, wr float64
 	for _, ops := range s.IOBytes {
 		rd += ops["read"]
 		wr += ops["write"]
 	}
-	c.jobIO.WithLabelValues(append(lv, "read")...).Observe(rd)
-	c.jobIO.WithLabelValues(append(lv, "write")...).Observe(wr)
-	c.jobNet.WithLabelValues(append(lv, "rx")...).Observe(s.NetBytes["rx"])
-	c.jobNet.WithLabelValues(append(lv, "tx")...).Observe(s.NetBytes["tx"])
+	observe(c.jobIO, "job_io_bytes", rd, with("read")...)
+	observe(c.jobIO, "job_io_bytes", wr, with("write")...)
+	observe(c.jobNet, "job_network_bytes", s.NetBytes["rx"], with("rx")...)
+	observe(c.jobNet, "job_network_bytes", s.NetBytes["tx"], with("tx")...)
 	var disk float64
 	if c.diskDir != nil {
 		for _, d := range c.diskDir(r.Container) {
@@ -322,5 +351,5 @@ func (c *RunnerCollector) Finish(profile, scaleSet string, r RunnerSnapshot) {
 			}
 		}
 	}
-	c.jobDisk.WithLabelValues(lv...).Observe(disk)
+	observe(c.jobDisk, "job_disk_used_bytes", disk, lv...)
 }

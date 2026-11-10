@@ -99,3 +99,4 @@ metrics:
   #   ..._rule_bytes{rule="<index>:<match>"|"default"}
   #   ..._evicted_by_reason_total{reason="ttl|full|orphan"}, ..._evicted_bytes_by_reason_total
   listen: 127.0.0.1:9464
+  # perRun: {enabled: true, ttl: 24h}   # per-workflow-run job histograms (see 99-advanced)

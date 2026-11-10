@@ -170,7 +170,7 @@ Root values are limits, not just defaults:
 
 | Rule | Options |
 |---|---|
-| **Global**: root only | `logLevel`, `logFormat`, `metrics.listen`, `runner.runtime`, `runner.network`, `user`, `network.allow`, `registryCache.*` |
+| **Global**: root only | `logLevel`, `logFormat`, `metrics.*`, `runner.runtime`, `runner.network`, `user`, `network.allow`, `registryCache.*` |
 | **Ceiling**: a profile may only lower it | `maxRunners`, `runner.cpus`, `runner.memoryMB`, `runner.pidsLimit`, `runner.diskMB`, `runner.ioReadMBps`, `runner.ioWriteMBps`, `runner.maxLifetime`, `runner.idleTimeout`, `limits.cpus`, `limits.memoryMB` |
 | **Floor**: a profile may only raise it | `minRunners` |
 | **Free**: inherited, freely overridable | `driver`, `url`, `name`, `labels`, `runnerGroup`, `app.*`, `token`, `runner.image`, `runner.registries`, `runner.registryMirror`, `runner.ioWeight`, `runner.namePrefix` (never inherited), `volumes.*` |
@@ -304,7 +304,8 @@ Things to know:
 `core` (runners, jobs), `go` (Go runtime, process), `registry_cache`
 (fetched over its control socket on each scrape;
 `gha_scaleset_registry_cache_up 0` when it doesn't answer), `runners`
-(per-runner resources, below). Prometheus: `params: {segments: [core,registry_cache]}` in the
+(per-runner resources, below), `per_run` (only with `metrics.perRun.enabled`,
+below). Prometheus: `params: {segments: [core,registry_cache]}` in the
 scrape config.
 
 **Job wait / runner prep** (segment `core`): where the time goes between
@@ -346,7 +347,7 @@ runner's dockerd and GitHub's runner session.
 | `gha_scaleset_runner_io_bytes_total{device,op}`, `..._io_ops_total{device,op}` | block I/O |
 | `gha_scaleset_runner_network_{bytes,packets,errors}_total{direction="rx\|tx"}` | network (all interfaces but lo) |
 | `gha_scaleset_runner_disk_used_bytes{mount="/\|/var/lib/docker"}` | writable layer and the runner's own Docker data, every 60 s |
-| `gha_scaleset_runner_job_info{run_id}` | 1 for the running job |
+| `gha_scaleset_runner_job_info{workflow_run_id,event,job_id,job_mode}` | 1 for the running job (absent while the runner is idle). `workflow_run_id` is the number in `/actions/runs/<id>`, `event` what triggered the run (`push`, `pull_request`, …), `job_id` GitHub's job id (`run_id`: same value, deprecated, removed in a later release) |
 
 Runner series disappear with the runner. For history, every finished job
 adds to `gha_scaleset_job_{cpu_seconds,memory_peak_bytes,io_bytes,network_bytes,disk_used_bytes}`
@@ -379,6 +380,55 @@ or which services use the most memory:
 Network stays per runner (nested containers share its interface). Live check
 on bbb-invoices:
 [results](docs/spikes/nested-metrics-2026-11/results-bbb-invoices-2026-11-10.txt).
+
+**Per workflow run** (rfc
+[GHA-013](../../rfc/wip/GHA-013-per-run-metrics.md)). Live runner series
+join to their run through `job_info`, e.g. CPU per run right now:
+`sum by (workflow_run_id) (rate(gha_scaleset_runner_cpu_seconds_total[1m]) * on (runner) group_left (workflow_run_id) gha_scaleset_runner_job_info)`.
+
+The job histograms above merge all runs of a workflow. To keep per-run
+numbers after the runners are gone, enable `metrics.perRun` (root only, off
+by default):
+
+```yaml
+metrics:
+  perRun:
+    enabled: true
+    ttl: 24h        # a job's per-run series stay exported this long after it ended
+    maxRuns: 2000   # safety cap on runs kept; oldest dropped first (logged)
+```
+
+This adds `gha_scaleset_run_job_*` next to every `gha_scaleset_job_*` family
+(`cpu_seconds, memory_peak_bytes, io_bytes, network_bytes, disk_used_bytes`,
+and `run_job_container_{cpu_seconds,memory_peak_bytes}`): same buckets, same
+labels plus `workflow_run_id` and `event`. `gha_scaleset_job_*` stay as they
+are. E.g. the 5 runs of `ci.yml` from today's merges:
+`sum by (workflow_run_id) (gha_scaleset_run_job_cpu_seconds_sum{workflow="ci.yml",event="push"})`,
+and summing the run label away gives the same totals as `gha_scaleset_job_*`.
+
+Cost, measured (`go test ./internal/metrics -run PerRunCost -v`): **~85
+series per job** (~340 for a 4-job run), about 2 KiB of daemon memory and
+18 KiB of `/metrics` per job. Kept series = jobs finished within `ttl`; e.g.
+200 jobs/day with `ttl: 24h` is ~17k series and ~3.5 MiB more per scrape.
+`ttl` and `maxRuns` bound the daemon and the scrape, **not Prometheus**: what
+was scraped stays there for Prometheus' retention, and every run adds new
+series (head memory, often 1–3 KiB per series). If that's too much, shorten
+the retention or drop the family at scrape time:
+
+```yaml
+metric_relabel_configs:
+  - source_labels: [__name__]
+    regex: gha_scaleset_run_job_.*
+    action: drop
+```
+
+They are served in their own segment, so a separate (slower) scrape job
+can take them, or a scrape can leave them out: `/metrics?segments=per_run`
+vs. `?segments=core,go,runners` (plus `registry_cache` if used).
+
+Per-run observations are kept in `$STATE_DIRECTORY/per-run-metrics.json`
+and re-exported after a restart. Jobs whose run id GitHub didn't send are
+left out.
 
 `metrics.listen` (root only, e.g. `127.0.0.1:9464`; empty disables) serves:
 

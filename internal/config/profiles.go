@@ -9,7 +9,7 @@ package config
 //     (YAML: aux: {gloss: {app: {installationID: 2}}}, flags: --aux.gloss.app.installationID 2,
 //     env: GHA_SCALESET_AUX_GLOSS_APP_INSTALLATIONID=2).
 //   - Precedence per profile: root (defaults < file < env < flags) < aux file < aux env < aux flags.
-//   - Global keys (logLevel, logFormat, metrics.listen, runner.runtime, runner.network) are root-only.
+//   - Global keys (logLevel, logFormat, metrics.*, runner.runtime, runner.network) are root-only.
 //   - Bounded keys: the root value is an absolute limit. Ceilings (maxRunners,
 //     runner.cpus/memoryMB/pidsLimit/maxLifetime/idleTimeout) may only be lowered
 //     by a profile; floors (minRunners) may only be raised.
@@ -83,8 +83,9 @@ type Resolved struct {
 	LogLevel      string
 	LogFormat     string
 	MetricsListen string
-	GlobalMin     int // root minRunners: floor for every profile
-	GlobalMax     int // root maxRunners: cap across all profiles together
+	PerRun        PerRunMetrics // rfc GHA-013 (root only)
+	GlobalMin     int           // root minRunners: floor for every profile
+	GlobalMax     int           // root maxRunners: cap across all profiles together
 	RegistryCache RegistryCacheConfig
 	// rfc GHA-009 (root only)
 	User     string        // drop to this user after the root phase ("" = stay root)
@@ -461,7 +462,7 @@ func resolve(caps Capabilities, root *Config, env, flags []AuxOverride, skipSecr
 	}
 	sort.Strings(sorted)
 
-	res := &Resolved{LogLevel: root.LogLevel, LogFormat: root.LogFormat, MetricsListen: root.Metrics.Listen,
+	res := &Resolved{LogLevel: root.LogLevel, LogFormat: root.LogFormat, MetricsListen: root.Metrics.Listen, PerRun: root.Metrics.PerRun,
 		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners, RegistryCache: root.RegistryCache, rootCfg: root,
 		User: root.User, Network: root.Network, Limits: root.Limits}
 	if root.URL != "" || len(sorted) == 0 {
@@ -546,6 +547,9 @@ func validateGlobal(c *Config) error {
 		if _, port, err := net.SplitHostPort(l); err != nil || port == "" {
 			errs = append(errs, fmt.Errorf("metrics.listen: %q is not host:port (e.g. 127.0.0.1:9464)", l))
 		}
+	}
+	if pr := c.Metrics.PerRun; pr.Enabled && pr.TTL.Duration <= 0 {
+		errs = append(errs, errors.New("metrics.perRun.ttl: must be > 0 when metrics.perRun.enabled"))
 	}
 	errs = append(errs, c.RegistryCache.validate()...)
 	if u := c.User; u == "root" || u == "0" {
