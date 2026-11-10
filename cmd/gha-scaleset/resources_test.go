@@ -21,10 +21,22 @@ func TestFloors(t *testing.T) {
 		{config.ResourceMin{CPUs: 12, MemoryMB: 16384}, 12288, 1000, 16384},
 		{config.ResourceMin{CPUs: 0.05}, 51, 10, 0}, // io.weight floor 10
 	} {
-		s, io, m := floors(config.Resources{Min: c.min})
+		s, io, m := floors(config.Resources{Min: c.min}, false)
 		if s != c.shares || io != c.io || m != c.memLowMB {
 			t.Errorf("%+v: got shares=%d io=%d memLow=%d", c.min, s, io, m)
 		}
+	}
+}
+
+// With admission on, a runner without a min still gets explicit (small)
+// shares: under sysbox a runtime default would outweigh real guarantees.
+func TestFloorsWithAdmissionNoMin(t *testing.T) {
+	s, io, _ := floors(config.Resources{}, true)
+	if s != 102 || io != 10 {
+		t.Fatalf("no-min runner with admission: shares=%d io=%d", s, io)
+	}
+	if s1, _, _ := floors(config.Resources{Min: config.ResourceMin{CPUs: 1}}, true); s1 <= s {
+		t.Fatalf("a 1-CPU min (%d) must outweigh no min (%d)", s1, s)
 	}
 }
 

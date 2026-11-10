@@ -948,7 +948,7 @@ running is ever stopped.
 
 | Resource | min | max |
 |---|---|---|
-| CPU | `cpu.weight` from 1024 shares per guaranteed CPU: share under contention; idle CPU stays usable by anyone | CFS quota |
+| CPU | `cpu.weight` from 1024 shares per guaranteed CPU: share under contention; idle CPU stays usable by anyone. With admission on, runners without a min get the shares of 0.1 CPU, so the weights stay proportional among runners (runtimes map shares differently: measured 12 CPUs -> weight 469 under sysbox-runc, 742 under runc) | CFS quota |
 | Memory | `memory.low`: protected from reclaim | `memory.max`, no swap |
 | Disk space | booked against free disk (needs `max.diskMB`) | ext4 image size |
 | Disk I/O | `io.weight` 100 per guaranteed CPU (Linux has no hard I/O floor) | `io.max` bandwidth and IOPS |

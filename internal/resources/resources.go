@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 )
 
@@ -44,15 +45,51 @@ type Reader struct {
 	Proc string // default /proc
 	// devNames maps "major:minor" to a device name (from /proc/partitions).
 	devNames map[string]string
+	// dirs caches container id -> cgroup dir found outside system.slice
+	// (runners in gha-runners*.slice; rfc GHA-009/GHA-011).
+	mu   sync.Mutex
+	dirs map[string]string
 }
 
 // NewReader returns a reader for the host.
 func NewReader() *Reader { return &Reader{Root: "/sys/fs/cgroup", Proc: "/proc"} }
 
-// CgroupDir returns the cgroup v2 directory of a Docker container
-// (systemd cgroup driver: system.slice/docker-<id>.scope).
+// CgroupDir returns the cgroup v2 directory of a Docker container (systemd
+// cgroup driver: <parent slice>/docker-<id>.scope). Runners without a slice
+// are in system.slice; with limits.* or a resources.min they are in
+// gha.slice/gha-runners.slice/gha-runners-<profile>.slice. Found paths are
+// cached; a container not found anywhere gets the system.slice path (Read
+// then reports it as gone).
 func (r *Reader) CgroupDir(containerID string) string {
-	return filepath.Join(r.Root, "system.slice", "docker-"+containerID+".scope")
+	scope := "docker-" + containerID + ".scope"
+	def := filepath.Join(r.Root, "system.slice", scope)
+	if _, err := os.Stat(def); err == nil {
+		return def
+	}
+	r.mu.Lock()
+	if d, ok := r.dirs[containerID]; ok {
+		r.mu.Unlock()
+		if _, err := os.Stat(d); err == nil {
+			return d
+		}
+		r.mu.Lock()
+		delete(r.dirs, containerID)
+	}
+	r.mu.Unlock()
+	// runner slices (systemd nests by dashes: gha.slice/gha-runners.slice/...)
+	matches, _ := filepath.Glob(filepath.Join(r.Root, "gha.slice", "gha-runners.slice", scope))
+	more, _ := filepath.Glob(filepath.Join(r.Root, "gha.slice", "gha-runners.slice", "gha-runners-*.slice", scope))
+	matches = append(matches, more...)
+	if len(matches) == 0 {
+		return def
+	}
+	r.mu.Lock()
+	if r.dirs == nil {
+		r.dirs = map[string]string{}
+	}
+	r.dirs[containerID] = matches[0]
+	r.mu.Unlock()
+	return matches[0]
 }
 
 // Read samples a container by its cgroup dir and init pid (pid 0 = no net).

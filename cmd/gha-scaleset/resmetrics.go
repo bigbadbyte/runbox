@@ -44,7 +44,7 @@ func newResMetrics(rec *metrics.Recorder, rt runtime.Runtime, mc config.MetricsC
 		return nil
 	}
 	m := &resMetrics{pid: map[string]int{}}
-	m.c = metrics.NewRunnerCollector(resources.NewReader(), m.lookupPid(rt), runnerDiskDirs, metricsOptions(mc))
+	m.c = metrics.NewRunnerCollector(cgroupReader, m.lookupPid(rt), runnerDiskDirs, metricsOptions(mc))
 	m.c.SetLogger(log.Info)
 	m.c.EnableNested(runnerDockerDir)
 	if perRun.Enabled {
@@ -177,9 +177,10 @@ func dirExists(p string) bool { st, err := os.Stat(p); return err == nil && st.I
 
 // upperDir finds the root overlay upperdir via the container's cgroup procs.
 func upperDir(id string) string {
-	b, err := os.ReadFile(filepath.Join("/sys/fs/cgroup/system.slice", "docker-"+id+".scope", "init.scope", "cgroup.procs"))
+	cg := cgroupReader.CgroupDir(id) // system.slice or a runner slice
+	b, err := os.ReadFile(filepath.Join(cg, "init.scope", "cgroup.procs"))
 	if err != nil {
-		b, err = os.ReadFile(filepath.Join("/sys/fs/cgroup/system.slice", "docker-"+id+".scope", "cgroup.procs"))
+		b, err = os.ReadFile(filepath.Join(cg, "cgroup.procs"))
 	}
 	if err != nil {
 		return ""
@@ -230,3 +231,6 @@ func mountSourceOf(id, target string) string {
 func metricsOptions(mc config.MetricsConfig) metrics.Options {
 	return metrics.Options{Exemplars: mc.Exemplars, NativeHistograms: mc.NativeHistograms, RunLabels: mc.RunLabels}
 }
+
+// cgroupReader is shared by the collector and upperDir (one path cache).
+var cgroupReader = resources.NewReader()

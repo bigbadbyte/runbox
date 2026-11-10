@@ -106,3 +106,21 @@ func TestDirSize(t *testing.T) {
 		t.Fatal("missing dir must be 0")
 	}
 }
+
+// Runners in gha-runners*.slice (limits.* or resources.min) are found too.
+func TestCgroupDirInRunnerSlice(t *testing.T) {
+	root := t.TempDir()
+	r := &Reader{Root: root, Proc: t.TempDir()}
+	in := filepath.Join(root, "gha.slice", "gha-runners.slice", "gha-runners-default.slice", "docker-sl1.scope")
+	_ = os.MkdirAll(in, 0o755)
+	if got := r.CgroupDir("sl1"); got != in {
+		t.Fatalf("CgroupDir: %s", got)
+	}
+	if got := r.CgroupDir("gone"); got != filepath.Join(root, "system.slice", "docker-gone.scope") {
+		t.Fatalf("unknown container must map to the system.slice path: %s", got)
+	}
+	_ = os.RemoveAll(in) // container gone: the cache must not keep a stale path
+	if got := r.CgroupDir("sl1"); got != filepath.Join(root, "system.slice", "docker-sl1.scope") {
+		t.Fatalf("stale cache: %s", got)
+	}
+}

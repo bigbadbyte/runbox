@@ -588,7 +588,7 @@ func newScaler(p config.Profile, pool ci.Pool, dk runtime.Runtime, log *slog.Log
 		IOReadIOPS:     uint64(mx.IOReadIOPS),
 		IOWriteIOPS:    uint64(mx.IOWriteIOPS),
 	}
-	tmpl.CPUShares, tmpl.IOWeight, tmpl.MemoryLowMB = floors(cfg.Run.Resources)
+	tmpl.CPUShares, tmpl.IOWeight, tmpl.MemoryLowMB = floors(cfg.Run.Resources, activeLedger != nil)
 	var disk scaler.RunnerDisk
 	if mx.DiskMB > 0 {
 		disk = runnerDisk{sizeMB: mx.DiskMB, x: diskimg.System}
@@ -655,11 +655,23 @@ func newLogger(level, format string) *slog.Logger {
 }
 
 // floors maps runner.resources.min to the kernel floors (rfc GHA-011):
-// cpu.weight via shares (1024 per guaranteed CPU, like kubelet for
+// cpu.weight via shares, 1024 per guaranteed CPU (like kubelet for
 // requests), io.weight 100 per guaranteed CPU (10..1000), memory.low.
-// No min = Docker defaults (shares 1024 = weight 100, io.weight 100).
-func floors(r config.Resources) (cpuShares int64, ioWeight uint16, memLowMB int64) {
-	if c := r.Min.CPUs; c > 0 {
+//
+// When admission is on (any profile has a min), every runner gets explicit
+// shares, runners without a min those of a min of 0.1 CPU: OCI runtimes map
+// shares to cpu.weight differently (measured: runc 1024 -> 100, 12288 ->
+// 742; sysbox-runc linear, 1024 -> 39, 12288 -> 469) and a runner left at
+// the runtime default (weight 100) would outweigh a 1-CPU min under
+// sysbox. With explicit shares everywhere the weights stay proportional
+// among runners whatever the mapping. Without admission: runtime defaults,
+// exactly as before.
+func floors(r config.Resources, admission bool) (cpuShares int64, ioWeight uint16, memLowMB int64) {
+	c := r.Min.CPUs
+	if c <= 0 && admission {
+		c = 0.1
+	}
+	if c > 0 {
 		cpuShares = max(2, int64(c*1024+0.5))
 		ioWeight = uint16(min(1000, max(10, int64(c*100+0.5))))
 	}
