@@ -26,7 +26,15 @@ func (h HostStager) Stage(key, src string, f Flags) (string, error) {
 		return "", err
 	}
 	if isMountPoint(dst) {
-		return dst, nil
+		if sameFile(dst, src) {
+			return dst, nil
+		}
+		// The source was deleted/recreated (or replaced) after staging: the
+		// old bind still points at the deleted directory ("//deleted" in
+		// mountinfo) and every runner start would fail. Re-stage it.
+		if err := unix.Unmount(dst, unix.MNT_DETACH); err != nil {
+			return "", fmt.Errorf("stale staging mount %s: %w", dst, err)
+		}
 	}
 	if st.IsDir() {
 		if err := os.Mkdir(dst, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -62,4 +70,14 @@ func (h HostStager) Stage(key, src string, f Flags) (string, error) {
 	// private: mounts inside the source must not propagate through the stage.
 	_ = unix.Mount("", dst, "", unix.MS_PRIVATE, "")
 	return dst, nil
+}
+
+// sameFile reports whether a and b are the same inode (a staging mount and
+// its current source).
+func sameFile(a, b string) bool {
+	var sa, sb unix.Stat_t
+	if unix.Stat(a, &sa) != nil || unix.Stat(b, &sb) != nil {
+		return false
+	}
+	return sa.Dev == sb.Dev && sa.Ino == sb.Ino
 }

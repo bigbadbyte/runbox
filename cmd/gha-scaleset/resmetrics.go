@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -37,6 +38,7 @@ func newResMetrics(rec *metrics.Recorder, rt runtime.Runtime) *resMetrics {
 	}
 	m := &resMetrics{pid: map[string]int{}}
 	m.c = metrics.NewRunnerCollector(resources.NewReader(), m.lookupPid(rt), runnerDiskDirs)
+	m.c.EnableNested(runnerDockerDir)
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(m.c)
 	rec.AddSegment("runners", reg)
@@ -82,19 +84,24 @@ func (m *resMetrics) beforeRemove(profile, scaleSet string) scaler.RetireHook {
 	}
 }
 
-// diskLoop refreshes disk usage every 60s.
+// diskLoop refreshes disk usage every 60s and nested containers every 5s.
 func (m *resMetrics) diskLoop(ctx context.Context) {
 	if m == nil {
 		return
 	}
-	t := time.NewTicker(60 * time.Second)
-	defer t.Stop()
+	disk := time.NewTicker(60 * time.Second)
+	defer disk.Stop()
+	nested := time.NewTicker(5 * time.Second)
+	defer nested.Stop()
+	m.c.RefreshDisk()
 	for {
-		m.c.RefreshDisk()
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-disk.C:
+			m.c.RefreshDisk()
+		case <-nested.C:
+			m.c.RefreshNested()
 		}
 	}
 }
@@ -120,12 +127,26 @@ func snapshot(r scaler.RunnerInfo) metrics.RunnerSnapshot {
 
 var reUpper = regexp.MustCompile(`upperdir=([^,]+)`)
 
+// runnerDockerDir is the runner's private Docker data on the host: its disk
+// image (runner.diskMB) if it has one, else Sysbox's per-container dir.
+func runnerDockerDir(id string) string {
+	for _, d := range runnerDiskDirs(id) {
+		if d.Mount == "/var/lib/docker" {
+			return d.Path
+		}
+	}
+	return ""
+}
+
 // runnerDiskDirs: the container's writable layer (overlay upperdir of its
 // root, from the init process's mountinfo) and Sysbox's per-container
 // /var/lib/docker (the runner's own images and containers).
 func runnerDiskDirs(id string) []metrics.DiskDir {
 	var out []metrics.DiskDir
 	if d := filepath.Join("/var/lib/sysbox/docker", id); dirExists(d) {
+		out = append(out, metrics.DiskDir{Mount: "/var/lib/docker", Path: d})
+	} else if d := mountSourceOf(id, "/var/lib/docker"); d != "" {
+		// runner.diskMB: /var/lib/docker is a bind of <disk image>/docker
 		out = append(out, metrics.DiskDir{Mount: "/var/lib/docker", Path: d})
 	}
 	if up := upperDir(id); up != "" {
@@ -160,6 +181,28 @@ func upperDir(id string) string {
 			if m := reUpper.FindStringSubmatch(line); m != nil {
 				return m[1]
 			}
+		}
+	}
+	return ""
+}
+
+// mountSourceOf returns the host source of a bind mount at target inside a
+// runner container, from the container's Docker config on the host
+// (config.v2.json MountPoints), "" if there is none.
+func mountSourceOf(id, target string) string {
+	b, err := os.ReadFile(filepath.Join("/var/lib/docker/containers", id, "config.v2.json"))
+	if err != nil {
+		return ""
+	}
+	var c struct {
+		MountPoints map[string]struct{ Source, Destination string }
+	}
+	if json.Unmarshal(b, &c) != nil {
+		return ""
+	}
+	for _, m := range c.MountPoints {
+		if m.Destination == target && dirExists(m.Source) {
+			return m.Source
 		}
 	}
 	return ""

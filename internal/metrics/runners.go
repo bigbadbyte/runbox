@@ -32,11 +32,24 @@ type RunnerCollector struct {
 	mu      sync.Mutex
 	sources []RunnerSource
 	disk    map[string]map[string]float64 // container -> mount -> bytes (cached)
+	// last sample per runner container: the job summary uses it when the
+	// container (and its cgroup) is already gone at removal time, which is
+	// the normal case (the runner exits after its job).
+	last map[string]*resources.Sample
 
 	cpu, throttled, cpuLimit, pressure, mem, memPeak, memLimit, oom, ioBytes, ioOps,
 	netBytes, netPackets, netErrors, diskUsed, info *prometheus.Desc
 
 	jobCPU, jobMemPeak, jobIO, jobNet, jobDisk *prometheus.HistogramVec
+
+	nested *nestedTracker // rfc GHA-012; nil = off
+	nd     nestedDescs
+}
+
+// EnableNested turns on per-nested-container metrics; dockerDir returns a
+// runner's private Docker data dir on the host.
+func (c *RunnerCollector) EnableNested(dockerDir func(runnerID string) string) {
+	c.nested = newNestedTracker(c.r, dockerDir)
 }
 
 // DiskDir is a host directory holding part of a runner's disk usage.
@@ -49,17 +62,18 @@ type DiskDir struct {
 // pid (network counters); diskDirs lists host dirs per container.
 func NewRunnerCollector(r *resources.Reader, pid func(context.Context, string) (int, error), diskDirs func(string) []DiskDir) *RunnerCollector {
 	l := []string{"profile", "scale_set", "runner", "repo", "workflow", "job"}
+	jl0 := []string{"profile", "scale_set", "repo", "workflow", "job"}
 	d := func(name, help string, extra ...string) *prometheus.Desc {
 		return prometheus.NewDesc(prometheus.BuildFQName(ns, "runner", name), help, append(append([]string{}, l...), extra...), nil)
 	}
-	jl := []string{"profile", "scale_set", "repo", "workflow", "job"}
+	jl := []string{"profile", "scale_set", "repo", "workflow", "job", "job_mode"}
 	h := func(name, help string, buckets []float64, extra ...string) *prometheus.HistogramVec {
 		return prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Subsystem: "job", Name: name, Help: help, Buckets: buckets},
 			append(append([]string{}, jl...), extra...))
 	}
 	bytesB := prometheus.ExponentialBuckets(16<<20, 4, 9) // 16 MiB .. 1 TiB
 	return &RunnerCollector{
-		r: r, pid: pid, diskDir: diskDirs, disk: map[string]map[string]float64{},
+		r: r, pid: pid, diskDir: diskDirs, disk: map[string]map[string]float64{}, last: map[string]*resources.Sample{},
 		cpu:        d("cpu_seconds_total", "CPU time used by the runner container (cgroup).", "mode"),
 		throttled:  d("cpu_throttled_seconds_total", "Time the runner was throttled by its CPU limit."),
 		cpuLimit:   d("cpu_limit_cores", "CPU limit (0 = unlimited)."),
@@ -74,12 +88,13 @@ func NewRunnerCollector(r *resources.Reader, pid func(context.Context, string) (
 		netPackets: d("network_packets_total", "Network packets.", "direction"),
 		netErrors:  d("network_errors_total", "Network errors.", "direction"),
 		diskUsed:   d("disk_used_bytes", "Disk used by the runner (writable layer, its own Docker data); refreshed every 60s.", "mount"),
-		info:       d("job_info", "1 for the job a runner is running.", "run_id"),
+		info:       d("job_info", "1 for the job a runner is running; job_mode: container (the job runs in a `container:` image) or host (on the runner itself).", "run_id", "job_mode"),
 		jobCPU:     h("cpu_seconds", "CPU seconds used per job.", prometheus.ExponentialBuckets(1, 4, 10)),
 		jobMemPeak: h("memory_peak_bytes", "Peak memory per job.", bytesB),
 		jobIO:      h("io_bytes", "Block I/O bytes per job.", bytesB, "op"),
 		jobNet:     h("network_bytes", "Network bytes per job.", bytesB, "direction"),
 		jobDisk:    h("disk_used_bytes", "Disk used by the runner at job end.", bytesB),
+		nd:         newNestedDescs(l, jl0),
 	}
 }
 
@@ -95,8 +110,11 @@ func (c *RunnerCollector) Describe(ch chan<- *prometheus.Desc) {
 		c.ioBytes, c.ioOps, c.netBytes, c.netPackets, c.netErrors, c.diskUsed, c.info} {
 		ch <- d
 	}
-	for _, h := range []*prometheus.HistogramVec{c.jobCPU, c.jobMemPeak, c.jobIO, c.jobNet, c.jobDisk} {
+	for _, h := range []*prometheus.HistogramVec{c.jobCPU, c.jobMemPeak, c.jobIO, c.jobNet, c.jobDisk, c.nd.jobCPU, c.nd.jobMemPeak} {
 		h.Describe(ch)
+	}
+	for _, d := range []*prometheus.Desc{c.nd.cpu, c.nd.mem, c.nd.memPeak, c.nd.io, c.nd.pressure} {
+		ch <- d
 	}
 }
 
@@ -106,6 +124,7 @@ func (c *RunnerCollector) Collect(ch chan<- prometheus.Metric) {
 	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	live := map[string]bool{}
 	for _, src := range srcs {
 		prof, set := src.Profile()
 		for _, r := range src.RunnerSnapshots() {
@@ -117,9 +136,33 @@ func (c *RunnerCollector) Collect(ch chan<- prometheus.Metric) {
 			if err != nil {
 				continue // container gone or not started yet
 			}
+			c.mu.Lock()
+			c.last[r.Container] = s
+			c.mu.Unlock()
+			live[r.Container] = true
 			lv := []string{prof, set, r.Name, r.Repo, r.Workflow, r.Job}
 			g := func(d *prometheus.Desc, t prometheus.ValueType, v float64, extra ...string) {
 				ch <- prometheus.MustNewConstMetric(d, t, v, append(append([]string{}, lv...), extra...)...)
+			}
+			rn := c.nested.refresh(r.Container)
+			mode := rn.mode()
+			for _, ns := range rn.samples(false) {
+				cl := append(append([]string{}, lv...), mode, ns.n.Name, ns.n.Image, ns.n.Role, ns.n.Service)
+				ng := func(d *prometheus.Desc, t prometheus.ValueType, v float64, extra ...string) {
+					ch <- prometheus.MustNewConstMetric(d, t, v, append(append([]string{}, cl...), extra...)...)
+				}
+				ng(c.nd.cpu, prometheus.CounterValue, ns.cpuUser, "user")
+				ng(c.nd.cpu, prometheus.CounterValue, ns.cpuSys, "system")
+				ng(c.nd.mem, prometheus.GaugeValue, ns.anon, "anon")
+				ng(c.nd.mem, prometheus.GaugeValue, ns.file, "file")
+				ng(c.nd.memPeak, prometheus.GaugeValue, ns.peak)
+				ng(c.nd.io, prometheus.CounterValue, ns.ioRead, "read")
+				ng(c.nd.io, prometheus.CounterValue, ns.ioWrite, "write")
+				for res, kinds := range ns.pressure {
+					for k, v := range kinds {
+						ng(c.nd.pressure, prometheus.CounterValue, v, res, k)
+					}
+				}
 			}
 			g(c.cpu, prometheus.CounterValue, s.CPUUserSec, "user")
 			g(c.cpu, prometheus.CounterValue, s.CPUSystemSec, "system")
@@ -161,12 +204,43 @@ func (c *RunnerCollector) Collect(ch chan<- prometheus.Metric) {
 			}
 			c.mu.Unlock()
 			if r.Repo != "" || r.Job != "" {
-				g(c.info, prometheus.GaugeValue, 1, r.RunID)
+				g(c.info, prometheus.GaugeValue, 1, r.RunID, mode)
 			}
 		}
 	}
-	for _, h := range []*prometheus.HistogramVec{c.jobCPU, c.jobMemPeak, c.jobIO, c.jobNet, c.jobDisk} {
+	c.nested.prune(live)
+	for _, h := range []*prometheus.HistogramVec{c.jobCPU, c.jobMemPeak, c.jobIO, c.jobNet, c.jobDisk, c.nd.jobCPU, c.nd.jobMemPeak} {
 		h.Collect(ch)
+	}
+}
+
+// RefreshNested samples every runner's nested containers and the runner's
+// own cgroup (call every few seconds, independent of scrapes, so
+// short-lived containers and runners that exit before removal still end up
+// in the per-job histograms; rfc GHA-012).
+func (c *RunnerCollector) RefreshNested() {
+	if c.nested == nil {
+		return
+	}
+	c.mu.Lock()
+	srcs := append([]RunnerSource{}, c.sources...)
+	c.mu.Unlock()
+	for _, src := range srcs {
+		for _, r := range src.RunnerSnapshots() {
+			if r.Repo != "" || r.Job != "" { // only while a job runs
+				c.nested.refresh(r.Container)
+				// runner totals too: the summary at removal needs a recent
+				// sample if the container exits before the daemon removes it
+				if s, err := c.r.Read(c.r.CgroupDir(r.Container), 0); err == nil {
+					c.mu.Lock()
+					if old := c.last[r.Container]; old != nil {
+						s.NetBytes, s.NetPackets, s.NetErrors = old.NetBytes, old.NetPackets, old.NetErrors // netns read only on scrapes
+					}
+					c.last[r.Container] = s
+					c.mu.Unlock()
+				}
+			}
+		}
 	}
 }
 
@@ -210,10 +284,25 @@ func (c *RunnerCollector) Finish(profile, scaleSet string, r RunnerSnapshot) {
 		cancel()
 	}
 	s, err := c.r.Read(c.r.CgroupDir(r.Container), pid)
+	c.mu.Lock()
 	if err != nil {
+		s = c.last[r.Container] // container already exited: last periodic sample
+	}
+	delete(c.last, r.Container)
+	c.mu.Unlock()
+	if s == nil {
+		c.nested.forget(r.Container)
 		return
 	}
-	lv := []string{profile, scaleSet, r.Repo, r.Workflow, r.Job}
+	rn := c.nested.refresh(r.Container)
+	mode := rn.mode()
+	for _, ns := range rn.samples(true) { // incl. containers that already ended
+		jl := []string{profile, scaleSet, r.Repo, r.Workflow, r.Job, mode, ns.n.Role, ns.n.Image}
+		c.nd.jobCPU.WithLabelValues(jl...).Observe(ns.cpuUser + ns.cpuSys)
+		c.nd.jobMemPeak.WithLabelValues(jl...).Observe(ns.peak)
+	}
+	c.nested.forget(r.Container)
+	lv := []string{profile, scaleSet, r.Repo, r.Workflow, r.Job, mode}
 	c.jobCPU.WithLabelValues(lv...).Observe(s.CPUUserSec + s.CPUSystemSec)
 	c.jobMemPeak.WithLabelValues(lv...).Observe(s.MemPeak)
 	var rd, wr float64

@@ -350,9 +350,35 @@ runner's dockerd and GitHub's runner session.
 
 Runner series disappear with the runner. For history, every finished job
 adds to `gha_scaleset_job_{cpu_seconds,memory_peak_bytes,io_bytes,network_bytes,disk_used_bytes}`
-histograms (labels `profile, scale_set, repo, workflow, job`), e.g. the p95
-peak memory of a workflow:
+histograms (labels `profile, scale_set, repo, workflow, job, job_mode`), e.g.
+the p95 peak memory of a workflow:
 `histogram_quantile(0.95, sum by (le) (rate(gha_scaleset_job_memory_peak_bytes_bucket{workflow="ci.yml"}[7d])))`.
+
+**Containers inside a job** (rfc
+[GHA-012](../../rfc/archive/GHA-012-nested-container-metrics.md)): the runner
+totals above include everything the job starts. The breakdown per container
+is `gha_scaleset_runner_container_{cpu_seconds_total,memory_bytes,memory_peak_bytes,io_bytes_total,pressure_seconds_total}`
+with the runner labels plus `container`, `image`, `role`, `service`, and per
+job `gha_scaleset_job_container_{cpu_seconds,memory_peak_bytes}{…,job_mode,role,image}`
+(recorded when the runner is removed, including containers that ended
+earlier; sampled every 5 s).
+
+| `role` | Container |
+|---|---|
+| `job` | the workflow's `container:` |
+| `service` | a `services:` entry (`service` = its key, e.g. `db`) |
+| `action` | `uses: docker://…` and Docker container actions |
+| `step` | anything a step starts: `docker run`, compose, buildx, … |
+
+`job_mode` (on every job series and histogram, and on `gha_scaleset_runner_job_info`)
+is `container` when the job ran in a `container:` image, `host` when its steps
+ran on the runner itself. Filter with it, e.g. CPU of plain jobs only:
+`sum by (workflow) (rate(gha_scaleset_job_cpu_seconds_sum{job_mode="host"}[1d]))`,
+or which services use the most memory:
+`topk(5, max by (image) (gha_scaleset_job_container_memory_peak_bytes_sum{role="service"} / gha_scaleset_job_container_memory_peak_bytes_count{role="service"}))`.
+Network stays per runner (nested containers share its interface). Live check
+on bbb-invoices:
+[results](docs/spikes/nested-metrics-2026-11/results-bbb-invoices-2026-11-10.txt).
 
 `metrics.listen` (root only, e.g. `127.0.0.1:9464`; empty disables) serves:
 

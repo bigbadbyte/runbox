@@ -59,17 +59,28 @@ while [ "$(date +%s)" -lt "$end" ]; do
   grep -q '^gha_scaleset_runner_container_cpu_seconds_total' "$W/scrape.now" && cp "$W/scrape.now" "$W/scrape.live"
   grep -q 'role="service"' "$W/scrape.now" && cp "$W/scrape.now" "$W/scrape.service"
   grep -q 'role="step"' "$W/scrape.now" && cp "$W/scrape.now" "$W/scrape.step"
-  n=$(grep -c 'msg="job completed"' "$W/daemon.log")
-  [ "$n" -ge 8 ] && break   # host + 7 dependents (tools-gha-scaleset-containers.yaml)
+  # raw view of every nested container's config (for the role classification)
+  for r in $(docker ps -q --filter name=gha-ctrprobe- --no-trunc); do
+    for f in /var/lib/sysbox/docker/"$r"/containers/*/config.v2.json; do
+      [ -f "$f" ] && python3 -c "import json,sys;d=json.load(open(sys.argv[1]));c=d['Config'];print('RAW',d['Name'],c.get('Image'),list((c.get('Labels') or {}).keys())[:3],c.get('Entrypoint'),{k:v.get('Aliases') for k,v in (d.get('NetworkSettings') or {}).get('Networks',{}).items()})" "$f" 2>/dev/null
+    done
+  done >> "$W/raw.log"
+  # all 9 jobs of tools-gha-scaleset-containers.yaml done (by name: GitHub
+  # sometimes re-dispatches one, so counting completions is not enough)
+  done_jobs=$(grep -oE 'msg="job completed" runner=[^ ]+ job=[^ ]+' "$W/daemon.log" | awk '{print $NF}' | sort -u | wc -l)
+  [ "$done_jobs" -ge 9 ] && break
   sleep 3
 done
-sleep 8
+# per-job histograms are recorded when a runner is removed: wait for all
+for _ in $(seq 60); do [ -z "$(docker ps -q --filter name=gha-ctrprobe-)" ] && break; sleep 2; done
 curl -s "127.0.0.1:19464/metrics?segments=runners" > "$W/scrape.after"
 sleep 10
 echo "--- daemon (jobs, volumes, prep)"
 grep -E 'job (started|completed)|volume attached|NOT attached|runner prep' "$W/daemon.log" | sed -E 's/^time=[^ ]+T([0-9:]+)\.[0-9]+\+[0-9:]+ /\1 /; s/ profile=default driver=github component=scaler//; s/workflowRef=[^ ]*//' | cut -c1-200
 echo "--- live per-container series (while jobs ran)"
 cat "$W"/scrape.live "$W"/scrape.service "$W"/scrape.step 2>/dev/null | grep -E '^gha_scaleset_runner_container_(cpu_seconds_total\{.*mode="user"|memory_peak_bytes)' | sed -E 's/profile="default",//; s/scale_set="gha-ctr-probe",//; s/repo="bigbadbyte\/lib-devops",//; s/workflow="tools-gha-scaleset-containers.yaml",//' | sort -u
+echo "--- raw nested container configs seen"
+sort -u "$W/raw.log" 2>/dev/null | cut -c1-220
 echo "--- job_info"
 cat "$W"/scrape.* 2>/dev/null | grep -E '^gha_scaleset_runner_job_info' | grep -oE 'job="[^"]+",job_mode="[a-z]+"' | sort -u
 echo "--- per-job histograms after the jobs"

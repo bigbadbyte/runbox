@@ -1,7 +1,7 @@
 ---
 id: GHA-012
 title: Metrics per nested container (job container, services, docker run) and host vs container jobs
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: medium
 depends: [GHA-008]
@@ -39,9 +39,10 @@ Per nested container, `role`:
 
 | role | how it is recognised |
 |---|---|
-| `job` | runner label (a label key of exactly 6 lower-case hex chars) and entrypoint `tail`/args `-f /dev/null` |
-| `service` | runner label, not the job container; `service` label = the alias (name prefix up to the first `_`) |
-| `step` | everything else (docker run, compose, buildx, `docker://` steps from the runner... see below) |
+| `job` | runner label (a label key of exactly 6 lower-case hex chars) and entrypoint `tail -f /dev/null` |
+| `service` | runner label and a network alias on the job network (the `services:` key) |
+| `action` | runner label, no alias (`docker://` steps, Docker container actions) |
+| `step` | no runner label (docker run, compose, buildx, ...) |
 
 `uses: docker://` steps and Docker container actions are run by the runner
 with `docker run --label <runner label>` too; they have no `tail` entrypoint
@@ -81,16 +82,33 @@ nested containers tracked per runner: 50 (more are summed into
 
 ## Acceptance criteria
 
-- [ ] Classification from config.v2.json (job/service/action/step), tests
+- [x] Classification from config.v2.json (job/service/action/step), tests
       with fixtures written the way actions/runner writes them.
-- [ ] Live per-container series; runner totals unchanged.
-- [ ] `mode` on job_info and job histograms; per-job container histograms.
-- [ ] Works with `runner.diskMB` (Docker data in the disk image dir).
-- [ ] Live check: a workflow with a `container:` job + a service + a
+- [x] Live per-container series; runner totals unchanged.
+- [x] `mode` on job_info and job histograms; per-job container histograms.
+- [x] Works with `runner.diskMB` (Docker data in the disk image dir).
+- [x] Live check: a workflow with a `container:` job + a service + a
       `docker run` step, and a plain job; series and `mode` as expected.
-- [ ] README metrics section.
+- [x] README metrics section.
 
 ## Completion
-- Commit/PR:
-- Date:
+- Commit/PR: see `git log -- rfc/archive/GHA-012-nested-container-metrics.md` (gha-scaleset 0.8.0)
+- Date: 2026-11-10
 - Notes:
+  - Real names (actions/runner 2.338.1) are `<32 hex>_<image>_<6 hex>` for
+    job, service and action containers alike (not `<alias>_...` as the
+    source suggested); only the network alias tells services apart. Compose
+    also sets aliases (container name + service name), hence the "alias is
+    not a name prefix" check.
+  - The runner process exits after its job, so its cgroup is usually gone
+    when the daemon removes it: job summaries now use the last periodic
+    sample (5 s). Before, a job's histogram was silently skipped whenever
+    the container exited first (also for the GHA-008 histograms).
+  - Live check via tools-gha-scaleset-containers.yaml on a scratch scale set
+    ([results](../../tools/gha-scaleset/docs/spikes/nested-metrics-2026-11/results-bbb-invoices-2026-11-10.txt)):
+    8 jobs, every job and nested container in the histograms with the right
+    role and job_mode.
+  - Found on the way: a staging mount whose source dir was deleted and
+    recreated kept pointing at the deleted dir and every runner start of
+    that profile failed; the stager now re-stages when the source inode
+    changed.
