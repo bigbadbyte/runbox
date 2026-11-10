@@ -426,6 +426,11 @@ They are served in their own segment, so a separate (slower) scrape job
 can take them, or a scrape can leave them out: `/metrics?segments=per_run`
 vs. `?segments=core,go,runners` (plus `registry_cache` if used).
 
+`metrics.runLabels` and `metrics.perRun` build on the per-runner metrics, so
+they need Linux with cgroup v2 like those (elsewhere the daemon logs a warning
+and ignores them); `metrics.exemplars` and `metrics.nativeHistograms` work on
+every platform.
+
 **Run labels on runner series** (`metrics.runLabels: true`, default off):
 `workflow_run_id`, `job_id`, `event` go on every `gha_scaleset_runner_*`
 and `gha_scaleset_runner_container_*` series, so you can filter directly:

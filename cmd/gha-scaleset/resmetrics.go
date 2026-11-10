@@ -34,10 +34,13 @@ type resMetrics struct {
 // perRun (rfc GHA-013) is only used when enabled.
 func newResMetrics(rec *metrics.Recorder, rt runtime.Runtime, mc config.MetricsConfig, log *slog.Logger) *resMetrics {
 	perRun := mc.PerRun
-	if rec == nil || goruntime.GOOS != "linux" {
+	if rec == nil {
 		return nil
 	}
-	if _, err := os.Stat("/sys/fs/cgroup/cgroup.controllers"); err != nil {
+	if _, err := os.Stat("/sys/fs/cgroup/cgroup.controllers"); goruntime.GOOS != "linux" || err != nil {
+		if mc.RunLabels || mc.PerRun.Enabled {
+			log.Warn("metrics.runLabels / metrics.perRun need per-runner metrics (Linux, cgroup v2); ignored here", "os", goruntime.GOOS)
+		}
 		return nil
 	}
 	m := &resMetrics{pid: map[string]int{}}

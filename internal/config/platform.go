@@ -102,6 +102,7 @@ func PlatformHelp() string {
 	fmt.Fprintf(&b, "  runner.diskMB, registry cache disk image .. %s\n", yes(linux))
 	fmt.Fprintf(&b, "  limits.* slices, runner.io* limits ........ %s\n", yes(linux))
 	fmt.Fprintf(&b, "  per-runner resource metrics (cgroup v2) ... %s\n", yes(linux))
+	fmt.Fprintf(&b, "  metrics.runLabels, metrics.perRun ......... %s\n", yes(linux))
 	b.WriteString(`  Everything else (profiles, labels, maxRunners/cpus/memory, shared and extra
   volumes with rwx/rx/rw/r... modes incl. read-only, core metrics) works on every platform.
   On macOS the daemon drives a Docker engine inside a Linux VM (OrbStack, Colima,
