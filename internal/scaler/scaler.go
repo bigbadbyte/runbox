@@ -92,6 +92,12 @@ type Options struct {
 	// up to 5 minutes (default 10s).
 	RemoveRetry time.Duration
 	Budget      *Budget // shared cross-profile cap (nil = none)
+	// Ledger books each runner's Need against host capacity across all
+	// profiles (rfc GHA-011; nil or zero Need = no admission).
+	Ledger   *Ledger
+	Need     Capacity
+	Priority int
+	MaxWait  time.Duration // waiting for room longer: warning + metric (0 = never)
 	// JobVolumes are attached per job on JobStarted: "repo" (owner/repo) and/or
 	// "workflow" (owner/repo/workflow file). Each runner gets a slot per volume.
 	JobVolumes []*runtime.JobVolume
@@ -111,7 +117,7 @@ type Options struct {
 	// PrepReadDelay bounds how long to wait for the container's job-started
 	// hook mark before reporting prep phases (default 20s).
 	PrepReadDelay time.Duration
-	// Disk, if set, gives each runner its own capped disk (runner.diskMB):
+	// Disk, if set, gives each runner its own capped disk (runner.resources.max.diskMB):
 	// Prepare before start (host dirs for /var/lib/docker and the work dir),
 	// Release after the container is confirmed gone (rfc GHA-009).
 	Disk RunnerDisk
@@ -164,6 +170,11 @@ type Scaler struct {
 	// ctx for watcher goroutines; cancelled by Shutdown.
 	bg     context.Context
 	cancel context.CancelFunc
+	// admission (rfc GHA-011): since when this profile waits for room, and
+	// whether maxWait was already reported for this wait.
+	waitSince time.Time
+	overdue   bool
+	lastShort string
 }
 
 var _ ci.Handler = (*Scaler)(nil)
@@ -214,6 +225,7 @@ func (s *Scaler) Adopt(ctx context.Context) error {
 			r.job = j
 		}
 		s.o.Budget.Force(s.slot(c.Name))
+		s.o.Ledger.Force(s.slot(c.Name), s.o.Need)
 		if r.cacheToken != "" && s.o.RegistryCache != nil && c.Running {
 			if err := s.o.RegistryCache.Register(ctx, r.cacheToken); err != nil {
 				s.log.Warn("re-register adopted runner with registry cache failed; it pulls directly until the next sync", "name", c.Name, "err", err)
@@ -385,18 +397,32 @@ func (s *Scaler) reconcile(ctx context.Context) error {
 		have, online := len(s.runners), s.online
 		s.mu.Unlock()
 		if have >= want || !online {
+			if have >= want {
+				s.o.Ledger.Withdraw(s.ledgerKey())
+				s.noteAdmitted()
+			}
 			return nil
 		}
 		name := s.o.NamePrefix + randHex(4)
+		if refused := s.o.Ledger.TryBook(s.ledgerKey(), s.slot(name), s.o.Need, s.o.Priority); refused != nil {
+			// No room for this profile's min: GitHub keeps the job queued; we
+			// retry on the next message/tick once another runner is gone.
+			s.deferAdmission(refused, have, want)
+			return nil
+		}
+		waitedFrom := s.waitSince
+		s.noteAdmitted()
 		if !s.o.Budget.TryAcquire(s.slot(name)) {
+			s.o.Ledger.Release(s.slot(name))
 			// Global cap reached: GitHub keeps the job queued; we retry on the
 			// next message/tick once another profile's runner is gone.
 			s.log.Info("global runner cap reached, deferring", "have", have, "want", want, "globalUsed", s.o.Budget.Used())
 			s.o.Metrics.CapDeferred()
 			return nil
 		}
-		if err := s.startRunner(ctx, name); err != nil {
+		if err := s.startRunner(ctx, name, waitedFrom); err != nil {
 			s.o.Budget.Release(s.slot(name))
+			s.o.Ledger.Release(s.slot(name))
 			s.o.Metrics.RunnerStartFailed()
 			return err
 		}
@@ -404,8 +430,8 @@ func (s *Scaler) reconcile(ctx context.Context) error {
 	}
 }
 
-func (s *Scaler) startRunner(ctx context.Context, name string) error {
-	ph := Phases{Decided: s.o.Now()}
+func (s *Scaler) startRunner(ctx context.Context, name string, waitedFrom time.Time) error {
+	ph := Phases{Decided: s.o.Now(), WaitedFrom: waitedFrom}
 	reg, err := s.pool.Register(ctx, name)
 	if err != nil {
 		return fmt.Errorf("register runner: %w", err)
@@ -749,6 +775,7 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 	s.o.Jobs.drop(name)
 
 	s.o.Budget.Release(s.slot(name))
+	s.o.Ledger.Release(s.slot(name))
 	s.releaseSlots(name)
 	if s.o.Disk != nil {
 		if err := s.o.Disk.Release(name); err != nil {
@@ -843,6 +870,8 @@ func (s *Scaler) Count() int {
 func (s *Scaler) Shutdown(ctx context.Context, killBusy bool) {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
+	// a stopped profile must not keep other profiles waiting for its claim
+	s.o.Ledger.Withdraw(s.ledgerKey())
 	s.cancel()
 	s.wg.Wait() // watchers stop on s.bg cancel; nothing else mutates runners now
 	s.mu.Lock()
@@ -906,4 +935,46 @@ func short(id string) string {
 		return id[:12]
 	}
 	return id
+}
+
+// ledgerKey: the profile's claim key in the shared ledger (one per scaler).
+func (s *Scaler) ledgerKey() string { return s.owner() }
+
+// deferAdmission logs a refused start (once per change of reason) and
+// tracks the wait for maxWait and the metrics.
+func (s *Scaler) deferAdmission(r *Refusal, have, want int) {
+	now := s.o.Now()
+	reason := strings.Join(r.Short, ",")
+	if r.Blocked != "" {
+		reason = "reserved:" + r.Blocked
+	}
+	first := s.waitSince.IsZero()
+	if first {
+		s.waitSince = now
+	}
+	if first || reason != s.lastShort {
+		s.log.Info("no room for the runner's min, deferring", "reason", r.Error(), "have", have, "want", want)
+		s.lastShort = reason
+	}
+	for _, res := range r.Short {
+		if r.Blocked != "" {
+			res = "reserved"
+		}
+		s.o.Metrics.AdmissionDeferred(res)
+	}
+	if s.o.MaxWait > 0 && !s.overdue && now.Sub(s.waitSince) >= s.o.MaxWait {
+		s.overdue = true
+		s.log.Warn("waiting for room longer than runner.resources.maxWait", "waiting", now.Sub(s.waitSince).Round(time.Second),
+			"maxWait", s.o.MaxWait, "need", r.Need.String(), "free", r.Free.String())
+		s.o.Metrics.AdmissionOverdue()
+	}
+}
+
+// noteAdmitted ends a wait (a runner got its room, or nothing is wanted).
+func (s *Scaler) noteAdmitted() {
+	if s.waitSince.IsZero() {
+		return
+	}
+	s.o.Metrics.AdmissionWait(s.o.Now().Sub(s.waitSince))
+	s.waitSince, s.overdue, s.lastShort = time.Time{}, false, ""
 }

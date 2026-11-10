@@ -98,6 +98,9 @@ func main() {
 		osArgs = rest
 	}
 	osArgs = config.RenameDeprecatedArgs(osArgs)
+	if err := config.CheckRemovedArgs(osArgs); err != nil {
+		fatalConfig(err)
+	}
 	args, auxFlags, err := config.ExtractAuxArgs(osArgs)
 	if err != nil {
 		fatalConfig(err)
@@ -315,6 +318,14 @@ func runAll(ctx context.Context, res *config.Resolved, log *slog.Logger, rec *me
 	activeResMetrics = rm
 	// Root maxRunners caps all profiles together; per-profile maxRunners caps each.
 	budget := scaler.NewBudget(res.GlobalMax)
+	ledger, err := newLedger(res, log)
+	if err != nil {
+		return err
+	}
+	activeLedger = ledger
+	if ledger != nil {
+		go ledgerMetrics(ctx, ledger, rec)
+	}
 	rec.SetGlobalMax(res.GlobalMax)
 	rec.SetReady()
 	running, _ := dk.CountManaged(ctx)
@@ -528,6 +539,24 @@ func stateDir() string {
 // runnerSlices maps profile ID -> systemd slice for runners (nil = none).
 var runnerSlices map[string]string
 
+// activeLedger: the admission ledger shared by all profiles (nil = off).
+var activeLedger *scaler.Ledger
+
+// ledgerMetrics exports allocatable/booked every 5 s.
+func ledgerMetrics(ctx context.Context, l *scaler.Ledger, rec *metrics.Recorder) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		a, b := l.Allocatable(), l.Booked()
+		rec.SetHostCapacity(a.CPUs, a.MemoryMB, a.DiskMB, b.CPUs, b.MemoryMB, b.DiskMB)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
 // activeResMetrics is set by runAll before profiles start (nil = disabled).
 var activeResMetrics *resMetrics
 
@@ -543,28 +572,31 @@ func newScaler(p config.Profile, pool ci.Pool, dk runtime.Runtime, log *slog.Log
 	if err != nil {
 		return nil, err
 	}
+	mx := cfg.Run.Resources.Max
 	tmpl := runtime.Spec{
 		Image:          cfg.Run.Image,
 		Runtime:        cfg.Run.Runtime,
 		Network:        cfg.Run.Network,
-		CPUs:           cfg.Run.CPUs,
-		MemoryMB:       cfg.Run.MemoryMB,
-		PidsLimit:      cfg.Run.PidsLimit,
+		CPUs:           mx.CPUs,
+		MemoryMB:       mx.MemoryMB,
+		PidsLimit:      mx.Pids,
 		Mounts:         mounts,
 		RegistryMirror: cfg.Run.RegistryMirror,
 		CgroupParent:   runnerSlices[p.ID],
-		IOReadBps:      uint64(cfg.Run.IOReadMBps) << 20,
-		IOWriteBps:     uint64(cfg.Run.IOWriteMBps) << 20,
-		IOWeight:       uint16(cfg.Run.IOWeight),
+		IOReadBps:      uint64(mx.IOReadMBps) << 20,
+		IOWriteBps:     uint64(mx.IOWriteMBps) << 20,
+		IOReadIOPS:     uint64(mx.IOReadIOPS),
+		IOWriteIOPS:    uint64(mx.IOWriteIOPS),
 	}
+	tmpl.CPUShares, tmpl.IOWeight, tmpl.MemoryLowMB = floors(cfg.Run.Resources)
 	var disk scaler.RunnerDisk
-	if cfg.Run.DiskMB > 0 {
-		disk = runnerDisk{sizeMB: cfg.Run.DiskMB, x: diskimg.System}
+	if mx.DiskMB > 0 {
+		disk = runnerDisk{sizeMB: mx.DiskMB, x: diskimg.System}
 	}
-	if tmpl.IOReadBps > 0 || tmpl.IOWriteBps > 0 {
+	if tmpl.IOReadBps > 0 || tmpl.IOWriteBps > 0 || tmpl.IOReadIOPS > 0 || tmpl.IOWriteIOPS > 0 {
 		// the device holding runner data: the disk images if capped, else Docker's root
 		at := "/var/lib/docker"
-		if cfg.Run.DiskMB > 0 {
+		if mx.DiskMB > 0 {
 			at = filepath.Dir(diskRoot)
 		}
 		dev, err := ioDevice(at)
@@ -580,6 +612,10 @@ func newScaler(p config.Profile, pool ci.Pool, dk runtime.Runtime, log *slog.Log
 		Jobs:            scaler.OpenJobStore(stateDir(), runtime.OwnerKey(p.ID, cfg.Name)),
 		Profile:         p.ID,
 		Budget:          budget,
+		Ledger:          activeLedger,
+		Need:            needOf(cfg.Run.Resources),
+		Priority:        cfg.Run.Priority,
+		MaxWait:         cfg.Run.Resources.MaxWait.Duration,
 		JobVolumes:      jobVolumes(cfg),
 		ScaleSetName:    cfg.Name,
 		MinRunners:      cfg.MinRunners,
@@ -616,4 +652,16 @@ func newLogger(level, format string) *slog.Logger {
 		return slog.New(slog.NewJSONHandler(os.Stdout, opts))
 	}
 	return slog.New(slog.NewTextHandler(os.Stdout, opts))
+}
+
+// floors maps runner.resources.min to the kernel floors (rfc GHA-011):
+// cpu.weight via shares (1024 per guaranteed CPU, like kubelet for
+// requests), io.weight 100 per guaranteed CPU (10..1000), memory.low.
+// No min = Docker defaults (shares 1024 = weight 100, io.weight 100).
+func floors(r config.Resources) (cpuShares int64, ioWeight uint16, memLowMB int64) {
+	if c := r.Min.CPUs; c > 0 {
+		cpuShares = max(2, int64(c*1024+0.5))
+		ioWeight = uint16(min(1000, max(10, int64(c*100+0.5))))
+	}
+	return cpuShares, ioWeight, r.Min.MemoryMB
 }

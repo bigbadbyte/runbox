@@ -2,7 +2,7 @@
 #
 # 99 - Advanced: every option, with the reasoning for each value.
 #
-# Equivalent CLI flag for any key: --<dotted.key>, e.g. --runner.memoryMB 16384
+# Equivalent CLI flag for any key: --<dotted.key>, e.g. --runner.resources.max.memoryMB 16384
 # Equivalent env variable:          GHA_SCALESET_<KEY>, e.g. GHA_SCALESET_RUNNER_MEMORYMB
 # Precedence: built-in defaults < this file < env < flags.
 
@@ -61,15 +61,6 @@ runner:
   # daemon at start (detected subnet/bridge/DNS; exceptions: network.allow).
   network: gha-ci
 
-  # Limits per runner. Memory has no extra swap.
-  cpus: 6
-  memoryMB: 16384
-  pidsLimit: 32768
-  diskMB: 40960              # own disk (writable layer + its docker) capped at 40 GiB (ext4 image)
-  ioReadMBps: 400            # per-runner bandwidth caps on the data disk (cgroup io.max)
-  ioWriteMBps: 200
-  ioWeight: 100              # 1-10000, share vs other runners under contention
-
   # Pulls from these registries go through the registry cache (see registryCache:
   # below): cached, also private images, each runner checked upstream with its
   # own job's login. Others go direct. busybox = docker.io/library/busybox.
@@ -85,6 +76,30 @@ runner:
   # Container/runner name prefix; leftovers with this scale set's labels are
   # adopted (running) or removed (exited) when the daemon starts.
   namePrefix: adv-
+
+  # Per runner (rfc GHA-011). max = limits (memory without extra swap).
+  # min = guarantee: booked against host.capacity - host.reserve before a
+  # runner starts (no room: the job stays queued at GitHub), and the kernel
+  # floor while it runs (cpu.weight/io.weight from min.cpus, memory.low).
+  # No min = nothing booked, runners start as soon as maxRunners allows.
+  resources:
+    min:
+      cpus: 2
+      memoryMB: 8192             # <= max.memoryMB; runners then run in gha-runners.slice
+      diskMB: 20480              # needs max.diskMB (the cap) >= it
+    max:
+      cpus: 6
+      memoryMB: 16384
+      pids: 32768
+      diskMB: 40960              # own disk (writable layer + its docker) capped at 40 GiB (ext4 image)
+      ioReadMBps: 400            # per-runner bandwidth caps on the data disk (cgroup io.max)
+      ioWriteMBps: 200
+      ioReadIOPS: 5000           # per-runner operations/s caps (cgroup io.max riops/wiops)
+      ioWriteIOPS: 2000
+    maxWait: 30m                 # waiting longer for room: warning + metric (keeps waiting)
+  # When several profiles wait for room, higher priority gets it first (ties:
+  # first come). While one waits, others only start runners that leave it its room.
+  priority: 0
 
 # --- persistent volumes (owned by uid 1001 on the host) ------------------------
 # Every volume has the same fields: hostPath, mountPath, mode, unsafe.
@@ -134,6 +149,13 @@ volumes:
 limits:
   cpus: 12
   memoryMB: 49152
+
+# What the server has for runner mins (rfc GHA-011, root only). capacity 0 =
+# detected (online CPUs, MemTotal, free disk where runner disks live);
+# reserve is never booked (OS, other services). Only matters with a min.
+host:
+  capacity: {cpus: 0, memoryMB: 0, diskMB: 0}
+  reserve:  {cpus: 2, memoryMB: 8192, diskMB: 51200}
 
 # After network/firewall/dirs/disk images/slices are set up as root, run as
 # this user (needs the docker group); keeps only what per-job volumes need.
@@ -217,7 +239,7 @@ logFormat: json        # text | json
 # --- aux profiles: other GitHub connections on the same server -----------------
 # Each profile = its own scale set + listener. Omitted keys are inherited from the
 # root above. Root values are absolute: maxRunners (server-wide total) and
-# runner.cpus/memoryMB/pidsLimit/maxLifetime/idleTimeout may only be lowered,
+# runner.resources.max.*/maxLifetime/idleTimeout may only be lowered,
 # minRunners only raised; runner.runtime/network and logging cannot be set here.
 # CLI: --aux.gloss.maxRunners 1    env: GHA_SCALESET_AUX_GLOSS_MAXRUNNERS=1
 aux:
@@ -240,13 +262,6 @@ aux:
         -----END RSA PRIVATE KEY-----
     runner:
       image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
-      cpus: 2                # ceiling: root 6
-      memoryMB: 8192         # ceiling: root 16384
-      pidsLimit: 8192        # ceiling: root 32768
-      diskMB: 20480          # ceiling: root 40960
-      ioReadMBps: 200
-      ioWriteMBps: 100
-      ioWeight: 50
       # This client opts out of the registry cache (registries: ~ / []) and uses its
       # own Docker Hub mirror instead (legacy, Docker Hub only).
       registries: []
@@ -254,6 +269,22 @@ aux:
       maxLifetime: 1h        # ceiling: root 4h
       idleTimeout: 10m       # ceiling: root 20m
       namePrefix: gloss-     # never inherited (default gha-<profile>-)
+      priority: 5            # gets room before the root profile when both wait
+      resources:
+        min:                 # free: may ask more than the root's min, up to its own max
+          cpus: 1
+          memoryMB: 4096
+          diskMB: 10240
+        maxWait: 10m
+        max:
+          cpus: 2                # ceiling: root 6
+          memoryMB: 8192         # ceiling: root 16384
+          pids: 8192             # ceiling: root 32768
+          diskMB: 20480          # ceiling: root 40960
+          ioReadMBps: 200
+          ioWriteMBps: 100
+          ioReadIOPS: 2500       # ceiling: root 5000
+          ioWriteIOPS: 1000
     limits:                  # this profile's own sub-slice; ceiling: root limits
       cpus: 6
       memoryMB: 16384

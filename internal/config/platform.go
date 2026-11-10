@@ -99,7 +99,8 @@ func PlatformHelp() string {
 	linux := c.OS == "linux"
 	fmt.Fprintf(&b, "  network + firewall setup (root) ........... %s\n", yes(linux))
 	fmt.Fprintf(&b, "  user: (drop privileges after setup) ....... %s\n", yes(linux))
-	fmt.Fprintf(&b, "  runner.diskMB, registry cache disk image .. %s\n", yes(linux))
+	fmt.Fprintf(&b, "  runner disk cap, registry cache disk image  %s\n", yes(linux))
+	fmt.Fprintf(&b, "  runner.resources.min floors (memory.low) .. %s\n", yes(linux))
 	fmt.Fprintf(&b, "  limits.* slices, runner.io* limits ........ %s\n", yes(linux))
 	fmt.Fprintf(&b, "  per-runner resource metrics (cgroup v2) ... %s\n", yes(linux))
 	fmt.Fprintf(&b, "  metrics.runLabels, metrics.perRun ......... %s\n", yes(linux))

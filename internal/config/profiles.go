@@ -91,6 +91,7 @@ type Resolved struct {
 	User     string        // drop to this user after the root phase ("" = stay root)
 	Network  NetworkConfig // firewall exceptions
 	Limits   LimitsConfig  // server-wide slice for all runners
+	Host     HostConfig    // rfc GHA-011: capacity/reserve for runner mins
 	Profiles []Profile     // root first (if active), then aux by name
 	// rootCfg: the fully resolved root config (for -print-config of the
 	// global keys; never used to run anything).
@@ -257,6 +258,9 @@ func ApplyRootVolumes(c *Config, env, flags []AuxOverride) error {
 // profile part stands for "-"). The longest matching option suffix wins.
 func AuxEnv(environ []string) ([]AuxOverride, error) {
 	environ = renameDeprecatedAuxEnv(environ)
+	if err := checkRemovedEnv(environ); err != nil {
+		return nil, err
+	}
 	const prefix = "GHA_SCALESET_AUX_"
 	var out []AuxOverride
 	var errs []error
@@ -464,7 +468,7 @@ func resolve(caps Capabilities, root *Config, env, flags []AuxOverride, skipSecr
 
 	res := &Resolved{LogLevel: root.LogLevel, LogFormat: root.LogFormat, MetricsListen: root.Metrics.Listen, Metrics: root.Metrics,
 		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners, RegistryCache: root.RegistryCache, rootCfg: root,
-		User: root.User, Network: root.Network, Limits: root.Limits}
+		User: root.User, Network: root.Network, Limits: root.Limits, Host: root.Host}
 	if root.URL != "" || len(sorted) == 0 {
 		p := root.clone()
 		if err := p.finalize(DefaultProfile, skipSecrets); err != nil {
@@ -608,6 +612,12 @@ func checkBounds(root *Config, r *Resolved) error {
 				continue
 			}
 			switch {
+			// ceilings where 0 = unlimited: a root 0 caps nothing, and a
+			// profile 0 (unlimited) under a capped root exceeds it
+			case o.bound == boundCeiling && o.zeroUnlimited && rv == 0:
+			case o.bound == boundCeiling && o.zeroUnlimited && pv == 0 && rv > 0:
+				errs = append(errs, fmt.Errorf("aux.%s.%s=0 (unlimited) exceeds the root %s=%s (a profile may only lower it)",
+					p.ID, o.key, o.key, o.get(root)))
 			case o.bound == boundCeiling && pv > rv:
 				errs = append(errs, fmt.Errorf("aux.%s.%s=%s exceeds the root %s=%s (a profile may only lower it)",
 					p.ID, o.key, o.get(p.Config), o.key, o.get(root)))

@@ -51,7 +51,7 @@ url: https://github.com/bigbadbyte
 maxRunners: 6
 minRunners: 0
 app: {clientID: Iv1.root, installationID: 1, privateKeyFile: KEY}
-runner: {cpus: 4, memoryMB: 8192, maxLifetime: 6h}
+runner: {resources: {max: {cpus: 4, memoryMB: 8192}}, maxLifetime: 6h}
 volumes: {shared: {hostPath: /srv/gha-shared}, repo: {hostPath: /srv/gha-repo}}
 aux:
   gloss:
@@ -60,7 +60,7 @@ aux:
     maxRunners: 2
     minRunners: 1
     app: {installationID: 2}
-    runner: {cpus: 2}
+    runner: {resources: {max: {cpus: 2}}}
     volumes: {shared: {hostPath: /srv/gha-shared-gloss}}
 `
 
@@ -77,7 +77,7 @@ func TestProfileInheritsAndOverrides(t *testing.T) {
 	if g.App.ClientID != "Iv1.root" || g.App.InstallationID != 2 || g.App.PrivateKey == "" {
 		t.Fatalf("app not inherited/overridden: %+v", g.App)
 	}
-	if g.Run.CPUs != 2 || g.Run.MemoryMB != 8192 || g.Run.MaxLifetime.String() != "6h0m0s" {
+	if g.Run.Resources.Max.CPUs != 2 || g.Run.Resources.Max.MemoryMB != 8192 || g.Run.MaxLifetime.String() != "6h0m0s" {
 		t.Fatalf("runner not inherited/overridden: %+v", g.Run)
 	}
 	if g.Volumes.Repo().HostPath != "/srv/gha-repo" || g.Volumes.Shared().HostPath != "/srv/gha-shared-gloss" || g.Volumes.Repo().MountPath != "/mnt/repo" {
@@ -113,15 +113,15 @@ aux:
 }
 
 func TestEnvAndFlagsOverrideAuxFile(t *testing.T) {
-	env := []string{"GHA_SCALESET_AUX_GLOSS_RUNNER_CPUS=1.5", "GHA_SCALESET_AUX_GLOSS_MAXRUNNERS=1", "UNRELATED=1"}
-	args := []string{"--aux.gloss.runner.cpus", "1", "--aux.gloss.labels=gloss,self-hosted"}
+	env := []string{"GHA_SCALESET_AUX_GLOSS_RUNNER_RESOURCES_MAX_CPUS=1.5", "GHA_SCALESET_AUX_GLOSS_MAXRUNNERS=1", "UNRELATED=1"}
+	args := []string{"--aux.gloss.runner.resources.max.cpus", "1", "--aux.gloss.labels=gloss,self-hosted"}
 	r, err := resolveFile(t, twoClients, env, args)
 	if err != nil {
 		t.Fatal(err)
 	}
 	g := profile(t, r, "gloss")
-	if g.Run.CPUs != 1 || g.MaxRunners != 1 || strings.Join(g.Labels, ",") != "gloss,self-hosted" {
-		t.Fatalf("precedence: cpus=%v max=%d labels=%v", g.Run.CPUs, g.MaxRunners, g.Labels)
+	if g.Run.Resources.Max.CPUs != 1 || g.MaxRunners != 1 || strings.Join(g.Labels, ",") != "gloss,self-hosted" {
+		t.Fatalf("precedence: cpus=%v max=%d labels=%v", g.Run.Resources.Max.CPUs, g.MaxRunners, g.Labels)
 	}
 }
 
@@ -152,12 +152,12 @@ func TestDashedProfileNamesFromEnv(t *testing.T) {
 
 func TestCeilingsAndFloors(t *testing.T) {
 	cases := map[string]string{
-		"--aux.gloss.maxRunners=7":           "aux.gloss.maxRunners=7 exceeds the root maxRunners=6",
-		"--aux.gloss.runner.cpus=8":          "aux.gloss.runner.cpus=8 exceeds the root runner.cpus=4",
-		"--aux.gloss.runner.memoryMB=16384":  "aux.gloss.runner.memoryMB=16384 exceeds",
-		"--aux.gloss.runner.pidsLimit=99999": "aux.gloss.runner.pidsLimit=99999 exceeds",
-		"--aux.gloss.runner.maxLifetime=12h": "aux.gloss.runner.maxLifetime=12h0m0s exceeds",
-		"--aux.gloss.runner.idleTimeout=2h":  "aux.gloss.runner.idleTimeout=2h0m0s exceeds",
+		"--aux.gloss.maxRunners=7":                        "aux.gloss.maxRunners=7 exceeds the root maxRunners=6",
+		"--aux.gloss.runner.resources.max.cpus=8":         "aux.gloss.runner.resources.max.cpus=8 exceeds the root runner.resources.max.cpus=4",
+		"--aux.gloss.runner.resources.max.memoryMB=16384": "aux.gloss.runner.resources.max.memoryMB=16384 exceeds",
+		"--aux.gloss.runner.resources.max.pids=99999":     "aux.gloss.runner.resources.max.pids=99999 exceeds",
+		"--aux.gloss.runner.maxLifetime=12h":              "aux.gloss.runner.maxLifetime=12h0m0s exceeds",
+		"--aux.gloss.runner.idleTimeout=2h":               "aux.gloss.runner.idleTimeout=2h0m0s exceeds",
 	}
 	for flag, want := range cases {
 		_, err := resolveFile(t, twoClients, nil, []string{flag})
@@ -352,7 +352,7 @@ func TestSchemaNullOnlyInProfiles(t *testing.T) {
 	s := compileSchema(t)
 	ok := map[string]any{"aux": map[string]any{"acme": map[string]any{
 		"app": nil, "labels": nil, "token": "t",
-		"runner":  map[string]any{"cpus": nil},
+		"runner":  map[string]any{"resources": map[string]any{"max": map[string]any{"cpus": nil}}},
 		"volumes": map[string]any{"tools": nil, "repo": map[string]any{"mode": nil}},
 	}}}
 	if err := s.Validate(ok); err != nil {
@@ -373,14 +373,14 @@ func TestSchemaNullOnlyInProfiles(t *testing.T) {
 // rfc GHA-009 keys: ceilings per profile, root-only, validation.
 func TestGHA009Keys(t *testing.T) {
 	base := twoClients + "\nlimits: {cpus: 12, memoryMB: 49152}\n"
-	base = strings.Replace(base, "runner: {cpus: 4,", "runner: {diskMB: 40960, ioWriteMBps: 200, cpus: 4,", 1)
+	base = strings.Replace(base, "runner: {resources: {max: {cpus: 4,", "runner: {resources: {max: {diskMB: 40960, ioWriteMBps: 200, cpus: 4,", 1)
 	aux := map[string]string{
-		"--aux.gloss.runner.diskMB=81920":    "aux.gloss.runner.diskMB=81920 exceeds",
-		"--aux.gloss.runner.ioWriteMBps=500": "aux.gloss.runner.ioWriteMBps=500 exceeds",
-		"--aux.gloss.limits.cpus=16":         "aux.gloss.limits.cpus=16 exceeds",
-		"--aux.gloss.limits.memoryMB=99999":  "aux.gloss.limits.memoryMB=99999 exceeds",
-		"--aux.gloss.user=x":                 "user",
-		"--aux.gloss.network.allow=10.1.1.1": "network.allow",
+		"--aux.gloss.runner.resources.max.diskMB=81920":    "aux.gloss.runner.resources.max.diskMB=81920 exceeds",
+		"--aux.gloss.runner.resources.max.ioWriteMBps=500": "aux.gloss.runner.resources.max.ioWriteMBps=500 exceeds",
+		"--aux.gloss.limits.cpus=16":                       "aux.gloss.limits.cpus=16 exceeds",
+		"--aux.gloss.limits.memoryMB=99999":                "aux.gloss.limits.memoryMB=99999 exceeds",
+		"--aux.gloss.user=x":                               "user",
+		"--aux.gloss.network.allow=10.1.1.1":               "network.allow",
 	}
 	for flag, want := range aux {
 		_, err := resolveFile(t, base, nil, []string{flag})
@@ -389,9 +389,8 @@ func TestGHA009Keys(t *testing.T) {
 		}
 	}
 	rootBad := map[string]string{
-		"runner: {diskMB: 100}":                  "runner.diskMB: 0 (no cap) or >= 1024",
-		"runner: {ioWeight: 20000}":              "ioWeight",
-		"limits: {cpus: 1}":                      "runner.cpus=4 exceeds limits.cpus=1",
+		"runner: {diskMB: 100}":                  "runner.resources.max.diskMB: 0 (no cap) or >= 1024",
+		"limits: {cpus: 1}":                      "runner.resources.max.cpus=4 exceeds limits.cpus=1",
 		"user: root":                             "user: root is the default",
 		"network: {allow: [0.0.0.0/0]}":          "defeats the firewall",
 		"network: {allow: ['db.internal:5432']}": "hostnames are not accepted",
@@ -400,7 +399,7 @@ func TestGHA009Keys(t *testing.T) {
 		body := twoClients + "\n" + extra + "\n"
 		if strings.HasPrefix(extra, "runner:") {
 			kv := strings.TrimSuffix(strings.TrimPrefix(extra, "runner: {"), "}")
-			body = strings.Replace(twoClients, "runner: {cpus: 4,", "runner: {"+kv+", cpus: 4,", 1)
+			body = strings.Replace(twoClients, "runner: {resources: {max: {cpus: 4,", "runner: {resources: {max: {"+kv+", cpus: 4,", 1)
 		}
 		_, err := resolveFile(t, body, nil, nil)
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -408,12 +407,12 @@ func TestGHA009Keys(t *testing.T) {
 		}
 	}
 	good := base + "user: gha-scaleset\nnetwork: {allow: ['10.20.0.15:5443', 10.30.0.0/24]}\n"
-	ps, err := resolveFile(t, good, nil, []string{"--aux.gloss.runner.diskMB=20480", "--aux.gloss.limits.cpus=6"})
+	ps, err := resolveFile(t, good, nil, []string{"--aux.gloss.runner.resources.max.diskMB=20480", "--aux.gloss.limits.cpus=6"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range ps.Profiles {
-		if p.ID == "gloss" && (p.Config.Run.DiskMB != 20480 || p.Config.Limits.CPUs != 6 || p.Config.Run.IOWriteMBps != 200) {
+		if p.ID == "gloss" && (p.Config.Run.Resources.Max.DiskMB != 20480 || p.Config.Limits.CPUs != 6 || p.Config.Run.Resources.Max.IOWriteMBps != 200) {
 			t.Fatalf("gloss: %+v %+v", p.Config.Run, p.Config.Limits)
 		}
 	}

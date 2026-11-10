@@ -146,7 +146,7 @@ func snapshot(r scaler.RunnerInfo) metrics.RunnerSnapshot {
 var reUpper = regexp.MustCompile(`upperdir=([^,]+)`)
 
 // runnerDockerDir is the runner's private Docker data on the host: its disk
-// image (runner.diskMB) if it has one, else Sysbox's per-container dir.
+// image (runner.resources.max.diskMB) if it has one, else Sysbox's per-container dir.
 func runnerDockerDir(id string) string {
 	for _, d := range runnerDiskDirs(id) {
 		if d.Mount == "/var/lib/docker" {
@@ -164,7 +164,7 @@ func runnerDiskDirs(id string) []metrics.DiskDir {
 	if d := filepath.Join("/var/lib/sysbox/docker", id); dirExists(d) {
 		out = append(out, metrics.DiskDir{Mount: "/var/lib/docker", Path: d})
 	} else if d := mountSourceOf(id, "/var/lib/docker"); d != "" {
-		// runner.diskMB: /var/lib/docker is a bind of <disk image>/docker
+		// runner.resources.max.diskMB: /var/lib/docker is a bind of <disk image>/docker
 		out = append(out, metrics.DiskDir{Mount: "/var/lib/docker", Path: d})
 	}
 	if up := upperDir(id); up != "" {

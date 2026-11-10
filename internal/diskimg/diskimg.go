@@ -1,6 +1,6 @@
 // Package diskimg provides true hard disk caps (rfc GHA-009): an ext4 file
 // system in an image file of exactly the cap, loop-mounted where the data
-// lives. Used for each runner's own disk (runner.diskMB); the same helper
+// lives. Used for each runner's own disk (runner.resources.max.diskMB); the same helper
 // backs registryCache.storage.image and volume images.
 //
 // Images are sparse unless Preallocate (then fallocate reserves the space

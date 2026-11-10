@@ -9,7 +9,7 @@
 #     more than 6 runners; each client's own maxRunners may only be LOWER.
 #   - minRunners: the floor; clients may raise it, and all clients' minRunners
 #     together must fit in the root maxRunners (here 0 + 1 + 0 <= 6).
-#   - runner.cpus/memoryMB/pidsLimit/maxLifetime/idleTimeout: ceilings.
+#   - runner.resources.max.*/maxLifetime/idleTimeout: ceilings.
 #   - runner.runtime, runner.network, logLevel, logFormat: root only.
 # See `gha-scaleset -h` for the full list.
 #
@@ -43,8 +43,10 @@ aux:
       installationID: 501
       privateKeyFile: /etc/gha-scaleset/gloss.pem
     runner:
-      cpus: 2              # smaller runners than ours (ceiling: root 4)
-      memoryMB: 6144
+      resources:
+        max:
+          cpus: 2              # smaller runners than ours (ceiling: root 4)
+          memoryMB: 6144
     volumes:
       # A shared volume never spans different GitHub owners (the daemon refuses
       # to start otherwise). Give each client its own directory, or "" to disable.

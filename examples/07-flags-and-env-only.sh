@@ -23,8 +23,8 @@ exec gha-scaleset \
   --maxRunners 4 \
   --app.clientID Iv23liEXAMPLEclient1 \
   --app.installationID 12345678 \
-  --runner.cpus 4 \
-  --runner.memoryMB 10240 \
+  --runner.resources.max.cpus 4 \
+  --runner.resources.max.memoryMB 10240 \
   --volumes.shared.hostPath /srv/gha/shared \
   --volumes.repo.hostPath /srv/gha/repos \
   --volumes.repo.mountPath /mnt/repo \

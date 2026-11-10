@@ -41,6 +41,9 @@ type Config struct {
 	// gha-runners.slice; profile: its own sub-slice, may only lower).
 	Limits LimitsConfig `yaml:"limits"`
 
+	// Host: what the server has and keeps for itself (rfc GHA-011, root only).
+	Host HostConfig `yaml:"host"`
+
 	// Global (root-only) settings.
 	// User: after the root setup phase, run as this user (rfc GHA-009).
 	// "" = stay root.
@@ -53,6 +56,52 @@ type Config struct {
 
 	// Aux profiles: name -> raw overrides of any non-global key (see profiles.go).
 	Aux map[string]yaml.Node `yaml:"aux,omitempty"`
+}
+
+// HostConfig: capacity (0 = detected) minus reserve = what runner mins may
+// book (rfc GHA-011).
+type HostConfig struct {
+	Capacity HostResources `yaml:"capacity"`
+	Reserve  HostResources `yaml:"reserve"`
+}
+
+// HostResources: cpus (cores), memoryMB, diskMB.
+type HostResources struct {
+	CPUs     float64 `yaml:"cpus"`
+	MemoryMB int64   `yaml:"memoryMB"`
+	DiskMB   int64   `yaml:"diskMB"`
+}
+
+// Resources: per-runner guarantee (min: admission + kernel floors) and
+// limits (max), rfc GHA-011.
+type Resources struct {
+	Min     ResourceMin `yaml:"min"`
+	Max     ResourceMax `yaml:"max"`
+	MaxWait Duration    `yaml:"maxWait"` // waiting for room longer: warning + metric
+}
+
+// ResourceMin: 0 = no guarantee (nothing booked).
+type ResourceMin struct {
+	CPUs     float64 `yaml:"cpus"`
+	MemoryMB int64   `yaml:"memoryMB"`
+	DiskMB   int64   `yaml:"diskMB"`
+}
+
+// ResourceMax: 0 = unlimited (cpus, diskMB, io*); memoryMB is required.
+type ResourceMax struct {
+	CPUs        float64 `yaml:"cpus"`
+	MemoryMB    int64   `yaml:"memoryMB"`
+	DiskMB      int64   `yaml:"diskMB"` // ext4 image of this size (0 = no cap)
+	Pids        int64   `yaml:"pids"`
+	IOReadMBps  int64   `yaml:"ioReadMBps"`
+	IOWriteMBps int64   `yaml:"ioWriteMBps"`
+	IOReadIOPS  int64   `yaml:"ioReadIOPS"`
+	IOWriteIOPS int64   `yaml:"ioWriteIOPS"`
+}
+
+// Guaranteed reports whether any min is set (admission applies).
+func (r Resources) Guaranteed() bool {
+	return r.Min.CPUs > 0 || r.Min.MemoryMB > 0 || r.Min.DiskMB > 0
 }
 
 // LimitsConfig caps all runners of a level together (0 = no cap).
@@ -159,20 +208,13 @@ type AppConfig struct {
 
 // RunnerConfig controls how each per-job runner container is created.
 type RunnerConfig struct {
-	Image     string  `yaml:"image"`
-	Runtime   string  `yaml:"runtime"`
-	Network   string  `yaml:"network"`
-	CPUs      float64 `yaml:"cpus"`
-	MemoryMB  int64   `yaml:"memoryMB"`
-	PidsLimit int64   `yaml:"pidsLimit"`
-	// DiskMB: hard cap on the runner's own disk (writable layer + its
-	// /var/lib/docker), an ext4 image of that size. 0 = no cap.
-	DiskMB int64 `yaml:"diskMB"`
-	// I/O limits per runner on the device holding the runner's data
-	// (cgroup io.max / io.weight). 0 = unlimited / default weight.
-	IOReadMBps     int64  `yaml:"ioReadMBps"`
-	IOWriteMBps    int64  `yaml:"ioWriteMBps"`
-	IOWeight       int64  `yaml:"ioWeight"`
+	Image     string    `yaml:"image"`
+	Runtime   string    `yaml:"runtime"`
+	Network   string    `yaml:"network"`
+	Resources Resources `yaml:"resources"` // rfc GHA-011
+	// Priority: who gets room first when several profiles wait for it
+	// (higher first; ties FIFO).
+	Priority       int    `yaml:"priority"`
 	RegistryMirror string `yaml:"registryMirror"`
 	// Registries routed through the registry cache (when registryCache.enabled), e.g.
 	// [docker.io, ghcr.io]. Empty/null = all pulls go direct to upstream.
@@ -254,6 +296,9 @@ func LoadFile(c *Config, path string) error {
 		return err
 	}
 	if b, err = renameDeprecatedYAML(b, path); err != nil {
+		return err
+	}
+	if err := checkRemovedYAML(b, path); err != nil {
 		return err
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(b))
@@ -366,23 +411,15 @@ func (c *Config) Validate() error {
 	if r.Image == "" {
 		errs = append(errs, errors.New("runner.image: required"))
 	}
-	if r.CPUs < 0 || r.MemoryMB < 512 || r.PidsLimit < 0 {
-		errs = append(errs, errors.New("runner: cpus >= 0, memoryMB >= 512, pidsLimit >= 0"))
-	}
-	if r.DiskMB < 0 || (r.DiskMB > 0 && r.DiskMB < 1024) {
-		errs = append(errs, errors.New("runner.diskMB: 0 (no cap) or >= 1024"))
-	}
-	if r.IOReadMBps < 0 || r.IOWriteMBps < 0 || r.IOWeight < 0 || r.IOWeight > 10000 {
-		errs = append(errs, errors.New("runner: ioReadMBps/ioWriteMBps >= 0, ioWeight 0..10000"))
-	}
+	errs = append(errs, r.Resources.validate()...)
 	if c.Limits.CPUs < 0 || c.Limits.MemoryMB < 0 {
 		errs = append(errs, errors.New("limits: cpus and memoryMB >= 0"))
 	}
-	if c.Limits.CPUs > 0 && r.CPUs > c.Limits.CPUs {
-		errs = append(errs, fmt.Errorf("runner.cpus=%g exceeds limits.cpus=%g (one runner could never start)", r.CPUs, c.Limits.CPUs))
+	if mx := r.Resources.Max; c.Limits.CPUs > 0 && mx.CPUs > c.Limits.CPUs {
+		errs = append(errs, fmt.Errorf("runner.resources.max.cpus=%g exceeds limits.cpus=%g (one runner could never start)", mx.CPUs, c.Limits.CPUs))
 	}
-	if c.Limits.MemoryMB > 0 && r.MemoryMB > c.Limits.MemoryMB {
-		errs = append(errs, fmt.Errorf("runner.memoryMB=%d exceeds limits.memoryMB=%d (one runner could never start)", r.MemoryMB, c.Limits.MemoryMB))
+	if mx := r.Resources.Max; c.Limits.MemoryMB > 0 && mx.MemoryMB > c.Limits.MemoryMB {
+		errs = append(errs, fmt.Errorf("runner.resources.max.memoryMB=%d exceeds limits.memoryMB=%d (one runner could never start)", mx.MemoryMB, c.Limits.MemoryMB))
 	}
 	errs = append(errs, c.Volumes.validate()...)
 	if r.MaxLifetime.Duration < 5*time.Minute || r.IdleTimeout.Duration < time.Minute {
@@ -416,4 +453,35 @@ func ReadFile(path string) ([]byte, error) {
 		return b, nil
 	}
 	return os.ReadFile(path)
+}
+
+func (r Resources) validate() []error {
+	var errs []error
+	mn, mx := r.Min, r.Max
+	if mx.CPUs < 0 || mx.MemoryMB < 512 || mx.Pids < 0 {
+		errs = append(errs, errors.New("runner.resources.max: cpus >= 0, memoryMB >= 512, pids >= 0"))
+	}
+	if mx.DiskMB < 0 || (mx.DiskMB > 0 && mx.DiskMB < 1024) {
+		errs = append(errs, errors.New("runner.resources.max.diskMB: 0 (no cap) or >= 1024"))
+	}
+	if mx.IOReadMBps < 0 || mx.IOWriteMBps < 0 || mx.IOReadIOPS < 0 || mx.IOWriteIOPS < 0 {
+		errs = append(errs, errors.New("runner.resources.max: ioReadMBps, ioWriteMBps, ioReadIOPS, ioWriteIOPS >= 0"))
+	}
+	if mn.CPUs < 0 || mn.MemoryMB < 0 || mn.DiskMB < 0 {
+		errs = append(errs, errors.New("runner.resources.min: cpus, memoryMB, diskMB >= 0"))
+	}
+	if mx.CPUs > 0 && mn.CPUs > mx.CPUs {
+		errs = append(errs, fmt.Errorf("runner.resources: min.cpus=%g > max.cpus=%g", mn.CPUs, mx.CPUs))
+	}
+	if mn.MemoryMB > mx.MemoryMB {
+		errs = append(errs, fmt.Errorf("runner.resources: min.memoryMB=%d > max.memoryMB=%d", mn.MemoryMB, mx.MemoryMB))
+	}
+	// a disk guarantee must be capped to be bookable
+	if mn.DiskMB > 0 && (mx.DiskMB == 0 || mn.DiskMB > mx.DiskMB) {
+		errs = append(errs, fmt.Errorf("runner.resources: min.diskMB=%d needs max.diskMB >= it (the disk cap; set max.diskMB)", mn.DiskMB))
+	}
+	if r.MaxWait.Duration < 0 {
+		errs = append(errs, errors.New("runner.resources.maxWait: >= 0"))
+	}
+	return errs
 }

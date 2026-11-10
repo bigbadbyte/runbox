@@ -31,8 +31,10 @@ app:
   privateKeyFile: /Users/ci/.config/gha-scaleset/app.pem
 runner:
   # the default image is multi-arch; Docker picks linux/arm64 automatically
-  cpus: 4
-  memoryMB: 6144
+  resources:
+    max:
+      cpus: 4
+      memoryMB: 6144
   # network + firewall: on Linux the daemon sets them up itself; from macOS
   # it can't reach the VM's iptables. Create them once inside the VM with
   # deploy/setup-network.sh (legacy script, same rules), or run the

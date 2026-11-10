@@ -18,6 +18,8 @@ import (
 //	dispatch       GitHub -> daemon: scale set got the job -> daemon starts a
 //	               runner for it (message delivery; includes waiting for a
 //	               free slot when maxRunners is reached)
+//	admission      gha-scaleset: waiting for room for the runner's min
+//	               (rfc GHA-011; absent when there was room right away)
 //	register       gha-scaleset: JIT registration at GitHub (API call)
 //	prepare        gha-scaleset: volume slots, disk image, registry cache token
 //	container      gha-scaleset: docker create + start (Sysbox)
@@ -36,11 +38,14 @@ import (
 // gha-scaleset's own work; dispatch is GitHub's message latency plus any
 // slot wait. A runner that was already up when the job came (minRunners)
 // has no register..dockerd phases on the critical path; those are skipped.
-var PrepPhases = []string{"queue", "dispatch", "register", "prepare", "container", "boot", "config", "dockerd", "runner_start", "runner_session", "job_fetch", "volumes"}
+var PrepPhases = []string{"queue", "dispatch", "admission", "register", "prepare", "container", "boot", "config", "dockerd", "runner_start", "runner_session", "job_fetch", "volumes"}
 
 // Phases is one runner's prep timeline (all times absolute).
 type Phases struct {
-	Decided                       time.Time // scaler decided to start this runner
+	Decided time.Time // scaler decided to start this runner
+	// WaitedFrom: the profile started waiting for room for its min (rfc
+	// GHA-011); zero = got room right away. admission = WaitedFrom -> Decided.
+	WaitedFrom                    time.Time
 	Registered, Prepared, Started time.Time
 	// From the container (zero if the image doesn't write them).
 	Entrypoint, Config, DockerdStart, DockerdReady, RunnerStart, JobHook, JobReady time.Time
@@ -102,7 +107,12 @@ func (p Phases) Durations() (map[string]time.Duration, time.Duration) {
 	add("queue", p.Queued, p.PoolAssigned)
 	warm := !p.PoolAssigned.IsZero() && !p.Started.IsZero() && p.Started.Before(p.PoolAssigned)
 	if !warm {
-		add("dispatch", p.PoolAssigned, p.Decided)
+		if !p.WaitedFrom.IsZero() && !p.WaitedFrom.Before(p.PoolAssigned) {
+			add("dispatch", p.PoolAssigned, p.WaitedFrom)
+			add("admission", p.WaitedFrom, p.Decided)
+		} else {
+			add("dispatch", p.PoolAssigned, p.Decided)
+		}
 		add("register", p.Decided, p.Registered)
 		add("prepare", p.Registered, p.Prepared)
 		add("container", p.Prepared, p.Started)

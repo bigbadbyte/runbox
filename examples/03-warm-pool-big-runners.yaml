@@ -16,8 +16,10 @@ app:
   installationID: 12345678
   privateKeyFile: /etc/gha-scaleset/app.pem
 runner:
-  cpus: 8
-  memoryMB: 24576
-  pidsLimit: 65536
   maxLifetime: 3h       # long builds, but kill anything stuck past 3 h
   idleTimeout: 15m
+  resources:
+    max:
+      cpus: 8
+      memoryMB: 24576
+      pids: 65536

@@ -37,3 +37,19 @@ func TestEnsure(t *testing.T) {
 		t.Fatal("slice name collision accepted")
 	}
 }
+
+// rfc GHA-011: memory.low only protects runners inside a protected parent.
+func TestProtectionUnits(t *testing.T) {
+	got := unit("x", Limits{MemoryLowMB: 49152, CPUWeight: 1500})
+	for _, want := range []string{"MemoryLow=49152M\n", "CPUWeight=1500\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("root unit lacks %q:\n%s", want, got)
+		}
+	}
+	if got := unit("p", Limits{MemoryLowMB: -1}); !strings.Contains(got, "MemoryLow=infinity\n") {
+		t.Errorf("profile unit must pass protection down:\n%s", got)
+	}
+	if got := unit("none", Limits{}); strings.Contains(got, "MemoryLow") || strings.Contains(got, "CPUWeight") {
+		t.Errorf("no protection must not be written:\n%s", got)
+	}
+}

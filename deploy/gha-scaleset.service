@@ -17,7 +17,7 @@ ExecStart=/usr/local/bin/gha-scaleset -config /etc/gha-scaleset/config.yaml
 RuntimeDirectory=gha-scaleset
 RuntimeDirectoryPreserve=restart
 # Small state (runner -> job for metrics labels across restarts) and
-# per-runner disk images (runner.diskMB). The daemon chowns it to `user:`.
+# per-runner disk images (runner.resources.max.diskMB). The daemon chowns it to `user:`.
 StateDirectory=gha-scaleset
 StateDirectoryMode=0700
 # Busy runners are left running on stop/restart and re-adopted on start.

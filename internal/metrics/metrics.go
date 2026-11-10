@@ -56,6 +56,12 @@ type Recorder struct {
 	queueWait     *prometheus.HistogramVec // job queued -> runner assigned (GitHub timestamps)
 	prepPhase     *prometheus.HistogramVec // per prep phase (register, prepare, container, boot, ...)
 	prepTotal     *prometheus.HistogramVec // decision to start a runner -> job's first step can run
+	// rfc GHA-011
+	admDeferred *prometheus.CounterVec   // resource
+	admOverdue  *prometheus.CounterVec   // waits beyond maxWait
+	admWait     *prometheus.HistogramVec // first deferral -> got room
+	allocatable *prometheus.GaugeVec     // resource
+	booked      *prometheus.GaugeVec     // resource
 
 	opts Options
 
@@ -109,6 +115,14 @@ func New(version string, opts ...Options) *Recorder {
 	r.prepTotal = hv(prometheus.HistogramOpts{Name: "runner_prep_seconds",
 		Help: "Job handed to this scale set by GitHub (or queued, when GitHub reports it) until its first step can run: the sum of the prep phases.", Buckets: prepBuckets}, pl)
 	r.queueWait = hv(prometheus.HistogramOpts{Name: "job_queue_seconds", Help: "Job queued until a runner was assigned (GitHub timestamps).", Buckets: durBuckets}, pl)
+	r.admDeferred = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "admission_deferred_total", Help: "Runner starts deferred because the runner's min didn't fit (rfc GHA-011), by resource: cpus, memory, disk, memAvailable, or reserved (room kept for a waiting profile)."}, append(pl, "resource"))
+	r.admOverdue = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "admission_overdue_total", Help: "Waits for room that exceeded runner.resources.maxWait."}, pl)
+	r.admWait = hv(prometheus.HistogramOpts{Name: "admission_wait_seconds", Help: "Time a profile waited for room for its runner's min (first deferral until a runner got it).", Buckets: durBuckets}, pl)
+	r.allocatable = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "host_allocatable", Help: "What runner mins may book: host.capacity - host.reserve (cpus in cores, memory/disk in bytes)."}, []string{"resource"})
+	r.booked = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "host_booked", Help: "Sum of the mins of all runners (all profiles)."}, []string{"resource"})
+	for _, c := range []prometheus.Collector{r.admDeferred, r.admOverdue, r.admWait, r.allocatable, r.booked} {
+		f(c)
+	}
 	for _, c := range []prometheus.Collector{r.info, r.globalMax, r.globalUsed, r.desired, r.runners, r.minRunners, r.maxRunners,
 		r.listenerUp, r.started, r.removed, r.removeFails, r.pendingRemove, r.startFailures, r.jobsStarted, r.jobsCompleted, r.acquired, r.capDeferred,
 		r.volAttach, r.restarts, r.startup, r.jobDuration, r.queueWait, r.prepPhase, r.prepTotal} {
@@ -400,4 +414,38 @@ func (p *Profile) VolumeAttach(kind string, ok bool) {
 	l := p.with("kind", kind)
 	l["result"] = res
 	p.r.volAttach.With(l).Inc()
+}
+
+// AdmissionDeferred counts a start deferred for lack of room (rfc GHA-011).
+func (p *Profile) AdmissionDeferred(resource string) {
+	if p != nil {
+		p.r.admDeferred.With(p.with("resource", resource)).Inc()
+	}
+}
+
+// AdmissionOverdue counts a wait that exceeded maxWait.
+func (p *Profile) AdmissionOverdue() {
+	if p != nil {
+		p.r.admOverdue.With(p.l).Inc()
+	}
+}
+
+// AdmissionWait records how long a profile waited for room.
+func (p *Profile) AdmissionWait(d time.Duration) {
+	if p != nil {
+		p.r.admWait.With(p.l).Observe(d.Seconds())
+	}
+}
+
+// SetHostCapacity exports allocatable and booked (cpus cores, memory/disk MiB in, bytes out).
+func (r *Recorder) SetHostCapacity(allocCPUs float64, allocMemMB, allocDiskMB int64, bookedCPUs float64, bookedMemMB, bookedDiskMB int64) {
+	if r == nil {
+		return
+	}
+	r.allocatable.WithLabelValues("cpus").Set(allocCPUs)
+	r.allocatable.WithLabelValues("memory").Set(float64(allocMemMB) * (1 << 20))
+	r.allocatable.WithLabelValues("disk").Set(float64(allocDiskMB) * (1 << 20))
+	r.booked.WithLabelValues("cpus").Set(bookedCPUs)
+	r.booked.WithLabelValues("memory").Set(float64(bookedMemMB) * (1 << 20))
+	r.booked.WithLabelValues("disk").Set(float64(bookedDiskMB) * (1 << 20))
 }

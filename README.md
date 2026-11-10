@@ -124,8 +124,9 @@ Workflows: `runs-on: [self-hosted, linux, x64]` (the defaults) or the scale set 
 ## Configuration
 
 One YAML file (`-config`), and/or flags, and/or environment variables. Every key
-has all three forms: `runner.memoryMB` is `--runner.memoryMB 8192` and
-`GHA_SCALESET_RUNNER_MEMORYMB=8192`. Precedence: defaults < file < env < flags.
+has all three forms: `runner.resources.max.memoryMB` is
+`--runner.resources.max.memoryMB 8192` and
+`GHA_SCALESET_RUNNER_RESOURCES_MAX_MEMORYMB=8192`. Precedence: defaults < file < env < flags.
 
 - Schema: [`config.schema.json`](config.schema.json) (also `gha-scaleset -print-schema`).
   Editors pick it up via the `# yaml-language-server: $schema=...` line in the examples.
@@ -156,6 +157,7 @@ loader by the tests; `99-advanced.yaml` must set every option (also enforced).
 | [`10-extra-volumes.yaml`](examples/10-extra-volumes.yaml) | arbitrary host mounts, modes, the (unsafe) host Docker socket |
 | [`11-macos.yaml`](examples/11-macos.yaml) | macOS host driving a Linux VM's Docker |
 | [`12-registry-cache.yaml`](examples/12-registry-cache.yaml) | registry cache for public + private images, disk cap, outages, metrics |
+| [`13-heavy-and-normal-on-one-host.yaml`](examples/13-heavy-and-normal-on-one-host.yaml) | rare heavy and everyday jobs on one server: min/max, admission, priority |
 | [`99-advanced.yaml`](examples/99-advanced.yaml) | every option with reasoning: limits, unprivileged `user:`, `network.allow`, per-runner disk/IO, registry cache, a full and a minimal client |
 
 ## Profiles: one server, several GitHub orgs/repos/clients
@@ -170,10 +172,10 @@ Root values are limits, not just defaults:
 
 | Rule | Options |
 |---|---|
-| **Global**: root only | `logLevel`, `logFormat`, `metrics.*`, `runner.runtime`, `runner.network`, `user`, `network.allow`, `registryCache.*` |
-| **Ceiling**: a profile may only lower it | `maxRunners`, `runner.cpus`, `runner.memoryMB`, `runner.pidsLimit`, `runner.diskMB`, `runner.ioReadMBps`, `runner.ioWriteMBps`, `runner.maxLifetime`, `runner.idleTimeout`, `limits.cpus`, `limits.memoryMB` |
+| **Global**: root only | `logLevel`, `logFormat`, `metrics.*`, `runner.runtime`, `runner.network`, `user`, `network.allow`, `registryCache.*`, `host.*` |
+| **Ceiling**: a profile may only lower it | `maxRunners`, `runner.resources.max.*` (cpus, memoryMB, pids, diskMB, io*; 0 = unlimited, so under a capped root a profile can't set 0), `runner.maxLifetime`, `runner.idleTimeout`, `limits.cpus`, `limits.memoryMB` |
 | **Floor**: a profile may only raise it | `minRunners` |
-| **Free**: inherited, freely overridable | `driver`, `url`, `name`, `labels`, `runnerGroup`, `app.*`, `token`, `runner.image`, `runner.registries`, `runner.registryMirror`, `runner.ioWeight`, `runner.namePrefix` (never inherited), `volumes.*` |
+| **Free**: inherited, freely overridable | `driver`, `url`, `name`, `labels`, `runnerGroup`, `app.*`, `token`, `runner.image`, `runner.registries`, `runner.registryMirror`, `runner.resources.min.*` (up to the profile's own max), `runner.resources.maxWait`, `runner.priority`, `runner.namePrefix` (never inherited), `volumes.*` |
 
 - Root `maxRunners` is also the server-wide total: all profiles together never run
   more (extra jobs wait queued in GitHub). The sum of profiles' `minRunners` must fit in it.
@@ -712,7 +714,7 @@ aux:
 ```
 
 In general `key: ~` in a profile resets an inherited value to its default
-(`labels: ~`, `runner.cpus: ~`, `volumes.<name>: ~` drops a volume,
+(`labels: ~`, `runner.resources: ~`, `volumes.<name>: ~` drops a volume,
 `volumes.<name>.<field>: ~`). Nulls work in YAML only; on the CLI/env set
 the empty value instead (e.g. `--aux.acme.app.clientID=`).
 
@@ -878,8 +880,8 @@ The daemon starts as root and does all privileged setup itself:
 
    | Configured | Capabilities kept |
    |---|---|
-   | no volumes, no `runner.diskMB` | none |
-   | volumes or `runner.diskMB` | `sys_admin` (mounts), `sys_ptrace` (ID-mapped attach into a runner's user namespace), `dac_override` + `chown` (dirs owned by runner uid 1001) |
+   | no volumes, no `runner.resources.max.diskMB` | none |
+   | volumes or `runner.resources.max.diskMB` | `sys_admin` (mounts), `sys_ptrace` (ID-mapped attach into a runner's user namespace), `dac_override` + `chown` (dirs owned by runner uid 1001) |
 
    Root-only files (config, App key) are read by the root parent and handed
    over; the unprivileged daemon can't read them from disk. The root parent
@@ -888,13 +890,15 @@ The daemon starts as root and does all privileged setup itself:
    does); otherwise the daemon stops with "privilege drop impossible ...
    blocked at <dir>".
 
-**Per-runner limits** (besides `cpus`, `memoryMB`, `pidsLimit`):
+**Per-runner limits** (`runner.resources.max`, see also
+[Runner resources](#runner-resources-min-and-max-rfc-gha-011)):
 
 | Key | Effect |
 |---|---|
-| `runner.diskMB` | the runner's own disk (its `/var/lib/docker` and `/home/runner/_work`) is an ext4 image of exactly this size, created at start and deleted with the runner; a job filling it gets "No space left" instead of filling the host |
-| `runner.ioReadMBps`, `runner.ioWriteMBps` | bandwidth caps on the disk holding runner data (cgroup `io.max`) |
-| `runner.ioWeight` | share under contention, 1-10000 (cgroup `io.weight`) |
+| `cpus`, `memoryMB`, `pids` | CFS quota, `memory.max` (no extra swap), process limit |
+| `diskMB` | the runner's own disk (its `/var/lib/docker` and `/home/runner/_work`) is an ext4 image of exactly this size, created at start and deleted with the runner; a job filling it gets "No space left" instead of filling the host |
+| `ioReadMBps`, `ioWriteMBps` | bandwidth caps on the disk holding runner data (cgroup `io.max`) |
+| `ioReadIOPS`, `ioWriteIOPS` | operations/s caps on that disk (cgroup `io.max` riops/wiops) |
 
 Checked on bbb-invoices with a scratch daemon
 ([script](docs/spikes/gha-009-2026-11/e2e.sh),
@@ -903,6 +907,81 @@ unprivileged child with exactly the four capabilities, runner in its slice
 (1.5 CPU / 1.5 GiB), 20 MB/s write cap, 1 GiB disk cap, private address
 blocked, internet reachable, allow rule in place, disk image gone with the
 runner.
+
+## Runner resources: min and max (rfc GHA-011)
+
+Every runner has a **max** (limits, as before) and optionally a **min**
+(guarantee), much like a Kubernetes pod's `limits` and `requests`:
+
+```yaml
+host:                                   # root only
+  capacity: {cpus: 0, memoryMB: 0, diskMB: 0}   # 0 = detected
+  reserve:  {cpus: 2, memoryMB: 8192}           # never given to runners
+runner:
+  resources:
+    min: {cpus: 8,  memoryMB: 16384}            # guaranteed
+    max: {cpus: 30, memoryMB: 49152, diskMB: 81920, pids: 16384,
+          ioReadMBps: 400, ioWriteMBps: 200, ioReadIOPS: 5000, ioWriteIOPS: 2000}
+    maxWait: 30m
+  priority: 10
+```
+
+**Admission.** A runner starts only if its min fits into what's left of
+`host.capacity - host.reserve` after the mins of every runner already there
+(all profiles, idle or busy, until their container is confirmed gone).
+Otherwise the job stays queued at GitHub, exactly as when `maxRunners` is
+reached, and the daemon retries on every message and tick. It is accounting,
+not measurement, so it doesn't flap; one safety net: a memory min also needs
+that much `MemAvailable` (other services use memory too). Runners adopted
+after a restart are booked at their profile's current min. A profile whose
+min can never fit refuses to start; warm runners (`minRunners`) whose mins
+don't all fit only get a warning.
+
+**No starvation.** Waiting profiles queue by `priority` (higher first), then
+first come. While one waits, another profile's runner only starts if the
+waiting one still gets its room once the runners it's waiting for are done.
+So a waiting 30-CPU job stops new 4-CPU runners from taking the room it
+needs, but small runners may still use room it doesn't need, and nothing
+running is ever stopped.
+
+**Floors while running** (set by Docker at container create):
+
+| Resource | min | max |
+|---|---|---|
+| CPU | `cpu.weight` from 1024 shares per guaranteed CPU: share under contention; idle CPU stays usable by anyone | CFS quota |
+| Memory | `memory.low`: protected from reclaim | `memory.max`, no swap |
+| Disk space | booked against free disk (needs `max.diskMB`) | ext4 image size |
+| Disk I/O | `io.weight` 100 per guaranteed CPU (Linux has no hard I/O floor) | `io.max` bandwidth and IOPS |
+
+`memory.low` only protects inside a protected parent, so with any min the
+runners run in `gha-runners.slice` (as with `limits.*`): the slice gets
+`MemoryLow` = allocatable memory and `CPUWeight` = 100 x allocatable /
+reserved CPUs against `system.slice` (other services, weight 100). Network
+throughput is not shaped yet (rfc GHA-014).
+
+**Without a min** nothing is booked and runners start whenever `maxRunners`
+allows, exactly as before 0.11.0.
+
+| | Kubernetes | gha-scaleset |
+|---|---|---|
+| guarantee / scheduling | `requests` | `runner.resources.min` |
+| limits | `limits` | `runner.resources.max` |
+| node allocatable | capacity - kube/system reserved | `host.capacity - host.reserve` |
+| doesn't fit | pod Pending | job queued at GitHub |
+| priority | PriorityClass (+ preemption) | `runner.priority` (no preemption: nothing running is killed) |
+| per job sizing | per pod | per profile (GitHub names the job only after the runner is up; use labels to route) |
+
+Metrics: `gha_scaleset_host_allocatable{resource}`,
+`gha_scaleset_host_booked{resource}`,
+`gha_scaleset_admission_deferred_total{resource}` (`cpus`, `memory`, `disk`,
+`memAvailable`, `reserved` = kept for a waiting profile),
+`gha_scaleset_admission_wait_seconds`,
+`gha_scaleset_admission_overdue_total` (waits beyond `maxWait`), and the prep
+phase `admission` in `gha_scaleset_runner_prep_phase_seconds`. Each
+deferral logs `no room for the runner's min, deferring` with what was
+needed, what was free and who holds it. Example with a heavy and an
+everyday profile on one host:
+[examples/13-heavy-and-normal-on-one-host.yaml](examples/13-heavy-and-normal-on-one-host.yaml).
 
 ## Operations
 
@@ -913,6 +992,7 @@ runner.
 | a runner's job log | `docker logs <container>` |
 | drain (finish running jobs, accept no new) | `systemctl stop gha-scaleset` (busy runners finish) |
 | change limits | edit config, `systemctl restart gha-scaleset` |
+| why a job waits for a runner (admission) | `journalctl -u gha-scaleset \| grep 'no room'`; `gha_scaleset_host_booked` vs `gha_scaleset_host_allocatable` |
 | upgrade runner version | bump `RUNNER_VERSION` in `image/Dockerfile`, rebuild, update `runner.image` |
 | remove scale set | `gha-scaleset -config ... -delete-scaleset` |
 | registry cache status | `systemctl status gha-registry-cache`, `curl -s --unix-socket /run/gha-registry-cache/control.sock http://c/stats`, `findmnt /srv/gha/registry-cache` |
@@ -926,6 +1006,24 @@ runner.
 Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
+
+**0.11.0** moved the per-runner limits under `runner.resources.max`
+(rfc GHA-011). The old keys are **removed**: the daemon refuses to start and
+names the replacement, in YAML (root and `aux.*`), flags and env:
+
+| Before | Now |
+|---|---|
+| `runner.cpus`, `memoryMB`, `diskMB`, `ioReadMBps`, `ioWriteMBps` | `runner.resources.max.<same name>` |
+| `runner.pidsLimit` | `runner.resources.max.pids` |
+| `runner.ioWeight` | gone: `io.weight` follows `runner.resources.min.cpus` (100 per guaranteed CPU) |
+| `--runner.cpus`, `GHA_SCALESET_RUNNER_CPUS`, ... | `--runner.resources.max.cpus`, `GHA_SCALESET_RUNNER_RESOURCES_MAX_CPUS`, ... |
+
+Migrate a config file in place (keeps comments, writes
+`<file>.bak-pre-0.11.0`) with `deploy/migrate-0.11.0.py <config.yaml>`
+from the release, then check it with `gha-scaleset -config <file> -check`
+before restarting. Flags/env in units or scripts need the renames by hand.
+Defaults are unchanged (max 4 CPUs, 10240 MiB, 16384 pids) and no `min` is
+set, so runners start exactly as before.
 
 **0.6.0 / 0.6.1** renamed the "registry gateway" to **registry cache** and made the
 disk image the default for `cap: hard` (use 0.6.1: in 0.6.0 the image was

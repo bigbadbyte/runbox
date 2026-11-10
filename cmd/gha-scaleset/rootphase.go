@@ -23,6 +23,7 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/slices"
 )
 
@@ -165,25 +166,48 @@ func profileSlices(res *config.Resolved) map[string]string {
 	return out
 }
 
+// limitsUsed: runners need their own slices when limits.* are set, or when
+// any runner has a min (rfc GHA-011: memory.low only protects inside a
+// protected parent; cpu.weight of all runners vs system.slice).
 func limitsUsed(res *config.Resolved) bool {
 	if res.Limits.CPUs > 0 || res.Limits.MemoryMB > 0 {
 		return true
 	}
 	for _, p := range res.Profiles {
-		if p.Config.Limits.CPUs > 0 || p.Config.Limits.MemoryMB > 0 {
+		if p.Config.Limits.CPUs > 0 || p.Config.Limits.MemoryMB > 0 || p.Config.Run.Resources.Guaranteed() {
 			return true
 		}
 	}
 	return false
 }
 
+// slicesProtection: the root slice's memory.low = allocatable memory and
+// cpu.weight = 100 x allocatable/reserved CPUs (vs system.slice at 100),
+// profile slices pass protection down (MemoryLow=infinity). Zero when no
+// profile has a min (slices exactly as before).
+func slicesProtection(res *config.Resolved, alloc scaler.Capacity) (rootLowMB, rootWeight, profileLowMB int64) {
+	guaranteed := false
+	for _, p := range res.Profiles {
+		guaranteed = guaranteed || p.Config.Run.Resources.Guaranteed()
+	}
+	if !guaranteed {
+		return 0, 0, 0
+	}
+	rootLowMB, profileLowMB = alloc.MemoryMB, -1
+	if r := res.Host.Reserve.CPUs; r > 0 && alloc.CPUs > 0 {
+		rootWeight = min(10000, max(1, int64(100*alloc.CPUs/r+0.5)))
+	}
+	return rootLowMB, rootWeight, profileLowMB
+}
+
 func setupSlices(res *config.Resolved, log *slog.Logger) (map[string]string, error) {
 	if !limitsUsed(res) {
 		return nil, nil
 	}
+	rootLow, rootWeight, profLow := slicesProtection(res, hostCapacity(res, log))
 	pl := map[string]slices.Limits{}
 	for _, p := range res.Profiles {
-		pl[p.ID] = slices.Limits{CPUs: p.Config.Limits.CPUs, MemoryMB: p.Config.Limits.MemoryMB}
+		pl[p.ID] = slices.Limits{CPUs: p.Config.Limits.CPUs, MemoryMB: p.Config.Limits.MemoryMB, MemoryLowMB: profLow}
 	}
 	sl, err := slices.Ensure(func(a ...string) error {
 		out, err := exec.Command("systemctl", a...).CombinedOutput()
@@ -191,15 +215,16 @@ func setupSlices(res *config.Resolved, log *slog.Logger) (map[string]string, err
 			return fmt.Errorf("systemctl %s: %v: %s", strings.Join(a, " "), err, strings.TrimSpace(string(out)))
 		}
 		return nil
-	}, slices.Limits{CPUs: res.Limits.CPUs, MemoryMB: res.Limits.MemoryMB}, pl)
+	}, slices.Limits{CPUs: res.Limits.CPUs, MemoryMB: res.Limits.MemoryMB, MemoryLowMB: rootLow, CPUWeight: rootWeight}, pl)
 	if err != nil {
 		return nil, fmt.Errorf("runner slices: %w", err)
 	}
-	log.Info("runner slices", "root", slices.Root, "cpus", res.Limits.CPUs, "memoryMB", res.Limits.MemoryMB)
+	log.Info("runner slices", "root", slices.Root, "cpus", res.Limits.CPUs, "memoryMB", res.Limits.MemoryMB,
+		"memoryLowMB", rootLow, "cpuWeight", rootWeight)
 	return sl, nil
 }
 
-// diskRoot holds per-runner disk images (runner.diskMB).
+// diskRoot holds per-runner disk images (runner.resources.max.diskMB).
 const diskRoot = "/var/lib/gha-scaleset/disks"
 
 // setupDirs creates what the dropped daemon writes to and hands it over.
@@ -271,7 +296,7 @@ func dropPrivileges(res *config.Resolved, log *slog.Logger, cfgPath string) (int
 // the only privileged operations after setup.
 func needsVolumeCaps(res *config.Resolved) bool {
 	for _, p := range res.Profiles {
-		if len(jobVolumes(p.Config)) > 0 || p.Config.Run.DiskMB > 0 {
+		if len(jobVolumes(p.Config)) > 0 || p.Config.Run.Resources.Max.DiskMB > 0 {
 			return true
 		}
 		if v := p.Config.Volumes; v.Shared().HostPath != "" || len(v.Extra()) > 0 {
@@ -306,7 +331,7 @@ func logCaps(log *slog.Logger) {
 		"bounding", strings.Join(privdrop.Names(b), ","))
 }
 
-// runnerDisk implements scaler.RunnerDisk with diskimg (runner.diskMB).
+// runnerDisk implements scaler.RunnerDisk with diskimg (runner.resources.max.diskMB).
 type runnerDisk struct {
 	sizeMB int64
 	x      diskimg.Exec

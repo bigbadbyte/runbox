@@ -13,5 +13,7 @@ name: lib-devops-ci
 labels: [self-hosted]
 maxRunners: 2
 runner:
-  cpus: 2
-  memoryMB: 4096
+  resources:
+    max:
+      cpus: 2
+      memoryMB: 4096

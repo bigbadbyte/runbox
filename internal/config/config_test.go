@@ -45,7 +45,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Name != "bbb-ci" || c.MaxRunners != 4 || c.Run.Runtime != "sysbox-runc" || c.Run.Network != "gha-ci" ||
-		c.Volumes.Shared().MountPath != "/mnt/shared" || c.Volumes.Shared().Mode != "rwx" || c.Volumes.Repo().HostPath != "" || c.Run.CPUs != 4 || c.Run.MemoryMB != 10240 || c.Run.NamePrefix != "gha-bbb-ci-" ||
+		c.Volumes.Shared().MountPath != "/mnt/shared" || c.Volumes.Shared().Mode != "rwx" || c.Volumes.Repo().HostPath != "" || c.Run.Resources.Max.CPUs != 4 || c.Run.Resources.Max.MemoryMB != 10240 || c.Run.NamePrefix != "gha-bbb-ci-" ||
 		c.Run.Image != DefaultRunnerImage || c.Run.MaxLifetime.String() != "6h0m0s" {
 		t.Fatalf("defaults: %+v", c)
 	}
@@ -79,7 +79,7 @@ func TestPrecedenceFileEnvFlags(t *testing.T) {
 	if err := LoadFile(c, write(t, base+"maxRunners: 2\nminRunners: 1\nname: fromfile\n")); err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{"GHA_SCALESET_MAXRUNNERS": "3", "GHA_SCALESET_NAME": "fromenv", "GHA_SCALESET_RUNNER_CPUS": "1.5"}
+	env := map[string]string{"GHA_SCALESET_MAXRUNNERS": "3", "GHA_SCALESET_NAME": "fromenv", "GHA_SCALESET_RUNNER_RESOURCES_MAX_CPUS": "1.5"}
 	if err := ApplyEnv(c, func(k string) (string, bool) { v, ok := env[k]; return v, ok }); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestPrecedenceFileEnvFlags(t *testing.T) {
 	if err := c.Finalize(); err != nil {
 		t.Fatal(err)
 	}
-	if c.Name != "fromflag" || c.MaxRunners != 3 || c.MinRunners != 1 || c.Run.CPUs != 1.5 ||
+	if c.Name != "fromflag" || c.MaxRunners != 3 || c.MinRunners != 1 || c.Run.Resources.Max.CPUs != 1.5 ||
 		strings.Join(c.Labels, ",") != "a,b" || c.App.InstallationID != 7 || c.Run.MaxLifetime.String() != "1h30m0s" {
 		t.Fatalf("precedence wrong: %+v", c)
 	}
@@ -506,7 +506,7 @@ func TestAdvancedExampleHasMinimalProfile(t *testing.T) {
 	if a.App != (AppConfig{}) || !strings.HasPrefix(a.Token, "github_pat_") {
 		t.Fatalf("acme should use a token with the root App cleared (app: ~): app=%+v token=%q", a.App, a.Token)
 	}
-	if a.Run.CPUs != 6 || a.Volumes.Repo().HostPath != "/srv/gha/repos" {
+	if a.Run.Resources.Max.CPUs != 6 || a.Volumes.Repo().HostPath != "/srv/gha/repos" {
 		t.Fatalf("acme should inherit root values: %+v", a.Run)
 	}
 }

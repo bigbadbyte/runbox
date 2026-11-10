@@ -61,9 +61,11 @@ type option struct {
 	secret   bool  // never printed by -print-config
 	rootOnly bool  // global: not overridable per aux profile
 	bound    bound // how a profile value relates to the root value
-	set      func(c *Config, v string) error
-	get      func(c *Config) string
-	example  string
+	// zeroUnlimited: 0 means "no limit" (for ceilings: root 0 caps nothing)
+	zeroUnlimited bool
+	set           func(c *Config, v string) error
+	get           func(c *Config) string
+	example       string
 }
 
 func fptr(v float64) *float64 { return &v }
@@ -213,33 +215,81 @@ func buildOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Network })
 			}),
-		mk("runner.cpus", kNumber, "4", "CPU limit per runner (cores, fractional allowed).",
+		mk("runner.resources.max.cpus", kNumber, "4", "CPU limit per runner (cores, fractional allowed; CFS quota). 0 = unlimited.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return float(func(c *Config) *float64 { return &c.Run.CPUs })
+				return float(func(c *Config) *float64 { return &c.Run.Resources.Max.CPUs })
 			}),
-		mk("runner.memoryMB", kInt, "10240", "Memory limit per runner in MiB (no extra swap).",
+		mk("runner.resources.max.memoryMB", kInt, "10240", "Memory limit per runner in MiB (memory.max, no extra swap).",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return int64v(func(c *Config) *int64 { return &c.Run.MemoryMB })
+				return int64v(func(c *Config) *int64 { return &c.Run.Resources.Max.MemoryMB })
 			}),
-		mk("runner.pidsLimit", kInt, "16384", "Max processes per runner container.",
+		mk("runner.resources.max.pids", kInt, "16384", "Max processes per runner container.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return int64v(func(c *Config) *int64 { return &c.Run.PidsLimit })
+				return int64v(func(c *Config) *int64 { return &c.Run.Resources.Max.Pids })
 			}),
-		mk("runner.diskMB", kInt, "0", "Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk).",
+		mk("runner.resources.max.diskMB", kInt, "0", "Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk).",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return int64v(func(c *Config) *int64 { return &c.Run.DiskMB })
+				return int64v(func(c *Config) *int64 { return &c.Run.Resources.Max.DiskMB })
 			}),
-		mk("runner.ioReadMBps", kInt, "0", "Per-runner read bandwidth limit in MB/s on the disk holding its data (cgroup io.max). 0 = unlimited.",
+		mk("runner.resources.max.ioReadMBps", kInt, "0", "Per-runner read bandwidth limit in MB/s on the disk holding its data (cgroup io.max). 0 = unlimited.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return int64v(func(c *Config) *int64 { return &c.Run.IOReadMBps })
+				return int64v(func(c *Config) *int64 { return &c.Run.Resources.Max.IOReadMBps })
 			}),
-		mk("runner.ioWriteMBps", kInt, "0", "Per-runner write bandwidth limit in MB/s (cgroup io.max). 0 = unlimited.",
+		mk("runner.resources.max.ioWriteMBps", kInt, "0", "Per-runner write bandwidth limit in MB/s (cgroup io.max). 0 = unlimited.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return int64v(func(c *Config) *int64 { return &c.Run.IOWriteMBps })
+				return int64v(func(c *Config) *int64 { return &c.Run.Resources.Max.IOWriteMBps })
 			}),
-		mk("runner.ioWeight", kInt, "0", "Per-runner I/O weight 1-10000 relative to other runners (cgroup io.weight; default 100). 0 = default.",
+		mk("runner.resources.max.ioReadIOPS", kInt, "0", "Per-runner read operations per second limit (cgroup io.max riops). 0 = unlimited.",
 			func() (func(*Config, string) error, func(*Config) string) {
-				return int64v(func(c *Config) *int64 { return &c.Run.IOWeight })
+				return int64v(func(c *Config) *int64 { return &c.Run.Resources.Max.IOReadIOPS })
+			}),
+		mk("runner.resources.max.ioWriteIOPS", kInt, "0", "Per-runner write operations per second limit (cgroup io.max wiops). 0 = unlimited.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Run.Resources.Max.IOWriteIOPS })
+			}),
+		mk("runner.resources.min.cpus", kNumber, "0", "Guaranteed CPUs per runner: booked against host.capacity - host.reserve before a runner starts (no room = the job stays queued at GitHub), and the runner's CPU share under contention (cpu.weight; also its io.weight). Idle CPU stays usable by anyone. 0 = no guarantee, not booked.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return float(func(c *Config) *float64 { return &c.Run.Resources.Min.CPUs })
+			}),
+		mk("runner.resources.min.memoryMB", kInt, "0", "Guaranteed memory per runner in MiB: booked like min.cpus (plus a check of MemAvailable) and protected from reclaim (memory.low; runners then run in gha-runners.slice). <= max.memoryMB. 0 = no guarantee.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Run.Resources.Min.MemoryMB })
+			}),
+		mk("runner.resources.min.diskMB", kInt, "0", "Guaranteed disk per runner in MiB, booked against the host's free disk. Needs max.diskMB (the cap) >= it. 0 = no guarantee.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Run.Resources.Min.DiskMB })
+			}),
+		mk("runner.resources.maxWait", kDuration, "0s", "A runner waiting longer than this for room (its min) logs a warning and counts in gha_scaleset_admission_overdue_total; it keeps waiting (nothing is evicted). 0 = never warn.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return dur(func(c *Config) *Duration { return &c.Run.Resources.MaxWait })
+			}),
+		mk("runner.priority", kInt, "0", "When several profiles wait for room, higher priority gets it first (ties: first come first served). While one waits, other profiles only start runners that leave it its room.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return integer(func(c *Config) *int { return &c.Run.Priority })
+			}),
+		mk("host.capacity.cpus", kNumber, "0", "CPUs the server has for runner mins (cores). 0 = detected (online CPUs).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return float(func(c *Config) *float64 { return &c.Host.Capacity.CPUs })
+			}),
+		mk("host.capacity.memoryMB", kInt, "0", "Memory the server has in MiB. 0 = detected (MemTotal).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Host.Capacity.MemoryMB })
+			}),
+		mk("host.capacity.diskMB", kInt, "0", "Disk in MiB for runner disks. 0 = detected (free space of the runner disk's filesystem at start).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Host.Capacity.DiskMB })
+			}),
+		mk("host.reserve.cpus", kNumber, "0", "CPUs never booked for runners (OS, other services on the host).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return float(func(c *Config) *float64 { return &c.Host.Reserve.CPUs })
+			}),
+		mk("host.reserve.memoryMB", kInt, "0", "Memory in MiB never booked for runners.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Host.Reserve.MemoryMB })
+			}),
+		mk("host.reserve.diskMB", kInt, "0", "Disk in MiB never booked for runners.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Host.Reserve.DiskMB })
 			}),
 		mk("limits.cpus", kNumber, "0", "Total CPUs all runners may use together (root: server-wide slice gha-runners.slice; profile: its own sub-slice, may only lower the root's). 0 = no cap.",
 			func() (func(*Config, string) error, func(*Config) string) {
@@ -415,12 +465,17 @@ func buildOptions() []option {
 		case "metrics.perRun.maxRuns":
 			o[i].min = fptr(1)
 			o[i].rootOnly = true
-		case "runner.diskMB", "runner.ioReadMBps", "runner.ioWriteMBps", "limits.cpus", "limits.memoryMB":
+		case "runner.resources.max.diskMB", "runner.resources.max.ioReadMBps", "runner.resources.max.ioWriteMBps",
+			"runner.resources.max.ioReadIOPS", "runner.resources.max.ioWriteIOPS", "limits.cpus", "limits.memoryMB":
 			o[i].min = fptr(0)
 			o[i].bound = boundCeiling
-		case "runner.ioWeight":
+			o[i].zeroUnlimited = true
+		case "runner.resources.min.cpus", "runner.resources.min.memoryMB", "runner.resources.min.diskMB":
 			o[i].min = fptr(0)
-			o[i].max = fptr(10000)
+		case "host.capacity.cpus", "host.capacity.memoryMB", "host.capacity.diskMB",
+			"host.reserve.cpus", "host.reserve.memoryMB", "host.reserve.diskMB":
+			o[i].min = fptr(0)
+			o[i].rootOnly = true
 		case "registryCache.storage.cap":
 			o[i].enum = []string{"hard", "soft"}
 			o[i].rootOnly = true
@@ -439,13 +494,14 @@ func buildOptions() []option {
 		case "minRunners":
 			o[i].min = fptr(0)
 			o[i].bound = boundFloor
-		case "runner.pidsLimit", "runner.cpus":
+		case "runner.resources.max.pids", "runner.resources.max.cpus":
 			o[i].min = fptr(0)
 			o[i].bound = boundCeiling
+			o[i].zeroUnlimited = true
 		case "maxRunners":
 			o[i].min = fptr(1)
 			o[i].bound = boundCeiling
-		case "runner.memoryMB":
+		case "runner.resources.max.memoryMB":
 			o[i].min = fptr(512)
 			o[i].bound = boundCeiling
 		case "runner.maxLifetime", "runner.idleTimeout":

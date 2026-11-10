@@ -73,9 +73,14 @@ type Spec struct {
 	// /var/lib/docker and work dir ("" = not capped).
 	DiskDocker, DiskWork string
 	// IO limits on device Dev ("major:minor"); 0 = unlimited/default.
-	IODev                 string
-	IOReadBps, IOWriteBps uint64
-	IOWeight              uint16
+	IODev                   string
+	IOReadBps, IOWriteBps   uint64
+	IOReadIOPS, IOWriteIOPS uint64
+	IOWeight                uint16
+	// Floors (rfc GHA-011): CPUShares -> cpu.weight (1024 per guaranteed
+	// CPU, 0 = Docker default), MemoryLowMB -> memory.low (0 = none).
+	CPUShares   int64
+	MemoryLowMB int64
 	// Mounts: volumes bind-mounted at container start (shared + extra volumes).
 	Mounts []VolumeMount
 	// JobSlots: per-runner slots of per-job volumes (repo, workflow), mounted
@@ -255,6 +260,9 @@ func (d *Docker) Start(ctx context.Context, s Spec) (string, error) {
 			MemorySwap:   s.MemoryMB * 1024 * 1024, // no swap beyond the limit
 			PidsLimit:    &s.PidsLimit,
 			CgroupParent: s.CgroupParent,
+			CPUShares:    s.CPUShares,
+			// memory.low: protected from reclaim up to this
+			MemoryReservation: s.MemoryLowMB * 1024 * 1024,
 		},
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
 		LogConfig: container.LogConfig{
@@ -268,6 +276,12 @@ func (d *Docker) Start(ctx context.Context, s Spec) (string, error) {
 		}
 		if s.IOWriteBps > 0 {
 			hc.Resources.BlkioDeviceWriteBps = []*blkiodev.ThrottleDevice{{Path: devPath(s.IODev), Rate: s.IOWriteBps}}
+		}
+		if s.IOReadIOPS > 0 {
+			hc.Resources.BlkioDeviceReadIOps = []*blkiodev.ThrottleDevice{{Path: devPath(s.IODev), Rate: s.IOReadIOPS}}
+		}
+		if s.IOWriteIOPS > 0 {
+			hc.Resources.BlkioDeviceWriteIOps = []*blkiodev.ThrottleDevice{{Path: devPath(s.IODev), Rate: s.IOWriteIOPS}}
 		}
 	}
 	if s.IOWeight > 0 {

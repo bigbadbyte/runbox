@@ -13,10 +13,12 @@ app:                           # one App (ours), installed in each client org
   clientID: Iv23liEXAMPLEclient1
   privateKeyFile: /etc/gha-scaleset/app.pem
 runner:
-  cpus: 4                      # ceiling for every client
-  memoryMB: 8192
-  diskMB: 30720                # each runner's own disk capped at 30 GiB (ceiling)
   maxLifetime: 2h
+  resources:
+    max:
+      cpus: 4                      # ceiling for every client
+      memoryMB: 8192
+      diskMB: 30720                # each runner's own disk capped at 30 GiB (ceiling)
 limits:                        # all clients' runners together (gha-runners.slice)
   cpus: 12
   memoryMB: 32768
@@ -41,5 +43,7 @@ aux:
     minRunners: 1              # their builds are latency sensitive
     app: {installationID: 779}
     runner:
-      cpus: 2
       maxLifetime: 30m
+      resources:
+        max:
+          cpus: 2

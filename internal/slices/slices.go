@@ -24,6 +24,11 @@ const Root = "gha-runners.slice"
 type Limits struct {
 	CPUs     float64
 	MemoryMB int64
+	// Protection (rfc GHA-011): MemoryLowMB on the slice (-1 = infinity:
+	// pass the parent's protection down to the runners, which claim it
+	// with their own memory.low); CPUWeight vs the slice's siblings.
+	MemoryLowMB int64
+	CPUWeight   int64
 }
 
 // Exec runs systemctl (faked in tests).
@@ -84,6 +89,15 @@ func unit(desc string, l Limits) string {
 	}
 	if l.MemoryMB > 0 {
 		fmt.Fprintf(&b, "MemoryMax=%dM\nMemorySwapMax=0\n", l.MemoryMB)
+	}
+	switch {
+	case l.MemoryLowMB < 0:
+		b.WriteString("MemoryLow=infinity\n")
+	case l.MemoryLowMB > 0:
+		fmt.Fprintf(&b, "MemoryLow=%dM\n", l.MemoryLowMB)
+	}
+	if l.CPUWeight > 0 {
+		fmt.Fprintf(&b, "CPUWeight=%d\n", l.CPUWeight)
 	}
 	b.WriteString("CPUAccounting=yes\nMemoryAccounting=yes\nIOAccounting=yes\n")
 	return b.String()

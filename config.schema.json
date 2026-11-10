@@ -174,24 +174,6 @@
           "additionalProperties": false,
           "description": "How each per-job runner container is created.",
           "properties": {
-            "cpus": {
-              "default": 4,
-              "description": "CPU limit per runner (cores, fractional allowed). {profile: may only lower root value}",
-              "minimum": 0,
-              "type": [
-                "number",
-                "null"
-              ]
-            },
-            "diskMB": {
-              "default": 0,
-              "description": "Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk). {profile: may only lower root value}",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
             "idleTimeout": {
               "default": "30m",
               "description": "Runners that never get a job are recycled after this long (above minRunners). {profile: may only lower root value}",
@@ -209,49 +191,12 @@
                 "null"
               ]
             },
-            "ioReadMBps": {
-              "default": 0,
-              "description": "Per-runner read bandwidth limit in MB/s on the disk holding its data (cgroup io.max). 0 = unlimited. {profile: may only lower root value}",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "ioWeight": {
-              "default": 0,
-              "description": "Per-runner I/O weight 1-10000 relative to other runners (cgroup io.weight; default 100). 0 = default. {profile: free override}",
-              "maximum": 10000,
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "ioWriteMBps": {
-              "default": 0,
-              "description": "Per-runner write bandwidth limit in MB/s (cgroup io.max). 0 = unlimited. {profile: may only lower root value}",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
             "maxLifetime": {
               "default": "6h",
               "description": "Hard cap on a runner container's lifetime (Go duration). {profile: may only lower root value}",
               "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
               "type": [
                 "string",
-                "null"
-              ]
-            },
-            "memoryMB": {
-              "default": 10240,
-              "description": "Memory limit per runner in MiB (no extra swap). {profile: may only lower root value}",
-              "minimum": 512,
-              "type": [
-                "integer",
                 "null"
               ]
             },
@@ -262,10 +207,9 @@
                 "null"
               ]
             },
-            "pidsLimit": {
-              "default": 16384,
-              "description": "Max processes per runner container. {profile: may only lower root value}",
-              "minimum": 0,
+            "priority": {
+              "default": 0,
+              "description": "When several profiles wait for room, higher priority gets it first (ties: first come first served). While one waits, other profiles only start runners that leave it its room. {profile: free override}",
               "type": [
                 "integer",
                 "null"
@@ -288,6 +232,144 @@
               "pattern": "^(https?://.+)?$",
               "type": [
                 "string",
+                "null"
+              ]
+            },
+            "resources": {
+              "additionalProperties": false,
+              "description": "",
+              "properties": {
+                "max": {
+                  "additionalProperties": false,
+                  "description": "",
+                  "properties": {
+                    "cpus": {
+                      "default": 4,
+                      "description": "CPU limit per runner (cores, fractional allowed; CFS quota). 0 = unlimited. {profile: may only lower root value}",
+                      "minimum": 0,
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "diskMB": {
+                      "default": 0,
+                      "description": "Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk). {profile: may only lower root value}",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "ioReadIOPS": {
+                      "default": 0,
+                      "description": "Per-runner read operations per second limit (cgroup io.max riops). 0 = unlimited. {profile: may only lower root value}",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "ioReadMBps": {
+                      "default": 0,
+                      "description": "Per-runner read bandwidth limit in MB/s on the disk holding its data (cgroup io.max). 0 = unlimited. {profile: may only lower root value}",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "ioWriteIOPS": {
+                      "default": 0,
+                      "description": "Per-runner write operations per second limit (cgroup io.max wiops). 0 = unlimited. {profile: may only lower root value}",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "ioWriteMBps": {
+                      "default": 0,
+                      "description": "Per-runner write bandwidth limit in MB/s (cgroup io.max). 0 = unlimited. {profile: may only lower root value}",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "memoryMB": {
+                      "default": 10240,
+                      "description": "Memory limit per runner in MiB (memory.max, no extra swap). {profile: may only lower root value}",
+                      "minimum": 512,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "pids": {
+                      "default": 16384,
+                      "description": "Max processes per runner container. {profile: may only lower root value}",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "maxWait": {
+                  "default": "0s",
+                  "description": "A runner waiting longer than this for room (its min) logs a warning and counts in gha_scaleset_admission_overdue_total; it keeps waiting (nothing is evicted). 0 = never warn. {profile: free override}",
+                  "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "min": {
+                  "additionalProperties": false,
+                  "description": "",
+                  "properties": {
+                    "cpus": {
+                      "default": 0,
+                      "description": "Guaranteed CPUs per runner: booked against host.capacity - host.reserve before a runner starts (no room = the job stays queued at GitHub), and the runner's CPU share under contention (cpu.weight; also its io.weight). Idle CPU stays usable by anyone. 0 = no guarantee, not booked. {profile: free override}",
+                      "minimum": 0,
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "diskMB": {
+                      "default": 0,
+                      "description": "Guaranteed disk per runner in MiB, booked against the host's free disk. Needs max.diskMB (the cap) >= it. 0 = no guarantee. {profile: free override}",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "memoryMB": {
+                      "default": 0,
+                      "description": "Guaranteed memory per runner in MiB: booked like min.cpus (plus a check of MemAvailable) and protected from reclaim (memory.low; runners then run in gha-runners.slice). <= max.memoryMB. 0 = no guarantee. {profile: free override}",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              },
+              "type": [
+                "object",
                 "null"
               ]
             }
@@ -546,7 +628,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/profile"
       },
-      "description": "Extra GitHub connections served by the same daemon (other orgs/repos/Apps/clients). Each entry is a profile: one scale set + listener, with its values overriding the root for that profile only. The root is the \"default\" profile and is active only when it has a url. CLI: --aux.<profile>.<key>, env: GHA_SCALESET_AUX_<PROFILE>_<KEY>. logLevel, logFormat, metrics.*, runner.runtime and runner.network are global (root only). Root values are absolute limits: a profile may only lower maxRunners, runner.cpus/memoryMB/pidsLimit/maxLifetime/idleTimeout and only raise minRunners; all profiles together never exceed the root maxRunners, and the sum of profile minRunners must fit within it. Profiles of different GitHub owners must not share volumes.shared.hostPath.",
+      "description": "Extra GitHub connections served by the same daemon (other orgs/repos/Apps/clients). Each entry is a profile: one scale set + listener, with its values overriding the root for that profile only. The root is the \"default\" profile and is active only when it has a url. CLI: --aux.<profile>.<key>, env: GHA_SCALESET_AUX_<PROFILE>_<KEY>. logLevel, logFormat, metrics.*, runner.runtime and runner.network are global (root only). Root values are absolute limits: a profile may only lower maxRunners, runner.resources.max.*, runner.maxLifetime/idleTimeout and only raise minRunners; all profiles together never exceed the root maxRunners, and the sum of profile minRunners must fit within it. Profiles of different GitHub owners must not share volumes.shared.hostPath.",
       "propertyNames": {
         "not": {
           "const": "default"
@@ -562,6 +644,63 @@
         "github"
       ],
       "type": "string"
+    },
+    "host": {
+      "additionalProperties": false,
+      "description": "",
+      "properties": {
+        "capacity": {
+          "additionalProperties": false,
+          "description": "",
+          "properties": {
+            "cpus": {
+              "default": 0,
+              "description": "CPUs the server has for runner mins (cores). 0 = detected (online CPUs). {global: root only}",
+              "minimum": 0,
+              "type": "number"
+            },
+            "diskMB": {
+              "default": 0,
+              "description": "Disk in MiB for runner disks. 0 = detected (free space of the runner disk's filesystem at start). {global: root only}",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "memoryMB": {
+              "default": 0,
+              "description": "Memory the server has in MiB. 0 = detected (MemTotal). {global: root only}",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "reserve": {
+          "additionalProperties": false,
+          "description": "",
+          "properties": {
+            "cpus": {
+              "default": 0,
+              "description": "CPUs never booked for runners (OS, other services on the host). {global: root only}",
+              "minimum": 0,
+              "type": "number"
+            },
+            "diskMB": {
+              "default": 0,
+              "description": "Disk in MiB never booked for runners. {global: root only}",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "memoryMB": {
+              "default": 0,
+              "description": "Memory in MiB never booked for runners. {global: root only}",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
     },
     "labels": {
       "default": [
@@ -889,18 +1028,6 @@
       "additionalProperties": false,
       "description": "How each per-job runner container is created.",
       "properties": {
-        "cpus": {
-          "default": 4,
-          "description": "CPU limit per runner (cores, fractional allowed). {profile: may only lower root value}",
-          "minimum": 0,
-          "type": "number"
-        },
-        "diskMB": {
-          "default": 0,
-          "description": "Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk). {profile: may only lower root value}",
-          "minimum": 0,
-          "type": "integer"
-        },
         "idleTimeout": {
           "default": "30m",
           "description": "Runners that never get a job are recycled after this long (above minRunners). {profile: may only lower root value}",
@@ -912,36 +1039,11 @@
           "description": "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/). {profile: free override}",
           "type": "string"
         },
-        "ioReadMBps": {
-          "default": 0,
-          "description": "Per-runner read bandwidth limit in MB/s on the disk holding its data (cgroup io.max). 0 = unlimited. {profile: may only lower root value}",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "ioWeight": {
-          "default": 0,
-          "description": "Per-runner I/O weight 1-10000 relative to other runners (cgroup io.weight; default 100). 0 = default. {profile: free override}",
-          "maximum": 10000,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "ioWriteMBps": {
-          "default": 0,
-          "description": "Per-runner write bandwidth limit in MB/s (cgroup io.max). 0 = unlimited. {profile: may only lower root value}",
-          "minimum": 0,
-          "type": "integer"
-        },
         "maxLifetime": {
           "default": "6h",
           "description": "Hard cap on a runner container's lifetime (Go duration). {profile: may only lower root value}",
           "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
           "type": "string"
-        },
-        "memoryMB": {
-          "default": 10240,
-          "description": "Memory limit per runner in MiB (no extra swap). {profile: may only lower root value}",
-          "minimum": 512,
-          "type": "integer"
         },
         "namePrefix": {
           "description": "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override}",
@@ -952,10 +1054,9 @@
           "description": "Docker network runners attach to. Adopted if it exists, else created (first free /24 in 10.213.0.0/16); the daemon firewalls it at start (internet + DNS only; exceptions: network.allow). {global: root only}",
           "type": "string"
         },
-        "pidsLimit": {
-          "default": 16384,
-          "description": "Max processes per runner container. {profile: may only lower root value}",
-          "minimum": 0,
+        "priority": {
+          "default": 0,
+          "description": "When several profiles wait for room, higher priority gets it first (ties: first come first served). While one waits, other profiles only start runners that leave it its room. {profile: free override}",
           "type": "integer"
         },
         "registries": {
@@ -971,6 +1072,99 @@
           "description": "Optional registry mirror for the runners' dockerd, e.g. http://10.213.0.1:5000. {profile: free override}",
           "pattern": "^(https?://.+)?$",
           "type": "string"
+        },
+        "resources": {
+          "additionalProperties": false,
+          "description": "",
+          "properties": {
+            "max": {
+              "additionalProperties": false,
+              "description": "",
+              "properties": {
+                "cpus": {
+                  "default": 4,
+                  "description": "CPU limit per runner (cores, fractional allowed; CFS quota). 0 = unlimited. {profile: may only lower root value}",
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "diskMB": {
+                  "default": 0,
+                  "description": "Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk). {profile: may only lower root value}",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "ioReadIOPS": {
+                  "default": 0,
+                  "description": "Per-runner read operations per second limit (cgroup io.max riops). 0 = unlimited. {profile: may only lower root value}",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "ioReadMBps": {
+                  "default": 0,
+                  "description": "Per-runner read bandwidth limit in MB/s on the disk holding its data (cgroup io.max). 0 = unlimited. {profile: may only lower root value}",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "ioWriteIOPS": {
+                  "default": 0,
+                  "description": "Per-runner write operations per second limit (cgroup io.max wiops). 0 = unlimited. {profile: may only lower root value}",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "ioWriteMBps": {
+                  "default": 0,
+                  "description": "Per-runner write bandwidth limit in MB/s (cgroup io.max). 0 = unlimited. {profile: may only lower root value}",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "memoryMB": {
+                  "default": 10240,
+                  "description": "Memory limit per runner in MiB (memory.max, no extra swap). {profile: may only lower root value}",
+                  "minimum": 512,
+                  "type": "integer"
+                },
+                "pids": {
+                  "default": 16384,
+                  "description": "Max processes per runner container. {profile: may only lower root value}",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "maxWait": {
+              "default": "0s",
+              "description": "A runner waiting longer than this for room (its min) logs a warning and counts in gha_scaleset_admission_overdue_total; it keeps waiting (nothing is evicted). 0 = never warn. {profile: free override}",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            "min": {
+              "additionalProperties": false,
+              "description": "",
+              "properties": {
+                "cpus": {
+                  "default": 0,
+                  "description": "Guaranteed CPUs per runner: booked against host.capacity - host.reserve before a runner starts (no room = the job stays queued at GitHub), and the runner's CPU share under contention (cpu.weight; also its io.weight). Idle CPU stays usable by anyone. 0 = no guarantee, not booked. {profile: free override}",
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "diskMB": {
+                  "default": 0,
+                  "description": "Guaranteed disk per runner in MiB, booked against the host's free disk. Needs max.diskMB (the cap) >= it. 0 = no guarantee. {profile: free override}",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "memoryMB": {
+                  "default": 0,
+                  "description": "Guaranteed memory per runner in MiB: booked like min.cpus (plus a check of MemAvailable) and protected from reclaim (memory.low; runners then run in gha-runners.slice). <= max.memoryMB. 0 = no guarantee. {profile: free override}",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
         },
         "runtime": {
           "default": "sysbox-runc",
