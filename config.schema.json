@@ -628,7 +628,7 @@
       "properties": {
         "exemplars": {
           "default": true,
-          "description": "Attach an exemplar {workflow_run_id, runner, event} to every observation of the job histograms (gha_scaleset_job_*, job_container_*, job_duration/queue, runner_startup/prep): which run is behind a bucket, no extra series. Served in the OpenMetrics format when the scraper asks for it (Prometheus stores them with --enable-feature=exemplar-storage, others ignore them). false: plain text format only, as before 0.10.0. Note: OpenMetrics writes le=\"16.0\" where text has le=\"16\"; Prometheus 3 normalises it, Prometheus 2 starts new _bucket series (quantile queries unaffected). {global: root only}",
+          "description": "Attach an exemplar {workflow_run_id, runner, event} to every observation of the job histograms (gha_scaleset_job_*, job_container_*, job_duration/queue, runner_startup/prep): which run is behind a bucket, no extra series. Served in the OpenMetrics format when the scraper asks for it (Prometheus stores them with --enable-feature=exemplar-storage, others ignore them). false: plain text format only, as before 0.10.0. Note: OpenMetrics writes le=\"16.0\" where text has le=\"16\"; Prometheus stores what it gets, so its _bucket series start anew once (histogram_quantile / sum by (le) unaffected). {global: root only}",
           "type": "boolean"
         },
         "listen": {
@@ -637,7 +637,7 @@
         },
         "nativeHistograms": {
           "default": false,
-          "description": "Also expose every histogram as a Prometheus native histogram (sparse buckets, ~9% wide), in the protobuf format only. The classic _bucket/_sum/_count series stay as they are, so text scrapers (vmagent, Vector, curl) see no change. Prometheus: --enable-feature=native-histograms (2.40+); keep the classic series with always_scrape_classic_histograms: true. {global: root only}",
+          "description": "Also expose every histogram as a Prometheus native histogram (sparse buckets, ~9% wide), in the protobuf format only. The classic _bucket/_sum/_count series stay as they are, so text scrapers (vmagent, Vector, curl) see no change. Prometheus 3.8+: scrape_native_histograms: true in the scrape config (2.40-3.7: --enable-feature=native-histograms); keep the classic series with always_scrape_classic_histograms: true. {global: root only}",
           "type": "boolean"
         },
         "perRun": {

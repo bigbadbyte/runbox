@@ -1,7 +1,7 @@
 ---
 id: GHA-013
 title: Per-run metrics - run ids on job_info and (opt-in) runner series, per-run histograms with TTL, exemplars, native histograms
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: medium
 depends: [GHA-008, GHA-012]
@@ -91,9 +91,9 @@ metrics:
   same sample names, all counters already end in `_total`). Stored only by
   Prometheus with `--enable-feature=exemplar-storage`; otherwise ignored.
 - Off: no exemplars and plain text format only, exactly as before.
-- Side effect of OpenMetrics: `le="16.0"` instead of `le="16"`. Prometheus 3
-  normalises it; Prometheus 2 starts new `_bucket` series once (queries via
-  `histogram_quantile` / `sum by (le)` unaffected). Documented; `false`
+- Side effect of OpenMetrics: `le="16.0"` instead of `le="16"`. Measured:
+  Prometheus 3.16 stores `le="16.0"` as sent, so `_bucket` series start anew
+  once (`histogram_quantile` / `sum by (le)` unaffected). Documented; `false`
   restores the text format.
 
 ### Native histograms (`metrics.nativeHistograms`, default off)
@@ -104,8 +104,9 @@ metrics:
   buckets stay in the same histogram, so nothing breaks: the native part
   exists only in the protobuf exposition, which only native-histogram
   aware scrapers request. Text scrapers (vmagent, Vector, curl) see no
-  difference. Prometheus: `--enable-feature=native-histograms` (2.40+),
-  keep `_bucket` with `always_scrape_classic_histograms: true`.
+  difference. Prometheus 3.8+: `scrape_native_histograms: true` per scrape
+  config (the feature flag is a no-op there; 2.40-3.7: the flag); keep
+  `_bucket` with `always_scrape_classic_histograms: true`.
 - Per job the native form is 1 series per label set instead of ~13 in a
   native-aware TSDB; daemon memory/scrape are about the same (both forms
   are exported).
@@ -134,12 +135,31 @@ numbers survive in the journal without any metrics setting.
       histogram for all histograms incl. run_job_*; text exposition unchanged.
 - [x] `job summary` log line on runner removal.
 - [x] Config, schema, flags/env, `-print-config`, examples, README for all three.
-- [ ] Live check on bbb-invoices: two runs of the same workflow at once
+- [x] Live check on bbb-invoices: two runs of the same workflow at once
       are distinguishable by `workflow_run_id`; series gone after a short TTL.
+      Scraped by Prometheus 3.16, VictoriaMetrics 1.156, Vector 0.61
+      ([results](../../tools/gha-scaleset/docs/spikes/per-run-metrics-2026-11/results-bbb-invoices-2026-11-10.txt)).
 
 ## Completion
-- Commit/PR: 0.9.0 (1c68146): job_info ids, perRun; 0.10.0: runLabels, exemplars, nativeHistograms, job summary log
-- Live check pending.
-- Commit/PR (final):
-- Date:
-- Notes:
+- Commit/PR: 0.9.0 (1c68146) job_info ids, perRun; 0.10.0 (638f912) runLabels, exemplars,
+  nativeHistograms, job summary log; 0.10.1 fixes found by the live check.
+- Date: 2026-11-10
+- Notes: live check, two simultaneous runs (42883524764, 42883525188) x 2 jobs, all
+  checks ok:
+  - runner series carry workflow_run_id/job_id/event; 4 `job summary` lines.
+  - `run_job_*`: per run count 2, sums equal `job_*`; restart re-exports all
+    390 series from a 7 KB state file; gone after the 4 min ttl (state empty),
+    `job_*` untouched.
+  - Text scrape: no exemplars, `le="16"`. OpenMetrics: exemplars on 29 buckets.
+  - Prometheus 3.16: native `histogram_count` = 2 per run, native and classic
+    p90 agree (61.8 / 59.2 s, classic is coarse), 4 exemplars with both run ids
+    stored, `le="16.0"`.
+  - VictoriaMetrics 1.156: classic only (text), same p90 59.2 s, `le="16"`.
+  - Vector 0.61: `aggregated_histogram` events per run, no stray `_bucket`.
+  - Found and fixed (0.10.1): `AddSegment` raced with scrapes (segments
+    runners/per_run are added after the listener starts; a scrape before that
+    missed them, and the map access was unsynchronised); now locked, scrapers
+    should gate on /readyz. Probe-side: Prometheus 3.8+ needs
+    `scrape_native_histograms: true` (flag is a no-op); our `job` label needs
+    `honor_labels: true` (else `exported_job`); VictoriaMetrics hides the last
+    30 s by default. All documented in the README.

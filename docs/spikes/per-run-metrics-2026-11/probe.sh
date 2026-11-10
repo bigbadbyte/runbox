@@ -19,7 +19,7 @@ check() { echo "CHECK $1 $2 ${3:-}"; }
 start_daemon() {
   STATE_DIRECTORY=$W/state "$BIN" -config "$W/c.yaml" >>"$W/daemon.log" 2>&1 &
   DPID=$!
-  for _ in $(seq 60); do curl -sf "$M/healthz" >/dev/null && break; sleep 1; done
+  for _ in $(seq 60); do curl -sf "$M/readyz" >/dev/null && break; sleep 1; done
 }
 stop_daemon() {
   [ -n "$DPID" ] && { kill "$DPID"; for _ in $(seq 60); do kill -0 "$DPID" 2>/dev/null || break; sleep 1; done; }
@@ -68,6 +68,8 @@ cat >"$W/prom/prometheus.yml" <<EOF
 global: {scrape_interval: 5s}
 scrape_configs:
   - job_name: gha
+    honor_labels: true                  # our own job="<workflow job>" label
+    scrape_native_histograms: true      # Prometheus >= 3.8 (the feature flag is a no-op there)
     always_scrape_classic_histograms: true
     static_configs: [{targets: ["$GW:$PORT"]}]
 EOF
@@ -75,6 +77,7 @@ cat >"$W/vm/scrape.yml" <<EOF
 scrape_configs:
   - job_name: gha
     scrape_interval: 5s
+    honor_labels: true
     static_configs: [{targets: ["$GW:$PORT"]}]
 EOF
 cat >"$W/vector/vector.yaml" <<EOF
@@ -85,7 +88,7 @@ sinks:
 EOF
 chmod -R a+rwX "$W/prom" "$W/vm" "$W/vector"
 docker run -d --name gha-runprobe-prom --network "$NET" -p 127.0.0.1:19090:9090 -v "$W/prom:/etc/prometheus" "$PROM" \
-  --config.file=/etc/prometheus/prometheus.yml --enable-feature=native-histograms,exemplar-storage --storage.tsdb.path=/prometheus >/dev/null
+  --config.file=/etc/prometheus/prometheus.yml --enable-feature=exemplar-storage --storage.tsdb.path=/prometheus >/dev/null
 docker run -d --name gha-runprobe-vm --network "$NET" -p 127.0.0.1:18428:8428 -v "$W/vm:/cfg" "$VM" \
   -promscrape.config=/cfg/scrape.yml -storageDataPath=/tmp/vm >/dev/null
 docker run -d --name gha-runprobe-vector --network "$NET" -v "$W/vector:/etc/vector" -v "$W/vector:/out" "$VEC" --config /etc/vector/vector.yaml >/dev/null
@@ -102,7 +105,7 @@ while [ "$(date +%s)" -lt "$end" ]; do
   [ "$n" -ge 4 ] && break
   sleep 3
 done
-sleep 12   # two more scrapes by every monitor
+sleep 40   # VictoriaMetrics hides the last 30 s (-search.latencyOffset)
 echo "--- daemon"
 grep -E 'job (started|completed)|job summary|per-run|ERROR|WARN' "$W/daemon.log" | sed -E 's/^time=[^ ]+T([0-9:]+)\.[0-9]+\+[0-9:]+ /\1 /; s/ profile=default driver=github component=scaler//; s/workflowRef=[^ ]*//' | cut -c1-260
 
@@ -143,8 +146,10 @@ n=$(pq query_exemplars 'gha_scaleset_job_cpu_seconds_bucket' "start=$(( $(date +
 case "$n" in 0*) check prom:exemplars FAIL "$n";; *) check prom:exemplars ok "$n";; esac
 v=$(pq query 'histogram_quantile(0.9, sum by (le) (gha_scaleset_job_cpu_seconds_bucket{workflow="tools-gha-scaleset-runs.yaml"}))' | python3 -c 'import json,sys;d=json.load(sys.stdin)["data"]["result"];print(d[0]["value"][1] if d else "none")')
 [ "$v" != none ] && check prom:classic-quantile ok "p90 cpu=$v s" || check prom:classic-quantile FAIL
-v=$(pq query 'count by (le) (gha_scaleset_job_cpu_seconds_bucket{workflow="tools-gha-scaleset-runs.yaml",job="load"})' | python3 -c 'import json,sys;print(sorted({r["metric"]["le"] for r in json.load(sys.stdin)["data"]["result"]})[:4])')
+v=$(pq query 'count by (le) (gha_scaleset_job_cpu_seconds_bucket{workflow="tools-gha-scaleset-runs.yaml",job="load"})' | python3 -c 'import json,sys;print(sorted({r["metric"]["le"] for r in json.load(sys.stdin)["data"]["result"]}, key=lambda x: float(x))[:4])')
 check prom:le-values info "$v"
+v=$(pq query 'histogram_quantile(0.9, sum(gha_scaleset_job_cpu_seconds{workflow="tools-gha-scaleset-runs.yaml"}))' | python3 -c 'import json,sys;d=json.load(sys.stdin)["data"]["result"];print(d[0]["value"][1] if d else "none")')
+[ "$v" != none ] && check prom:native-quantile ok "p90 cpu=$v s (native)" || check prom:native-quantile FAIL
 
 # --- VictoriaMetrics
 vq() { curl -s "127.0.0.1:18428/api/v1/query" --data-urlencode "query=$1" | python3 -c 'import json,sys;d=json.load(sys.stdin)["data"]["result"];print(d[0]["value"][1] if d else "none")'; }
@@ -154,6 +159,8 @@ for r in $runs; do
 done
 v=$(vq 'histogram_quantile(0.9, sum by (le) (gha_scaleset_job_cpu_seconds_bucket{workflow="tools-gha-scaleset-runs.yaml"}))')
 [ "$v" != none ] && check vm:classic-quantile ok "p90 cpu=$v s" || check vm:classic-quantile FAIL
+v=$(curl -s "127.0.0.1:18428/api/v1/query" --data-urlencode 'query=count by (le) (gha_scaleset_job_cpu_seconds_bucket{job="load"})' | python3 -c 'import json,sys;print(sorted({r["metric"]["le"] for r in json.load(sys.stdin)["data"]["result"]}, key=lambda x: float(x))[:4])')
+check vm:le-values info "$v"
 v=$(curl -s "127.0.0.1:18428/api/v1/targets" | python3 -c 'import json,sys;t=json.load(sys.stdin)["data"]["activeTargets"];print([(x["health"],x.get("lastError","")) for x in t])')
 case "$v" in *up*) check vm:scrape ok "$v";; *) check vm:scrape FAIL "$v";; esac
 docker logs gha-runprobe-vm 2>&1 | grep -iE 'error|cannot' | grep -iv 'deprecat' | head -3
@@ -186,6 +193,7 @@ after=$(curl -s "$M/metrics" | grep -c '^gha_scaleset_run_job_')
 last=$(grep 'msg="job summary"' "$W/daemon.log" | tail -1 | grep -oE '^time=[^ ]+' | cut -d= -f2)
 sleep $(( $(date -d "$last" +%s) + 250 - $(date +%s) ))
 left=$(curl -s "$M/metrics" | grep -c '^gha_scaleset_run_job_')
-kept=$(curl -s "$M/metrics" | grep -c '^gha_scaleset_job_cpu_seconds_count')
-[ "$left" = 0 ] && [ "$kept" -gt 0 ] && check perRun:ttl ok "run_job_* gone after ttl, job_* kept ($kept)" || check perRun:ttl FAIL "left=$left kept=$kept"
+kept=$(curl -s "$M/metrics" | grep -c '^gha_scaleset_build_info')
+[ "$left" = 0 ] && [ "$kept" -gt 0 ] && check perRun:ttl ok "run_job_* gone after ttl, daemon still exporting (build_info=$kept)" || check perRun:ttl FAIL "left=$left kept=$kept"
+python3 -c "import json;print('state file entries after ttl:', len(json.load(open('$W/state/per-run-metrics.json'))))"
 echo DONE

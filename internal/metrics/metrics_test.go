@@ -2,6 +2,8 @@ package metrics
 
 import (
 	"context"
+	"fmt"
+	"github.com/prometheus/client_golang/prometheus"
 	"io"
 	"log/slog"
 	"net/http"
@@ -110,4 +112,23 @@ func TestNilRecorderIsNoop(t *testing.T) {
 	p.JobCompleted("ok", time.Second, Run{})
 	p.VolumeAttach("repo", true)
 	p.ListenerUp(true)
+}
+
+// Segments are added after Serve (runners, per_run): no race with scrapes.
+func TestAddSegmentWhileServing(t *testing.T) {
+	rec := New("1")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			_, _ = rec.gatherer("")
+		}
+	}()
+	for i := 0; i < 50; i++ {
+		rec.AddSegment(fmt.Sprint("s", i), prometheus.NewRegistry())
+	}
+	<-done
+	if len(rec.Segments()) != 52 {
+		t.Fatal(len(rec.Segments()))
+	}
 }

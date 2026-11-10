@@ -70,12 +70,22 @@ func TestExemplars(t *testing.T) {
 	if !strings.HasPrefix(ct, "application/openmetrics-text") {
 		t.Fatalf("content type %q", ct)
 	}
-	for _, want := range []string{
-		`le="16.0"} 1 # {workflow_run_id="1001",runner="r-1001",event="push"} 5.0 `, // job cpu = 5 s
-		`# {workflow_run_id="1001",runner="r-1001",event="push"} 90.0 `,             // job duration
+	// exemplar label order is not fixed (map): check each label
+	for metric, val := range map[string]string{
+		`gha_scaleset_job_cpu_seconds_bucket{`:      `} 5.0 `, // job cpu = 5 s
+		`gha_scaleset_job_duration_seconds_bucket{`: `} 90.0 `,
 	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("missing exemplar %s", want)
+		var hit string
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, metric) && strings.Contains(l, " # {") {
+				hit = l
+			}
+		}
+		ex := hit[strings.Index(hit, " # {")+1:]
+		for _, want := range []string{`workflow_run_id="1001"`, `runner="r-1001"`, `event="push"`, val} {
+			if !strings.Contains(ex, want) {
+				t.Errorf("%s exemplar %q lacks %s", metric, ex, want)
+			}
 		}
 	}
 	// plain text scrapers: no exemplars, same sample names

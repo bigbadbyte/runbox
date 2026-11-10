@@ -382,7 +382,7 @@ on bbb-invoices:
 [results](docs/spikes/nested-metrics-2026-11/results-bbb-invoices-2026-11-10.txt).
 
 **Per workflow run** (rfc
-[GHA-013](../../rfc/wip/GHA-013-per-run-metrics.md)). Live runner series
+[GHA-013](../../rfc/archive/GHA-013-per-run-metrics.md)). Live runner series
 join to their run through `job_info`, e.g. CPU per run right now:
 `sum by (workflow_run_id) (rate(gha_scaleset_runner_cpu_seconds_total[1m]) * on (runner) group_left (workflow_run_id) gha_scaleset_runner_job_info)`.
 
@@ -446,10 +446,12 @@ as before. Prometheus keeps them with `--enable-feature=exemplar-storage`; in
 Grafana enable "Exemplars" on the query and add a data link to
 `https://github.com/<org>/<repo>/actions/runs/${__value.raw}` on
 `workflow_run_id`. Note: OpenMetrics writes `le="16.0"` where the text format
-has `le="16"`. Prometheus 3 normalises that; **Prometheus 2 starts new
-`_bucket` series**, so queries pinned to an exact `le` value need adjusting
-(`histogram_quantile`, `sum by (le)` are fine). `metrics.exemplars: false`
-restores the plain text format exactly.
+has `le="16"`, and Prometheus stores what it gets (measured: Prometheus
+3.16 keeps `le="16.0"`; VictoriaMetrics, which scrapes text, keeps `le="16"`).
+Switching to 0.10 therefore starts new `_bucket` series in Prometheus once;
+`histogram_quantile` and `sum by (le)` don't care, queries pinned to an exact
+`le` value do. `metrics.exemplars: false` restores the plain text format
+exactly.
 
 **Native histograms** (`metrics.nativeHistograms`, default off): every
 histogram above (and `run_job_*`) also carries a native form: one series
@@ -457,11 +459,30 @@ per label set with sparse ~9%-wide buckets, queried as
 `histogram_quantile(0.95, sum(rate(gha_scaleset_job_memory_peak_bytes[1d])))`,
 `histogram_count(...)`, `histogram_sum(...)`, `histogram_fraction(0, 2e9, ...)`.
 The native form only travels in the protobuf exposition, requested only by
-native-aware scrapers (Prometheus with `--enable-feature=native-histograms`,
-2.40+; add `always_scrape_classic_histograms: true` to keep `_bucket` too).
-Text scrapers (vmagent, Vector, curl) see exactly the classic series. For
+native-aware scrapers: Prometheus 3.8+ with `scrape_native_histograms: true`
+in the scrape config (the `native-histograms` feature flag is a no-op
+there; 2.40–3.7 use `--enable-feature=native-histograms`); add
+`always_scrape_classic_histograms: true` to keep `_bucket` too. Text
+scrapers (VictoriaMetrics/vmagent, Vector, curl) see exactly the classic
+series. For
 `run_job_*` this is what cuts the cost in a native-aware TSDB: 1 series per
 label set instead of ~13. Grafana 10+ draws them in heatmaps.
+
+**Scrape config.** Our series have their own `job` label (the workflow job),
+which clashes with Prometheus' target label `job`: without `honor_labels: true`
+Prometheus renames ours to `exported_job` (VictoriaMetrics/vmagent too).
+Tested on bbb-invoices with Prometheus 3.16, VictoriaMetrics 1.156 and
+Vector 0.61 ([results](docs/spikes/per-run-metrics-2026-11/results-bbb-invoices-2026-11-10.txt)):
+
+```yaml
+scrape_configs:
+  - job_name: gha-scaleset
+    honor_labels: true                      # keep our job="<workflow job>"
+    scrape_native_histograms: true          # only with metrics.nativeHistograms
+    always_scrape_classic_histograms: true  #   ... and keep _bucket as well
+    static_configs: [{targets: ["127.0.0.1:9464"]}]
+# exemplars: prometheus --enable-feature=exemplar-storage
+```
 
 **Job summary log line**: on removal of a runner that ran a job the daemon
 logs `job summary run=… event=… repo=… workflow=… job=… runner=… job_mode=…

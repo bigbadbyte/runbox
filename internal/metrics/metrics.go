@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +28,7 @@ type Recorder struct {
 	reg *prometheus.Registry // segment "core"
 	// segments: name -> gatherer, selected with /metrics?segments=a,b
 	// (default all). "core" = runner/job series, "go" = Go runtime and process.
+	segMu    sync.RWMutex // segments are added after Serve (runners, per_run)
 	segs     map[string]prometheus.Gatherer
 	segOrder []string
 
@@ -116,21 +118,30 @@ func New(version string, opts ...Options) *Recorder {
 	return r
 }
 
-// AddSegment registers an extra metrics segment (e.g. "registry_cache", "runners").
-// Call before Serve.
+// AddSegment registers an extra metrics segment (e.g. "registry_cache",
+// "runners"). Safe while serving; /readyz turns ready only after all
+// segments are in (SetReady), so scrapers should gate on it.
 func (r *Recorder) AddSegment(name string, g prometheus.Gatherer) {
 	if r == nil {
 		return
 	}
+	r.segMu.Lock()
+	defer r.segMu.Unlock()
 	r.segs[name] = g
 	r.segOrder = append(r.segOrder, name)
 }
 
 // Segments returns the registered segment names in order.
-func (r *Recorder) Segments() []string { return append([]string{}, r.segOrder...) }
+func (r *Recorder) Segments() []string {
+	r.segMu.RLock()
+	defer r.segMu.RUnlock()
+	return append([]string{}, r.segOrder...)
+}
 
 // gatherer returns the gatherers for a ?segments= value ("" = all).
 func (r *Recorder) gatherer(q string) (prometheus.Gatherers, error) {
+	r.segMu.RLock()
+	defer r.segMu.RUnlock()
 	if q == "" {
 		out := make(prometheus.Gatherers, 0, len(r.segOrder))
 		for _, n := range r.segOrder {
