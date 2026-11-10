@@ -227,4 +227,8 @@ Moved to GHA-014.
     place and verified; measuring it needs synthetic load on several
     runners at once and is left to a follow-up if wanted.
   - Probe tooling lessons: two probes running at once deleted each other's
-    scale sets; the probe now takes a lock and cleans up on TERM.
+    scale sets; the probe now takes a lock and cleans up on TERM. The probe
+    config lacked registryCache, so each scratch start rewrote the shared
+    gha-ci firewall chain without prod's cache rule: prod runners pulled
+    directly from upstream 00:17-00:43 (jobs succeeded). Restored by the
+    0.11.2 prod restart; product fix tracked in GHA-015.

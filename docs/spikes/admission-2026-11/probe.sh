@@ -35,7 +35,9 @@ trap cleanup EXIT
 trap "exit 1" INT TERM   # run cleanup (EXIT) on kill too
 ROOT_SLICE_BEFORE=$(cat /run/systemd/system/gha-runners.slice 2>/dev/null)
 mkdir -p "$W"; chmod 700 "$W"
-# root has no url: two aux profiles only (prod's default profile untouched)
+# root has no url: two aux profiles only (prod's default profile untouched).
+# registryCache as in prod: the firewall chain of gha-ci is shared, a daemon
+# without it drops prod's cache rule (happened 2026-11-11, rfc GHA-015).
 cat >"$W/c.yaml" <<EOF
 maxRunners: 4
 labels: []
@@ -62,6 +64,7 @@ aux:
     name: gha-adm-b
     maxRunners: 1
     runner: {namePrefix: gha-admprobe-b-, priority: 0}
+registryCache: {enabled: true, listen: 10.213.0.1:5500, dir: /srv/gha/registry-cache, storage: {limit: 50GiB}}
 metrics: {listen: "$M"}
 logLevel: info
 EOF
