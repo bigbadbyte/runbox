@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	goruntime "runtime"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 
@@ -121,4 +123,18 @@ func needShort(need, free scaler.Capacity) []string {
 		s = append(s, "disk")
 	}
 	return s
+}
+
+var bfqWarnOnce sync.Once
+
+// bfqAvailable reports whether io.bfq.weight exists for containers: some
+// block device uses the bfq scheduler (cgroup files appear only then).
+func bfqAvailable() bool {
+	m, _ := filepath.Glob("/sys/block/*/queue/scheduler")
+	for _, f := range m {
+		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "[bfq]") {
+			return true
+		}
+	}
+	return false
 }

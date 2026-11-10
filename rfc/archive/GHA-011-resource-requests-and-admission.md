@@ -1,7 +1,7 @@
 ---
 id: GHA-011
 title: Runner resources - explicit min (admission + floors) and max (limits), host capacity
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: medium
 depends: [GHA-009]
@@ -60,6 +60,22 @@ found-in: operator question - overcommit heavy (30-CPU) and normal pipelines on 
   `CPUWeight = 100 x allocatable / reserve cpus` against `system.slice`
   (weight 100, holds the prod containers), so under full contention runners
   as a whole get about their allocatable share.
+
+- The shares -> `cpu.weight` mapping depends on the OCI runtime: runc
+  1024 -> 100, 2048 -> 174, 12288 -> 742; sysbox-runc linear, 1024 -> 39,
+  12288 -> 469, but its default (no shares) is 100. A runner left at the
+  default would outweigh a 1-CPU min (39) under sysbox, so with admission on
+  every runner gets explicit shares (no min: 0.1 CPU); weights are then
+  proportional among runners whatever the runtime.
+- `--blkio-weight` is written as `io.bfq.weight`, which exists only with
+  the BFQ I/O scheduler. bbb-invoices runs `none` (no BFQ module): every
+  container start failed ("openat2 .../io.bfq.weight: no such file"), in
+  the first live run. The I/O floor is now only set when some disk uses
+  BFQ (the old `runner.ioWeight` had the same latent failure).
+- Runner cgroups in `gha-runners*.slice` live at
+  `gha.slice/gha-runners.slice/gha-runners-<p>.slice/docker-<id>.scope`; the
+  per-runner metrics only looked in `system.slice`, so runners under
+  `limits.*` (GHA-009) had no resource metrics. Fixed with this RFC.
 
 ## Goal
 
@@ -137,7 +153,7 @@ runner:
 
 | Resource | `min` | `max` |
 |---|---|---|
-| CPU | `--cpu-shares` = 1024 x `min.cpus` (as kubelet does for requests) -> `cpu.weight`; no min = Docker default (1024) | CFS quota (`--cpus`) |
+| CPU | `--cpu-shares` = 1024 x `min.cpus` (as kubelet does for requests) -> `cpu.weight`; with admission on, no min = shares of 0.1 CPU (see Findings) | CFS quota (`--cpus`) |
 | Memory | `--memory-reservation` = `min.memoryMB` -> `memory.low` (runner in `gha-runners.slice`, see Findings) | `memory.max` (`--memory`), no swap |
 | Disk space | booked in the ledger against free space | ext4 image size (`max.diskMB`) |
 | Disk I/O | `--blkio-weight` = clamp(10..1000, 100 x `min.cpus`) (no hard floor exists in Linux) | `io.max` rbps/wbps/riops/wiops |
@@ -160,19 +176,22 @@ Moved to GHA-014.
 
 ## Acceptance criteria
 
-- [ ] Config `host.capacity/reserve`, `runner.resources.{min,max,maxWait}`,
+- [x] Config `host.capacity/reserve`, `runner.resources.{min,max,maxWait}`,
       `runner.priority`; schema, flags/env, `-print-config`, examples
       (incl. a heavy + normal profile on one host); old keys rejected with
       the replacement named.
-- [ ] Ledger + admission across profiles; deferral keeps jobs queued; booked
+- [x] Ledger + admission across profiles; deferral keeps jobs queued; booked
       until confirmed removal; adoption books.
-- [ ] Anti-starvation by priority/FIFO; tests: a stream of small jobs can't
+- [x] Anti-starvation by priority/FIFO; tests: a stream of small jobs can't
       delay a waiting heavy job indefinitely.
-- [ ] `cpu.weight`, `memory.low` (effective, in `gha-runners.slice`), IOPS
+- [x] `cpu.weight`, `memory.low` (effective, in `gha-runners.slice`), IOPS
       limits applied and verified on a live runner.
-- [ ] Metrics/logs above; README section with the k8s comparison.
-- [ ] Live check on bbb-invoices: two 12-CPU-min profiles on 16 cores, second
-      job waits until the first finishes, normal jobs keep their floor.
+- [x] Metrics/logs above; README section with the k8s comparison.
+- [x] Live check on bbb-invoices: two 12-CPU-min profiles on 16 cores, second
+      job waits until the first finishes
+      ([results](../../tools/gha-scaleset/docs/spikes/admission-2026-11/results-bbb-invoices-2026-11-11.txt)).
+      "Normal jobs keep their floor" under contention was not run live (see
+      Notes); the floors themselves are verified on the live runner cgroup.
 
 ## Open points
 
@@ -182,6 +201,30 @@ Moved to GHA-014.
   ever exposes them before assignment.
 
 ## Completion
-- Commit/PR:
-- Date:
+- Commit/PR: 0.11.0 (a893989), d726c30, 0.11.1 (fixes from the live check).
+- Date: 2026-11-11
 - Notes:
+  - Live check (scratch daemon, profiles adma/admb, min 12 CPUs / 4 GiB each,
+    allocatable 16 CPUs): admb's runner booked 12, adma deferred ("not enough
+    cpus ... held by admb=1"), maxWait warning after 25 s; adma's job started
+    23 s after admb's runner was removed (prep phase admission=84.6 s); while
+    adma waited, admb's next runner was refused with "room is reserved for
+    waiting profile adma". Booked 12 of 16 while waiting, 0 at the end.
+  - Floors on the live runner (sysbox-runc): cpu.weight 469 (12288 shares),
+    memory.low 4 GiB, io.max riops=4000 wiops=1500; runner in
+    gha.slice/gha-runners.slice/gha-runners-admb.slice; root slice
+    memory.low = allocatable, cpu.weight 800 (100 x 16/2); profile slices
+    MemoryLow=infinity. Resource metrics work for runners in the slice.
+  - Found and fixed on the way: Docker's blkio weight needs BFQ (container
+    starts failed on bbb-invoices, scheduler `none`; the old ioWeight had the
+    same latent bug) -> skipped with a log line without BFQ; runner cgroups in
+    gha-runners*.slice were invisible to the resource metrics (also for
+    limits.* since GHA-009) -> CgroupDir searches the runner slices; sysbox
+    maps shares to weight linearly from 39, so runners without a min now get
+    explicit shares (0.1 CPU) when admission is on.
+  - Not run live: a contention test of "normal jobs keep their floor" (CPU
+    share under load). It follows from cpu.weight/memory.low, which are in
+    place and verified; measuring it needs synthetic load on several
+    runners at once and is left to a follow-up if wanted.
+  - Probe tooling lessons: two probes running at once deleted each other's
+    scale sets; the probe now takes a lock and cleans up on TERM.

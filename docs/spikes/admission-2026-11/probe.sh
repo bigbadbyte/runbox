@@ -12,6 +12,10 @@ set -u
 BIN=${BIN:?}; APPKEY=${APPKEY:?}; OUT=${OUT:?}; WAIT=${WAIT:-600}
 W=/tmp/gha-admprobe; PORT=19466; M=127.0.0.1:$PORT
 exec >>"$OUT" 2>&1
+# one probe at a time: a stale one's cleanup would delete this run's scale
+# sets and work dir (happened: pkill -f missed "bash ./probe.sh")
+exec 9>/run/gha-admprobe.lock
+flock -n 9 || { echo "another admission probe is running (/run/gha-admprobe.lock)"; exit 1; }
 DPID=
 check() { echo "CHECK $1 $2 ${3:-}"; }
 cleanup() {
@@ -20,12 +24,16 @@ cleanup() {
   k=$!; sleep 8; kill $k 2>/dev/null; wait $k 2>/dev/null
   for p in adma admb; do "$BIN" -config "$W/c.yaml" -profile $p -delete-scaleset >/dev/null 2>&1 && echo "scale set of $p deleted"; done
   for c in $(docker ps -aq --filter name=gha-admprobe-); do docker rm -f "$c" >/dev/null; done
+  # slices: only ours, and the root one only if the daemon created it here
   for s in gha-runners-adma.slice gha-runners-admb.slice; do systemctl stop $s 2>/dev/null; rm -f /run/systemd/system/$s; done
+  [ -z "$ROOT_SLICE_BEFORE" ] && { systemctl stop gha-runners.slice 2>/dev/null; rm -f /run/systemd/system/gha-runners.slice; }
   systemctl daemon-reload
   rm -rf "$W"
   echo "cleanup: containers=$(docker ps -aq --filter name=gha-admprobe- | wc -l)"
 }
 trap cleanup EXIT
+trap "exit 1" INT TERM   # run cleanup (EXIT) on kill too
+ROOT_SLICE_BEFORE=$(cat /run/systemd/system/gha-runners.slice 2>/dev/null)
 mkdir -p "$W"; chmod 700 "$W"
 # root has no url: two aux profiles only (prod's default profile untouched)
 cat >"$W/c.yaml" <<EOF
@@ -93,8 +101,10 @@ if [ -n "$first" ] && [ -n "$second" ] && [ -n "$t_rm" ] && [ -n "$t_st" ] && [ 
 else
   check admission:serialised FAIL "first=$first second=$second removed=$t_rm started=$t_st"
 fi
-grep -q "profile=$second.*no room for the runner's min" "$W/daemon.log" && check admission:deferral-logged ok "$(grep -m1 "profile=$second.*no room" "$W/daemon.log" | grep -oE 'reason="[^"]+"')" || check admission:deferral-logged FAIL
-grep -q "profile=$second.*longer than runner.resources.maxWait" "$W/daemon.log" && check admission:maxWait ok || check admission:maxWait FAIL "no maxWait warning (maxWait 20s)"
+# log lines: msg comes before profile=
+grep -q "no room for the runner's min.*profile=$second" "$W/daemon.log" && check admission:deferral-logged ok "$(grep -m1 "no room.*profile=$second" "$W/daemon.log" | grep -oE 'reason="[^"]+"')" || check admission:deferral-logged FAIL
+grep -qE "level=ERROR|OCI runtime" "$W/daemon.log" && check runner:starts FAIL "$(grep -m1 -oE 'OCI runtime[^"]{0,200}|level=ERROR.{0,200}' "$W/daemon.log")" || check runner:starts ok "no start errors"
+grep -q "longer than runner.resources.maxWait.*profile=$second" "$W/daemon.log" && check admission:maxWait ok "$(grep -m1 "longer than runner.resources.maxWait.*profile=$second" "$W/daemon.log" | grep -oE 'waiting=[^ ]+ maxWait=[^ ]+')" || check admission:maxWait FAIL "no maxWait warning (maxWait 20s)"
 n=$(grep -E "^gha_scaleset_admission_deferred_total\{.*profile=\"$second\".*resource=\"cpus\"" "$W/m.after" | awk '{print $NF}')
 [ -n "$n" ] && [ "${n%.*}" -ge 1 ] && check metrics:deferred ok "admission_deferred_total{resource=cpus}=$n" || check metrics:deferred FAIL "$n"
 grep -E "^gha_scaleset_host_(allocatable|booked)\{resource=\"cpus\"\}" "$W/m.wait" | tr '\n' ' ' | sed 's/^/booked while waiting: /'; echo

@@ -589,6 +589,16 @@ func newScaler(p config.Profile, pool ci.Pool, dk runtime.Runtime, log *slog.Log
 		IOWriteIOPS:    uint64(mx.IOWriteIOPS),
 	}
 	tmpl.CPUShares, tmpl.IOWeight, tmpl.MemoryLowMB = floors(cfg.Run.Resources, activeLedger != nil)
+	if tmpl.IOWeight > 0 && !bfqAvailable() {
+		// Docker's --blkio-weight is written as io.bfq.weight, which only
+		// exists with the BFQ I/O scheduler; without it container start
+		// fails ("openat2 .../io.bfq.weight: no such file"). Skip the I/O
+		// floor then (CPU and memory floors are unaffected).
+		tmpl.IOWeight = 0
+		bfqWarnOnce.Do(func() {
+			log.Info("I/O weight floor skipped: the BFQ I/O scheduler is not available (runner.resources.min still sets cpu.weight and memory.low)")
+		})
+	}
 	var disk scaler.RunnerDisk
 	if mx.DiskMB > 0 {
 		disk = runnerDisk{sizeMB: mx.DiskMB, x: diskimg.System}
