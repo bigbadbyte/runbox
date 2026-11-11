@@ -1,0 +1,63 @@
+package metrics
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/dnsfwd"
+)
+
+type fakeDNSStats struct {
+	s   dnsfwd.Snapshot
+	err error
+}
+
+func (f *fakeDNSStats) Stats(context.Context) (dnsfwd.Snapshot, error) { return f.s, f.err }
+
+func TestDNSCollector(t *testing.T) {
+	src := &fakeDNSStats{s: dnsfwd.Snapshot{Up: true, CacheEntries: 12, Clients: 3, SilentClients: 1, UnknownClients: 2, RefusedSource: 4, Coalesced: 5,
+		Profiles: []dnsfwd.ProfileSnapshot{{Client: dnsfwd.Client{Profile: "root", ScaleSet: "bbb-ci", Driver: "github"},
+			CacheHits: 7, CacheMisses: 3, StaleServed: 1, AAAAFiltered: 2,
+			Queries: []dnsfwd.QueryCount{{QType: "A", RCode: "NOERROR", N: 9}, {QType: "AAAA", RCode: "NOERROR", N: 4}}}},
+		Upstreams: []dnsfwd.UpstreamSnapshot{{Server: "192.0.2.10:53", Results: map[string]int64{"ok": 3, "timeout": 1},
+			DurSum: 0.03, DurCount: 3, Buckets: []int64{0, 1, 3, 3, 3, 3, 3, 3, 3, 3}}}}}
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(NewDNSCollector(src))
+	rec := New("1")
+	rec.AddSegment("dns", reg)
+	rec.SetDNSFirewallOK(true)
+	_, out := scrapeSeg(t, rec, "?segments=dns,core")
+	for _, want := range []string{
+		`gha_scaleset_dns_up 1`,
+		`gha_scaleset_dns_firewall_ok 1`,
+		`gha_scaleset_dns_cache_entries 12`,
+		`gha_scaleset_dns_clients 3`,
+		`gha_scaleset_dns_silent_clients 1`,
+		`gha_scaleset_dns_unknown_clients_total 2`,
+		`gha_scaleset_dns_refused_sources_total 4`,
+		`gha_scaleset_dns_coalesced_total 5`,
+		`gha_scaleset_dns_queries_total{driver="github",profile="root",qtype="A",rcode="NOERROR",scale_set="bbb-ci"} 9`,
+		`gha_scaleset_dns_cache_hits_total{driver="github",profile="root",scale_set="bbb-ci"} 7`,
+		`gha_scaleset_dns_cache_misses_total{driver="github",profile="root",scale_set="bbb-ci"} 3`,
+		`gha_scaleset_dns_stale_served_total{driver="github",profile="root",scale_set="bbb-ci"} 1`,
+		`gha_scaleset_dns_aaaa_filtered_total{driver="github",profile="root",scale_set="bbb-ci"} 2`,
+		`gha_scaleset_dns_upstream_queries_total{result="timeout",upstream="192.0.2.10:53"} 1`,
+		`gha_scaleset_dns_upstream_duration_seconds_bucket{upstream="192.0.2.10:53",le="0.025"} 3`,
+		`gha_scaleset_dns_upstream_duration_seconds_count{upstream="192.0.2.10:53"} 3`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	src.err = errors.New("down")
+	_, out = scrapeSeg(t, rec, "?segments=dns")
+	if !strings.Contains(out, "gha_scaleset_dns_up 0") || strings.Contains(out, "dns_queries_total") {
+		t.Errorf("forwarder down: only up 0\n%s", out)
+	}
+	var nilRec *Recorder
+	nilRec.SetDNSFirewallOK(false) // nil-safe
+}

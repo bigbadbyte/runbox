@@ -162,6 +162,7 @@ var optionGroups = []func() []option{
 	globalOptions,
 	metricsOptions,
 	registrycacheOptions,
+	dnsOptions,
 }
 
 func buildOptions() []option {
@@ -170,8 +171,8 @@ func buildOptions() []option {
 		o = append(o, g()...)
 	}
 	for i := range o {
-		if strings.HasPrefix(o[i].key, "registryCache.") {
-			o[i].rootOnly = true // one registry cache per host
+		if strings.HasPrefix(o[i].key, "registryCache.") || strings.HasPrefix(o[i].key, "dns.") {
+			o[i].rootOnly = true // one registry cache / DNS forwarder per host
 		}
 	}
 	return o

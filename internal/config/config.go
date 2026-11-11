@@ -64,7 +64,41 @@ type Global struct {
 	LogFormat     string              `yaml:"logFormat"`
 	Metrics       MetricsConfig       `yaml:"metrics"`
 	RegistryCache RegistryCacheConfig `yaml:"registryCache"`
+	DNS           DNSConfig           `yaml:"dns"`
 }
+
+// DNSConfig is the runner DNS forwarder (rfc GHA-018). Global: one
+// forwarder per host; its upstreams and cache are the same for every runner
+// config (runner.dns chooses whether and how runners use it).
+type DNSConfig struct {
+	Enabled       bool           `yaml:"enabled"`
+	Listen        string         `yaml:"listen"`
+	Control       string         `yaml:"control"`
+	Upstreams     []string       `yaml:"upstreams"`
+	Timeout       Duration       `yaml:"timeout"`
+	Attempts      int            `yaml:"attempts"`
+	CheckInterval Duration       `yaml:"checkInterval"`
+	Cache         DNSCacheConfig `yaml:"cache"`
+}
+
+// DNSCacheConfig bounds the forwarder's cache.
+type DNSCacheConfig struct {
+	MaxEntries  int      `yaml:"maxEntries"`
+	MinTTL      Duration `yaml:"minTTL"`
+	MaxTTL      Duration `yaml:"maxTTL"`
+	NegativeTTL Duration `yaml:"negativeTTL"`
+	ServeStale  Duration `yaml:"serveStale"`
+}
+
+// RunnerDNS: how one runner config's runners resolve names (rfc GHA-018).
+type RunnerDNS struct {
+	Use      string `yaml:"use"` // forwarder | host
+	Fallback bool   `yaml:"fallback"`
+	AAAA     string `yaml:"aaaa"` // onlyIfNoA | strip | pass
+}
+
+// UsesForwarder: this runner config's runners use the DNS forwarder.
+func (r RunnerConfig) UsesForwarder() bool { return r.DNS.Use == "forwarder" }
 
 // HostConfig: capacity (0 = detected) minus reserve = what runner mins may
 // book (rfc GHA-011).
@@ -226,10 +260,11 @@ type RunnerConfig struct {
 	RegistryMirror string `yaml:"registryMirror"`
 	// Registries routed through the registry cache (when registryCache.enabled), e.g.
 	// [docker.io, ghcr.io]. Empty/null = all pulls go direct to upstream.
-	Registries  []string `yaml:"registries"`
-	MaxLifetime Duration `yaml:"maxLifetime"`
-	IdleTimeout Duration `yaml:"idleTimeout"`
-	NamePrefix  string   `yaml:"namePrefix"`
+	Registries  []string  `yaml:"registries"`
+	MaxLifetime Duration  `yaml:"maxLifetime"`
+	IdleTimeout Duration  `yaml:"idleTimeout"`
+	NamePrefix  string    `yaml:"namePrefix"`
+	DNS         RunnerDNS `yaml:"dns"` // rfc GHA-018
 }
 
 // Duration is a time.Duration that (un)marshals as a Go duration string ("6h").
@@ -379,6 +414,9 @@ func (c *Config) clone() *Config {
 	}
 	if c.Run.Registries != nil {
 		n.Run.Registries = append([]string{}, c.Run.Registries...)
+	}
+	if c.DNS.Upstreams != nil {
+		n.DNS.Upstreams = append([]string{}, c.DNS.Upstreams...)
 	}
 	n.Volumes = c.Volumes.clone()
 	n.Aux = nil

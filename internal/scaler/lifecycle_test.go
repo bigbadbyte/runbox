@@ -14,6 +14,7 @@ import (
 
 	"github.com/actions/scaleset"
 
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
 )
@@ -509,4 +510,42 @@ func TestRunnerDiskLifecycle(t *testing.T) {
 		t.Fatal("runner started without its disk")
 	}
 	s2.Shutdown(context.Background(), true)
+}
+
+// recLifecycle records LifecycleObserver calls.
+type recLifecycle struct {
+	mu            sync.Mutex
+	started, gone []string
+}
+
+func (l *recLifecycle) Started(_ context.Context, name, _ string) {
+	l.mu.Lock()
+	l.started = append(l.started, name)
+	l.mu.Unlock()
+}
+
+func (l *recLifecycle) Gone(name, _ string) {
+	l.mu.Lock()
+	l.gone = append(l.gone, name)
+	l.mu.Unlock()
+}
+
+// rfc GHA-018: the lifecycle observer hears about starts and confirmed removals.
+func TestLifecycleObserver(t *testing.T) {
+	rt := testutil.NewFake()
+	l := &recLifecycle{}
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: time.Hour, Hooks: Hooks{Lifecycle: l}}, &fakePool{}, rt)
+	if err := s.HandleEvent(context.Background(), ci.Event{Demand: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.started) != 1 || len(l.gone) != 0 {
+		t.Fatalf("started %v gone %v", l.started, l.gone)
+	}
+	s.Shutdown(context.Background(), true)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.gone) != 1 || l.gone[0] != l.started[0] {
+		t.Fatalf("gone %v", l.gone)
+	}
 }

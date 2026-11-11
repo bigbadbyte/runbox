@@ -14,6 +14,9 @@ GitHub Actions **runner scale sets** backed by plain Docker + **Sysbox**. No Kub
 - Runners sit on their own bridge (`gha-ci`) with a firewall the daemon sets up
   itself: internet + DNS only; the host, other Docker networks, Tailscale and
   private ranges are blocked (exceptions: `network.allow`).
+- **Runner DNS forwarder** (`gha-dns`, on by default): a caching, retrying
+  resolver on the runner bridge; no half answers, no IPv6-only answers on the
+  IPv4-only runner network.
 - Optional **registry cache** (`gha-registry-cache`): one host-wide cache of
   public **and private** images for all runners, access still decided by the
   registry per runner; on a size-capped disk image.
@@ -37,6 +40,7 @@ sudo ./deploy/install.sh                       # binary, unit, user gha-scaleset
 sudo install -m 0600 app.pem /etc/gha-scaleset/app.pem
 sudoedit /etc/gha-scaleset/config.yaml         # start from examples/01-minimal.yaml
 sudo gha-scaleset -config /etc/gha-scaleset/config.yaml -print-config   # what it will do
+sudo ./deploy/install-dns.sh /etc/gha-scaleset/config.yaml && sudo systemctl enable --now gha-dns   # runner DNS forwarder
 sudo systemctl enable --now gha-scaleset       # creates network + firewall, then runs unprivileged
 sudo gha-scaleset -config /etc/gha-scaleset/config.yaml -check          # docker, firewall, GitHub
 # optional registry cache: examples/12-registry-cache.yaml, then
@@ -51,6 +55,7 @@ Workflows: `runs-on: [self-hosted, linux, x64]` (the defaults) or the scale set 
 [Profiles](#profiles-one-server-several-github-orgsreposclients) ·
 [Privileges, network and limits](#privileges-network-and-limits-rfc-gha-009) ·
 [Volumes](#volumes) · [Registry cache](#registry-cache-caching-public-and-private-images) ·
+[Runner DNS](#runner-dns-forwarder-rfc-gha-018) ·
 [Metrics](#metrics) · [Runner image](#the-runner-image) ·
 [GitHub auth](#github-authentication) · [Operations](#operations) ·
 [Upgrading](#upgrading) · [Deploy (bbb-invoices)](#deploy-bbb-invoices) ·
@@ -76,6 +81,7 @@ Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
 | `internal/runtime` | Docker API (owner-labelled containers), runner network, repo-volume slots + ID-mapped mounts |
 | `internal/testutil` | fakes shared by tests (runtime, mounter); never imported by production code |
 | `cmd/sizecaps`, `cmd/covergate` | CI gates: size caps and coverage floor (see [PROJECT.md](PROJECT.md)) |
+| `internal/dnsfwd` | runner DNS forwarder: cache, coalescing, upstream retry/failover/TCP, serve-stale, AAAA policies, UDP+TCP server, control socket |
 | `internal/regcache` | registry cache: per-runner tokens, upstream access check, content store, exact cap, eviction, stale-on-error, control socket |
 | `cmd/docker-credential-gha` | credential helper in the runner image: relays a job's `docker login` to the registry cache |
 | `internal/netfw` | runner firewall: detection (subnet, bridge, DNS) + rules, `network.allow`, gap-free apply, check |
@@ -163,6 +169,7 @@ loader by the tests; `99-advanced.yaml` must set every option (also enforced).
 | [`10-extra-volumes.yaml`](examples/10-extra-volumes.yaml) | arbitrary host mounts, modes, the (unsafe) host Docker socket |
 | [`11-macos.yaml`](examples/11-macos.yaml) | macOS host driving a Linux VM's Docker |
 | [`12-registry-cache.yaml`](examples/12-registry-cache.yaml) | registry cache for public + private images, disk cap, outages, metrics |
+| [`14-dns-forwarder.yaml`](examples/14-dns-forwarder.yaml) | runner DNS forwarder: upstreams, IPv6 policy, a client keeping Docker's DNS |
 | [`13-heavy-and-normal-on-one-host.yaml`](examples/13-heavy-and-normal-on-one-host.yaml) | rare heavy and everyday jobs on one server: min/max, admission, priority |
 | [`99-advanced.yaml`](examples/99-advanced.yaml) | every option with reasoning: limits, unprivileged `user:`, `network.allow`, per-runner disk/IO, registry cache, a full and a minimal client |
 
@@ -552,6 +559,98 @@ Plus the standard `go_*` and `process_*` collectors. Useful alerts:
 `gha_scaleset_listener_up == 0` for 5m, `increase(gha_scaleset_volume_attach_total{result="error"}[15m]) > 0`,
 `gha_scaleset_global_runners >= gha_scaleset_global_max_runners` for 30m (saturation),
 `gha_scaleset_runners_pending_removal > 0` for 10m (Docker can't remove containers).
+
+## Runner DNS forwarder (rfc GHA-018)
+
+Without it, every runner resolves through Docker's embedded DNS, which
+forwards to the host's upstream servers with no cache and no retry. When an
+upstream drops a query under load and the IPv4 (A) answer is the one lost,
+the program gets only the IPv6 (AAAA) answer; the runner network is IPv4-only,
+so the connect fails at once with `network is unreachable` (errno 101), a
+misleading error for a DNS problem.
+
+`gha-scaleset dns` (unit `gha-dns`, unprivileged, only `CAP_NET_BIND_SERVICE`)
+listens on the runner bridge IP (`dns.listen`, udp+tcp; the daemon opens it in
+the runner firewall). Per query it:
+
+1. answers only the runner subnet (and registered runners);
+2. serves from one LRU cache (TTLs clamped, NXDOMAIN/NODATA for the SOA
+   minimum); identical in-flight lookups share one upstream query;
+3. asks upstream with a per-attempt timeout, rotating across the servers;
+   SERVFAIL, REFUSED and timeouts move on, truncated UDP answers are retried
+   over TCP; never a partial answer;
+4. if every upstream fails, answers from an entry expired less than
+   `serveStale` ago (TTL 30 s), else SERVFAIL;
+5. applies the runner config's `aaaa` policy.
+
+| `runner.dns.aaaa` | AAAA (and HTTPS/SVCB `ipv6hint`) |
+|---|---|
+| `onlyIfNoA` (default) | only for names **without** an A record; if the A lookup fails: SERVFAIL, never IPv6 alone. IPv6-only names still resolve |
+| `strip` | never |
+| `pass` | unchanged (as before) |
+
+Runners use it through Docker's own mechanisms: the runner container's DNS
+(its embedded resolver forwards there) and `dns` in the runner's own
+`daemon.json` (`GHA_RUNNER_DNS`), so `container:` jobs, `services:`,
+`docker run`, builds and compose inside the job use it too. Nothing
+intercepts port 53: a job that writes its own `/etc/resolv.conf` or uses
+`--dns 1.1.1.1` reaches that server directly.
+
+```yaml
+dns:                          # the forwarder: host-wide, root only
+  enabled: true               # default
+  listen: 10.213.0.1:53       # runner bridge IP
+  upstreams: [host]           # host = systemd-resolved's uplinks, else /etc/resolv.conf (re-read on change); or IPv4[:port]
+  timeout: 1s                 # per attempt
+  attempts: 3                 # per query, across upstreams
+  checkInterval: 2m           # firewall drift check
+  cache: {maxEntries: 50000, minTTL: 0s, maxTTL: 1h, negativeTTL: 5m, serveStale: 1h}
+runner:
+  dns:                        # per runner config (root, aux.<name>)
+    use: auto                 # auto (forwarder where enabled + supported) | forwarder | host (Docker's default, as before)
+    fallback: true            # list the host's upstreams after the forwarder: a dead forwarder degrades to the old behaviour
+    aaaa: onlyIfNoA
+```
+
+Upstreams and the cache are the same for every runner config: the
+forwarder knows runners by address, which a job (root in its own network
+namespace) could fake, so nothing that decides what a name resolves to may
+differ between runner configs. The address only selects the AAAA policy and
+the metrics labels. On macOS (`11-macos.yaml`) `auto` means `host`.
+
+Install / upgrade: `sudo ./deploy/install-dns.sh /etc/gha-scaleset/config.yaml`
+(user `gha-dns`, unit, a copy of the config readable by it; re-run after
+`dns.*` changes), `systemctl enable --now gha-dns`, `systemctl restart
+gha-scaleset` (opens the port; new runners use it). Start order doesn't
+matter (the forwarder binds the bridge IP before the bridge exists).
+Rollback: `runner.dns.use: host`, restart gha-scaleset.
+
+**Firewall drift:** another gha-scaleset on the same runner network rewrites
+the runner firewall from its own config ([GHA-015](../../rfc/backlog/GHA-015-shared-firewall-chain-ownership.md)).
+Every `dns.checkInterval` the daemon checks that the forwarder's port is still
+open; if not it logs a warning once and sets `gha_scaleset_dns_firewall_ok 0`
+(runners then use the fallback). It does not re-add the rule.
+
+**Metrics** (segment `dns`, from the forwarder's control socket on each
+scrape; per runner config labels `profile, scale_set, driver`):
+
+| Series | |
+|---|---|
+| `gha_scaleset_dns_up` | 1 if the forwarder answered the scrape |
+| `gha_scaleset_dns_firewall_ok` (segment `core`) | 1 while the firewall opens the forwarder |
+| `gha_scaleset_dns_queries_total{qtype,rcode}` | queries answered (`qtype`: A, AAAA, CNAME, HTTPS, MX, PTR, SRV, SVCB, TXT, other) |
+| `gha_scaleset_dns_cache_hits_total`, `..._cache_misses_total` | per runner config |
+| `gha_scaleset_dns_stale_served_total` | answered from expired entries (upstreams down) |
+| `gha_scaleset_dns_aaaa_filtered_total` | answers the AAAA policy changed |
+| `gha_scaleset_dns_upstream_queries_total{upstream,result}` | `ok, timeout, servfail, refused, truncated, error` |
+| `gha_scaleset_dns_upstream_duration_seconds{upstream}` | histogram of successful attempts |
+| `gha_scaleset_dns_cache_entries`, `gha_scaleset_dns_clients` | |
+| `gha_scaleset_dns_silent_clients` | runners registered > 60 s that never asked: they can't reach it |
+| `gha_scaleset_dns_unknown_clients_total`, `..._refused_sources_total`, `..._coalesced_total` | |
+
+Alerts: `gha_scaleset_dns_up == 0` for 5m, `gha_scaleset_dns_firewall_ok == 0`,
+`gha_scaleset_dns_silent_clients > 0` for 5m,
+`rate(gha_scaleset_dns_upstream_queries_total{result!="ok"}[5m]) > 0.1`.
 
 ## Registry cache (caching public and private images)
 
@@ -1024,6 +1123,15 @@ everyday profile on one host:
 Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
+
+**0.14.0** (rfc GHA-018) adds the runner DNS forwarder, **on by default**:
+new runners (and their jobs' containers) resolve through it. Install it
+(`deploy/install-dns.sh`, `systemctl enable --now gha-dns`) before or
+right after restarting gha-scaleset; until it runs, runners use the fallback
+(the host's resolvers, as before). To keep the old behaviour:
+`runner.dns.use: host` (or `dns.enabled: false`). The runner image reads
+`GHA_RUNNER_DNS` (older images ignore it: their nested containers keep
+Docker's DNS). `aux.root` and `aux.default` stay reserved.
 
 **0.13.0** (rfc GHA-017) changes metric labels, not config:
 

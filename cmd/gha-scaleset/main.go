@@ -15,6 +15,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/dnsfwd"
 	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/driver/github" // registers driver "github"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/regcache"
@@ -26,7 +27,7 @@ var version = "dev"
 func main() {
 	fs, f := newFlagSet()
 	m, args := parseMode(os.Args[1:])
-	res, err := loadConfig(fs.Parse, f, args, m.cache)
+	res, err := loadConfig(fs.Parse, f, args, m.cache || m.dns)
 	switch {
 	case *f.showVersion:
 		fmt.Println(version)
@@ -39,6 +40,9 @@ func main() {
 	}
 	if m.cache {
 		os.Exit(runCacheMode(res, m))
+	}
+	if m.dns {
+		os.Exit(runDNSMode(res, m))
 	}
 	if err := selectProfiles(res, *f.only); err != nil {
 		fatalConfig(err)
@@ -74,6 +78,23 @@ func runCacheMode(res *config.Resolved, m mode) int {
 	}
 	if err := runRegistryCache(res, log); err != nil {
 		fmt.Fprintln(os.Stderr, "registry-cache:", err)
+		return 1
+	}
+	return 0
+}
+
+// runDNSMode runs a DNS forwarder subcommand; returns the exit code.
+func runDNSMode(res *config.Resolved, m mode) int {
+	if m.dnsKey != "" {
+		v, err := dnsValue(res, m.dnsKey)
+		if err != nil {
+			fatalConfig(err)
+		}
+		fmt.Println(v)
+		return 0
+	}
+	if err := runDNS(res, newLogger(res.LogLevel, res.LogFormat)); err != nil {
+		fmt.Fprintln(os.Stderr, "dns:", err)
 		return 1
 	}
 	return 0
@@ -139,6 +160,11 @@ func (d *daemon) serveMetrics(ctx context.Context) error {
 		gwReg := prometheus.NewRegistry()
 		gwReg.MustRegister(metrics.NewRegistryCacheCollector(regcache.NewClient(d.res.RegistryCache.Control)))
 		d.rec.AddSegment("registry_cache", gwReg)
+	}
+	if d.res.DNS.Enabled && anyForwarder(d.res) {
+		dnsReg := prometheus.NewRegistry()
+		dnsReg.MustRegister(metrics.NewDNSCollector(dnsfwd.NewControlClient(d.res.DNS.Control)))
+		d.rec.AddSegment("dns", dnsReg)
 	}
 	addr, err := d.rec.Serve(ctx, d.res.MetricsListen, d.log)
 	if err != nil {

@@ -37,6 +37,13 @@ if [[ -n "${DOCKERD_REGISTRY_MIRROR:-}" ]]; then
     daemon_json=$(jq -c --arg h "$host" '. + {"insecure-registries":[$h]}' <<<"$daemon_json")
   fi
 fi
+# DNS forwarder (rfc GHA-018): containers the job starts (container:, services:,
+# docker run, builds, compose) resolve through the same servers as the runner.
+# Docker's embedded DNS in user networks forwards to these; the default bridge
+# writes them into the container's resolv.conf. A job can still override them.
+if [[ -n "${GHA_RUNNER_DNS:-}" ]]; then
+  daemon_json=$(jq -c --arg d "$GHA_RUNNER_DNS" '. + {"dns": ($d | split(","))}' <<<"$daemon_json")
+fi
 echo "$daemon_json" > /etc/docker/daemon.json
 
 # Registry cache (rfc GHA-006): per-registry mirrors through the registry cache with

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,6 +38,9 @@ type shared struct {
 	ledger *scaler.Ledger // admission (rfc GHA-011); nil = off
 	res    *resMetrics    // per-runner resource metrics; nil = off
 	gw     *cacheLink     // registry cache link; nil = off
+	dns    *dnsLink       // DNS forwarder link; nil = off (rfc GHA-018)
+	// hostDNS: the host's upstream DNS (runners' fallback after the forwarder)
+	hostDNS []netip.Addr
 }
 
 // readyProfile passed preflight.
@@ -122,6 +126,15 @@ func (d *daemon) preflight(ctx context.Context, dk dockerChecks) ([]readyProfile
 			d.log.Info("registry cache ok", "listen", d.res.RegistryCache.Listen)
 		}
 	}
+	if d.res.DNS.Enabled && anyForwarder(d.res) {
+		if err := probeDNS(ctx, d.res); err != nil {
+			// Not fatal: runners fall back to the host's resolvers
+			// (runner.dns.fallback); start order of gha-dns and gha-scaleset must not matter.
+			d.log.Warn("DNS forwarder check failed; runners resolve through the fallback until it works", "err", err)
+		} else {
+			d.log.Info("DNS forwarder ok", "listen", d.res.DNS.Listen)
+		}
+	}
 	return ready, nil
 }
 
@@ -133,6 +146,7 @@ func (d *daemon) setupShared(ctx context.Context, dk runtime.Runtime) error {
 	if d.gw != nil {
 		go d.gw.syncLoop(ctx)
 	}
+	d.setupDNS(ctx, dk)
 	d.shared.res = newResMetrics(d.rec, dk, d.res.Metrics, d.log)
 	go d.shared.res.diskLoop(ctx)
 	// Root maxRunners caps all profiles together; per-profile maxRunners caps each.
@@ -341,6 +355,9 @@ func (d *daemon) newScaler(r readyProfile, dk runtime.Runtime, pm *metrics.Profi
 		MaxWait: cfg.Run.Resources.MaxWait.Duration}
 	o.Hooks = scaler.Hooks{Metrics: pm, BudgetMetrics: func(used int) { rec.SetGlobalUsed(used) },
 		BeforeRemove: d.shared.res.beforeRemove(metricsID(p)), Jobs: scaler.OpenJobStore(stateDir(), runtime.OwnerKey(p.ID, cfg.Name))}
+	if obs := d.dns.observer(p); obs != nil {
+		o.Hooks.Lifecycle = obs
+	}
 	o.Resources = scaler.Resources{JobVolumes: jobVolumes(cfg), RegistryCache: d.gw.client(p), CacheURL: d.gw.url(),
 		CacheRegistries: d.gw.registries(p), Disk: disk}
 	return scaler.New(o, r.pool, dk), nil
@@ -369,6 +386,9 @@ func (d *daemon) runnerSpec(p config.Profile, log *slog.Logger) (runtime.Spec, e
 		IOWriteBps:     uint64(mx.IOWriteMBps) << 20,
 		IOReadIOPS:     uint64(mx.IOReadIOPS),
 		IOWriteIOPS:    uint64(mx.IOWriteIOPS),
+	}
+	if d.res != nil {
+		tmpl.DNS = runnerDNS(p, d.res.DNS, d.hostDNS)
 	}
 	tmpl.CPUShares, tmpl.IOWeight, tmpl.MemoryLowMB = floors(cfg.Run.Resources, d.ledger != nil)
 	if tmpl.IOWeight > 0 && !bfqAvailable() {

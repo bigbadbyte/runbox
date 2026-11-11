@@ -15,7 +15,8 @@ import (
 func perRunRec(t *testing.T, ttl time.Duration, maxRuns int, path string) (*RunnerCollector, *fakeRunners, *Recorder, *PerRun, *time.Time) {
 	t.Helper()
 	c := NewRunnerCollector(cgFixture(t, "cid1"), nil, nil)
-	now := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	// relative to the real clock: NewPerRun prunes the loaded state with it
+	now := time.Now().UTC().Truncate(time.Second)
 	p := NewPerRun(ttl, maxRuns, path, nil)
 	p.now = func() time.Time { return now }
 	c.EnablePerRun(p)
@@ -144,8 +145,9 @@ func TestPerRunPersisted(t *testing.T) {
 // must be dropped, never exported with shifted labels (rfc GHA-017).
 func TestPerRunDropsOldLabelSet(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "per-run-metrics.json")
-	now := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
-	old := `[{"f":"job_cpu_seconds","l":["default","bbb-ci","o/r","ci.yml","test","host","1001","push"],"v":5,"r":"1001","t":"2026-11-11T09:59:00Z"}]`
+	now := time.Now().UTC().Truncate(time.Second)
+	old := `[{"f":"job_cpu_seconds","l":["default","bbb-ci","o/r","ci.yml","test","host","1001","push"],"v":5,"r":"1001","t":"` +
+		now.Add(-time.Minute).Format(time.RFC3339) + `"}]`
 	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -134,6 +134,16 @@ type Hooks struct {
 	BeforeRemove RetireHook
 	// Jobs persists runner -> job across daemon restarts (nil = memory only).
 	Jobs *JobStore
+	// Lifecycle, if set, hears about every runner container started and
+	// confirmed gone (e.g. the DNS forwarder link, rfc GHA-018).
+	Lifecycle LifecycleObserver
+}
+
+// LifecycleObserver is told when runner containers start and are gone.
+// Calls must not block for long (they run on the scaler's path).
+type LifecycleObserver interface {
+	Started(ctx context.Context, name, container string)
+	Gone(name, container string)
 }
 
 // Resources: what each runner gets besides its container.
@@ -269,6 +279,9 @@ func (s *Scaler) Adopt(ctx context.Context) error {
 			continue
 		}
 		s.log.Info("adopting running leftover runner", "name", c.Name)
+		if s.o.Lifecycle != nil {
+			s.o.Lifecycle.Started(ctx, c.Name, c.ID)
+		}
 		s.watch(r)
 	}
 	keep := map[string]bool{}
@@ -454,6 +467,9 @@ func (s *Scaler) startRunner(ctx context.Context, name string, waitedFrom time.T
 	s.runners[name] = r
 	n := len(s.runners)
 	s.mu.Unlock()
+	if s.o.Lifecycle != nil {
+		s.o.Lifecycle.Started(ctx, name, id)
+	}
 	s.log.Info("runner started", "name", name, "container", short(id), "runners", n,
 		"register", ph.Registered.Sub(ph.Decided).Round(time.Millisecond), "prepare", ph.Prepared.Sub(ph.Registered).Round(time.Millisecond),
 		"container", ph.Started.Sub(ph.Prepared).Round(time.Millisecond))

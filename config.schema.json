@@ -174,6 +174,50 @@
           "additionalProperties": false,
           "description": "How each per-job runner container is created.",
           "properties": {
+            "dns": {
+              "additionalProperties": false,
+              "description": "",
+              "properties": {
+                "aaaa": {
+                  "default": "onlyIfNoA",
+                  "description": "IPv6 answers on the IPv4-only runner network: onlyIfNoA (AAAA only for names without an A record; a failed A lookup is SERVFAIL, never IPv6 alone), strip (never AAAA), pass (unchanged). HTTPS/SVCB ipv6hint follows (removed unless pass). {profile: free override}",
+                  "enum": [
+                    "onlyIfNoA",
+                    "strip",
+                    "pass"
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "fallback": {
+                  "default": true,
+                  "description": "With use: forwarder, also list the host's upstream servers after the forwarder: if the forwarder is down, runners resolve directly (as before) instead of not at all. {profile: free override}",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "use": {
+                  "default": "auto",
+                  "description": "Which DNS this runner config's runners (and every container their jobs start) use: forwarder (needs dns.enabled), host (Docker's default: the host's resolvers, as before 0.14), or auto (forwarder where dns.enabled and the platform supports it, else host). A job can still pick its own (resolv.conf, --dns). {profile: free override}",
+                  "enum": [
+                    "auto",
+                    "forwarder",
+                    "host"
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
             "idleTimeout": {
               "default": "30m",
               "description": "Runners that never get a job are recycled after this long (above minRunners). {profile: may only lower root value}",
@@ -640,6 +684,95 @@
       },
       "type": "object"
     },
+    "dns": {
+      "additionalProperties": false,
+      "description": "",
+      "properties": {
+        "attempts": {
+          "default": 3,
+          "description": "Upstream attempts per query, rotating across the servers (SERVFAIL, REFUSED and timeouts move on; never a partial answer). {global: root only}",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "cache": {
+          "additionalProperties": false,
+          "description": "",
+          "properties": {
+            "maxEntries": {
+              "default": 50000,
+              "description": "Cache size (entries, all runner configs together; LRU). {global: root only}",
+              "minimum": 100,
+              "type": "integer"
+            },
+            "maxTTL": {
+              "default": "1h",
+              "description": "Answers are cached at most this long. {global: root only}",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            "minTTL": {
+              "default": "0s",
+              "description": "Answers are cached at least this long (raises short TTLs). {global: root only}",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            "negativeTTL": {
+              "default": "5m",
+              "description": "NXDOMAIN/NODATA are cached for the zone's SOA minimum, at most this long. {global: root only}",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            "serveStale": {
+              "default": "1h",
+              "description": "While every upstream fails, answer from entries expired less than this long ago (TTL 30s). 0 = never. {global: root only}",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "checkInterval": {
+          "default": "2m",
+          "description": "How often the daemon checks that the firewall still lets runners reach the forwarder (another daemon on the same runner network may rewrite the chain; rfc GHA-015). A missing rule logs a warning and sets gha_scaleset_dns_firewall_ok 0. {global: root only}",
+          "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+          "type": "string"
+        },
+        "control": {
+          "default": "/run/gha-dns/control.sock",
+          "description": "Unix socket between daemon and forwarder (runner registration, stats). Never exposed to runners. {global: root only}",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Run the runner DNS forwarder (gha-scaleset dns, own service gha-dns): caching, retrying, IPv6-aware resolver on the runner bridge (rfc GHA-018). Runners use it by default (runner.dns.use). {global: root only}",
+          "type": "boolean"
+        },
+        "listen": {
+          "default": "10.213.0.1:53",
+          "description": "Address the forwarder listens on (UDP+TCP) and runners use: the runner network's gateway IP (checked at start; opened in the runner firewall). {global: root only}",
+          "type": "string"
+        },
+        "timeout": {
+          "default": "1s",
+          "description": "Timeout of one upstream attempt. {global: root only}",
+          "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+          "type": "string"
+        },
+        "upstreams": {
+          "default": [
+            "host"
+          ],
+          "description": "Servers the forwarder asks: \"host\" (what the host uses: systemd-resolved's uplinks, else /etc/resolv.conf, re-read when it changes) and/or IPv4 addresses[:port]. Same for every runner config. {global: root only}",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "type": "object"
+    },
     "driver": {
       "default": "github",
       "description": "CI system this profile connects to. Each driver needs a matching runner image (contract label io.bbb.gha-scaleset.contract). {profile: free override}",
@@ -1031,6 +1164,38 @@
       "additionalProperties": false,
       "description": "How each per-job runner container is created.",
       "properties": {
+        "dns": {
+          "additionalProperties": false,
+          "description": "",
+          "properties": {
+            "aaaa": {
+              "default": "onlyIfNoA",
+              "description": "IPv6 answers on the IPv4-only runner network: onlyIfNoA (AAAA only for names without an A record; a failed A lookup is SERVFAIL, never IPv6 alone), strip (never AAAA), pass (unchanged). HTTPS/SVCB ipv6hint follows (removed unless pass). {profile: free override}",
+              "enum": [
+                "onlyIfNoA",
+                "strip",
+                "pass"
+              ],
+              "type": "string"
+            },
+            "fallback": {
+              "default": true,
+              "description": "With use: forwarder, also list the host's upstream servers after the forwarder: if the forwarder is down, runners resolve directly (as before) instead of not at all. {profile: free override}",
+              "type": "boolean"
+            },
+            "use": {
+              "default": "auto",
+              "description": "Which DNS this runner config's runners (and every container their jobs start) use: forwarder (needs dns.enabled), host (Docker's default: the host's resolvers, as before 0.14), or auto (forwarder where dns.enabled and the platform supports it, else host). A job can still pick its own (resolv.conf, --dns). {profile: free override}",
+              "enum": [
+                "auto",
+                "forwarder",
+                "host"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "idleTimeout": {
           "default": "30m",
           "description": "Runners that never get a job are recycled after this long (above minRunners). {profile: may only lower root value}",

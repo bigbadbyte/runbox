@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"sort"
 	"strings"
 	"time"
@@ -79,6 +80,9 @@ type Spec struct {
 	Env map[string]string
 	// Entrypoint overrides the image entrypoint (diagnostics only; empty = image default).
 	Entrypoint []string
+	// DNS: servers the runner (and, via GHA_RUNNER_DNS, its own dockerd's
+	// containers) resolve through, in order; empty = Docker's default (rfc GHA-018).
+	DNS []string
 }
 
 // SpecIdentity names a runner container and its owning profile / scale set.
@@ -307,7 +311,12 @@ func containerEnv(s Spec) []string {
 			env = append(env, vm.Env+"="+vm.Target)
 		}
 	}
-	return append(env, jobSlotEnv(s.JobSlots)...)
+	env = append(env, jobSlotEnv(s.JobSlots)...)
+	if len(s.DNS) > 0 {
+		// read by the entrypoint: "dns" in the runner's own daemon.json
+		env = append(env, "GHA_RUNNER_DNS="+strings.Join(s.DNS, ","))
+	}
+	return env
 }
 
 // registryCacheEnv returns the registry cache client env, or nil unless URL,
@@ -356,6 +365,7 @@ func hostConfig(s Spec) *container.HostConfig {
 			// memory.low: protected from reclaim up to this
 			MemoryReservation: s.MemoryLowMB * 1024 * 1024,
 		},
+		DNS:           s.DNS,
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
 		LogConfig: container.LogConfig{
 			Type:   "json-file",
@@ -457,6 +467,23 @@ func (d *Docker) List(ctx context.Context, owner string) ([]Container, error) {
 		})
 	}
 	return out, nil
+}
+
+// ContainerIP returns the container's IPv4 address on network (rfc
+// GHA-018: the DNS forwarder knows runners by address).
+func (d *Docker) ContainerIP(ctx context.Context, id, network string) (netip.Addr, error) {
+	insp, err := d.c.ContainerInspect(ctx, id)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	if insp.NetworkSettings != nil {
+		if ep, ok := insp.NetworkSettings.Networks[network]; ok && ep != nil {
+			if ip, err := netip.ParseAddr(ep.IPAddress); err == nil {
+				return ip, nil
+			}
+		}
+	}
+	return netip.Addr{}, fmt.Errorf("container %s has no address on network %s", short(id), network)
 }
 
 // Pid returns the host pid of the container's init process.

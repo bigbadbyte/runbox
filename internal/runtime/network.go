@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 
 	"github.com/docker/docker/api/types/network"
@@ -83,6 +84,15 @@ func gatherHostDNS(in *netfw.Inputs) {
 			in.DockerDaemonDNS = dj.DNS
 		}
 	}
+}
+
+// HostDNS returns the host's upstream DNS servers by the firewall's rule
+// (netfw.HostDNS): what runners may reach on port 53, the DNS forwarder's
+// "host" upstream and the runners' fallback (rfc GHA-018).
+func HostDNS() []netip.Addr {
+	var in netfw.Inputs
+	gatherHostDNS(&in)
+	return netfw.HostDNS(in.ResolvedConf, in.ResolvConf, in.DockerDaemonDNS)
 }
 
 // hostIPv4Addrs lists the host's IPv4 interface addresses (nil on error).

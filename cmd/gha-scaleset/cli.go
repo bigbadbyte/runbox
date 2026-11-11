@@ -42,6 +42,8 @@ func usage(fs *flag.FlagSet) {
 		"       gha-scaleset registry-cache -config file.yaml          registry cache service (gha-registry-cache.service)\n"+
 		"       gha-scaleset registry-cache-storage [-owner u] -config f  root: create/grow/mount the cache disk image (gha-registry-cache-storage.service)\n"+
 		"       gha-scaleset registry-cache-config -config f -key k    print one resolved registryCache value (scripts)\n"+
+		"       gha-scaleset dns -config file.yaml                     runner DNS forwarder service (gha-dns.service, rfc GHA-018)\n"+
+		"       gha-scaleset dns-config -config f -key k               print one resolved dns value (scripts)\n"+
 		"Old names (< 0.6.0) still work: gateway, gateway-config, gateway: in YAML, --gateway.*, GHA_SCALESET_GATEWAY_*.\n\n"+
 		"Every config key is also a flag (--<dotted.key>) and an env variable (GHA_SCALESET_<KEY>,\n"+
 		"dots -> underscores). Precedence: defaults < config file < env < flags.\n"+
@@ -53,8 +55,10 @@ func usage(fs *flag.FlagSet) {
 	fs.PrintDefaults()
 }
 
-// mode is the subcommand: the daemon, or one of the registry cache modes.
+// mode is the subcommand: the daemon, or one of the registry cache / DNS modes.
 type mode struct {
+	dns          bool   // dns: the DNS forwarder service (rfc GHA-018)
+	dnsKey       string // dns-config -key: print one resolved value
 	cache        bool   // registry-cache (alias gateway): the cache service, or a cache helper below
 	storage      bool   // registry-cache-storage: root step creating/mounting the cache disk
 	storageOwner string // -owner of registry-cache-storage
@@ -77,6 +81,11 @@ func parseMode(args []string) (mode, []string) {
 	case "registry-cache-storage":
 		m.cache, m.storage = true, true
 		m.storageOwner, args = takeValue(args[1:], "-owner", m.storageOwner)
+	case "dns":
+		m.dns, args = true, args[1:]
+	case "dns-config":
+		m.dns = true
+		m.dnsKey, args = takeValue(args[1:], "-key", "")
 	}
 	if len(args) > 0 && (args[0] == "registry-cache-config" || args[0] == "gateway-config") {
 		m.cache = true

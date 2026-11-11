@@ -11,6 +11,9 @@
 # the VM and register it with that VM's dockerd. Without Sysbox, set a different
 # runner.runtime knowingly: jobs then have no private dockerd isolation.
 #
+# The runner DNS forwarder (dns:, runner.dns) needs the runner bridge on the
+# daemon's host: on macOS runner.dns.use: auto resolves to host (Docker's own DNS).
+#
 # NOT AVAILABLE on macOS (the daemon can't mount into the VM's kernel), rejected
 # at startup with an explicit error:
 #   - volumes.repo, volumes.workflow  (per-job volumes)

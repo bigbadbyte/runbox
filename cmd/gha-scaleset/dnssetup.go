@@ -1,0 +1,87 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"time"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/dnsfwd"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+)
+
+// addressable is the part of the runtime that knows container addresses
+// (*runtime.Docker); runtimes without it get no forwarder registration.
+type addressable interface {
+	ContainerIP(ctx context.Context, id, network string) (netip.Addr, error)
+}
+
+// hostDNSOf reads the host's upstream DNS (runners' fallback); a variable so
+// tests don't read the real /etc.
+var hostDNSOf = runtime.HostDNS
+
+// setupDNS creates the forwarder link (rfc GHA-018) and its drift check.
+func (d *daemon) setupDNS(ctx context.Context, rt runtime.Runtime) {
+	d.hostDNS = hostDNSOf()
+	lookup := func(context.Context, string, string) (netip.Addr, error) {
+		return netip.Addr{}, errors.New("runtime has no container addresses")
+	}
+	if a, ok := rt.(addressable); ok {
+		lookup = a.ContainerIP
+	}
+	d.dns = newDNSLink(d.res, dnsfwd.NewControlClient(d.res.DNS.Control), lookup, d.log)
+	if d.dns == nil {
+		return
+	}
+	go d.dns.syncLoop(ctx)
+	go d.firewallCheckLoop(ctx, netfw.IPTables)
+	if len(d.hostDNS) == 1 {
+		d.log.Warn("the host has a single upstream DNS server; the forwarder retries it but can't fail over (add a second one to dns.upstreams or the host's resolver)",
+			"server", d.hostDNS[0])
+	}
+}
+
+// firewallCheckLoop checks every dns.checkInterval that the runner firewall
+// still opens the forwarder's port (another daemon on the same runner
+// network rewrites the chain from its own config, rfc GHA-015). It warns on
+// change and exports gha_scaleset_dns_firewall_ok; it never re-adds rules.
+func (d *daemon) firewallCheckLoop(ctx context.Context, run netfw.Runner) {
+	gw, ok := d.dnsGateway()
+	if !ok {
+		return
+	}
+	var want []netfw.Rule
+	for _, p := range dnsHostPorts(d.res, gw.String()) {
+		want = append(want, netfw.HostPortRule(gw, p))
+	}
+	t := time.NewTicker(d.res.DNS.CheckInterval.Duration)
+	defer t.Stop()
+	okBefore := true
+	for {
+		miss := netfw.Missing(run, want)
+		d.rec.SetDNSFirewallOK(len(miss) == 0)
+		switch {
+		case len(miss) > 0 && okBefore:
+			d.log.Warn("runner firewall no longer lets runners reach the DNS forwarder (another gha-scaleset on this runner network rewrote it? rfc GHA-015); runners use the fallback; restart gha-scaleset to restore",
+				"missing", len(miss), "chain", netfw.ChainHost)
+		case len(miss) == 0 && !okBefore:
+			d.log.Info("runner firewall opens the DNS forwarder again")
+		}
+		okBefore = len(miss) == 0
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// dnsGateway is the forwarder's listen IP (the runner bridge IP).
+func (d *daemon) dnsGateway() (netip.Addr, bool) {
+	ap, err := netip.ParseAddrPort(d.res.DNS.Listen)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return ap.Addr(), true
+}

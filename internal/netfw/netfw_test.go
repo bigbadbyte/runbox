@@ -34,7 +34,7 @@ func TestDetectAdoptsExisting(t *testing.T) {
 // fast) instead of DROPped (hung ~2 min per connect).
 func TestRulesMatchLegacyScript(t *testing.T) {
 	h, _ := Detect(bbb())
-	fw, host, jumps := Rules(h, nil, []int{5500})
+	fw, host, jumps := Rules(h, nil, TCP(5500))
 	got := join(fw)
 	want := strings.Join([]string{
 		"-A GHA-CI -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN",
@@ -159,7 +159,7 @@ func TestDetectFailures(t *testing.T) {
 func TestSummary(t *testing.T) {
 	h, _ := Detect(bbb())
 	al, _ := ParseAllowList([]string{"10.20.0.15:5443"}, h.Subnet)
-	s := Summary(h, al, []int{5500})
+	s := Summary(h, al, TCP(5500))
 	if s != "network gha-ci (adopted) subnet=10.213.0.0/24 gateway=10.213.0.1 bridge=br-gha-ci dns=192.0.2.10,192.0.2.11 hostPorts=5500 allow=10.20.0.15:5443" {
 		t.Fatal(s)
 	}
@@ -175,10 +175,28 @@ func join(rs []Rule) string {
 
 func TestNothingIsSilentlyDropped(t *testing.T) {
 	h, _ := Detect(bbb())
-	fw, host, _ := Rules(h, nil, []int{5500})
+	fw, host, _ := Rules(h, nil, TCP(5500))
 	for _, r := range append(fw, host...) {
 		if strings.Contains(strings.Join(r, " "), "-j DROP") {
 			t.Fatalf("DROP makes blocked connections hang: %v", r)
 		}
+	}
+}
+
+// rfc GHA-018: the DNS forwarder needs 53 over udp and tcp on the bridge IP.
+func TestUDPHostPorts(t *testing.T) {
+	h, _ := Detect(bbb())
+	ports := append(TCP(5500, 53), HostPort{Port: 53, Proto: "udp"})
+	_, host, _ := Rules(h, nil, ports)
+	want := "-A GHA-CI-IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN\n" +
+		"-A GHA-CI-IN -d 10.213.0.1 -p tcp --dport 53 -j RETURN\n" +
+		"-A GHA-CI-IN -d 10.213.0.1 -p udp --dport 53 -j RETURN\n" +
+		"-A GHA-CI-IN -d 10.213.0.1 -p tcp --dport 5500 -j RETURN\n" +
+		"-A GHA-CI-IN -p tcp -j REJECT --reject-with tcp-reset\n-A GHA-CI-IN -j REJECT --reject-with icmp-admin-prohibited"
+	if join(host) != want {
+		t.Fatalf("host rules:\n%s", join(host))
+	}
+	if s := Summary(h, nil, ports); !strings.Contains(s, "hostPorts=53,53/udp,5500") {
+		t.Fatal(s)
 	}
 }

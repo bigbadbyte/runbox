@@ -71,10 +71,30 @@ func networks(res *config.Resolved) []string {
 	return out
 }
 
-// cacheHostPorts: TCP ports on the bridge gateway IP runners may reach: the
-// registry cache port, and the port of a legacy runner.registryMirror that
-// points at the bridge IP (deploy/registry-mirror). gw is the detected bridge
-// gateway IP (only mirrors on that IP open a host port).
+// hostPorts: ports on the bridge gateway IP runners may reach: the
+// registry cache port, the port of a legacy runner.registryMirror that
+// points at the bridge IP (deploy/registry-mirror), and the DNS forwarder
+// (udp+tcp) when a runner config uses it. gw is the detected bridge gateway
+// IP (only endpoints on that IP open a host port).
+func hostPorts(res *config.Resolved, gw string) []netfw.HostPort {
+	ports := netfw.TCP(cacheHostPorts(res, gw)...)
+	return append(ports, dnsHostPorts(res, gw)...)
+}
+
+// dnsHostPorts: the forwarder's port, udp and tcp (rfc GHA-018).
+func dnsHostPorts(res *config.Resolved, gw string) []netfw.HostPort {
+	if !res.DNS.Enabled || !anyForwarder(res) {
+		return nil
+	}
+	h, p, err := net.SplitHostPort(res.DNS.Listen)
+	n, err2 := strconv.Atoi(p)
+	if err != nil || err2 != nil || (gw != "" && h != gw) {
+		return nil
+	}
+	return []netfw.HostPort{{Port: n, Proto: "tcp"}, {Port: n, Proto: "udp"}}
+}
+
+// cacheHostPorts: TCP ports of the registry cache and a legacy mirror on gw.
 func cacheHostPorts(res *config.Resolved, gw string) []int {
 	seen := map[int]bool{}
 	var out []int
@@ -116,7 +136,7 @@ func setupNetwork(ctx context.Context, dk *runtime.Docker, res *config.Resolved,
 	if err := checkRunnerEndpoints(res, h, allow); err != nil {
 		return err
 	}
-	ports := cacheHostPorts(res, h.Gateway.String())
+	ports := hostPorts(res, h.Gateway.String())
 	fw, host, jumps := netfw.Rules(h, allow, ports)
 	if checkOnly {
 		if err := netfw.Check(netfw.IPTables, fw, host, jumps); err != nil {
@@ -476,6 +496,12 @@ func checkRunnerEndpoints(res *config.Resolved, h netfw.Host, allow []netfw.Allo
 		if host, _, err := net.SplitHostPort(res.RegistryCache.Listen); err == nil && host != gw {
 			return fmt.Errorf("registryCache.listen %s: runners on %s (%s) can only reach the cache on the bridge IP %s; set registryCache.listen: %s:<port> (the config may come from a host with another runner subnet)",
 				res.RegistryCache.Listen, h.Network, h.Subnet, gw, gw)
+		}
+	}
+	if res.DNS.Enabled && anyForwarder(res) {
+		if host, _, err := net.SplitHostPort(res.DNS.Listen); err == nil && host != gw {
+			return fmt.Errorf("dns.listen %s: runners on %s (%s) can only reach the DNS forwarder on the bridge IP %s; set dns.listen: %s:53 (or runner.dns.use: host)",
+				res.DNS.Listen, h.Network, h.Subnet, gw, gw)
 		}
 	}
 	for _, p := range res.Profiles {

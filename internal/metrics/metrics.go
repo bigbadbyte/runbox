@@ -80,7 +80,7 @@ func New(version string, opts ...Options) *Recorder {
 func (r *Recorder) coreCollectors() []prometheus.Collector {
 	g, c, j := &r.runnerGauges, &r.runnerCounters, &r.jobMetrics
 	return []prometheus.Collector{g.info, g.globalMax, g.globalUsed, g.desired, g.runners, g.minRunners, g.maxRunners,
-		g.listenerUp, c.started, c.removed, c.removeFails, g.pendingRemove, c.startFailures, j.jobsStarted, j.jobsCompleted, j.acquired, c.capDeferred,
+		g.listenerUp, g.dnsFirewallOK, c.started, c.removed, c.removeFails, g.pendingRemove, c.startFailures, j.jobsStarted, j.jobsCompleted, j.acquired, c.capDeferred,
 		j.volAttach, c.restarts, j.startup, j.jobDuration, j.queueWait, j.prepPhase, j.prepTotal}
 }
 
@@ -185,6 +185,18 @@ func (r *Recorder) SetGlobalMax(n int) {
 	if r != nil {
 		r.globalMax.Set(float64(n))
 	}
+}
+
+// SetDNSFirewallOK records the DNS forwarder firewall check (rfc GHA-018).
+func (r *Recorder) SetDNSFirewallOK(ok bool) {
+	if r == nil {
+		return
+	}
+	v := 0.0
+	if ok {
+		v = 1
+	}
+	r.dnsFirewallOK.Set(v)
 }
 
 // SetGlobalUsed records runners counted against the cap.

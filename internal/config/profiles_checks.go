@@ -27,6 +27,7 @@ func validateGlobal(c *Config) error {
 	}
 	errs = append(errs, c.Metrics.validate()...)
 	errs = append(errs, c.RegistryCache.validate()...)
+	errs = append(errs, c.DNS.validate()...)
 	if u := c.User; u == "root" || u == "0" {
 		errs = append(errs, errors.New("user: root is the default; leave it empty to stay root"))
 	}

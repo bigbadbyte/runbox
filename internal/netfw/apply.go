@@ -124,6 +124,30 @@ func Check(run Runner, forward, host, jumps []Rule) error {
 	return nil
 }
 
+// Missing returns the rules of want (all in one chain) that are not
+// installed (drift check, rfc GHA-018: another daemon on the same runner
+// network may rewrite the chain). An unreadable chain counts as all missing.
+func Missing(run Runner, want []Rule) []Rule {
+	if len(want) == 0 {
+		return nil
+	}
+	out, err := run("-S", want[0][1])
+	if err != nil {
+		return want
+	}
+	have := map[string]bool{}
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		have[normalize(l)] = true
+	}
+	var miss []Rule
+	for _, r := range want {
+		if !have[normalize(strings.Join(r, " "))] {
+			miss = append(miss, r)
+		}
+	}
+	return miss
+}
+
 // normalize makes "iptables -S" output comparable with generated rules
 // (iptables adds /32, "-m udp", reorders conntrack states).
 func normalize(l string) string {

@@ -69,6 +69,9 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 	why = r.why
 	s.mu.Unlock()
 	s.released(ctx, name, regID, cacheToken, neverBusy)
+	if s.o.Lifecycle != nil {
+		s.o.Lifecycle.Gone(name, id)
+	}
 	s.o.Metrics.RunnerRemoved(reasonLabel(why))
 	s.log.Info("runner removed", "name", name, "reason", why)
 }

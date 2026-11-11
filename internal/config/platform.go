@@ -28,6 +28,7 @@ type Capabilities struct {
 	OS           string
 	JobVolumes   bool // volumes.repo / volumes.workflow
 	StagedMounts bool // noexec modes, nosuid/nodev on managed volumes
+	DNSForwarder bool // runner.dns.use: forwarder (rfc GHA-018: on the runner bridge's host)
 }
 
 // HostCapabilities returns the capabilities of the current OS.
@@ -36,7 +37,7 @@ func HostCapabilities() Capabilities { return CapabilitiesFor(goruntime.GOOS) }
 // CapabilitiesFor returns the capabilities of a GOOS.
 func CapabilitiesFor(goos string) Capabilities {
 	linux := goos == "linux"
-	return Capabilities{OS: goos, JobVolumes: linux, StagedMounts: linux}
+	return Capabilities{OS: goos, JobVolumes: linux, StagedMounts: linux, DNSForwarder: linux}
 }
 
 // checkPlatform rejects settings the daemon can't honour on this OS.
@@ -105,6 +106,7 @@ func PlatformHelp() string {
 	fmt.Fprintf(&b, "  runner.resources.min floors (memory.low) .. %s\n", yes(linux))
 	fmt.Fprintf(&b, "  limits.* slices, runner.io* limits ........ %s\n", yes(linux))
 	fmt.Fprintf(&b, "  per-runner resource metrics (cgroup v2) ... %s\n", yes(linux))
+	fmt.Fprintf(&b, "  runner DNS forwarder (runner.dns) ......... %s\n", yes(c.DNSForwarder))
 	fmt.Fprintf(&b, "  metrics.runLabels, metrics.perRun ......... %s\n", yes(linux))
 	b.WriteString(`  Everything else (profiles, labels, maxRunners/cpus/memory, shared and extra
   volumes with rwx/rx/rw/r... modes incl. read-only, core metrics) works on every platform.

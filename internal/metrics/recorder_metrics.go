@@ -57,6 +57,7 @@ type runnerGauges struct {
 	maxRunners    *prometheus.GaugeVec
 	listenerUp    *prometheus.GaugeVec
 	pendingRemove *prometheus.GaugeVec
+	dnsFirewallOK prometheus.Gauge // rfc GHA-018 drift check
 }
 
 func newRunnerGauges() runnerGauges {
@@ -70,6 +71,8 @@ func newRunnerGauges() runnerGauges {
 		maxRunners:    gaugeVec("max_runners", "Configured maxRunners.", pl()),
 		listenerUp:    gaugeVec("listener_up", "1 while the profile's GitHub message session is active.", pl()),
 		pendingRemove: gaugeVec("runners_pending_removal", "Runners whose container removal failed and is being retried.", pl()),
+		dnsFirewallOK: prometheus.NewGauge(prometheus.GaugeOpts{Namespace: ns, Name: "dns_firewall_ok",
+			Help: "1 while the runner firewall lets runners reach the DNS forwarder (checked every dns.checkInterval; 0: another daemon on the runner network rewrote it, rfc GHA-015)."}),
 	}
 }
 

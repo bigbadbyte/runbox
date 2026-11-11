@@ -101,6 +101,13 @@ runner:
   # first come). While one waits, others only start runners that leave it its room.
   priority: 0
 
+  # DNS of this runner config's runners and everything their jobs start
+  # (rfc GHA-018; the forwarder itself: dns: below).
+  dns:
+    use: forwarder        # auto (default: forwarder where dns.enabled) | forwarder | host (as before 0.14)
+    fallback: true        # forwarder down: runners resolve directly instead of not at all
+    aaaa: onlyIfNoA       # IPv6 only for names without IPv4 (IPv4-only runner network) | strip | pass
+
 # --- persistent volumes (owned by uid 1001 on the host) ------------------------
 # Every volume has the same fields: hostPath, mountPath, mode, unsafe.
 # mode: r/w/x letters or one octal digit (rwx/7, rx/5, r/4). No w -> read-only,
@@ -210,6 +217,26 @@ registryCache:
       eviction: {maxAge: 7d}
       staleMaxAge: 7d
 
+# --- runner DNS forwarder (global: root only, rfc GHA-018) ---------------------
+# One per host (own service: gha-scaleset dns, unprivileged). Caches, retries
+# across upstreams, never hands out half an answer; runner configs choose
+# whether to use it and their IPv6 policy (runner.dns). Upstreams and cache are
+# the same for everyone: a runner can't change what a name resolves to.
+dns:
+  enabled: true
+  listen: 10.213.0.1:53              # gha-ci bridge IP; opened in the runner firewall (udp+tcp)
+  control: /run/gha-dns/control.sock
+  upstreams: [host, 9.9.9.9]         # host = what the host uses (re-read on change); then Quad9
+  timeout: 1s                        # per upstream attempt
+  attempts: 3                        # per query, rotating across upstreams
+  checkInterval: 2m                  # warn when the firewall no longer lets runners reach it
+  cache:
+    maxEntries: 50000
+    minTTL: 0s
+    maxTTL: 1h
+    negativeTTL: 5m                  # NXDOMAIN/NODATA: SOA minimum, at most this
+    serveStale: 1h                   # upstreams down: answer from entries expired < 1h ago
+
 # --- metrics (global: root only) -----------------------------------------------
 # Prometheus /metrics (+ /healthz, /readyz). Keep it on localhost or firewalled.
 metrics:
@@ -270,6 +297,10 @@ aux:
       idleTimeout: 10m       # ceiling: root 20m
       namePrefix: gloss-     # never inherited (default gha-<profile>-)
       priority: 5            # gets room before the root profile when both wait
+      dns:                   # free per runner config
+        use: forwarder
+        fallback: false      # forwarder only: a dead forwarder means no DNS for gloss
+        aaaa: pass           # gloss reaches IPv6 via its own proxy: leave AAAA alone
       resources:
         min:                 # free: may ask more than the root's min, up to its own max
           cpus: 1

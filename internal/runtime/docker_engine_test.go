@@ -182,6 +182,7 @@ func fullSpec() Spec {
 		RegistryCache:  CacheSpec{URL: "http://10.0.0.1:5001", Token: "tok", Registries: []string{"ghcr.io", "docker.io"}},
 		Env:            map[string]string{"B": "2", "A": "1"},
 		Entrypoint:     []string{"/bin/sh"},
+		DNS:            []string{"10.0.0.1", "192.0.2.10"},
 	}
 }
 
@@ -220,6 +221,9 @@ func TestStartSendsConfigAndStarts(t *testing.T) {
 	}
 	if !reflect.DeepEqual(cfg.Env, containerEnv(s)) {
 		t.Errorf("env %v", cfg.Env)
+	}
+	if !reflect.DeepEqual(hc.DNS, []string{"10.0.0.1", "192.0.2.10"}) {
+		t.Errorf("dns %v (rfc GHA-018: the runner's embedded DNS forwards to these)", hc.DNS)
 	}
 	if hc.Runtime != "sysbox-runc" || hc.NetworkMode != "gha" || hc.Privileged {
 		t.Errorf("runtime/network/privileged: %q %q %v", hc.Runtime, hc.NetworkMode, hc.Privileged)
@@ -318,6 +322,7 @@ func TestContainerEnvOrder(t *testing.T) {
 		"GHA_GATEWAY_URL=http://10.0.0.1:5001", "GHA_GATEWAY_TOKEN=tok", "GHA_GATEWAY_REGISTRIES=ghcr.io,docker.io",
 		"RUNNER_SHARED_DIR=/shared",
 		"RUNNER_REPO_DIR=/repo", "RUNNER_WORKFLOW_DIR=/workflow", "GHA_SCALESET_JOB_MOUNTS=/repo:/workflow",
+		"GHA_RUNNER_DNS=10.0.0.1,192.0.2.10",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("env\n got %v\nwant %v", got, want)
@@ -666,5 +671,27 @@ func TestReadFileErrors(t *testing.T) {
 	}
 	if _, err := d.ReadFile(context.Background(), "missing", "/x"); err == nil {
 		t.Fatal("missing container accepted")
+	}
+}
+
+// rfc GHA-018: the daemon registers the runner's IP on the runner network
+// with the DNS forwarder.
+func TestContainerIP(t *testing.T) {
+	e, d := newFakeEngine(t)
+	e.onJSON("GET /containers/cid1/json", container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{Name: "/r"},
+		NetworkSettings: &container.NetworkSettings{Networks: map[string]*network.EndpointSettings{
+			"other": {IPAddress: "172.18.0.2"}, "gha": {IPAddress: "10.213.0.7"}}},
+	})
+	ip, err := d.ContainerIP(context.Background(), "cid1", "gha")
+	if err != nil || ip.String() != "10.213.0.7" {
+		t.Fatalf("ip %v %v", ip, err)
+	}
+	if _, err := d.ContainerIP(context.Background(), "cid1", "nope"); err == nil {
+		t.Fatal("not on that network: error")
+	}
+	e.onErr("GET /containers/cid2/json", 404)
+	if _, err := d.ContainerIP(context.Background(), "cid2", "gha"); err == nil {
+		t.Fatal("inspect error must surface")
 	}
 }

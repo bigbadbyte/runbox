@@ -19,6 +19,7 @@ GitHub (scale set API)                               host (Docker + Sysbox)
                                               budget,
                                               admission
   side services:  registry cache (pull-through, per-runner auth)   firewall (netfw)
+                  DNS forwarder (gha-dns: cache, retry, AAAA policy)
                   metrics (/metrics, /healthz, /readyz)            slices, disk images
 ```
 
@@ -45,9 +46,14 @@ A change that breaks one of these is a bug even if every test passes.
 5. **A runner gets cached registry content only after the upstream accepted
    that runner's own credentials** (per-runner token) (GHA-006, GHA-010).
 6. **Runners reach the internet and DNS, nothing else** on the host or its
-   networks, except `network.allow` entries and the registry cache port; the
-   firewall is applied gap-free (GHA-009). Open: daemons sharing a runner
-   network can overwrite each other's rules (GHA-015).
+   networks, except `network.allow` entries, the registry cache port and the
+   DNS forwarder port (53/udp+tcp on the bridge IP); the firewall is applied
+   gap-free (GHA-009, GHA-018). Open: daemons sharing a runner network can
+   overwrite each other's rules (GHA-015; the DNS rule is drift-checked).
+13. **The DNS forwarder never changes what a name resolves to per runner**:
+    upstreams and cache are host-wide; a runner's address (fakeable from
+    inside the job) only selects its AAAA policy and metrics labels. Never a
+    partial answer; a lost A lookup is SERVFAIL, not IPv6 alone (GHA-018).
 7. **Least privilege.** Root only for setup; then the daemon runs as `user:`
    with exactly the capabilities per-job volumes need, `no_new_privs`, reduced
    bounding set (GHA-009).
@@ -70,7 +76,7 @@ A change that breaks one of these is a bug even if every test passes.
 |---|---|
 | Core policy | `internal/scaler` (scaling, budget, admission ledger, job lifecycle), `internal/ci` (driver port + registry) |
 | Config | `internal/config` (option table: single source for defaults, flags, env, schema, help) |
-| Adapters | `internal/driver/github`, `internal/runtime` (Docker; `Runtime` = `Lifecycle`+`Inventory`+`Inspector`), `internal/regcache`, `internal/netfw`, `internal/slices`, `internal/diskimg`, `internal/privdrop`, `internal/resources`, `internal/metrics` |
+| Adapters | `internal/driver/github`, `internal/runtime` (Docker; `Runtime` = `Lifecycle`+`Inventory`+`Inspector`), `internal/regcache`, `internal/dnsfwd` (runner DNS forwarder; `Exchanger` and `AAAAPolicy` strategies), `internal/netfw`, `internal/slices`, `internal/diskimg`, `internal/privdrop`, `internal/resources`, `internal/metrics` |
 | Wiring | `cmd/gha-scaleset` (`daemon` struct: profiles, shared budget/ledger/cache link) |
 | Test fakes | `internal/testutil` (never imported by production code) |
 | Tools | `cmd/docker-credential-gha` (in the runner image), `cmd/sizecaps`, `cmd/covergate` (CI gates), `cmd/labelprobe`, `cmd/volprobe` (manual diagnostics) |

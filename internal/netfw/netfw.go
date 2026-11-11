@@ -294,6 +294,14 @@ func nameservers(conf string) []netip.Addr {
 	return out
 }
 
+// HostDNS returns the host's upstream DNS servers from its resolver files
+// (systemd-resolved's uplinks, else /etc/resolv.conf without loopback
+// stubs, else Docker's "dns"): IPv4 only. The DNS forwarder's "host"
+// upstream uses the same rule as the firewall (rfc GHA-018).
+func HostDNS(resolvedConf, resolvConf string, dockerDNS []string) []netip.Addr {
+	return detectDNS(Inputs{ResolvedConf: resolvedConf, ResolvConf: resolvConf, DockerDaemonDNS: dockerDNS})
+}
+
 func detectDNS(in Inputs) []netip.Addr {
 	if d := nameservers(in.ResolvedConf); len(d) > 0 {
 		return d
@@ -313,9 +321,50 @@ func detectDNS(in Inputs) []netip.Addr {
 // Rule is one iptables invocation (args after "iptables").
 type Rule []string
 
+// HostPort is a port on the bridge gateway IP runners may reach: the
+// registry cache (tcp), the DNS forwarder (udp and tcp, rfc GHA-018).
+type HostPort struct {
+	Port  int
+	Proto string // "tcp" | "udp"
+}
+
+// TCP returns tcp host ports for ports.
+func TCP(ports ...int) []HostPort {
+	out := make([]HostPort, len(ports))
+	for i, p := range ports {
+		out[i] = HostPort{Port: p, Proto: "tcp"}
+	}
+	return out
+}
+
+func (p HostPort) String() string {
+	if p.Proto == "udp" {
+		return strconv.Itoa(p.Port) + "/udp"
+	}
+	return strconv.Itoa(p.Port)
+}
+
+// sortHostPorts orders by port, tcp before udp (stable rule order).
+func sortHostPorts(in []HostPort) []HostPort {
+	out := append([]HostPort{}, in...)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Port != out[j].Port {
+			return out[i].Port < out[j].Port
+		}
+		return out[i].Proto < out[j].Proto
+	})
+	return out
+}
+
+// HostPortRule is the GHA-CI-IN rule opening p on gw (also used by the
+// drift check).
+func HostPortRule(gw netip.Addr, p HostPort) Rule {
+	return Rule{"-A", ChainHost, "-d", gw.String(), "-p", p.Proto, "--dport", strconv.Itoa(p.Port), "-j", "RETURN"}
+}
+
 // Rules generates the chain contents (flush + rules) and the jump rules.
-// hostPorts are TCP ports on the gateway IP runners may reach (registry cache).
-func Rules(h Host, allow []Allow, hostPorts []int) (forward, host []Rule, jumps []Rule) {
+// hostPorts are ports on the gateway IP runners may reach.
+func Rules(h Host, allow []Allow, hostPorts []HostPort) (forward, host []Rule, jumps []Rule) {
 	fw := func(args ...string) { forward = append(forward, append(Rule{"-A", ChainForward}, args...)) }
 	fw("-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "RETURN")
 	for _, d := range h.DNS {
@@ -337,10 +386,8 @@ func Rules(h Host, allow []Allow, hostPorts []int) (forward, host []Rule, jumps 
 
 	hs := func(args ...string) { host = append(host, append(Rule{"-A", ChainHost}, args...)) }
 	hs("-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "RETURN")
-	ports := append([]int{}, hostPorts...)
-	sort.Ints(ports)
-	for _, p := range ports {
-		hs("-d", h.Gateway.String(), "-p", "tcp", "--dport", strconv.Itoa(p), "-j", "RETURN")
+	for _, p := range sortHostPorts(hostPorts) {
+		host = append(host, HostPortRule(h.Gateway, p))
 	}
 	for _, a := range allow {
 		for _, ip := range h.HostAddr {
@@ -370,7 +417,7 @@ func allowArgsTo(a Allow, dst string) []string {
 }
 
 // Summary is the one log line describing the setup.
-func Summary(h Host, allow []Allow, hostPorts []int) string {
+func Summary(h Host, allow []Allow, hostPorts []HostPort) string {
 	dns := make([]string, len(h.DNS))
 	for i, d := range h.DNS {
 		dns[i] = d.String()
@@ -379,9 +426,10 @@ func Summary(h Host, allow []Allow, hostPorts []int) string {
 	for i, a := range allow {
 		al[i] = a.String()
 	}
-	ps := make([]string, len(hostPorts))
-	for i, p := range hostPorts {
-		ps[i] = strconv.Itoa(p)
+	sorted := sortHostPorts(hostPorts)
+	ps := make([]string, len(sorted))
+	for i, p := range sorted {
+		ps[i] = p.String()
 	}
 	state := "adopted"
 	if !h.Exists {

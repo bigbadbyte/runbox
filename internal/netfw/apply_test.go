@@ -87,7 +87,7 @@ func (f *fakeIPT) checkGap() {
 
 func TestApplyIdempotentAndCheck(t *testing.T) {
 	h, _ := Detect(bbb())
-	fw, host, jumps := Rules(h, nil, []int{5500})
+	fw, host, jumps := Rules(h, nil, TCP(5500))
 	f := newFake()
 	if err := Apply(f.run, fw, host, jumps); err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestApplyIdempotentAndCheck(t *testing.T) {
 	f.installed = true
 	// re-apply with an allow entry: never unfiltered meanwhile, one jump each
 	al, _ := ParseAllowList([]string{"10.20.0.15:5443"}, h.Subnet)
-	fw2, host2, _ := Rules(h, al, []int{5500})
+	fw2, host2, _ := Rules(h, al, TCP(5500))
 	if err := Apply(f.run, fw2, host2, jumps); err != nil {
 		t.Fatal(err)
 	}
@@ -130,5 +130,35 @@ func TestNormalizeIptablesOutput(t *testing.T) {
 	}
 	if normalize("-A X -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN") != normalize("-A X -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN") {
 		t.Fatal("ctstate order")
+	}
+}
+
+// Drift check (rfc GHA-018): rules another daemon removed are reported.
+func TestMissing(t *testing.T) {
+	h, _ := Detect(bbb())
+	dns := []HostPort{{Port: 53, Proto: "tcp"}, {Port: 53, Proto: "udp"}}
+	fw, host, jumps := Rules(h, nil, append(TCP(5500), dns...))
+	f := newFake()
+	if err := Apply(f.run, fw, host, jumps); err != nil {
+		t.Fatal(err)
+	}
+	want := []Rule{HostPortRule(h.Gateway, dns[0]), HostPortRule(h.Gateway, dns[1])}
+	if m := Missing(f.run, want); len(m) != 0 {
+		t.Fatalf("installed rules reported missing: %v", m)
+	}
+	// a daemon without dns.enabled rewrites the chain
+	fw2, host2, _ := Rules(h, nil, TCP(5500))
+	if err := Apply(f.run, fw2, host2, jumps); err != nil {
+		t.Fatal(err)
+	}
+	if m := Missing(f.run, want); len(m) != 2 {
+		t.Fatalf("both dns rules gone, got %v", m)
+	}
+	if Missing(f.run, nil) != nil {
+		t.Fatal("nothing wanted, nothing missing")
+	}
+	f.chains = map[string][]string{}
+	if m := Missing(f.run, want); len(m) != 2 {
+		t.Fatal("chain gone: all missing")
 	}
 }

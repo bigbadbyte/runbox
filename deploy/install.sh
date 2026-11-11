@@ -25,8 +25,9 @@ install -d -m 0750 -o 1001 -g 1001 /srv/gha/shared /srv/gha/repos /srv/gha/workf
 # Docker access through the docker group, no login, no home.
 id gha-scaleset >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin gha-scaleset
 usermod -aG docker gha-scaleset
-# registry cache control socket (if the registry cache is used)
+# registry cache / DNS forwarder control sockets (if used)
 getent group gha-registry-cache >/dev/null && usermod -aG gha-registry-cache gha-scaleset
+getent group gha-dns >/dev/null && usermod -aG gha-dns gha-scaleset
 
 # Runner image (builds locally; nothing is pushed anywhere).
 RV=$(grep -oP '^ARG RUNNER_VERSION=\K.*' image/Dockerfile)
@@ -37,4 +38,5 @@ echo
 echo "Installed. Next:"
 echo "  1. put the GitHub App key in /etc/gha-scaleset/app.pem (0600) and edit /etc/gha-scaleset/config.yaml"
 echo "  2. gha-scaleset -config /etc/gha-scaleset/config.yaml -check   (also checks network + firewall)"
-echo "  3. systemctl enable --now gha-scaleset && journalctl -fu gha-scaleset"
+echo "  3. sudo ./deploy/install-dns.sh /etc/gha-scaleset/config.yaml && systemctl enable --now gha-dns   (runner DNS forwarder, on by default)"
+echo "  4. systemctl enable --now gha-scaleset && journalctl -fu gha-scaleset"

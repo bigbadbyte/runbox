@@ -195,3 +195,11 @@ func TestCreateNetwork(t *testing.T) {
 		t.Fatal("create error swallowed")
 	}
 }
+
+// rfc GHA-018: same rule as the firewall (resolved uplinks, no stub, IPv4).
+func TestHostDNS(t *testing.T) {
+	hostDNSFixtures(t, "nameserver 192.0.2.10\nnameserver 2001:db8::1:53\n", "nameserver 127.0.0.53\n", "")
+	if got := HostDNS(); len(got) != 1 || got[0].String() != "192.0.2.10" {
+		t.Fatalf("host dns %v", got)
+	}
+}
