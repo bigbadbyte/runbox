@@ -1,10 +1,13 @@
-package runtime
+package runtime_test
 
 import (
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
 )
 
 func TestRepoDirRejectsEscapes(t *testing.T) {
@@ -14,23 +17,23 @@ func TestRepoDirRejectsEscapes(t *testing.T) {
 		{"BigBadByte", "Lib.Devops_2"}: "/srv/gha/repos/bigbadbyte/lib.devops_2",
 	}
 	for in, want := range ok {
-		got, err := RepoDir(base, in[0], in[1])
+		got, err := runtime.RepoDir(base, in[0], in[1])
 		if err != nil || got != want {
-			t.Errorf("RepoDir(%v) = %q, %v; want %q", in, got, err, want)
+			t.Errorf("runtime.RepoDir(%v) = %q, %v; want %q", in, got, err, want)
 		}
 	}
 	for _, bad := range [][2]string{{"..", "x"}, {"o", ".."}, {"o", "."}, {"o", ".hidden"}, {"o/x", "r"}, {"o", "r/../../etc"},
 		{"", "r"}, {"o", ""}, {"o", "a b"}, {".slots", "x"}} {
-		if p, err := RepoDir(base, bad[0], bad[1]); err == nil {
-			t.Errorf("RepoDir(%q) = %q, want error", bad, p)
+		if p, err := runtime.RepoDir(base, bad[0], bad[1]); err == nil {
+			t.Errorf("runtime.RepoDir(%q) = %q, want error", bad, p)
 		}
 	}
 }
 
 func TestSlotLifecycle(t *testing.T) {
 	base := t.TempDir()
-	m := &FakeMounter{}
-	v := &JobVolume{Kind: "repo", Base: base, Mount: "/mnt/repo", M: m}
+	m := &testutil.FakeMounter{}
+	v := &runtime.JobVolume{Kind: "repo", Base: base, Mount: "/mnt/repo", M: m}
 
 	slot, err := v.PrepareSlot("gha-default-abcd")
 	if err != nil {
@@ -82,7 +85,7 @@ func TestSlotLifecycle(t *testing.T) {
 }
 
 func TestAttachRefusesBadRepoNames(t *testing.T) {
-	v := &JobVolume{Kind: "repo", Base: t.TempDir(), M: &FakeMounter{}}
+	v := &runtime.JobVolume{Kind: "repo", Base: t.TempDir(), M: &testutil.FakeMounter{}}
 	if _, err := v.PrepareSlot("r1"); err != nil {
 		t.Fatal(err)
 	}
@@ -107,23 +110,23 @@ func TestWorkflowKey(t *testing.T) {
 		{"other", "svc", "bigbadbyte/.github/.github/workflows/docker_buildx.yaml@main", "other/svc/docker_buildx"},
 	}
 	for _, c := range ok {
-		k, err := WorkflowKey(c.owner, c.repo, c.ref)
+		k, err := runtime.WorkflowKey(c.owner, c.repo, c.ref)
 		if err != nil || strings.Join(k, "/") != c.want {
-			t.Errorf("WorkflowKey(%q) = %v, %v; want %s", c.ref, k, err, c.want)
+			t.Errorf("runtime.WorkflowKey(%q) = %v, %v; want %s", c.ref, k, err, c.want)
 		}
-		if _, err := KeyDir("/b", k...); err != nil {
-			t.Errorf("valid key %v rejected by KeyDir: %v", k, err)
+		if _, err := runtime.KeyDir("/b", k...); err != nil {
+			t.Errorf("valid key %v rejected by runtime.KeyDir: %v", k, err)
 		}
 	}
 	for _, bad := range []string{"", "nope", "o/r/.github/workflows/", "o/r/.github/workflows/sub/x.yml@main", "o/r/.github/workflows/.yml"} {
-		if k, err := WorkflowKey("o", "r", bad); err == nil {
-			t.Errorf("WorkflowKey(%q) = %v, want error", bad, k)
+		if k, err := runtime.WorkflowKey("o", "r", bad); err == nil {
+			t.Errorf("runtime.WorkflowKey(%q) = %v, want error", bad, k)
 		}
 	}
-	// a workflow file name that would escape is caught by KeyDir
-	k, err := WorkflowKey("o", "r", "o/r/.github/workflows/..yml@x")
+	// a workflow file name that would escape is caught by runtime.KeyDir
+	k, err := runtime.WorkflowKey("o", "r", "o/r/.github/workflows/..yml@x")
 	if err == nil {
-		if _, err := KeyDir("/b", k...); err == nil {
+		if _, err := runtime.KeyDir("/b", k...); err == nil {
 			t.Errorf("escaping key %v accepted", k)
 		}
 	}
@@ -131,32 +134,32 @@ func TestWorkflowKey(t *testing.T) {
 
 func TestDifferentKindsDoNotCollide(t *testing.T) {
 	base := t.TempDir()
-	m := &FakeMounter{}
-	repo := &JobVolume{Kind: "repo", Base: base + "/repos", M: m}
-	wf := &JobVolume{Kind: "workflow", Base: base + "/workflows", M: m}
-	for _, v := range []*JobVolume{repo, wf} {
+	m := &testutil.FakeMounter{}
+	repo := &runtime.JobVolume{Kind: "repo", Base: base + "/repos", M: m}
+	wf := &runtime.JobVolume{Kind: "workflow", Base: base + "/workflows", M: m}
+	for _, v := range []*runtime.JobVolume{repo, wf} {
 		if _, err := v.PrepareSlot("r1"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	a, _ := repo.Attach("r1", []string{"o", "r"}, 1)
-	k, _ := WorkflowKey("o", "r", "o/r/.github/workflows/ci.yml@main")
+	k, _ := runtime.WorkflowKey("o", "r", "o/r/.github/workflows/ci.yml@main")
 	b, _ := wf.Attach("r1", k, 1)
-	if a == b || m.AttachedSrc(SlotDir(base+"/repos", "r1")) != a || m.AttachedSrc(SlotDir(base+"/workflows", "r1")) != b {
+	if a == b || m.AttachedSrc(runtime.SlotDir(base+"/repos", "r1")) != a || m.AttachedSrc(runtime.SlotDir(base+"/workflows", "r1")) != b {
 		t.Fatalf("attachments mixed up: repo=%s wf=%s %v", a, b, m.Attached)
 	}
 }
 
 func TestAttachPassesModeFlags(t *testing.T) {
-	m := &FakeMounter{}
-	v := &JobVolume{Kind: "repo", Base: t.TempDir(), ReadOnly: true, NoExec: true, M: m}
+	m := &testutil.FakeMounter{}
+	v := &runtime.JobVolume{Kind: "repo", Base: t.TempDir(), ReadOnly: true, NoExec: true, M: m}
 	if _, err := v.PrepareSlot("r1"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := v.Attach("r1", []string{"o", "r"}, 1); err != nil {
 		t.Fatal(err)
 	}
-	if got := m.Opts[SlotDir(v.Base, "r1")]; got != [2]bool{true, true} {
+	if got := m.Opts[runtime.SlotDir(v.Base, "r1")]; got != [2]bool{true, true} {
 		t.Fatalf("ro/noexec not passed to mounter: %v", got)
 	}
 }

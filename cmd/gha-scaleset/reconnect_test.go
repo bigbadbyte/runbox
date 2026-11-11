@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
 )
 
@@ -26,7 +26,7 @@ import (
 // then fails (session drop) until the last session, which blocks until ctx ends.
 type flappyPool struct {
 	mu       sync.Mutex
-	rt       *runtime.Fake
+	rt       *testutil.Fake
 	sessions int
 	drops    int // sessions that fail
 	n        int
@@ -65,7 +65,7 @@ func (f *flappyPool) Run(ctx context.Context, h ci.Handler) error {
 func TestRunProfileReconnectsKeepBudget(t *testing.T) {
 	sessionBackoff = time.Millisecond
 	t.Cleanup(func() { sessionBackoff = 5 * time.Second })
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	pool := &flappyPool{rt: rt, drops: 3}
 	budget := scaler.NewBudget(1)
 	var p config.Profile

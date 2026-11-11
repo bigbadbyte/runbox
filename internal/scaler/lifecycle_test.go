@@ -15,13 +15,14 @@ import (
 	"github.com/actions/scaleset"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
 )
 
 // flakyRT wraps the fake runtime; Remove fails (without removing) while fail
 // is set, and counts calls. notFound makes Remove report success for a
 // container that is already gone, like Docker.Remove does on NotFound.
 type flakyRT struct {
-	*runtime.Fake
+	*testutil.Fake
 	mu    sync.Mutex
 	fail  bool
 	calls atomic.Int32
@@ -61,7 +62,7 @@ func lcScaler(t *testing.T, rt runtime.Runtime, b *Budget, profile string, max i
 	return s
 }
 
-func startBusy(t *testing.T, s *Scaler, rt *runtime.Fake, n int) {
+func startBusy(t *testing.T, s *Scaler, rt *testutil.Fake, n int) {
 	t.Helper()
 	ctx := context.Background()
 	if err := s.HandleEvent(ctx, ev(stats(n))); err != nil {
@@ -81,7 +82,7 @@ func startBusy(t *testing.T, s *Scaler, rt *runtime.Fake, n int) {
 // Reconnects keep the same Scaler (runProfile): session down/up never adds
 // slots, and the slot is released exactly once when the runner exits.
 func TestReconnectsKeepOneSlotPerBusyRunner(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	b := NewBudget(1)
 	s := lcScaler(t, rt, b, "default", 1, nil)
 	startBusy(t, s, rt, 1)
@@ -110,7 +111,7 @@ func TestReconnectsKeepOneSlotPerBusyRunner(t *testing.T) {
 // Even if Adopt runs again on the same scaler (or a second scaler of the same
 // profile adopts the same container), the runner holds one slot (keyed budget).
 func TestAdoptIsIdempotentPerRunner(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	b := NewBudget(1)
 	s := lcScaler(t, rt, b, "default", 1, nil)
 	startBusy(t, s, rt, 1)
@@ -137,7 +138,7 @@ func TestAdoptIsIdempotentPerRunner(t *testing.T) {
 // While the session is down, no runner is started (registration needs it),
 // but demand is served as soon as it is back.
 func TestOfflineScalerStartsNoRunners(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	s := lcScaler(t, rt, nil, "default", 2, nil)
 	s.SetOnline(false)
 	_ = s.HandleEvent(context.Background(), ev(stats(2)))
@@ -155,7 +156,7 @@ func TestOfflineScalerStartsNoRunners(t *testing.T) {
 // A runner that exits while the session is down is cleaned up and releases
 // its slot exactly once.
 func TestRunnerExitWhileOfflineReleasesOnce(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	b := NewBudget(2)
 	s := lcScaler(t, rt, b, "default", 2, nil)
 	startBusy(t, s, rt, 2)
@@ -175,7 +176,7 @@ func TestRunnerExitWhileOfflineReleasesOnce(t *testing.T) {
 // Two profiles share one budget; one profile's session cycling never changes
 // the other's reservations.
 func TestReconnectOfOneProfileLeavesOthersAlone(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	b := NewBudget(3)
 	a := lcScaler(t, rt, b, "default", 2, nil)
 	g := lcScaler(t, rt, b, "gloss", 2, nil)
@@ -194,7 +195,7 @@ func TestReconnectOfOneProfileLeavesOthersAlone(t *testing.T) {
 // Cold-start adoption above a newly lowered cap counts every survivor and
 // starts nothing until capacity permits.
 func TestAdoptAboveLoweredCap(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	for i, n := range []string{"gha-default-a", "gha-default-b", "gha-default-c"} {
 		rt.Add("default/ci", runtime.Container{ID: "old-" + string(rune('a'+i)), Name: n, Running: true, Created: time.Now()})
 	}
@@ -223,7 +224,7 @@ func TestAdoptAboveLoweredCap(t *testing.T) {
 // The ticket's reproduction: maxRunners=1, removal fails, reconcile must not
 // start a replacement, and the runner stays tracked with its slot.
 func TestFailedRemovalKeepsCapacityAndBlocksReplacement(t *testing.T) {
-	rt := &flakyRT{Fake: runtime.NewFake(), fail: true}
+	rt := &flakyRT{Fake: testutil.NewFake(), fail: true}
 	b := NewBudget(1)
 	clk := &clock{t: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
 	s := lcScaler(t, rt, b, "default", 1, clk)
@@ -244,7 +245,7 @@ func TestFailedRemovalKeepsCapacityAndBlocksReplacement(t *testing.T) {
 
 // Persistent failure, then recovery: retried with backoff, then released once.
 func TestFailedRemovalRetriesWithBackoffThenReleases(t *testing.T) {
-	rt := &flakyRT{Fake: runtime.NewFake(), fail: true}
+	rt := &flakyRT{Fake: testutil.NewFake(), fail: true}
 	b := NewBudget(1)
 	clk := &clock{t: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
 	s := lcScaler(t, rt, b, "default", 1, clk)
@@ -281,8 +282,8 @@ func TestFailedRemovalRetriesWithBackoffThenReleases(t *testing.T) {
 
 // Volume slots are released only after confirmed removal.
 func TestFailedRemovalKeepsVolumeSlots(t *testing.T) {
-	rt := &flakyRT{Fake: runtime.NewFake(), fail: true}
-	m := &runtime.FakeMounter{}
+	rt := &flakyRT{Fake: testutil.NewFake(), fail: true}
+	m := &testutil.FakeMounter{}
 	clk := &clock{t: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
 	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-ci-",
 		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, RemoveRetry: time.Minute, Now: clk.Now,
@@ -318,7 +319,7 @@ func TestFailedRemovalKeepsVolumeSlots(t *testing.T) {
 
 // Container already gone (Docker NotFound -> success): released normally.
 func TestRemovalOfVanishedContainerReleases(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	b := NewBudget(1)
 	s := lcScaler(t, rt, b, "default", 1, nil)
 	_ = s.HandleEvent(context.Background(), ev(stats(1)))
@@ -334,7 +335,7 @@ func TestRemovalOfVanishedContainerReleases(t *testing.T) {
 // one removal and release once.
 func TestConcurrentRetireIsIdempotent(t *testing.T) {
 	gate := make(chan struct{})
-	rt := &flakyRT{Fake: runtime.NewFake()}
+	rt := &flakyRT{Fake: testutil.NewFake()}
 	b := NewBudget(1)
 	s := lcScaler(t, rt, b, "default", 1, nil)
 	_ = s.HandleEvent(context.Background(), ev(stats(1)))
@@ -361,7 +362,7 @@ func TestConcurrentRetireIsIdempotent(t *testing.T) {
 // Shutdown with a removal still failing keeps the container (discoverable by
 // owner labels); the next process adopts and retries it.
 func TestPendingRemovalSurvivesRestart(t *testing.T) {
-	rt := &flakyRT{Fake: runtime.NewFake(), fail: true}
+	rt := &flakyRT{Fake: testutil.NewFake(), fail: true}
 	b := NewBudget(1)
 	clk := &clock{t: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
 	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-default-",
@@ -388,7 +389,7 @@ func TestPendingRemovalSurvivesRestart(t *testing.T) {
 
 // An exited leftover whose removal fails at Adopt is tracked and retried.
 func TestAdoptRetriesFailedLeftoverRemoval(t *testing.T) {
-	rt := &flakyRT{Fake: runtime.NewFake(), fail: true}
+	rt := &flakyRT{Fake: testutil.NewFake(), fail: true}
 	rt.Add("default/ci", runtime.Container{ID: "dead", Name: "gha-default-dead", Running: false})
 	b := NewBudget(1)
 	clk := &clock{t: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
@@ -437,7 +438,7 @@ func TestBudgetIsKeyed(t *testing.T) {
 // runner 18s after start, while GitHub had already assigned it a job; the
 // job failed. Young idle runners must survive Shutdown(false).
 func TestShutdownKeepsYoungIdleRunners(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	clk := &clock{t: time.Date(2026, 11, 6, 18, 37, 0, 0, time.UTC)}
 	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
 		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Now: clk.Now}, &fakePool{}, rt)
@@ -486,7 +487,7 @@ func (d *fakeDisk) Release(name string) error {
 }
 
 func TestRunnerDiskLifecycle(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	disk := &fakeDisk{prepared: map[string]bool{}}
 	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
 		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Disk: disk}, &fakePool{}, rt)
@@ -500,7 +501,7 @@ func TestRunnerDiskLifecycle(t *testing.T) {
 	}
 	// prepare failure: no container started, nothing leaked
 	disk.fail = true
-	rt2 := runtime.NewFake()
+	rt2 := testutil.NewFake()
 	s2 := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-default-",
 		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Disk: disk}, &fakePool{}, rt2)
 	_ = s2.HandleEvent(context.Background(), ev(stats(1)))

@@ -12,7 +12,7 @@ import (
 	"github.com/actions/scaleset"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
 )
 
 func TestPhaseDurations(t *testing.T) {
@@ -57,7 +57,7 @@ func TestPhaseDurations(t *testing.T) {
 // the container after JobStarted and exported as prep histograms.
 func TestPrepReportedOnJobStart(t *testing.T) {
 	rec := metrics.New("t")
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-default-",
 		MaxLifetime: time.Hour, IdleTimeout: time.Hour, PrepReadDelay: 2 * time.Second,
 		Metrics: rec.Profile("default", "ci")}, &fakePool{}, rt)

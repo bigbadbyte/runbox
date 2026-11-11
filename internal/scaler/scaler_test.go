@@ -17,6 +17,7 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/driver/github"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
 )
 
 // fakePool records registrations, revocations and accepted jobs. It speaks the
@@ -65,9 +66,9 @@ type clock struct {
 func (c *clock) Now() time.Time      { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
 func (c *clock) Add(d time.Duration) { c.mu.Lock(); c.t = c.t.Add(d); c.mu.Unlock() }
 
-func newTest(t *testing.T, min, max int) (*Scaler, *runtime.Fake, *fakePool, *fakePool, *clock) {
+func newTest(t *testing.T, min, max int) (*Scaler, *testutil.Fake, *fakePool, *fakePool, *clock) {
 	t.Helper()
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	api := &fakePool{}
 	ses := api
 	clk := &clock{t: time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)}
@@ -184,7 +185,7 @@ func TestContainerExitIsCleanedUp(t *testing.T) {
 }
 
 func TestBrokenWaitStreamIsRetried(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	rt.WaitErrs = 2 // e.g. dockerd restarted twice under live-restore
 	s := New(Options{ScaleSetName: "bbb-ci", MaxRunners: 4, NamePrefix: "p-",
 		MaxLifetime: time.Hour, IdleTimeout: time.Hour, WaitRetry: time.Millisecond}, &fakePool{}, rt)
@@ -297,7 +298,7 @@ func TestNeverRemovesForeignContainers(t *testing.T) {
 }
 
 func TestShutdownLeavesBusyRunners(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	// AssignGrace 1ns: the idle runner counts as "old", so only the busy one
 	// survives (young idle runners are kept too, see TestShutdownKeepsYoungIdleRunners).
 	s := New(Options{ScaleSetName: "bbb-ci", MaxRunners: 4, NamePrefix: "p-", MaxLifetime: time.Hour, IdleTimeout: time.Hour, AssignGrace: time.Nanosecond}, &fakePool{}, rt)
@@ -312,7 +313,7 @@ func TestShutdownLeavesBusyRunners(t *testing.T) {
 	}
 }
 
-func newProfileScaler(t *testing.T, rt *runtime.Fake, profile string, max int, b *Budget) *Scaler {
+func newProfileScaler(t *testing.T, rt *testutil.Fake, profile string, max int, b *Budget) *Scaler {
 	t.Helper()
 	s := New(Options{Profile: profile, ScaleSetName: "ci", MaxRunners: max, NamePrefix: "gha-" + profile + "-",
 		MaxLifetime: time.Hour, IdleTimeout: time.Hour, Budget: b}, &fakePool{}, rt)
@@ -321,7 +322,7 @@ func newProfileScaler(t *testing.T, rt *runtime.Fake, profile string, max int, b
 }
 
 func TestProfilesNeverTouchEachOther(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	a := newProfileScaler(t, rt, "default", 4, nil)
 	g := newProfileScaler(t, rt, "gloss", 4, nil)
 	ctx := context.Background()
@@ -351,7 +352,7 @@ func TestProfilesNeverTouchEachOther(t *testing.T) {
 }
 
 func TestRootMaxIsGlobalCapAcrossProfiles(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	b := NewBudget(3) // root maxRunners
 	a := newProfileScaler(t, rt, "default", 3, b)
 	g := newProfileScaler(t, rt, "gloss", 2, b)
@@ -377,7 +378,7 @@ func TestRootMaxIsGlobalCapAcrossProfiles(t *testing.T) {
 }
 
 func TestBudgetReleasedOnStartFailure(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	rt.StartErr = errors.New("boom")
 	b := NewBudget(2)
 	s := newProfileScaler(t, rt, "default", 2, b)
@@ -390,7 +391,7 @@ func TestBudgetReleasedOnStartFailure(t *testing.T) {
 func TestAdoptLegacyContainersAsDefault(t *testing.T) {
 	// Containers from before profiles existed are listed by the runtime under
 	// "default/<scale set>" (ownerOf fallback); verify the scaler adopts them.
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	rt.Add("default/ci", runtime.Container{ID: "legacy", Name: "gha-bbb-ci-old", Running: true, Created: time.Now()})
 	b := NewBudget(4)
 	s := newProfileScaler(t, rt, "default", 4, b)
@@ -403,8 +404,8 @@ func TestAdoptLegacyContainersAsDefault(t *testing.T) {
 }
 
 func TestJobVolumesLifecycleInScaler(t *testing.T) {
-	rt := runtime.NewFake()
-	m := &runtime.FakeMounter{}
+	rt := testutil.NewFake()
+	m := &testutil.FakeMounter{}
 	base := t.TempDir()
 	repo := &runtime.JobVolume{Kind: "repo", Base: base + "/repos", Mount: "/mnt/repo", M: m}
 	wf := &runtime.JobVolume{Kind: "workflow", Base: base + "/workflows", Mount: "/mnt/workflow", M: m}
@@ -446,8 +447,8 @@ func TestJobVolumesLifecycleInScaler(t *testing.T) {
 }
 
 func TestBadWorkflowRefSkipsOnlyWorkflowVolume(t *testing.T) {
-	rt := runtime.NewFake()
-	m := &runtime.FakeMounter{}
+	rt := testutil.NewFake()
+	m := &testutil.FakeMounter{}
 	base := t.TempDir()
 	repo := &runtime.JobVolume{Kind: "repo", Base: base + "/repos", Mount: "/mnt/repo", M: m}
 	wf := &runtime.JobVolume{Kind: "workflow", Base: base + "/workflows", Mount: "/mnt/workflow", M: m}
@@ -470,7 +471,7 @@ func TestBadWorkflowRefSkipsOnlyWorkflowVolume(t *testing.T) {
 
 func TestStaleSlotsCleanedOnlyForOwnPrefix(t *testing.T) {
 	base := t.TempDir()
-	m := &runtime.FakeMounter{}
+	m := &testutil.FakeMounter{}
 	rv := &runtime.JobVolume{Kind: "repo", Base: base, M: m}
 	for _, n := range []string{"gha-ci-dead", "gha-gloss-live"} {
 		if _, err := rv.PrepareSlot(n); err != nil {
@@ -478,7 +479,7 @@ func TestStaleSlotsCleanedOnlyForOwnPrefix(t *testing.T) {
 		}
 	}
 	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-ci-",
-		MaxLifetime: time.Hour, IdleTimeout: time.Hour, JobVolumes: []*runtime.JobVolume{rv}}, &fakePool{}, runtime.NewFake())
+		MaxLifetime: time.Hour, IdleTimeout: time.Hour, JobVolumes: []*runtime.JobVolume{rv}}, &fakePool{}, testutil.NewFake())
 	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
 	s.CleanupStaleSlots()
 	names, _ := rv.Slots()
@@ -492,7 +493,7 @@ func TestScalerRecordsMetrics(t *testing.T) {
 	pm := rec.Profile("default", "ci")
 	used := -1
 	b := NewBudget(4)
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	clk := &clock{t: time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)}
 	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 4, NamePrefix: "gha-ci-",
 		MaxLifetime: time.Hour, IdleTimeout: time.Hour, Now: clk.Now, Budget: b, Metrics: pm,

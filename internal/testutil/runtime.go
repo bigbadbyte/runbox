@@ -1,26 +1,34 @@
-package runtime
+// Package testutil holds fakes shared by tests of several packages (AGENTS.md
+// §4: fakes live in a dedicated test-util package). Production code never
+// imports it.
+package testutil
 
 import (
 	"context"
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 )
 
-// Fake is an in-memory Runtime for tests.
+// Fake is an in-memory runtime.Runtime for tests.
+var _ runtime.Runtime = (*Fake)(nil)
+
+// Fake is an in-memory runtime.Runtime for tests.
 type Fake struct {
 	mu       sync.Mutex
 	seq      int
 	byID     map[string]*fakeC
 	StartErr error
 	WaitErrs int
-	Started  []Spec
+	Started  []runtime.Spec
 	Removed  []string
 	Files    map[string][]byte // "<id>:<path>" -> content (ReadFile)
 }
 
 type fakeC struct {
-	c    Container
+	c    runtime.Container
 	set  string
 	done chan struct{}
 }
@@ -29,7 +37,7 @@ type fakeC struct {
 func NewFake() *Fake { return &Fake{byID: map[string]*fakeC{}} }
 
 // Start records the spec and creates a running fake container.
-func (f *Fake) Start(_ context.Context, s Spec) (string, error) {
+func (f *Fake) Start(_ context.Context, s runtime.Spec) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.StartErr != nil {
@@ -37,7 +45,7 @@ func (f *Fake) Start(_ context.Context, s Spec) (string, error) {
 	}
 	f.seq++
 	id := fmt.Sprintf("cid-%d", f.seq)
-	f.byID[id] = &fakeC{c: Container{ID: id, Name: s.Name, Running: true, Created: time.Now(), CacheToken: s.RegistryCache.Token}, set: s.Owner, done: make(chan struct{})}
+	f.byID[id] = &fakeC{c: runtime.Container{ID: id, Name: s.Name, Running: true, Created: time.Now(), CacheToken: s.RegistryCache.Token}, set: s.Owner, done: make(chan struct{})}
 	f.Started = append(f.Started, s)
 	return id, nil
 }
@@ -60,10 +68,10 @@ func (f *Fake) Remove(_ context.Context, id, set string) error {
 }
 
 // List returns containers for the scale set.
-func (f *Fake) List(_ context.Context, set string) ([]Container, error) {
+func (f *Fake) List(_ context.Context, set string) ([]runtime.Container, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []Container
+	var out []runtime.Container
 	for _, c := range f.byID {
 		if c.set == set {
 			out = append(out, c.c)
@@ -174,7 +182,7 @@ func (f *Fake) Exit(id string) {
 }
 
 // Add injects a pre-existing container (e.g. leftover from a previous daemon run).
-func (f *Fake) Add(set string, c Container) {
+func (f *Fake) Add(set string, c runtime.Container) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.byID[c.ID] = &fakeC{c: c, set: set, done: make(chan struct{})}

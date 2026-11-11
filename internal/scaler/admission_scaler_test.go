@@ -7,9 +7,10 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
 )
 
-func admScaler(t *testing.T, rt *runtime.Fake, profile string, max int, l *Ledger, need Capacity, prio int) *Scaler {
+func admScaler(t *testing.T, rt *testutil.Fake, profile string, max int, l *Ledger, need Capacity, prio int) *Scaler {
 	t.Helper()
 	s := New(Options{Profile: profile, ScaleSetName: "ci", MaxRunners: max, NamePrefix: "gha-" + profile + "-",
 		MaxLifetime: time.Hour, IdleTimeout: time.Hour, Ledger: l, Need: need, Priority: prio}, &fakePool{}, rt)
@@ -20,7 +21,7 @@ func admScaler(t *testing.T, rt *runtime.Fake, profile string, max int, l *Ledge
 // Two 12-CPU-min profiles on 16 CPUs (the RFC's live check, in-process):
 // the second waits until the first one's runner is gone.
 func TestAdmissionSecondHeavyWaits(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	l := NewLedger(Capacity{CPUs: 16, MemoryMB: 1 << 20}, nil)
 	a := admScaler(t, rt, "a", 1, l, Capacity{CPUs: 12}, 0)
 	b := admScaler(t, rt, "b", 1, l, Capacity{CPUs: 12}, 0)
@@ -51,7 +52,7 @@ func TestAdmissionSecondHeavyWaits(t *testing.T) {
 // Normal runners keep starting while nothing waits, and none are gated
 // without a min (prod config: no min = no admission).
 func TestAdmissionNoMinUnchanged(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	l := NewLedger(Capacity{CPUs: 1, MemoryMB: 1}, nil)
 	s := admScaler(t, rt, "default", 4, l, Capacity{}, 0)
 	_ = s.HandleEvent(context.Background(), ev(stats(4)))
@@ -61,7 +62,7 @@ func TestAdmissionNoMinUnchanged(t *testing.T) {
 }
 
 func TestAdmissionReleasedOnStartFailureAndAdoptionBooks(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	rt.StartErr = errors.New("boom")
 	l := NewLedger(Capacity{CPUs: 8, MemoryMB: 1 << 20}, nil)
 	s := admScaler(t, rt, "p", 2, l, Capacity{CPUs: 4}, 0)
@@ -84,7 +85,7 @@ func TestAdmissionReleasedOnStartFailureAndAdoptionBooks(t *testing.T) {
 // A runner whose removal fails keeps its booking (like its budget slot)
 // until the container is confirmed gone.
 func TestAdmissionBookedUntilConfirmedRemoval(t *testing.T) {
-	rt := &flakyRT{Fake: runtime.NewFake(), fail: true}
+	rt := &flakyRT{Fake: testutil.NewFake(), fail: true}
 	l := NewLedger(Capacity{CPUs: 8, MemoryMB: 1 << 20}, nil)
 	clk := &clock{t: time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)}
 	s := New(Options{Profile: "p", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-p-",
@@ -109,7 +110,7 @@ func TestAdmissionBookedUntilConfirmedRemoval(t *testing.T) {
 
 // A profile that stops while waiting must not block the others.
 func TestAdmissionShutdownWithdrawsClaim(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	l := NewLedger(Capacity{CPUs: 16, MemoryMB: 1 << 20}, nil)
 	a := admScaler(t, rt, "a", 1, l, Capacity{CPUs: 12}, 0)
 	heavy := admScaler(t, rt, "heavy", 1, l, Capacity{CPUs: 12}, 9)
@@ -143,7 +144,7 @@ func TestAdmissionShutdownWithdrawsClaim(t *testing.T) {
 
 // idOf returns the running container of owner (profile/ci). Fake.IDs()
 // is a map, so IDs()[0] would pick any profile's runner (flaky).
-func idOf(t *testing.T, rt *runtime.Fake, owner string) string {
+func idOf(t *testing.T, rt *testutil.Fake, owner string) string {
 	t.Helper()
 	cs, _ := rt.List(context.Background(), owner)
 	if len(cs) == 0 {

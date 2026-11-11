@@ -10,6 +10,7 @@ import (
 	"github.com/actions/scaleset"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
 )
 
 type fakeCache struct {
@@ -62,7 +63,7 @@ func gwScaler(t *testing.T, rt runtime.Runtime, gw RegistryCache) *Scaler {
 }
 
 func TestRunnerGetsCacheTokenRegisteredAndUnregistered(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	gw := newFakeCache()
 	s := gwScaler(t, rt, gw)
 	_ = s.HandleEvent(context.Background(), ev(stats(2)))
@@ -96,7 +97,7 @@ func TestRunnerGetsCacheTokenRegisteredAndUnregistered(t *testing.T) {
 }
 
 func TestCacheDownStillStartsRunners(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	gw := newFakeCache()
 	gw.fail = true
 	s := gwScaler(t, rt, gw)
@@ -110,7 +111,7 @@ func TestCacheDownStillStartsRunners(t *testing.T) {
 }
 
 func TestNoCacheNoToken(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	s := gwScaler(t, rt, nil)
 	_ = s.HandleEvent(context.Background(), ev(stats(1)))
 	if rt.Started[0].RegistryCache.Token != "" || rt.Started[0].RegistryCache.URL != "" {
@@ -119,7 +120,7 @@ func TestNoCacheNoToken(t *testing.T) {
 }
 
 func TestAdoptReRegistersCacheToken(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	rt.Add("default/ci", runtime.Container{ID: "old", Name: "gha-default-old", Running: true, Created: time.Now(), CacheToken: "tokTOKtokTOKtokTOKtok"})
 	rt.Add("default/ci", runtime.Container{ID: "dead", Name: "gha-default-dead", Running: false, CacheToken: "deadDEADdeadDEADdead"})
 	gw := newFakeCache()
@@ -133,7 +134,7 @@ func TestAdoptReRegistersCacheToken(t *testing.T) {
 }
 
 func TestStartFailureUnregistersToken(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	rt.StartErr = errors.New("boom")
 	gw := newFakeCache()
 	s := gwScaler(t, rt, gw)
@@ -144,7 +145,7 @@ func TestStartFailureUnregistersToken(t *testing.T) {
 }
 
 func TestJobInfoSurvivesDaemonRestart(t *testing.T) {
-	rt := runtime.NewFake()
+	rt := testutil.NewFake()
 	dir := t.TempDir()
 	mk := func() *Scaler {
 		return New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
