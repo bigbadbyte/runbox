@@ -208,6 +208,11 @@ func (p *Pool) Delete(ctx context.Context) error {
 	return p.client.DeleteRunnerScaleSet(ctx, set.ID)
 }
 
+// sessionRetryDelay is the wait between openSession attempts after a session
+// conflict. It is a variable only so tests can shorten it; production code
+// never changes it.
+var sessionRetryDelay = 30 * time.Second
+
 // openSession creates the message session. A crashed previous instance leaves a
 // session behind that GitHub reports as a conflict until it expires; retry.
 func openSession(ctx context.Context, client *scaleset.Client, setID int, owner string, log *slog.Logger) (*scaleset.MessageSessionClient, error) {
@@ -224,10 +229,15 @@ func openSession(ctx context.Context, client *scaleset.Client, setID int, owner 
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(30 * time.Second):
+		case <-time.After(sessionRetryDelay):
 		}
 	}
 }
+
+// clientOptions are extra options passed to every scaleset client newClient
+// builds. It is empty in production; tests set it to inject an
+// httptest-backed HTTP client and fast retries.
+var clientOptions []scaleset.HTTPOption
 
 func newClient(spec ci.PoolSpec) (*scaleset.Client, error) {
 	c := spec.Credentials
@@ -236,11 +246,11 @@ func newClient(spec ci.PoolSpec) (*scaleset.Client, error) {
 			GitHubConfigURL: spec.URL,
 			GitHubAppAuth:   scaleset.GitHubAppAuth{ClientID: c.AppID, InstallationID: c.InstallationID, PrivateKey: c.PrivateKey},
 			SystemInfo:      sysInfo(spec.Version, 0),
-		})
+		}, clientOptions...)
 	}
 	return scaleset.NewClientWithPersonalAccessToken(scaleset.NewClientWithPersonalAccessTokenConfig{
 		GitHubConfigURL: spec.URL, PersonalAccessToken: c.Token, SystemInfo: sysInfo(spec.Version, 0),
-	})
+	}, clientOptions...)
 }
 
 func runnerGroupID(ctx context.Context, c *scaleset.Client, name string) (int, error) {

@@ -182,9 +182,13 @@ type Inspector interface {
 // Docker implements Runtime on the local Docker Engine.
 type Docker struct{ c *dockerclient.Client }
 
-// NewDocker connects using DOCKER_HOST or the default socket.
-func NewDocker() (*Docker, error) {
-	c, err := dockerclient.NewClientWithOpts(dockerclient.FromEnv, dockerclient.WithAPIVersionNegotiation())
+// NewDocker connects using DOCKER_HOST or the default socket. Extra client
+// options are applied after those defaults (tests point the client at a fake
+// Engine API with dockerclient.WithHost / WithVersion); production callers
+// pass none.
+func NewDocker(opts ...dockerclient.Opt) (*Docker, error) {
+	base := []dockerclient.Opt{dockerclient.FromEnv, dockerclient.WithAPIVersionNegotiation()}
+	c, err := dockerclient.NewClientWithOpts(append(base, opts...)...)
 	if err != nil {
 		return nil, err
 	}

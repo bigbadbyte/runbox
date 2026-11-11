@@ -58,16 +58,24 @@ func applyNetworkInspect(in *netfw.Inputs, n network.Inspect) {
 	in.NetworkIPv6 = n.EnableIPv6
 }
 
+// Host files read by gatherHostDNS (variables so tests can point them at
+// fixtures).
+var (
+	resolvedConfPath = "/run/systemd/resolve/resolv.conf"
+	resolvConfPath   = "/etc/resolv.conf"
+	daemonJSONPath   = "/etc/docker/daemon.json"
+)
+
 // gatherHostDNS reads the host's resolver configs and Docker daemon DNS
 // servers; unreadable files are skipped.
 func gatherHostDNS(in *netfw.Inputs) {
-	if b, err := os.ReadFile("/run/systemd/resolve/resolv.conf"); err == nil {
+	if b, err := os.ReadFile(resolvedConfPath); err == nil {
 		in.ResolvedConf = string(b)
 	}
-	if b, err := os.ReadFile("/etc/resolv.conf"); err == nil {
+	if b, err := os.ReadFile(resolvConfPath); err == nil {
 		in.ResolvConf = string(b)
 	}
-	if b, err := os.ReadFile("/etc/docker/daemon.json"); err == nil {
+	if b, err := os.ReadFile(daemonJSONPath); err == nil {
 		var dj struct {
 			DNS []string `json:"dns"`
 		}
