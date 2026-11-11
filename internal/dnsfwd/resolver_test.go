@@ -395,3 +395,26 @@ func TestRcodeAndQtypeNames(t *testing.T) {
 		t.Fatal("label names")
 	}
 }
+
+// The host's own start check (from its public address) gets an answer for
+// the probe name only; anything else from the host stays REFUSED.
+func TestHostProbe(t *testing.T) {
+	r, _ := newTestResolver(t, &fakeEx{})
+	host := netip.MustParseAddr("198.51.100.190")
+	if m := ask(t, r, host, "github.com.", dnsmessage.TypeA); m.Header.RCode != dnsmessage.RCodeRefused {
+		t.Fatal("no HostProbe set: refused")
+	}
+	r.opts.HostProbe = func(ip netip.Addr) bool { return ip == host }
+	if m := ask(t, r, host, "github.com.", dnsmessage.TypeA); m.Header.RCode == dnsmessage.RCodeRefused {
+		t.Fatal("host probe refused")
+	}
+	for _, c := range []struct {
+		src  netip.Addr
+		name string
+		qt   dnsmessage.Type
+	}{{host, "dual.example.", dnsmessage.TypeA}, {host, "github.com.", dnsmessage.TypeAAAA}, {netip.MustParseAddr("203.0.113.9"), "github.com.", dnsmessage.TypeA}} {
+		if m := ask(t, r, c.src, c.name, c.qt); m.Header.RCode != dnsmessage.RCodeRefused {
+			t.Errorf("%v %s %v: want REFUSED", c.src, c.name, c.qt)
+		}
+	}
+}

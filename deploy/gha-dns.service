@@ -43,8 +43,9 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RemoveIPC=yes
 UMask=0027
-# IPv4 only (runner network and upstreams), plus the control socket.
-RestrictAddressFamilies=AF_INET AF_UNIX
+# IPv4 only (runner network and upstreams), the control socket, and netlink
+# (read-only: listing the host's own addresses, which may ask the probe name).
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources

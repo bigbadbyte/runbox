@@ -196,7 +196,7 @@ func (r *Recorder) SetDNSFirewallOK(ok bool) {
 	if ok {
 		v = 1
 	}
-	r.dnsFirewallOK.Set(v)
+	r.dnsFirewallOK.WithLabelValues().Set(v)
 }
 
 // SetGlobalUsed records runners counted against the cap.

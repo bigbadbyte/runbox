@@ -143,22 +143,23 @@ func TestMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Rule{HostPortRule(h.Gateway, dns[0]), HostPortRule(h.Gateway, dns[1])}
-	if m := Missing(f.run, want); len(m) != 0 {
-		t.Fatalf("installed rules reported missing: %v", m)
+	if m, err := Missing(f.run, want); err != nil || len(m) != 0 {
+		t.Fatalf("installed rules reported missing: %v %v", m, err)
 	}
 	// a daemon without dns.enabled rewrites the chain
 	fw2, host2, _ := Rules(h, nil, TCP(5500))
 	if err := Apply(f.run, fw2, host2, jumps); err != nil {
 		t.Fatal(err)
 	}
-	if m := Missing(f.run, want); len(m) != 2 {
-		t.Fatalf("both dns rules gone, got %v", m)
+	if m, err := Missing(f.run, want); err != nil || len(m) != 2 {
+		t.Fatalf("both dns rules gone, got %v %v", m, err)
 	}
-	if Missing(f.run, nil) != nil {
+	if m, err := Missing(f.run, nil); m != nil || err != nil {
 		t.Fatal("nothing wanted, nothing missing")
 	}
+	// unreadable chain (unprivileged daemon, chain gone): unknown, not missing
 	f.chains = map[string][]string{}
-	if m := Missing(f.run, want); len(m) != 2 {
-		t.Fatal("chain gone: all missing")
+	if m, err := Missing(f.run, want); err == nil || m != nil {
+		t.Fatalf("unreadable chain must be an error, got %v %v", m, err)
 	}
 }

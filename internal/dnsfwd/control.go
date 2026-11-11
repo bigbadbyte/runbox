@@ -171,6 +171,12 @@ func ListenUnix(path string, perm os.FileMode) (net.Listener, error) {
 
 // Probe resolves name (A) through the forwarder at addr; used by the
 // daemon's start check. Returns the rcode name and the A record count.
+//
+// From the host the query never comes from the runner subnet: Docker's
+// "masquerade traffic from the runner subnet not leaving the bridge" rule
+// rewrites even a query bound to the bridge IP, so the forwarder sees the
+// host's public address. The forwarder answers its own host on the probe
+// name only (see ProbeName), nothing else.
 func Probe(ctx context.Context, addr, name string) (string, int, error) {
 	q, err := probeQuestion(name)
 	if err != nil {

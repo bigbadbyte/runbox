@@ -1,7 +1,7 @@
 ---
 id: GHA-018
 title: Runner DNS forwarder - caching, retrying, IPv6-aware resolver on the runner bridge, configured per runner config
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: high
 depends: [GHA-009, GHA-017]
@@ -11,8 +11,8 @@ found-in: bbb-invoices, 2026-11 (Marius) - jobs fail with "Network is unreachabl
 
 # GHA-018 — Runner DNS forwarder
 
-> **Status: accepted design, in progress.** All §9 questions decided by the
-> supervisor on 2026-11-11. Next: the spike (§8).
+> **Status: done** (0.14.0, deployed on bbb-invoices 2026-11-11). All §9
+> questions decided by the supervisor on 2026-11-11.
 
 ## 1. Context
 
@@ -384,27 +384,32 @@ IP)**.
 
 ## Acceptance criteria
 
-- [ ] Spike (§8) recorded; design adjusted where it disagrees.
-- [ ] Forwarder: cache (positive/negative, TTL clamps, LRU bound), coalescing,
+- [x] Spike (§8) recorded; design adjusted where it disagrees
+      ([results](../../tools/gha-scaleset/docs/spikes/dns-forwarder-2026-11/results-bbb-invoices-2026-11-11.md)).
+- [x] Forwarder: cache (positive/negative, TTL clamps, LRU bound), coalescing,
       retry/failover, TCP fallback, serve-stale, AAAA policies incl.
       `ipv6hint`; unit tests, including "A lost, AAAA answered" → no IPv6-only
-      answer under `onlyIfNoA`/`strip`.
-- [ ] Host-wide `dns.*` (upstreams, timeout, attempts, cache) and per runner
+      answer under `onlyIfNoA`/`strip` (`TestALostAAAAAnsweredGivesNoIPv6OnlyAnswer`).
+- [x] Host-wide `dns.*` (upstreams, timeout, attempts, cache) and per runner
       config `runner.dns.{use,fallback,aaaa}` (root + aux), schema,
       flags/env, `-print-config`, capability-gated default on unsupported
-      platforms.
-- [ ] Firewall drift check for the port-53 rules: WARN on change,
+      platforms (`use: auto` → host on macOS).
+- [x] Firewall drift check for the port-53 rules: WARN on change,
       `gha_scaleset_dns_firewall_ok`; test with a chain rewritten by a
-      config without `dns.enabled`.
-- [ ] Runners and everything their jobs start use the forwarder by default;
+      config without `dns.enabled` (`TestMissing`, `TestFirewallCheckLoop`).
+      Note: off in the unprivileged daemon (can't read iptables);
+      `gha_scaleset_dns_silent_clients` covers it there.
+- [x] Runners and everything their jobs start use the forwarder by default;
       `use: host` restores today's behaviour; a job's own resolv.conf / `--dns`
-      bypasses it (live check).
-- [ ] Separate unprivileged service; firewall 53/udp+tcp on the bridge IP only;
-      `-check` probe; fallback works with the service stopped (live check).
-- [ ] Metrics segment `dns` with GHA-017 profile labels.
-- [ ] README, examples, PROJECT.md invariant 6; `make gate` green.
-- [ ] Live on bbb-invoices: the failure reproduced with `pass`, gone with the
-      default; upstream query rate and p95 lookup latency before/after recorded.
+      bypasses it (live check: runner, `docker run`, user network, `--dns`).
+- [x] Separate unprivileged service; firewall 53/udp+tcp on the bridge IP only;
+      `-check` probe; fallback works with the service stopped (live check: 21 ms).
+- [x] Metrics segment `dns` with GHA-017 profile labels.
+- [x] README, examples (`14-dns-forwarder.yaml`, `99-advanced.yaml`, `11-macos.yaml`),
+      PROJECT.md invariants 6 and 13; `make gate` green (dnsfwd 90%, total 85.8%).
+- [x] Live on bbb-invoices: the failure reproduced directly (9..24 IPv6-only,
+      22..39 failed per 3 000 lookups), gone through the forwarder (0 / 0);
+      upstream queries for 12 000 lookups: 41; p95 4 s → ~210 ms.
 
 ## Validation
 
@@ -412,6 +417,13 @@ IP)**.
 (bbb-invoices); workflow checks for each container path in §8.
 
 ## Completion
-- Commit/PR:
-- Date:
-- Notes:
+- Commit/PR: gha-scaleset 0.14.0 (7830dac forwarder, d5ab4c0 multi-socket UDP,
+  and the deploy fixes commit after it); runner image bbb-gha-runner:0.7.0.
+- Date: 2026-11-11
+- Notes: deployed on bbb-invoices (gha-dns + gha-scaleset 0.14.0, config backup
+  `config.yaml.bak-pre-0.14.0`, previous binary `/usr/local/bin/gha-scaleset.0.11.2`).
+  Found during the deploy (fixed, see results): single UDP socket overflowed
+  under bursts; Docker masquerades host->bridge-IP traffic, so the daemon's
+  probe comes from the host's public address (forwarder answers the host for
+  the probe name only); drift check needs root. Follow-ups: none new
+  (GHA-015 still owns the shared-chain problem; GHA-019 IPv6 egress).

@@ -191,6 +191,15 @@ func TestFirewallCheckLoop(t *testing.T) {
 	if strings.Count(buf.String(), "no longer lets runners") != 1 {
 		t.Fatalf("warn once per change:\n%s", buf.String())
 	}
+	// unprivileged (iptables not readable): the check turns itself off,
+	// never reports the rule missing
+	rec2 := metrics.New("t")
+	log2, buf2 := bufLogger()
+	d2 := &daemon{log: log2, res: res, rec: rec2}
+	d2.firewallCheckLoop(context.Background(), func(...string) (string, error) { return "", errors.New("Permission denied (you must be root)") })
+	if !strings.Contains(buf2.String(), "firewall check off") || strings.Contains(scrape(t, rec2), "gha_scaleset_dns_firewall_ok 0") {
+		t.Fatalf("unreadable firewall: %s", buf2.String())
+	}
 }
 
 // End to end on loopback: the forwarder service answers, -check's probe

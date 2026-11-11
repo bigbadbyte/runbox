@@ -59,15 +59,18 @@ func (d *daemon) firewallCheckLoop(ctx context.Context, run netfw.Runner) {
 	defer t.Stop()
 	okBefore := true
 	for {
-		miss := netfw.Missing(run, want)
-		d.rec.SetDNSFirewallOK(len(miss) == 0)
+		miss, err := netfw.Missing(run, want)
 		switch {
+		case err != nil:
+			d.checkUnavailable(err)
+			return // can't read the firewall (unprivileged): unknown, not "missing"
 		case len(miss) > 0 && okBefore:
 			d.log.Warn("runner firewall no longer lets runners reach the DNS forwarder (another gha-scaleset on this runner network rewrote it? rfc GHA-015); runners use the fallback; restart gha-scaleset to restore",
 				"missing", len(miss), "chain", netfw.ChainHost)
 		case len(miss) == 0 && !okBefore:
 			d.log.Info("runner firewall opens the DNS forwarder again")
 		}
+		d.rec.SetDNSFirewallOK(len(miss) == 0)
 		okBefore = len(miss) == 0
 		select {
 		case <-ctx.Done():
@@ -75,6 +78,14 @@ func (d *daemon) firewallCheckLoop(ctx context.Context, run netfw.Runner) {
 		case <-t.C:
 		}
 	}
+}
+
+// checkUnavailable: the firewall can't be read from here (the dropped
+// daemon has no CAP_NET_ADMIN). Not a failure; the forwarder's
+// silent_clients metric covers runners that can't reach it.
+func (d *daemon) checkUnavailable(err error) {
+	d.log.Info("DNS forwarder firewall check off: can't read the runner firewall as this user (gha_scaleset_dns_silent_clients shows runners that can't reach the forwarder)",
+		"err", err)
 }
 
 // dnsGateway is the forwarder's listen IP (the runner bridge IP).

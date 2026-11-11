@@ -126,14 +126,15 @@ func Check(run Runner, forward, host, jumps []Rule) error {
 
 // Missing returns the rules of want (all in one chain) that are not
 // installed (drift check, rfc GHA-018: another daemon on the same runner
-// network may rewrite the chain). An unreadable chain counts as all missing.
-func Missing(run Runner, want []Rule) []Rule {
+// network may rewrite the chain). An unreadable chain (no CAP_NET_ADMIN,
+// iptables missing) is an error: unknown, not missing.
+func Missing(run Runner, want []Rule) ([]Rule, error) {
 	if len(want) == 0 {
-		return nil
+		return nil, nil
 	}
 	out, err := run("-S", want[0][1])
 	if err != nil {
-		return want
+		return nil, err
 	}
 	have := map[string]bool{}
 	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
@@ -145,7 +146,7 @@ func Missing(run Runner, want []Rule) []Rule {
 			miss = append(miss, r)
 		}
 	}
-	return miss
+	return miss, nil
 }
 
 // normalize makes "iptables -S" output comparable with generated rules

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -108,9 +109,10 @@ func newResolver(res *config.Resolved, subnet netip.Prefix, list *dnsfwd.ServerL
 	}
 	clients := dnsfwd.NewClients(def)
 	r := dnsfwd.NewResolver(dnsfwd.Options{
-		Admit:   func(ip netip.Addr) bool { return subnet.Contains(ip) || clients.Known(ip) },
-		Servers: list.Servers,
-		Retry:   dnsfwd.RetryConfig{Timeout: d.Timeout.Duration, Attempts: d.Attempts},
+		Admit:     func(ip netip.Addr) bool { return subnet.Contains(ip) || clients.Known(ip) },
+		HostProbe: isHostAddr,
+		Servers:   list.Servers,
+		Retry:     dnsfwd.RetryConfig{Timeout: d.Timeout.Duration, Attempts: d.Attempts},
 		Cache: dnsfwd.CacheConfig{MaxEntries: d.Cache.MaxEntries, MinTTL: d.Cache.MinTTL.Duration, MaxTTL: d.Cache.MaxTTL.Duration,
 			NegativeTTL: d.Cache.NegativeTTL.Duration, ServeStale: d.Cache.ServeStale.Duration},
 		Clients: clients,
@@ -120,6 +122,23 @@ func newResolver(res *config.Resolved, subnet netip.Prefix, list *dnsfwd.ServerL
 		log.Info("upstream DNS servers changed; cache flushed", "from", strings.Join(old, ","), "to", strings.Join(cur, ","))
 	}
 	return resolver{res: r, clients: clients}
+}
+
+// isHostAddr: ip is one of this host's own addresses (re-read per call;
+// only the probe path asks, once per daemon start).
+func isHostAddr(ip netip.Addr) bool {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if h, ok := netip.AddrFromSlice(n.IP); ok && h.Unmap() == ip {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // probeDNS checks the forwarder: control socket, then one lookup through

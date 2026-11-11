@@ -3,6 +3,7 @@ package dnsfwd
 import (
 	"context"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,14 +12,17 @@ import (
 
 // Options configure a Resolver.
 type Options struct {
-	Admit   func(netip.Addr) bool // sources on the runner subnet; others are REFUSED
-	Servers func() []string       // upstream "ip:port" list (re-read per query; "host" tracks resolv.conf)
-	Retry   RetryConfig
-	Cache   CacheConfig
-	Clients *Clients
-	Ex      Exchanger // nil = PlainDNS
-	Stats   *Stats    // nil = a fresh one
-	Now     func() time.Time
+	Admit func(netip.Addr) bool // sources on the runner subnet; others are REFUSED
+	// HostProbe admits the host itself (any of its addresses) for ProbeName
+	// only: the daemon's start check (nil = no probe from the host).
+	HostProbe func(netip.Addr) bool
+	Servers   func() []string // upstream "ip:port" list (re-read per query; "host" tracks resolv.conf)
+	Retry     RetryConfig
+	Cache     CacheConfig
+	Clients   *Clients
+	Ex        Exchanger // nil = PlainDNS
+	Stats     *Stats    // nil = a fresh one
+	Now       func() time.Time
 	// QueryTimeout bounds one client query end to end (default 4s, below
 	// glibc's 5 s stub timeout).
 	QueryTimeout time.Duration
@@ -76,7 +80,7 @@ func (r *Resolver) Flush() { r.cache.flush() }
 // Handle answers one client message from src; nil = send nothing.
 func (r *Resolver) Handle(ctx context.Context, src netip.Addr, b []byte, udp bool) []byte {
 	src = src.Unmap()
-	if !r.opts.Admit(src) {
+	if !r.opts.Admit(src) && !r.hostProbe(src, b) {
 		r.stats.refusedSource.Add(1)
 		q, _ := parseQuery(b)
 		return rcodeReply(q, dnsmessage.RCodeRefused)
@@ -99,6 +103,18 @@ func (r *Resolver) Handle(ctx context.Context, src netip.Addr, b []byte, udp boo
 	defer cancel()
 	a := r.answerFor(ctx, cl, q)
 	return r.finish(cl, q, a, udp)
+}
+
+// ProbeName is the only name the host itself may ask (the daemon's check).
+const ProbeName = "github.com."
+
+// hostProbe: an A query for ProbeName from one of the host's own addresses.
+func (r *Resolver) hostProbe(src netip.Addr, b []byte) bool {
+	if r.opts.HostProbe == nil || !r.opts.HostProbe(src) {
+		return false
+	}
+	q, err := parseQuery(b)
+	return err == nil && q.q.Type == dnsmessage.TypeA && strings.EqualFold(q.q.Name.String(), ProbeName)
 }
 
 // answerFor resolves q (cache, coalesced upstream, stale) and applies the

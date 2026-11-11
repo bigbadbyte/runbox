@@ -629,7 +629,15 @@ Rollback: `runner.dns.use: host`, restart gha-scaleset.
 the runner firewall from its own config ([GHA-015](../../rfc/backlog/GHA-015-shared-firewall-chain-ownership.md)).
 Every `dns.checkInterval` the daemon checks that the forwarder's port is still
 open; if not it logs a warning once and sets `gha_scaleset_dns_firewall_ok 0`
-(runners then use the fallback). It does not re-add the rule.
+(runners then use the fallback). It does not re-add the rule. Reading the
+firewall needs root: a daemon running as `user:` can't, so the check is off
+there (one info line, the gauge stays absent) and
+`gha_scaleset_dns_silent_clients` is the signal instead.
+
+Measured on bbb-invoices (2026-11-11, [results](docs/spikes/dns-forwarder-2026-11/results-bbb-invoices-2026-11-11.md)):
+a burst of 12 000 lookups from 4 runners gave 9..24 IPv6-only answers and
+22..39 failures per runner directly, **0 and 0** through the forwarder
+(41 upstream queries for the whole burst).
 
 **Metrics** (segment `dns`, from the forwarder's control socket on each
 scrape; per runner config labels `profile, scale_set, driver`):
