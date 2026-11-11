@@ -4,7 +4,7 @@ title: Runtime backends (OCI runtimes under Docker, other engines, macOS VMs) wi
 state: TODO
 owner: ""
 priority: low
-depends: []
+depends: [GHA-022]
 created: 2026-10-30
 found-in: design discussion after the 0.2.0 rollout — "should we support container runtimes besides Docker?"
 ---
@@ -49,6 +49,14 @@ Platform checks already exist for one axis — the daemon's OS
 macOS rejects per-job volumes and noexec at load time). There is no equivalent
 for the runtime axis: a non-Sysbox runtime that can't do something fails only
 when a job starts.
+
+> **Update 2026-11-11:** the interface parts of this RFC (capability model,
+> registry, runtime-neutral spec, optional abilities such as live volume
+> attach and stats) moved to **GHA-022**, which ships them with `sysbox-runc`
+> as the only backend. `runner.runtime` keeps its name; values are the
+> registered backends, and root `runner.allowedRuntimes` (GHA-017) replaces
+> the `runner.runtimeUnsafe` idea below. This RFC remains the place for the
+> VM backends (`kata`, `microvm`, `kvm`) and the other-engine decisions.
 
 ## Goal
 

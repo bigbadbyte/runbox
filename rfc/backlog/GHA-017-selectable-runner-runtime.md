@@ -4,7 +4,7 @@ title: Selectable runner runtime (sysbox-runc | runc | host) with a runtime-inde
 state: TODO
 owner: ""
 priority: medium
-depends: []
+depends: [GHA-022]
 created: 2026-11-11
 found-in: payment tests (arx-nodes-monorepo, branch ci/gha-scaleset-runners) fail on gha-scaleset runners - bwrap can't mount /proc under Sysbox
 ---
@@ -59,10 +59,10 @@ affected. Not fixable through gha-scaleset configuration today.
 - Per-job volumes (ID-mapped mounts into the runner's user namespace),
   `resmetrics` (`/var/lib/sysbox/docker`) and the preflight message
   ("install sysbox") assume Sysbox.
-- GHA-003 plans the general runtime/engine capability model and Kata
-  (VM per job). This RFC is a narrower, concrete step and must not
-  conflict with it: the capability table here is GHA-003's, filled for
-  three values.
+- GHA-022 introduces the runtime backend interface (registry,
+  `Capabilities`, `RunnerSpec`, optional abilities) with `sysbox-runc` as the
+  only backend. This RFC adds the `runc` and `host` backends on it and fills
+  their capability rows; GHA-003 adds the VM backends the same way.
 
 ## Goal
 
@@ -90,8 +90,9 @@ affected. Not fixable through gha-scaleset configuration today.
 | `host` | the runner runs as a process tree on the host, no container | from accidents: the sandbox (§3); from a deliberate escape: only with a user namespace (§4) | yes (§4) | yes as root; as a normal user needs an AppArmor userns allowance on Ubuntu (§4) |
 
 `runc` is always privileged: an unprivileged runc container can't start the
-runner's dockerd, so that variant has no use. Other runtime names are
-rejected (closed list; GHA-003 extends it, e.g. Kata).
+runner's dockerd, so that variant has no use. `runner.runtime` keeps its
+name and meaning; the accepted values are the registered backends (GHA-022),
+so other names are rejected and GHA-003 adds e.g. `kata` as a new backend.
 
 ### 2. The acknowledgement gate (root only)
 
@@ -242,8 +243,9 @@ The runner is a process tree on the host, started by the daemon:
 | Registry cache | yes | yes | yes |
 | Sandbox (CoW root, minimal /dev, read-only /sys) | off by default (to test, see §3 caveat) | on | on |
 
-The table lives in code as GHA-003's capability model (one row per runtime),
-so adding Kata later is one row.
+The table lives in code as each backend's `Capabilities()` (GHA-022), so
+config load rejects unsupported features and adding Kata later is one
+backend with its own row.
 
 ### 6. Config, docs, metrics
 
