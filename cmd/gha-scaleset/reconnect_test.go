@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
 	"log/slog"
 	"net/netip"
 	"os"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
@@ -77,7 +78,8 @@ func TestRunProfileReconnectsKeepBudget(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- runProfile(ctx, rt, p, pool, slog.New(slog.DiscardHandler), budget, nil, nil, false, false, nil)
+		d := &daemon{log: slog.New(slog.DiscardHandler), shared: shared{budget: budget}}
+		done <- d.runProfile(ctx, rt, readyProfile{p: p, pool: pool, log: d.log}, nil)
 	}()
 	deadline := time.After(5 * time.Second)
 	for {

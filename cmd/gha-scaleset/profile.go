@@ -1,0 +1,439 @@
+// Running profiles: preflight, one Scaler per profile, CI sessions with backoff, the runner spec.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/diskimg"
+	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/driver/github" // registers driver "github"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
+)
+
+// daemon is the state shared by all profiles of one process.
+type daemon struct {
+	res                            *config.Resolved
+	log                            *slog.Logger
+	checkOnly, killBusy, deleteSet bool
+	rec                            *metrics.Recorder // nil = metrics off
+	slices                         map[string]string // profile ID -> systemd slice for runners (nil = none)
+	shared                                           // set up once by runAll, used by every profile
+}
+
+// shared: what runAll sets up for every profile.
+type shared struct {
+	budget *scaler.Budget // root maxRunners across profiles
+	ledger *scaler.Ledger // admission (rfc GHA-011); nil = off
+	res    *resMetrics    // per-runner resource metrics; nil = off
+	gw     *cacheLink     // registry cache link; nil = off
+}
+
+// readyProfile passed preflight.
+type readyProfile struct {
+	p    config.Profile
+	pool ci.Pool
+	log  *slog.Logger
+}
+
+// runAll runs every profile concurrently. Preflight (docker runtime, network,
+// image, cache dir, GitHub credentials) must pass for ALL profiles before any
+// listener starts; after that a profile that fails only retries itself.
+func (d *daemon) runAll(ctx context.Context) error {
+	dk, err := runtime.NewDocker()
+	if err != nil {
+		return fmt.Errorf("docker client: %w", err)
+	}
+	ready, err := d.preflight(ctx, dk)
+	if err != nil || d.checkOnly {
+		return err
+	}
+	if err := d.setupShared(ctx, dk); err != nil {
+		return err
+	}
+	running, _ := dk.CountManaged(ctx)
+	d.log.Info("runner bounds", "globalMin", d.res.GlobalMin, "globalMax", d.res.GlobalMax,
+		"profiles", strings.Join(d.res.Names(), ","), "alreadyRunning", running)
+	var wg sync.WaitGroup
+	errc := make(chan error, len(ready))
+	for _, r := range ready {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			pm := d.rec.Profile(r.p.ID, r.p.Config.Name)
+			pm.Limits(r.p.MinRunners, r.p.MaxRunners)
+			if err := d.runProfile(ctx, dk, r, pm); err != nil && !errors.Is(err, context.Canceled) {
+				errc <- fmt.Errorf("profile %s: %w", r.p.ID, err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errc)
+	var errs []error
+	for e := range errc {
+		errs = append(errs, e)
+	}
+	return errors.Join(errs...)
+}
+
+// preflight checks every profile (and the registry cache); all must pass
+// before any listener starts.
+func (d *daemon) preflight(ctx context.Context, dk *runtime.Docker) ([]readyProfile, error) {
+	var ready []readyProfile
+	var errs []error
+	for _, p := range d.res.Profiles {
+		plog := d.log.With("profile", p.ID, "driver", p.Driver)
+		pool, err := prepare(ctx, dk, p, plog)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("profile %s: %w", p.ID, err))
+			continue
+		}
+		plog.Info("preflight ok", "url", p.URL, "pool", p.Config.Name, "runtime", p.Run.Runtime,
+			"network", p.Run.Network, "image", p.Run.Image)
+		ready = append(ready, readyProfile{p, pool, plog})
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	if d.res.RegistryCache.Enabled {
+		if err := probeCache(ctx, d.res, d.log); err != nil {
+			// Not fatal: runners fall back to direct pulls; start order of
+			// gha-registry-cache and gha-scaleset must not matter.
+			d.log.Warn("registry cache check failed; runners will pull directly until it works", "err", err)
+		} else {
+			d.log.Info("registry cache ok", "listen", d.res.RegistryCache.Listen)
+		}
+	}
+	return ready, nil
+}
+
+// setupShared: registry cache link, resource metrics, budget, admission.
+func (d *daemon) setupShared(ctx context.Context, dk *runtime.Docker) error {
+	d.gw = newCacheLink(d.res, d.log)
+	if d.gw != nil {
+		go d.gw.syncLoop(ctx)
+	}
+	d.shared.res = newResMetrics(d.rec, dk, d.res.Metrics, d.log)
+	go d.shared.res.diskLoop(ctx)
+	// Root maxRunners caps all profiles together; per-profile maxRunners caps each.
+	d.budget = scaler.NewBudget(d.res.GlobalMax)
+	ledger, err := newLedger(d.res, d.log)
+	if err != nil {
+		return err
+	}
+	d.ledger = ledger
+	if ledger != nil {
+		go ledgerMetrics(ctx, ledger, d.rec)
+	}
+	d.rec.SetGlobalMax(d.res.GlobalMax)
+	d.rec.SetReady()
+	return nil
+}
+
+func prepare(ctx context.Context, dk *runtime.Docker, p config.Profile, log *slog.Logger) (ci.Pool, error) {
+	drv, err := ci.Get(p.Driver)
+	if err != nil {
+		return nil, err
+	}
+	if err := dk.Preflight(ctx, p.Run.Runtime, p.Run.Network, p.Run.Image, false); err != nil {
+		return nil, err
+	}
+	if err := dk.CheckContract(ctx, p.Run.Image, drv.Image().Contract); err != nil {
+		return nil, err
+	}
+	for _, name := range config.PredefinedVolumes {
+		v := p.Volumes.Get(name)
+		if v.HostPath == "" {
+			continue
+		}
+		if st, err := os.Stat(v.HostPath); err != nil || !st.IsDir() {
+			return nil, fmt.Errorf("volumes.%s.hostPath %s must be an existing directory (owned by %d:%d)", name, v.HostPath, runtime.RunnerUID, runtime.RunnerGID)
+		}
+	}
+	if caps := config.HostCapabilities(); !caps.StagedMounts && p.Volumes.Shared().HostPath != "" {
+		slog.Warn("volumes.shared is mounted WITHOUT nosuid,nodev on this OS (Linux-only hardening)", "os", caps.OS, "profile", p.ID)
+	}
+	for _, x := range p.Volumes.Extra() {
+		if _, err := os.Stat(x.HostPath); err != nil {
+			return nil, fmt.Errorf("volumes.%s.hostPath: %w", x.Name, err)
+		}
+		if x.Unsafe {
+			slog.Warn("UNSAFE volume: runners get host access through it", "profile", p.ID, "volume", x.Name,
+				"hostPath", x.HostPath, "mountPath", x.MountPath, "mode", x.Mode)
+		}
+	}
+	owner := runtime.OwnerKey(p.ID, p.Config.Name)
+	pool, err := drv.Open(ctx, ci.PoolSpec{
+		Profile: p.ID, Name: p.Config.Name, Labels: p.AllLabels(), MaxRunners: p.MaxRunners,
+		Group: p.RunnerGroup, URL: p.URL, Version: version,
+		Credentials: ci.Credentials{AppID: p.App.ClientID, InstallationID: p.App.InstallationID, PrivateKey: p.App.PrivateKey, Token: p.Token},
+		LiveRunners: func(ctx context.Context) (int, error) {
+			cs, err := dk.List(ctx, owner)
+			return len(cs), err
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if lp, ok := pool.(interface{ WithLogger(*slog.Logger) }); ok {
+		lp.WithLogger(log)
+	}
+	return pool, nil
+}
+
+// runProfile owns one profile for the lifetime of the process: one Scaler
+// (runner lifecycle, budget slots, watchers, housekeeping) created and adopted
+// once, and the CI session, which is the only part retried on errors (CI
+// system down, revoked credentials, rate limit), with backoff. Busy runners
+// keep exactly one budget slot across any number of reconnects (rfc GHA-004).
+// Errors only restart this profile's session and never affect other profiles.
+func (d *daemon) runProfile(ctx context.Context, dk runtime.Runtime, r readyProfile, pm *metrics.Profile) error {
+	if d.deleteSet {
+		return r.pool.Delete(ctx)
+	}
+	sc, err := d.newScaler(r, dk, pm)
+	if err != nil {
+		return err
+	}
+	if err := sc.Adopt(ctx); err != nil {
+		return err
+	}
+	d.gw.track(sc)
+	d.shared.res.track(r.p.ID, r.p.Config.Name, sc)
+	sc.CleanupStaleSlots()
+	defer sc.Shutdown(context.WithoutCancel(ctx), d.killBusy)
+	// Housekeeping runs for the whole profile lifetime: timeouts, pending
+	// removals and (while online) reconcile, independent of the session.
+	hctx, stop := context.WithCancel(ctx)
+	var hk sync.WaitGroup
+	hk.Add(1)
+	go func() { defer hk.Done(); housekeeping(hctx, sc, r.log) }()
+	defer func() { stop(); hk.Wait() }() // joined before Shutdown (LIFO)
+	return sessions(ctx, r, sc, pm)
+}
+
+// housekeeping ticks the scaler every 30 s until ctx ends.
+func housekeeping(ctx context.Context, sc *scaler.Scaler, log *slog.Logger) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := sc.Tick(ctx); err != nil && ctx.Err() == nil {
+				log.Warn("housekeeping", "err", err)
+			}
+		}
+	}
+}
+
+// sessions runs CI sessions back to back, with backoff after failures.
+func sessions(ctx context.Context, r readyProfile, sc *scaler.Scaler, pm *metrics.Profile) error {
+	backoff := sessionBackoff
+	for {
+		err := runSession(ctx, r.pool, sc, pm)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		pm.Restarted()
+		r.log.Error("CI session ended, reconnecting", "err", err, "in", backoff)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, 5*time.Minute)
+	}
+}
+
+func jobVolumes(cfg *config.Config) []*runtime.JobVolume {
+	var out []*runtime.JobVolume
+	for _, kind := range []string{config.VolRepo, config.VolWorkflow} {
+		v := cfg.Volumes.Get(kind)
+		if v.HostPath == "" {
+			continue
+		}
+		perm, _ := config.ParseMode(v.Mode) // validated at load
+		out = append(out, &runtime.JobVolume{Kind: kind, Base: v.HostPath, Mount: v.MountPath,
+			ReadOnly: !perm.Write, NoExec: !perm.Exec, M: runtime.HostMounter{}})
+	}
+	return out
+}
+
+// stageDir holds staging mounts that carry volume flags (ro/noexec/...).
+const stageDir = "/run/gha-scaleset/stage"
+
+// startMounts builds the mounts applied at container start: the shared volume
+// (managed: always nosuid,nodev) and every extra volume, with their mode.
+func startMounts(p config.Profile, st runtime.Stager) ([]runtime.VolumeMount, error) {
+	var out []runtime.VolumeMount
+	add := func(name string, v config.Volume, managed bool, env string) error {
+		perm, err := config.ParseMode(v.Mode)
+		if err != nil {
+			return fmt.Errorf("volumes.%s: %w", name, err)
+		}
+		caps := config.HostCapabilities()
+		f := runtime.Flags{ReadOnly: !perm.Write, NoExec: !perm.Exec, NoSuid: managed && caps.StagedMounts, NoDev: managed && caps.StagedMounts}
+		src := v.HostPath
+		// Read-only alone is applied by Docker itself; staging is only needed for
+		// noexec/nosuid/nodev (Linux only; rejected at config load elsewhere).
+		if f.NoExec || f.NoSuid || f.NoDev {
+			if src, err = st.Stage(p.ID+"-"+name, v.HostPath, f); err != nil {
+				return fmt.Errorf("volumes.%s: %w", name, err)
+			}
+		}
+		out = append(out, runtime.VolumeMount{Source: src, Target: v.MountPath, ReadOnly: !perm.Write, Env: env})
+		return nil
+	}
+	if v := p.Volumes.Shared(); v.HostPath != "" {
+		if err := add(config.VolShared, v, true, "RUNNER_SHARED_DIR"); err != nil {
+			return nil, err
+		}
+	}
+	for _, x := range p.Volumes.Extra() {
+		if err := add(x.Name, x.Volume, false, ""); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// ledgerMetrics exports allocatable/booked every 5 s.
+func ledgerMetrics(ctx context.Context, l *scaler.Ledger, rec *metrics.Recorder) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		a, b := l.Allocatable(), l.Booked()
+		rec.SetHostCapacity(metrics.Capacity(a), metrics.Capacity(b))
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// sessionBackoff is the first delay before reconnecting a failed CI session
+// (doubles up to 5 minutes). A variable so tests can shorten it.
+var sessionBackoff = 5 * time.Second
+
+// newScaler builds the profile's Scaler from its config.
+func (d *daemon) newScaler(r readyProfile, dk runtime.Runtime, pm *metrics.Profile) (*scaler.Scaler, error) {
+	p, cfg := r.p, r.p.Config
+	tmpl, err := d.runnerSpec(p, r.log)
+	if err != nil {
+		return nil, err
+	}
+	var disk scaler.RunnerDisk
+	if mx := cfg.Run.Resources.Max; mx.DiskMB > 0 {
+		disk = runnerDisk{sizeMB: mx.DiskMB, x: diskimg.System}
+	}
+	rec := d.rec
+	o := scaler.Options{}
+	o.Identity = scaler.Identity{Profile: p.ID, ScaleSetName: cfg.Name, NamePrefix: cfg.Run.NamePrefix, Template: tmpl,
+		Logger: r.log.With("component", "scaler")}
+	o.Sizing = scaler.Sizing{MinRunners: cfg.MinRunners, MaxRunners: cfg.MaxRunners, Budget: d.budget}
+	o.Timing = scaler.Timing{MaxLifetime: cfg.Run.MaxLifetime.Duration, IdleTimeout: cfg.Run.IdleTimeout.Duration}
+	o.Admission = scaler.Admission{Ledger: d.ledger, Need: needOf(cfg.Run.Resources), Priority: cfg.Run.Priority,
+		MaxWait: cfg.Run.Resources.MaxWait.Duration}
+	o.Hooks = scaler.Hooks{Metrics: pm, BudgetMetrics: func(used int) { rec.SetGlobalUsed(used) },
+		BeforeRemove: d.shared.res.beforeRemove(p.ID, cfg.Name), Jobs: scaler.OpenJobStore(stateDir(), runtime.OwnerKey(p.ID, cfg.Name))}
+	o.Resources = scaler.Resources{JobVolumes: jobVolumes(cfg), RegistryCache: d.gw.client(p), CacheURL: d.gw.url(),
+		CacheRegistries: d.gw.registries(p), Disk: disk}
+	return scaler.New(o, r.pool, dk), nil
+}
+
+// runnerSpec is the container template of a profile's runners: image,
+// limits, floors (rfc GHA-011), mounts, I/O device.
+func (d *daemon) runnerSpec(p config.Profile, log *slog.Logger) (runtime.Spec, error) {
+	cfg := p.Config
+	mounts, err := startMounts(p, runtime.HostStager{Dir: stageDir})
+	if err != nil {
+		return runtime.Spec{}, err
+	}
+	mx := cfg.Run.Resources.Max
+	tmpl := runtime.Spec{
+		Image:          cfg.Run.Image,
+		Runtime:        cfg.Run.Runtime,
+		Network:        cfg.Run.Network,
+		CPUs:           mx.CPUs,
+		MemoryMB:       mx.MemoryMB,
+		PidsLimit:      mx.Pids,
+		Mounts:         mounts,
+		RegistryMirror: cfg.Run.RegistryMirror,
+		CgroupParent:   d.slices[p.ID],
+		IOReadBps:      uint64(mx.IOReadMBps) << 20,
+		IOWriteBps:     uint64(mx.IOWriteMBps) << 20,
+		IOReadIOPS:     uint64(mx.IOReadIOPS),
+		IOWriteIOPS:    uint64(mx.IOWriteIOPS),
+	}
+	tmpl.CPUShares, tmpl.IOWeight, tmpl.MemoryLowMB = floors(cfg.Run.Resources, d.ledger != nil)
+	if tmpl.IOWeight > 0 && !bfqAvailable() {
+		// Docker's --blkio-weight is written as io.bfq.weight, which only
+		// exists with the BFQ I/O scheduler; without it container start
+		// fails ("openat2 .../io.bfq.weight: no such file"). Skip the I/O
+		// floor then (CPU and memory floors are unaffected).
+		tmpl.IOWeight = 0
+		bfqWarnOnce.Do(func() {
+			log.Info("I/O weight floor skipped: the BFQ I/O scheduler is not available (runner.resources.min still sets cpu.weight and memory.low)")
+		})
+	}
+	if tmpl.IOReadBps > 0 || tmpl.IOWriteBps > 0 || tmpl.IOReadIOPS > 0 || tmpl.IOWriteIOPS > 0 {
+		// the device holding runner data: the disk images if capped, else Docker's root
+		at := "/var/lib/docker"
+		if mx.DiskMB > 0 {
+			at = filepath.Dir(diskRoot)
+		}
+		if tmpl.IODev, err = ioDevice(at); err != nil {
+			return runtime.Spec{}, fmt.Errorf("runner I/O limits: find the disk of %s: %w", at, err)
+		}
+	}
+	return tmpl, nil
+}
+
+// runSession runs one CI session (listener) against the long-lived Scaler.
+// The scaler starts runners only while a session is up.
+func runSession(ctx context.Context, pool ci.Pool, sc *scaler.Scaler, pm *metrics.Profile) error {
+	sc.SetOnline(true)
+	pm.ListenerUp(true)
+	defer func() {
+		sc.SetOnline(false)
+		pm.ListenerUp(false)
+	}()
+	return pool.Run(ctx, sc)
+}
+
+// floors maps runner.resources.min to the kernel floors (rfc GHA-011):
+// cpu.weight via shares, 1024 per guaranteed CPU (like kubelet for
+// requests), io.weight 100 per guaranteed CPU (10..1000), memory.low.
+//
+// When admission is on (any profile has a min), every runner gets explicit
+// shares, runners without a min those of a min of 0.1 CPU: OCI runtimes map
+// shares to cpu.weight differently (measured: runc 1024 -> 100, 12288 ->
+// 742; sysbox-runc linear, 1024 -> 39, 12288 -> 469) and a runner left at
+// the runtime default (weight 100) would outweigh a 1-CPU min under
+// sysbox. With explicit shares everywhere the weights stay proportional
+// among runners whatever the mapping. Without admission: runtime defaults,
+// exactly as before.
+func floors(r config.Resources, admission bool) (cpuShares int64, ioWeight uint16, memLowMB int64) {
+	c := r.Min.CPUs
+	if c <= 0 && admission {
+		c = 0.1
+	}
+	if c > 0 {
+		cpuShares = max(2, int64(c*1024+0.5))
+		ioWeight = uint16(min(1000, max(10, int64(c*100+0.5))))
+	}
+	return cpuShares, ioWeight, r.Min.MemoryMB
+}
