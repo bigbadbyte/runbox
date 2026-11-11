@@ -13,6 +13,7 @@ func (nopDriver) Image() ImageContract                         { return ImageCon
 func (nopDriver) Open(context.Context, PoolSpec) (Pool, error) { return nil, nil }
 
 func TestRegistry(t *testing.T) {
+	t.Cleanup(func() { mu.Lock(); delete(drivers, "zz-test"); mu.Unlock() }) // -count > 1
 	Register(nopDriver{"zz-test"})
 	if _, err := Get("zz-test"); err != nil {
 		t.Fatal(err)

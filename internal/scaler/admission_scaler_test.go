@@ -36,7 +36,7 @@ func TestAdmissionSecondHeavyWaits(t *testing.T) {
 	}
 	// a's runner finishes and is removed: its booking is released, b starts
 	rt.Exit(idOf(t, rt, "a/ci"))
-	waitFor(t, func() bool { return a.Count() == 0 })
+	waitFor(t, func() bool { return a.Count() == 0 && l.Booked().CPUs < 12 }) // booking released just after the list drops it
 	_ = a.HandleEvent(ctx, ev(stats(0)))
 	if err := b.Tick(ctx); err != nil {
 		t.Fatal(err)
@@ -125,7 +125,9 @@ func TestAdmissionShutdownWithdrawsClaim(t *testing.T) {
 		t.Fatalf("small: want 1 runner (the 2nd yields to heavy), have %d", small.Count())
 	}
 	rt.Exit(idOf(t, rt, "a/ci")) // a's runner finishes: 8 free
-	waitFor(t, func() bool { return a.Count() == 0 })
+	booked := func() float64 { return l.Booked().CPUs }
+	before := booked()
+	waitFor(t, func() bool { return a.Count() == 0 && booked() < before })
 	_ = a.HandleEvent(ctx, ev(stats(0)))
 	if err := small.Tick(ctx); err != nil {
 		t.Fatal(err)

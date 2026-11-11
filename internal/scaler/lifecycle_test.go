@@ -98,7 +98,7 @@ func TestReconnectsKeepOneSlotPerBusyRunner(t *testing.T) {
 		}
 	}
 	rt.Exit(rt.IDs()[0])
-	waitFor(t, func() bool { return s.Count() == 0 })
+	waitFor(t, func() bool { return s.Count() == 0 && b.Used() == 0 }) // slot released just after the list drops it
 	if b.Used() != 0 || rt.Count() != 0 {
 		t.Fatalf("after exit: containers=%d budget=%d, want 0/0", rt.Count(), b.Used())
 	}
@@ -130,7 +130,7 @@ func TestAdoptIsIdempotentPerRunner(t *testing.T) {
 		t.Fatalf("containers=%d budget=%d tracked=%d, want 1/1/1", rt.Count(), b.Used(), s2.Count())
 	}
 	rt.Exit(rt.IDs()[0])
-	waitFor(t, func() bool { return s2.Count() == 0 })
+	waitFor(t, func() bool { return s2.Count() == 0 && b.Used() == 0 })
 	if b.Used() != 0 {
 		t.Fatalf("budget leaked: %d", b.Used())
 	}
@@ -326,10 +326,10 @@ func TestRemovalOfVanishedContainerReleases(t *testing.T) {
 	_ = s.HandleEvent(context.Background(), ev(stats(1)))
 	id := rt.IDs()[0]
 	_ = rt.Remove(context.Background(), id, "default/ci") // vanished behind our back
-	waitFor(t, func() bool { return s.Count() == 0 })     // watcher sees exit, retire succeeds
-	if b.Used() != 0 {
-		t.Fatalf("budget=%d after vanished container", b.Used())
-	}
+	// watcher sees the exit, retire succeeds; the slot is released right
+	// after the runner leaves the list (released() runs after the lock), so
+	// wait for both rather than read the budget in between (flaky under load)
+	waitFor(t, func() bool { return s.Count() == 0 && b.Used() == 0 })
 }
 
 // Concurrent retire requests (job completed, timeout, watcher, shutdown) run
