@@ -65,35 +65,25 @@ func renameKey(m *yaml.Node, path, where string) (bool, error) {
 		return false, nil
 	}
 	changed := false
-	hasNew := false
 	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == newCacheKey {
-			hasNew = true
-		}
-	}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		k, v := m.Content[i], m.Content[i+1]
-		switch k.Value {
-		case oldCacheKey:
-			if hasNew {
+		if k := m.Content[i]; k.Value == oldCacheKey {
+			if hasKey(m, newCacheKey) {
 				return false, fmt.Errorf("%s: both %s%s: and %s%s: set; keep only %s:", path, where, oldCacheKey, where, newCacheKey, newCacheKey)
 			}
 			k.Value = newCacheKey
 			deprecated("%s: %s%s: is deprecated, rename it to %s%s: (accepted until 0.7.0)", path, where, oldCacheKey, where, newCacheKey)
 			changed = true
-		case "aux":
-			if v.Kind == yaml.MappingNode {
-				for j := 0; j+1 < len(v.Content); j += 2 {
-					c, err := renameKey(v.Content[j+1], path, "aux."+v.Content[j].Value+".")
-					if err != nil {
-						return false, err
-					}
-					changed = changed || c
-				}
-			}
 		}
 	}
-	return changed, nil
+	if where != "" { // aux profiles have no aux of their own
+		return changed, nil
+	}
+	err := eachAuxProfile(m, func(pm *yaml.Node, w string) error {
+		c, err := renameKey(pm, path, w)
+		changed = changed || c
+		return err
+	})
+	return changed, err
 }
 
 // renameDeprecatedArgs maps --gateway.<key> (and --aux.<p>.gateway.<key>)
@@ -164,4 +154,28 @@ func renameDeprecatedAuxEnv(environ []string) []string {
 		out = append(out, kv)
 	}
 	return out
+}
+
+// eachAuxProfile calls f for every profile mapping under aux: in m (a root
+// mapping), with the key prefix "aux.<name>.".
+func eachAuxProfile(m *yaml.Node, f func(profile *yaml.Node, where string) error) error {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if v := m.Content[i+1]; m.Content[i].Value == "aux" && v.Kind == yaml.MappingNode {
+			for j := 0; j+1 < len(v.Content); j += 2 {
+				if err := f(v.Content[j+1], "aux."+v.Content[j].Value+"."); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func hasKey(m *yaml.Node, key string) bool {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return true
+		}
+	}
+	return false
 }

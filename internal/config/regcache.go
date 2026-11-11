@@ -17,45 +17,72 @@ var reRegistry = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([
 
 // validate checks the global registryCache section.
 func (g RegistryCacheConfig) validate() []error {
-	var errs []error
 	if !g.Enabled {
-		return errs
+		return nil
 	}
-	if host, port, err := net.SplitHostPort(g.Listen); err != nil || port == "" || net.ParseIP(host) == nil {
-		errs = append(errs, fmt.Errorf("registryCache.listen: %q must be ip:port (the runner network's gateway IP, e.g. 10.213.0.1:5500)", g.Listen))
-	} else if ip := net.ParseIP(host); ip.IsUnspecified() {
-		errs = append(errs, fmt.Errorf("registryCache.listen: %q would expose the registry cache on every interface; bind the runner network's gateway IP", g.Listen))
+	var errs []error
+	for _, check := range []func() []error{g.validateListen, g.validatePaths, g.Storage.validate(g.Dir), g.Eviction.validate} {
+		errs = append(errs, check()...)
 	}
+	for i, r := range g.Rules {
+		errs = append(errs, r.validate(fmt.Sprintf("registryCache.rules[%d]", i))...)
+	}
+	return errs
+}
+
+func (g RegistryCacheConfig) validateListen() []error {
+	host, port, err := net.SplitHostPort(g.Listen)
+	if err != nil || port == "" || net.ParseIP(host) == nil {
+		return []error{fmt.Errorf("registryCache.listen: %q must be ip:port (the runner network's gateway IP, e.g. 10.213.0.1:5500)", g.Listen)}
+	}
+	if net.ParseIP(host).IsUnspecified() {
+		return []error{fmt.Errorf("registryCache.listen: %q would expose the registry cache on every interface; bind the runner network's gateway IP", g.Listen)}
+	}
+	return nil
+}
+
+func (g RegistryCacheConfig) validatePaths() []error {
+	var errs []error
 	for k, p := range map[string]string{"registryCache.control": g.Control, "registryCache.dir": g.Dir} {
 		if !filepath.IsAbs(p) {
 			errs = append(errs, fmt.Errorf("%s: %q must be an absolute path", k, p))
 		}
 	}
-	if img := g.Storage.Image; img != "" && img != "none" {
-		if !filepath.IsAbs(img) {
-			errs = append(errs, fmt.Errorf("registryCache.storage.image: %q must be an absolute path (or \"none\")", img))
+	return errs
+}
+
+// validate returns the storage check (dir: the cache dir the image must not be in).
+func (st CacheStorage) validate(dir string) func() []error {
+	return func() []error {
+		var errs []error
+		if img := st.Image; img != "" && img != "none" {
+			if !filepath.IsAbs(img) {
+				errs = append(errs, fmt.Errorf("registryCache.storage.image: %q must be an absolute path (or \"none\")", img))
+			}
+			if st.Cap != "hard" {
+				errs = append(errs, fmt.Errorf("registryCache.storage.image needs storage.cap: hard"))
+			}
+			if c, d := filepath.Clean(img), filepath.Clean(dir); c == d || strings.HasPrefix(c, d+"/") {
+				errs = append(errs, fmt.Errorf("registryCache.storage.image %q must not be inside registryCache.dir", img))
+			}
 		}
-		if g.Storage.Cap != "hard" {
-			errs = append(errs, fmt.Errorf("registryCache.storage.image needs storage.cap: hard"))
+		if _, err := ParseSize(st.Limit); err != nil {
+			errs = append(errs, fmt.Errorf("registryCache.storage.limit: %w", err))
 		}
-		if filepath.Clean(img) == filepath.Clean(g.Dir) || strings.HasPrefix(filepath.Clean(img), filepath.Clean(g.Dir)+"/") {
-			errs = append(errs, fmt.Errorf("registryCache.storage.image %q must not be inside registryCache.dir", img))
+		if st.Cap != "hard" && st.Cap != "soft" {
+			errs = append(errs, fmt.Errorf("registryCache.storage.cap: %q not one of hard|soft", st.Cap))
 		}
+		return errs
 	}
-	if _, err := ParseSize(g.Storage.Limit); err != nil {
-		errs = append(errs, fmt.Errorf("registryCache.storage.limit: %w", err))
-	}
-	switch g.Storage.Cap {
-	case "hard", "soft":
-	default:
-		errs = append(errs, fmt.Errorf("registryCache.storage.cap: %q not one of hard|soft", g.Storage.Cap))
-	}
-	switch g.Eviction.Strategy {
+}
+
+func (e CacheEviction) validate() []error {
+	var errs []error
+	switch e.Strategy {
 	case "lru", "oldest", "ttl":
 	default:
-		errs = append(errs, fmt.Errorf("registryCache.eviction.strategy: %q not one of lru|oldest|ttl", g.Eviction.Strategy))
+		errs = append(errs, fmt.Errorf("registryCache.eviction.strategy: %q not one of lru|oldest|ttl", e.Strategy))
 	}
-	e := g.Eviction
 	if e.LowWater <= 0 || e.HighWater > 100 || e.LowWater >= e.HighWater {
 		errs = append(errs, fmt.Errorf("registryCache.eviction: need 0 < lowWater (%d) < highWater (%d) <= 100", e.LowWater, e.HighWater))
 	}
@@ -67,33 +94,48 @@ func (g RegistryCacheConfig) validate() []error {
 			errs = append(errs, fmt.Errorf("registryCache.eviction.exclude %q: %w", x, err))
 		}
 	}
-	for i, r := range g.Rules {
-		at := fmt.Sprintf("registryCache.rules[%d]", i)
-		if r.Match == "" {
-			errs = append(errs, fmt.Errorf("%s.match: required (regexp on <registry>/<repo>, e.g. '^docker\\.io/library/')", at))
-		} else if _, err := regexp.Compile(r.Match); err != nil {
-			errs = append(errs, fmt.Errorf("%s.match %q: %w", at, r.Match, err))
-		}
-		if ev := r.Eviction; ev != nil {
-			if ev.Pin && ev.MaxAge != nil {
-				errs = append(errs, fmt.Errorf("%s.eviction: pin and maxAge exclude each other (pinned images never expire)", at))
-			}
-			if ev.MaxAge != nil && ev.MaxAge.Duration <= 0 {
-				errs = append(errs, fmt.Errorf("%s.eviction.maxAge: must be > 0 (use pin: true to never evict)", at))
-			}
-			if ev.Pin && r.Cache != nil && !*r.Cache {
-				errs = append(errs, fmt.Errorf("%s: eviction.pin with cache: false makes no sense", at))
-			}
-		}
-		if r.StaleMaxAge != nil && r.StaleMaxAge.Duration <= 0 {
-			errs = append(errs, fmt.Errorf("%s.staleMaxAge: must be > 0", at))
-		}
-		if r.UpstreamTimeout != nil && (r.UpstreamTimeout.Duration < time.Second || r.UpstreamTimeout.Duration > 10*time.Minute) {
-			errs = append(errs, fmt.Errorf("%s.upstreamTimeout: between 1s and 10m", at))
-		}
-		if r.Eviction == nil && r.StaleOnError == nil && r.StaleMaxAge == nil && r.UpstreamTimeout == nil && r.Cache == nil {
-			errs = append(errs, fmt.Errorf("%s (match %q): sets nothing (eviction, staleOnError, staleMaxAge, upstreamTimeout or cache)", at, r.Match))
-		}
+	return errs
+}
+
+func (r CacheRule) validate(at string) []error {
+	var errs []error
+	if r.Match == "" {
+		errs = append(errs, fmt.Errorf("%s.match: required (regexp on <registry>/<repo>, e.g. '^docker\\.io/library/')", at))
+	} else if _, err := regexp.Compile(r.Match); err != nil {
+		errs = append(errs, fmt.Errorf("%s.match %q: %w", at, r.Match, err))
+	}
+	errs = append(errs, r.validateEviction(at)...)
+	if r.StaleMaxAge != nil && r.StaleMaxAge.Duration <= 0 {
+		errs = append(errs, fmt.Errorf("%s.staleMaxAge: must be > 0", at))
+	}
+	if t := r.UpstreamTimeout; t != nil && (t.Duration < time.Second || t.Duration > 10*time.Minute) {
+		errs = append(errs, fmt.Errorf("%s.upstreamTimeout: between 1s and 10m", at))
+	}
+	if r.empty() {
+		errs = append(errs, fmt.Errorf("%s (match %q): sets nothing (eviction, staleOnError, staleMaxAge, upstreamTimeout or cache)", at, r.Match))
+	}
+	return errs
+}
+
+// empty: the rule matches but changes nothing.
+func (r CacheRule) empty() bool {
+	return r.Eviction == nil && r.StaleOnError == nil && r.StaleMaxAge == nil && r.UpstreamTimeout == nil && r.Cache == nil
+}
+
+func (r CacheRule) validateEviction(at string) []error {
+	ev := r.Eviction
+	if ev == nil {
+		return nil
+	}
+	var errs []error
+	if ev.Pin && ev.MaxAge != nil {
+		errs = append(errs, fmt.Errorf("%s.eviction: pin and maxAge exclude each other (pinned images never expire)", at))
+	}
+	if ev.MaxAge != nil && ev.MaxAge.Duration <= 0 {
+		errs = append(errs, fmt.Errorf("%s.eviction.maxAge: must be > 0 (use pin: true to never evict)", at))
+	}
+	if ev.Pin && r.Cache != nil && !*r.Cache {
+		errs = append(errs, fmt.Errorf("%s: eviction.pin with cache: false makes no sense", at))
 	}
 	return errs
 }

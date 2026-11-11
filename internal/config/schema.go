@@ -20,54 +20,64 @@ func Schema() []byte {
 	root["description"] = "Config file for gha-scaleset (GitHub Actions runner scale set on Docker + Sysbox). " +
 		"Every key can also be set with --<dotted.key> on the CLI or GHA_SCALESET_<KEY> in the environment " +
 		"(precedence: defaults < file < env < flags). url and either app.* or token are required, but may come from flags/env."
-	for _, o := range options {
-		parts := strings.Split(o.key, ".")
-		node := root
-		for _, p := range parts[:len(parts)-1] {
-			props := node["properties"].(map[string]any)
-			child, ok := props[p].(map[string]any)
-			if !ok {
-				child = obj()
-				child["description"] = sectionDesc[p]
-				props[p] = child
-			}
-			node = child
-		}
-		node["properties"].(map[string]any)[parts[len(parts)-1]] = o.schema()
-	}
-	// Profile shape: every non-global key, all optional (inherits from the root).
-	profile := obj()
-	profile["description"] = "Overrides for one aux profile. Any key omitted is inherited from the root."
-	for _, o := range options {
-		if o.rootOnly {
-			continue
-		}
-		parts := strings.Split(o.key, ".")
-		node := profile
-		for _, p := range parts[:len(parts)-1] {
-			props := node["properties"].(map[string]any)
-			child, ok := props[p].(map[string]any)
-			if !ok {
-				child = obj()
-				child["description"] = sectionDesc[p]
-				props[p] = child
-			}
-			node = child
-		}
-		node["properties"].(map[string]any)[parts[len(parts)-1]] = o.schema()
-	}
+	addOptions(root, func(option) bool { return true })
 	root["$defs"] = map[string]any{
-		"profile": profile, "volume": volumeSchema(false), "extraVolume": volumeSchema(true),
+		"profile": profileSchema(), "volume": volumeSchema(false), "extraVolume": volumeSchema(true),
 		"profileVolume": nullable(volumeSchema(false)), "profileExtraVolume": nullable(volumeSchema(true)),
 	}
 	root["properties"].(map[string]any)["volumes"] = volumesSchema("")
+	root["properties"].(map[string]any)["aux"] = auxSchema()
+	// Note: "app needs clientID+installationID+privateKeyFile together" is NOT
+	// expressed here: a file may legitimately set only part of app and inherit
+	// the rest (aux from root, root from env/flags). The loader validates the
+	// fully resolved profile instead.
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false) // keep "<" and ">" readable in descriptions
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(root)
+	return buf.Bytes()
+}
+
+// addOptions puts every option for which keep is true into node, creating
+// the section objects of dotted keys on the way.
+func addOptions(node map[string]any, keep func(option) bool) {
+	for _, o := range options {
+		if !keep(o) {
+			continue
+		}
+		parts := strings.Split(o.key, ".")
+		n := node
+		for _, p := range parts[:len(parts)-1] {
+			props := n["properties"].(map[string]any)
+			child, ok := props[p].(map[string]any)
+			if !ok {
+				child = obj()
+				child["description"] = sectionDesc[p]
+				props[p] = child
+			}
+			n = child
+		}
+		n["properties"].(map[string]any)[parts[len(parts)-1]] = o.schema()
+	}
+}
+
+// profileSchema: every non-global key, all optional (inherits from the root).
+func profileSchema() map[string]any {
+	profile := obj()
+	addOptions(profile, func(o option) bool { return !o.rootOnly })
 	profile["properties"].(map[string]any)["volumes"] = volumesSchema("profile")
 	// In a profile, an explicit null (`key: ~`) resets an inherited value to its
 	// default ("don't inherit"), e.g. `app: ~` to switch to a token.
 	nullable(profile)
-	profile["description"] = profile["description"].(string) + " An explicit null (key: ~) resets the inherited value instead, " +
+	profile["description"] = "Overrides for one aux profile. Any key omitted is inherited from the root." +
+		" An explicit null (key: ~) resets the inherited value instead, " +
 		"e.g. app: ~ to use a token, labels: ~, volumes.<name>: ~ to drop a volume, volumes.<name>.<field>: ~."
-	root["properties"].(map[string]any)["aux"] = map[string]any{
+	return profile
+}
+
+func auxSchema() map[string]any {
+	return map[string]any{
 		"type": "object",
 		"description": "Extra GitHub connections served by the same daemon (other orgs/repos/Apps/clients). " +
 			"Each entry is a profile: one scale set + listener, with its values overriding the root for that profile only. " +
@@ -80,16 +90,6 @@ func Schema() []byte {
 		"propertyNames":        map[string]any{"pattern": profileNameRE.String(), "not": map[string]any{"const": DefaultProfile}},
 		"additionalProperties": map[string]any{"$ref": "#/$defs/profile"},
 	}
-	// Note: "app needs clientID+installationID+privateKeyFile together" is NOT
-	// expressed here: a file may legitimately set only part of app and inherit
-	// the rest (aux from root, root from env/flags). The loader validates the
-	// fully resolved profile instead.
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false) // keep "<" and ">" readable in descriptions
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(root)
-	return buf.Bytes()
 }
 
 var sectionDesc = map[string]string{
@@ -174,25 +174,9 @@ func obj() map[string]any {
 }
 
 func (o option) schema() map[string]any {
-	s := map[string]any{"description": o.desc + " " + o.profileRule()}
-	switch o.kind {
-	case kString:
-		s["type"] = "string"
-	case kInt:
-		s["type"] = "integer"
-	case kNumber:
-		s["type"] = "number"
-	case kDuration:
-		s["type"] = "string"
-		s["pattern"] = durationPattern
-	case kStringList:
-		s["type"] = "array"
-		s["items"] = map[string]any{"type": "string", "minLength": 1}
-		s["uniqueItems"] = true
-	case kBool:
-		s["type"] = "boolean"
-	case kRules:
-		s = rulesSchema()
+	s := kindSchemas[o.kind]()
+	if o.kind != kRules {
+		s["description"] = o.desc + " " + o.profileRule()
 	}
 	if o.def != "" {
 		s["default"] = o.jsonDefault()
@@ -206,25 +190,40 @@ func (o option) schema() map[string]any {
 	if o.min != nil {
 		s["minimum"] = *o.min
 	}
-	switch o.key {
-	case "url":
-		s["format"] = "uri"
-		s["pattern"] = "^https?://"
-		s["examples"] = []string{"https://github.com/bigbadbyte"}
-	case "name":
-		s["minLength"] = 1
-		s["maxLength"] = 45
-	case "app.privateKeyFile":
-		s["pattern"] = "^(/.*)?$"
-	case "runner.registryMirror":
-		s["pattern"] = "^(https?://.+)?$"
-	case "registryCache.storage.limit":
-		s["pattern"] = `^([0-9]+(\.[0-9]+)?\s*(B|K|KB|KiB|M|MB|MiB|G|GB|GiB|T|TB|TiB)?)?$`
-		s["examples"] = []string{"50GiB", "512MiB"}
-	case "registryCache.control", "registryCache.dir", "registryCache.storage.image":
-		s["pattern"] = "^(/.*)?$"
+	for k, v := range keySchemas[o.key] {
+		s[k] = v
 	}
 	return s
+}
+
+// kindSchemas: the JSON Schema of each option kind (a new kind = one entry).
+var kindSchemas = map[kind]func() map[string]any{
+	kString:   func() map[string]any { return map[string]any{"type": "string"} },
+	kInt:      func() map[string]any { return map[string]any{"type": "integer"} },
+	kNumber:   func() map[string]any { return map[string]any{"type": "number"} },
+	kBool:     func() map[string]any { return map[string]any{"type": "boolean"} },
+	kDuration: func() map[string]any { return map[string]any{"type": "string", "pattern": durationPattern} },
+	kStringList: func() map[string]any {
+		return map[string]any{"type": "array", "items": map[string]any{"type": "string", "minLength": 1}, "uniqueItems": true}
+	},
+	kRules: rulesSchema,
+}
+
+var absPathPattern = map[string]any{"pattern": "^(/.*)?$"}
+
+// keySchemas: extra constraints for single keys.
+var keySchemas = map[string]map[string]any{
+	"url":                   {"format": "uri", "pattern": "^https?://", "examples": []string{"https://github.com/bigbadbyte"}},
+	"name":                  {"minLength": 1, "maxLength": 45},
+	"app.privateKeyFile":    absPathPattern,
+	"runner.registryMirror": {"pattern": "^(https?://.+)?$"},
+	"registryCache.storage.limit": {
+		"pattern":  `^([0-9]+(\.[0-9]+)?\s*(B|K|KB|KiB|M|MB|MiB|G|GB|GiB|T|TB|TiB)?)?$`,
+		"examples": []string{"50GiB", "512MiB"},
+	},
+	"registryCache.control":       absPathPattern,
+	"registryCache.dir":           absPathPattern,
+	"registryCache.storage.image": absPathPattern,
 }
 
 func (o option) jsonDefault() any {

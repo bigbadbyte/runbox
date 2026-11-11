@@ -44,11 +44,11 @@ func (caps Capabilities) check(profile string, c *Config) []error {
 	if caps.JobVolumes && caps.StagedMounts {
 		return nil
 	}
-	var errs []error
 	pfx := ""
 	if profile != DefaultProfile {
 		pfx = "aux." + profile + "."
 	}
+	var errs []error
 	for _, n := range []string{VolRepo, VolWorkflow} {
 		if v := c.Volumes.Get(n); v.HostPath != "" && !caps.JobVolumes {
 			errs = append(errs, fmt.Errorf("%svolumes.%s: per-job volumes are not supported on %s (they need host mounts into the "+
@@ -57,22 +57,24 @@ func (caps Capabilities) check(profile string, c *Config) []error {
 		}
 	}
 	if !caps.StagedMounts {
-		for n, v := range c.Volumes {
-			if v.HostPath == "" {
-				continue
-			}
-			p, err := ParseMode(v.Mode)
-			if err != nil {
-				continue // reported by validate()
-			}
-			if isPredefined(n) && (n == VolRepo || n == VolWorkflow) {
-				continue // already reported above
-			}
-			if !p.Exec {
-				errs = append(errs, fmt.Errorf("%svolumes.%s.mode %q: noexec (mode without x) is not supported on %s; use %q (read-only still works)",
-					pfx, n, v.Mode, caps.OS, withExec(p)))
-			}
+		errs = append(errs, caps.checkNoexec(pfx, c.Volumes)...)
+	}
+	return errs
+}
+
+// checkNoexec: without staged mounts a volume can't be noexec.
+func (caps Capabilities) checkNoexec(pfx string, vs VolumesConfig) []error {
+	var errs []error
+	for n, v := range vs {
+		if v.HostPath == "" || n == VolRepo || n == VolWorkflow { // job volumes: reported by check
+			continue
 		}
+		p, err := ParseMode(v.Mode)
+		if err != nil || p.Exec { // bad mode: reported by validate()
+			continue
+		}
+		errs = append(errs, fmt.Errorf("%svolumes.%s.mode %q: noexec (mode without x) is not supported on %s; use %q (read-only still works)",
+			pfx, n, v.Mode, caps.OS, withExec(p)))
 	}
 	return errs
 }

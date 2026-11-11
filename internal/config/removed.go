@@ -23,42 +23,37 @@ var removedRunnerKeys = map[string]string{
 // checkRemovedYAML rejects removed keys under runner: (root and aux profiles).
 func checkRemovedYAML(b []byte, path string) error {
 	var doc yaml.Node
-	if err := yaml.Unmarshal(b, &doc); err != nil || len(doc.Content) == 0 {
+	if err := yaml.Unmarshal(b, &doc); err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
 		return nil // the real decoder reports it
 	}
-	var errs []string
-	var walk func(m *yaml.Node, where string)
-	walk = func(m *yaml.Node, where string) {
-		if m.Kind != yaml.MappingNode {
-			return
-		}
-		for i := 0; i+1 < len(m.Content); i += 2 {
-			k, v := m.Content[i].Value, m.Content[i+1]
-			switch k {
-			case "runner":
-				if v.Kind != yaml.MappingNode {
-					continue
-				}
-				for j := 0; j+1 < len(v.Content); j += 2 {
-					if _, gone := removedRunnerKeys[v.Content[j].Value]; gone {
-						errs = append(errs, fmt.Sprintf("line %d: %srunner.%s was removed in 0.11.0, use %s%s",
-							v.Content[j].Line, where, v.Content[j].Value, where, removedRunnerKeys[v.Content[j].Value]))
-					}
-				}
-			case "aux":
-				if v.Kind == yaml.MappingNode {
-					for j := 0; j+1 < len(v.Content); j += 2 {
-						walk(v.Content[j+1], "aux."+v.Content[j].Value+".")
-					}
-				}
-			}
-		}
-	}
-	walk(doc.Content[0], "")
+	root := doc.Content[0]
+	errs := removedUnderRunner(root, "")
+	_ = eachAuxProfile(root, func(pm *yaml.Node, where string) error {
+		errs = append(errs, removedUnderRunner(pm, where)...)
+		return nil
+	})
 	if len(errs) > 0 {
 		return fmt.Errorf("%s:\n  %s", path, strings.Join(errs, "\n  "))
 	}
 	return nil
+}
+
+// removedUnderRunner lists removed keys in m's runner: mapping.
+func removedUnderRunner(m *yaml.Node, where string) []string {
+	var errs []string
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		v := m.Content[i+1]
+		if m.Content[i].Value != "runner" || v.Kind != yaml.MappingNode {
+			continue
+		}
+		for j := 0; j+1 < len(v.Content); j += 2 {
+			if repl, gone := removedRunnerKeys[v.Content[j].Value]; gone {
+				errs = append(errs, fmt.Sprintf("line %d: %srunner.%s was removed in 0.11.0, use %s%s",
+					v.Content[j].Line, where, v.Content[j].Value, where, repl))
+			}
+		}
+	}
+	return errs
 }
 
 // checkRemovedArgs rejects --runner.<old> and --aux.<p>.runner.<old>.

@@ -234,71 +234,94 @@ func IsUnsafeHostPath(p string) bool {
 }
 
 func (v VolumesConfig) validate() []error {
-	var errs []error
 	names := make([]string, 0, len(v))
 	for n := range v {
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	var errs []error
 	for _, n := range names {
-		x := v[n]
-		key := "volumes." + n
-		if !volumeNameRE.MatchString(n) {
-			errs = append(errs, fmt.Errorf("%s: volume name must match %s", key, volumeNameRE))
-			continue
-		}
-		if _, err := ParseMode(x.Mode); err != nil {
-			errs = append(errs, fmt.Errorf("%s.%w", key, err))
-		}
-		if x.HostPath == "" {
-			continue
-		}
-		if !filepath.IsAbs(x.HostPath) || !filepath.IsAbs(x.MountPath) {
-			errs = append(errs, fmt.Errorf("%s: hostPath and mountPath must be absolute paths", key))
-			continue
-		}
-		h, m := filepath.Clean(x.HostPath), filepath.Clean(x.MountPath)
-		for _, bad := range reservedMountPaths {
-			if m == bad {
-				errs = append(errs, fmt.Errorf("%s.mountPath: %s is reserved in the runner", key, m))
-			}
-		}
-		if isPredefined(n) {
-			if x.Unsafe {
-				errs = append(errs, fmt.Errorf("%s.unsafe: not allowed on predefined volumes", key))
-			}
-			for _, bad := range forbiddenManagedHostPaths {
-				if h == bad {
-					errs = append(errs, fmt.Errorf("%s.hostPath: %s is not allowed; use a dedicated directory", key, h))
-				}
-			}
-			if IsUnsafeHostPath(h) {
-				errs = append(errs, fmt.Errorf("%s.hostPath: %s is not allowed for a managed volume", key, h))
-			}
-		} else if IsUnsafeHostPath(h) && !x.Unsafe {
-			errs = append(errs, fmt.Errorf("%s.hostPath: %s gives runners access to the host (sockets, /proc, /sys, /dev, docker state, ...); "+
-				"set %s.unsafe: true to allow it deliberately", key, h, key))
+		errs = append(errs, validateVolume(n, v[n])...)
+	}
+	return append(errs, v.validateOverlaps(names)...)
+}
+
+// validateVolume checks one volume: name, mode, paths, reserved mounts and
+// the host paths it may use (predefined vs extra, unsafe).
+func validateVolume(n string, x Volume) []error {
+	key := "volumes." + n
+	if !volumeNameRE.MatchString(n) {
+		return []error{fmt.Errorf("%s: volume name must match %s", key, volumeNameRE)}
+	}
+	var errs []error
+	if _, err := ParseMode(x.Mode); err != nil {
+		errs = append(errs, fmt.Errorf("%s.%w", key, err))
+	}
+	if x.HostPath == "" {
+		return errs
+	}
+	if !filepath.IsAbs(x.HostPath) || !filepath.IsAbs(x.MountPath) {
+		return append(errs, fmt.Errorf("%s: hostPath and mountPath must be absolute paths", key))
+	}
+	h, m := filepath.Clean(x.HostPath), filepath.Clean(x.MountPath)
+	for _, bad := range reservedMountPaths {
+		if m == bad {
+			errs = append(errs, fmt.Errorf("%s.mountPath: %s is reserved in the runner", key, m))
 		}
 	}
-	// No two enabled volumes may overlap: managed host dirs, and every mount point.
+	if isPredefined(n) {
+		return append(errs, validateManagedHostPath(key, h, x.Unsafe)...)
+	}
+	if IsUnsafeHostPath(h) && !x.Unsafe {
+		errs = append(errs, fmt.Errorf("%s.hostPath: %s gives runners access to the host (sockets, /proc, /sys, /dev, docker state, ...); "+
+			"set %s.unsafe: true to allow it deliberately", key, h, key))
+	}
+	return errs
+}
+
+// validateManagedHostPath: predefined volumes are daemon-managed dirs; never
+// unsafe, never a system path.
+func validateManagedHostPath(key, h string, unsafe bool) []error {
+	var errs []error
+	if unsafe {
+		errs = append(errs, fmt.Errorf("%s.unsafe: not allowed on predefined volumes", key))
+	}
+	for _, bad := range forbiddenManagedHostPaths {
+		if h == bad {
+			errs = append(errs, fmt.Errorf("%s.hostPath: %s is not allowed; use a dedicated directory", key, h))
+		}
+	}
+	if IsUnsafeHostPath(h) {
+		errs = append(errs, fmt.Errorf("%s.hostPath: %s is not allowed for a managed volume", key, h))
+	}
+	return errs
+}
+
+// validateOverlaps: no two enabled volumes may overlap (every mount point,
+// and managed host dirs).
+func (v VolumesConfig) validateOverlaps(names []string) []error {
+	var errs []error
 	for i := 0; i < len(names); i++ {
 		for k := i + 1; k < len(names); k++ {
-			a, b := v[names[i]], v[names[k]]
-			if a.HostPath == "" || b.HostPath == "" {
-				continue
-			}
-			an, bn := "volumes."+names[i], "volumes."+names[k]
-			am, bm := filepath.Clean(a.MountPath), filepath.Clean(b.MountPath)
-			if under(am, bm) || under(bm, am) {
-				errs = append(errs, fmt.Errorf("%s.mountPath and %s.mountPath must not contain each other (%s, %s)", an, bn, am, bm))
-			}
-			if isPredefined(names[i]) || isPredefined(names[k]) {
-				ah, bh := filepath.Clean(a.HostPath), filepath.Clean(b.HostPath)
-				if under(ah, bh) || under(bh, ah) {
-					errs = append(errs, fmt.Errorf("%s.hostPath and %s.hostPath must not contain each other (%s, %s)", an, bn, ah, bh))
-				}
-			}
+			errs = append(errs, overlap(names[i], names[k], v[names[i]], v[names[k]])...)
 		}
+	}
+	return errs
+}
+
+func overlap(na, nb string, a, b Volume) []error {
+	if a.HostPath == "" || b.HostPath == "" {
+		return nil
+	}
+	var errs []error
+	an, bn := "volumes."+na, "volumes."+nb
+	am, bm := filepath.Clean(a.MountPath), filepath.Clean(b.MountPath)
+	if under(am, bm) || under(bm, am) {
+		errs = append(errs, fmt.Errorf("%s.mountPath and %s.mountPath must not contain each other (%s, %s)", an, bn, am, bm))
+	}
+	ah, bh := filepath.Clean(a.HostPath), filepath.Clean(b.HostPath)
+	if (isPredefined(na) || isPredefined(nb)) && (under(ah, bh) || under(bh, ah)) {
+		errs = append(errs, fmt.Errorf("%s.hostPath and %s.hostPath must not contain each other (%s, %s)", an, bn, ah, bh))
 	}
 	return errs
 }

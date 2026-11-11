@@ -23,14 +23,7 @@ import (
 
 // Config is the full daemon configuration.
 type Config struct {
-	// Driver selects the CI system (github; more later). Per profile.
-	Driver      string   `yaml:"driver"`
-	URL         string   `yaml:"url"`
-	Name        string   `yaml:"name"`
-	Labels      []string `yaml:"labels"`
-	RunnerGroup string   `yaml:"runnerGroup"`
-	MinRunners  int      `yaml:"minRunners"`
-	MaxRunners  int      `yaml:"maxRunners"`
+	ScaleSet `yaml:",inline"`
 
 	App     AppConfig     `yaml:"app"`
 	Token   string        `yaml:"token"`
@@ -41,10 +34,28 @@ type Config struct {
 	// gha-runners.slice; profile: its own sub-slice, may only lower).
 	Limits LimitsConfig `yaml:"limits"`
 
-	// Host: what the server has and keeps for itself (rfc GHA-011, root only).
-	Host HostConfig `yaml:"host"`
+	Global `yaml:",inline"`
 
-	// Global (root-only) settings.
+	// Aux profiles: name -> raw overrides of any non-global key (see profiles.go).
+	Aux map[string]yaml.Node `yaml:"aux,omitempty"`
+}
+
+// ScaleSet: which CI pool this profile registers and how many runners.
+type ScaleSet struct {
+	// Driver selects the CI system (github; more later). Per profile.
+	Driver      string   `yaml:"driver"`
+	URL         string   `yaml:"url"`
+	Name        string   `yaml:"name"`
+	Labels      []string `yaml:"labels"`
+	RunnerGroup string   `yaml:"runnerGroup"`
+	MinRunners  int      `yaml:"minRunners"`
+	MaxRunners  int      `yaml:"maxRunners"`
+}
+
+// Global: root-only settings (one per daemon/host).
+type Global struct {
+	// Host: what the server has and keeps for itself (rfc GHA-011).
+	Host HostConfig `yaml:"host"`
 	// User: after the root setup phase, run as this user (rfc GHA-009).
 	// "" = stay root.
 	User          string              `yaml:"user"`
@@ -53,9 +64,6 @@ type Config struct {
 	LogFormat     string              `yaml:"logFormat"`
 	Metrics       MetricsConfig       `yaml:"metrics"`
 	RegistryCache RegistryCacheConfig `yaml:"registryCache"`
-
-	// Aux profiles: name -> raw overrides of any non-global key (see profiles.go).
-	Aux map[string]yaml.Node `yaml:"aux,omitempty"`
 }
 
 // HostConfig: capacity (0 = detected) minus reserve = what runner mins may
@@ -380,6 +388,14 @@ func (c *Config) clone() *Config {
 // Validate checks the configuration for errors.
 func (c *Config) Validate() error {
 	var errs []error
+	for _, check := range []func() []error{c.validateIdentity, c.App.validate(c.Token), c.validateRunner, c.Volumes.validate} {
+		errs = append(errs, check()...)
+	}
+	return errors.Join(errs...) // global keys: validateGlobal
+}
+
+func (c *Config) validateIdentity() []error {
+	var errs []error
 	if !knownDriver(c.Driver) {
 		errs = append(errs, fmt.Errorf("driver: %q is not one of %s", c.Driver, strings.Join(Drivers, "|")))
 	}
@@ -397,16 +413,27 @@ func (c *Config) Validate() error {
 	if c.MinRunners < 0 || c.MaxRunners < 1 || c.MinRunners > c.MaxRunners {
 		errs = append(errs, errors.New("minRunners/maxRunners: need 0 <= min <= max, max >= 1"))
 	}
-	hasApp := c.App.ClientID != "" || c.App.InstallationID != 0 || c.App.PrivateKeyFile != "" || c.App.PrivateKey != ""
-	if hasApp && (c.App.ClientID == "" || c.App.InstallationID == 0 || c.App.PrivateKey == "") {
-		errs = append(errs, errors.New("app: clientID, installationID and a private key (privateKeyFile or privateKey) are all required"))
+	return errs
+}
+
+// validate returns the credentials check: exactly one of a complete App or a token.
+func (a AppConfig) validate(token string) func() []error {
+	return func() []error {
+		hasApp := a.ClientID != "" || a.InstallationID != 0 || a.PrivateKeyFile != "" || a.PrivateKey != ""
+		switch {
+		case hasApp && (a.ClientID == "" || a.InstallationID == 0 || a.PrivateKey == ""):
+			return []error{errors.New("app: clientID, installationID and a private key (privateKeyFile or privateKey) are all required")}
+		case !hasApp && token == "":
+			return []error{errors.New("credentials: configure app (recommended) or token")}
+		case hasApp && token != "":
+			return []error{errors.New("credentials: both app and token are set; use one (a profile switching to a token clears the inherited App with `app: ~`)")}
+		}
+		return nil
 	}
-	if !hasApp && c.Token == "" {
-		errs = append(errs, errors.New("credentials: configure app (recommended) or token"))
-	}
-	if hasApp && c.Token != "" {
-		errs = append(errs, errors.New("credentials: both app and token are set; use one (a profile switching to a token clears the inherited App with `app: ~`)"))
-	}
+}
+
+func (c *Config) validateRunner() []error {
+	var errs []error
 	r := c.Run
 	if r.Image == "" {
 		errs = append(errs, errors.New("runner.image: required"))
@@ -421,11 +448,10 @@ func (c *Config) Validate() error {
 	if mx := r.Resources.Max; c.Limits.MemoryMB > 0 && mx.MemoryMB > c.Limits.MemoryMB {
 		errs = append(errs, fmt.Errorf("runner.resources.max.memoryMB=%d exceeds limits.memoryMB=%d (one runner could never start)", mx.MemoryMB, c.Limits.MemoryMB))
 	}
-	errs = append(errs, c.Volumes.validate()...)
 	if r.MaxLifetime.Duration < 5*time.Minute || r.IdleTimeout.Duration < time.Minute {
 		errs = append(errs, errors.New("runner.maxLifetime >= 5m and idleTimeout >= 1m"))
 	}
-	return errors.Join(errs...) // global keys: validateGlobal
+	return errs
 }
 
 // AllLabels returns the scale set name plus labels, de-duplicated case-insensitively.
@@ -457,7 +483,17 @@ func ReadFile(path string) ([]byte, error) {
 
 func (r Resources) validate() []error {
 	var errs []error
-	mn, mx := r.Min, r.Max
+	for _, check := range []func() []error{r.Max.validate, r.Min.validate, r.validateMinVsMax} {
+		errs = append(errs, check()...)
+	}
+	if r.MaxWait.Duration < 0 {
+		errs = append(errs, errors.New("runner.resources.maxWait: >= 0"))
+	}
+	return errs
+}
+
+func (mx ResourceMax) validate() []error {
+	var errs []error
 	if mx.CPUs < 0 || mx.MemoryMB < 512 || mx.Pids < 0 {
 		errs = append(errs, errors.New("runner.resources.max: cpus >= 0, memoryMB >= 512, pids >= 0"))
 	}
@@ -467,9 +503,19 @@ func (r Resources) validate() []error {
 	if mx.IOReadMBps < 0 || mx.IOWriteMBps < 0 || mx.IOReadIOPS < 0 || mx.IOWriteIOPS < 0 {
 		errs = append(errs, errors.New("runner.resources.max: ioReadMBps, ioWriteMBps, ioReadIOPS, ioWriteIOPS >= 0"))
 	}
+	return errs
+}
+
+func (mn ResourceMin) validate() []error {
 	if mn.CPUs < 0 || mn.MemoryMB < 0 || mn.DiskMB < 0 {
-		errs = append(errs, errors.New("runner.resources.min: cpus, memoryMB, diskMB >= 0"))
+		return []error{errors.New("runner.resources.min: cpus, memoryMB, diskMB >= 0")}
 	}
+	return nil
+}
+
+func (r Resources) validateMinVsMax() []error {
+	var errs []error
+	mn, mx := r.Min, r.Max
 	if mx.CPUs > 0 && mn.CPUs > mx.CPUs {
 		errs = append(errs, fmt.Errorf("runner.resources: min.cpus=%g > max.cpus=%g", mn.CPUs, mx.CPUs))
 	}
@@ -479,9 +525,6 @@ func (r Resources) validate() []error {
 	// a disk guarantee must be capped to be bookable
 	if mn.DiskMB > 0 && (mx.DiskMB == 0 || mn.DiskMB > mx.DiskMB) {
 		errs = append(errs, fmt.Errorf("runner.resources: min.diskMB=%d needs max.diskMB >= it (the disk cap; set max.diskMB)", mn.DiskMB))
-	}
-	if r.MaxWait.Duration < 0 {
-		errs = append(errs, errors.New("runner.resources.maxWait: >= 0"))
 	}
 	return errs
 }

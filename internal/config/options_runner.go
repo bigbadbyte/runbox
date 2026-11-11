@@ -1,0 +1,39 @@
+package config
+
+// runnerOptions: options for the runner container (image, isolation, registries, lifetimes).
+func runnerOptions() []option {
+	return []option{
+		mk("runner.image", kString, DefaultRunnerImage, "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.Image })
+			}),
+		mk("runner.runtime", kString, "sysbox-runc", "Docker runtime for runner containers. sysbox-runc gives each runner its own unprivileged dockerd.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.Runtime })
+			}).root(),
+		mk("runner.network", kString, "gha-ci", "Docker network runners attach to. Adopted if it exists, else created (first free /24 in 10.213.0.0/16); the daemon firewalls it at start (internet + DNS only; exceptions: network.allow).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.Network })
+			}).root(),
+		mk("runner.registryMirror", kString, "", "Optional registry mirror for the runners' dockerd, e.g. http://10.213.0.1:5000.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.RegistryMirror })
+			}),
+		mk("runner.registries", kStringList, "", "Registries whose pulls go through the registry cache (needs registryCache.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no registry cache for this profile.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return list(func(c *Config) *[]string { return &c.Run.Registries })
+			}),
+		mk("runner.maxLifetime", kDuration, "6h", "Hard cap on a runner container's lifetime (Go duration).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return dur(func(c *Config) *Duration { return &c.Run.MaxLifetime })
+			}).ceiling(),
+		mk("runner.idleTimeout", kDuration, "30m", "Runners that never get a job are recycled after this long (above minRunners).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return dur(func(c *Config) *Duration { return &c.Run.IdleTimeout })
+			}).ceiling(),
+		mk("runner.namePrefix", kString, "", "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.NamePrefix })
+			}),
+	}
+}
