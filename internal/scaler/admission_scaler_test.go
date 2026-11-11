@@ -34,7 +34,7 @@ func TestAdmissionSecondHeavyWaits(t *testing.T) {
 		t.Fatalf("booked=%v, b waiting=%v", l.Booked(), l.Waiting("b/ci"))
 	}
 	// a's runner finishes and is removed: its booking is released, b starts
-	rt.Exit(rt.IDs()[0])
+	rt.Exit(idOf(t, rt, "a/ci"))
 	waitFor(t, func() bool { return a.Count() == 0 })
 	_ = a.HandleEvent(ctx, ev(stats(0)))
 	if err := b.Tick(ctx); err != nil {
@@ -123,7 +123,7 @@ func TestAdmissionShutdownWithdrawsClaim(t *testing.T) {
 	if small.Count() != 1 {
 		t.Fatalf("small: want 1 runner (the 2nd yields to heavy), have %d", small.Count())
 	}
-	rt.Exit(rt.IDs()[0]) // a's runner finishes: 8 free
+	rt.Exit(idOf(t, rt, "a/ci")) // a's runner finishes: 8 free
 	waitFor(t, func() bool { return a.Count() == 0 })
 	_ = a.HandleEvent(ctx, ev(stats(0)))
 	if err := small.Tick(ctx); err != nil {
@@ -139,4 +139,15 @@ func TestAdmissionShutdownWithdrawsClaim(t *testing.T) {
 	if small.Count() != 2 {
 		t.Fatalf("heavy stopped: small must get the room, has %d", small.Count())
 	}
+}
+
+// idOf returns the running container of owner (profile/ci). Fake.IDs()
+// is a map, so IDs()[0] would pick any profile's runner (flaky).
+func idOf(t *testing.T, rt *runtime.Fake, owner string) string {
+	t.Helper()
+	cs, _ := rt.List(context.Background(), owner)
+	if len(cs) == 0 {
+		t.Fatalf("no container of %s", owner)
+	}
+	return cs[0].ID
 }
