@@ -113,8 +113,9 @@ Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
   it never silently drops, so a job or the runner's dockerd that tries a blocked
   address (a wrong mirror, a registry on another subnet, the host) gets an error at
   once instead of hanging ~2 minutes per connection attempt. `-check` and startup
-  also refuse a `registryCache.listen` that is not the runner network's bridge IP
-  and a `runner.registryMirror` on an unreachable private address (typical when a
+  also refuse an explicit `registryCache.listen` / `dns.listen` that is not the
+  runner network's gateway IP (the default `auto` always is) and a
+  `runner.registryMirror` on an unreachable private address (typical when a
   config is copied to a host with another runner subnet).
 - **Docker restart:** the host has `live-restore: true`, so runner containers survive a
   dockerd restart too.
@@ -570,8 +571,8 @@ so the connect fails at once with `network is unreachable` (errno 101), a
 misleading error for a DNS problem.
 
 `gha-scaleset dns` (unit `gha-dns`, unprivileged, only `CAP_NET_BIND_SERVICE`)
-listens on the runner bridge IP (`dns.listen`, udp+tcp; the daemon opens it in
-the runner firewall). Per query it:
+listens on the runner network's gateway IP, port 53 (udp+tcp; the daemon opens
+it in the runner firewall). Per query it:
 
 1. answers only the runner subnet (and registered runners);
 2. serves from one LRU cache (TTLs clamped, NXDOMAIN/NODATA for the SOA
@@ -599,7 +600,7 @@ intercepts port 53: a job that writes its own `/etc/resolv.conf` or uses
 ```yaml
 dns:                          # the forwarder: host-wide, root only
   enabled: true               # default
-  listen: 10.213.0.1:53       # runner bridge IP
+  listen: auto                # the runner network's gateway IP:53 (detected); auto:<port>, or an explicit ip:port
   upstreams: [host]           # host = systemd-resolved's uplinks, else /etc/resolv.conf (re-read on change); or IPv4[:port]
   timeout: 1s                 # per attempt
   attempts: 3                 # per query, across upstreams
@@ -618,12 +619,25 @@ namespace) could fake, so nothing that decides what a name resolves to may
 differ between runner configs. The address only selects the AAAA policy and
 the metrics labels. On macOS (`11-macos.yaml`) `auto` means `host`.
 
+**Where it listens (`listen: auto`, default; rfc GHA-020).** Only the
+runner network's gateway IP is reachable for runners, and only the daemon
+knows it (the forwarder has no Docker access). So the forwarder starts with
+just its control socket; the daemon detects the runner network, opens the
+port in the firewall and announces `<gateway IP>:53` (and the runner subnet)
+on the control socket (`PUT /listen`); the forwarder binds there and
+remembers it (`/var/lib/gha-dns/listen.json`) for its next start. The daemon
+re-announces every 30 s, so a restarted forwarder is bound again within 30 s,
+and a moved runner network moves it. Until it is bound, runners use the
+fallback. An explicit `ip:port` is bound at start and must be the gateway IP
+(the daemon refuses to start otherwise: the firewall opens nothing else).
+Where it is now: `curl -s --unix-socket /run/gha-dns/control.sock http://d/listen`.
+
 Install / upgrade: `sudo ./deploy/install-dns.sh /etc/gha-scaleset/config.yaml`
 (user `gha-dns`, unit, a copy of the config readable by it; re-run after
 `dns.*` changes), `systemctl enable --now gha-dns`, `systemctl restart
-gha-scaleset` (opens the port; new runners use it). Start order doesn't
-matter (the forwarder binds the bridge IP before the bridge exists).
-Rollback: `runner.dns.use: host`, restart gha-scaleset.
+gha-scaleset` (opens the port, announces the address; new runners use it).
+Start order doesn't matter. Rollback: `runner.dns.use: host`, restart
+gha-scaleset.
 
 **Firewall drift:** another gha-scaleset on the same runner network rewrites
 the runner firewall from its own config ([GHA-015](../../rfc/backlog/GHA-015-shared-firewall-chain-ownership.md)).
@@ -634,10 +648,16 @@ firewall needs root: a daemon running as `user:` can't, so the check is off
 there (one info line, the gauge stays absent) and
 `gha_scaleset_dns_silent_clients` is the signal instead.
 
-Measured on bbb-invoices (2026-11-11, [results](docs/spikes/dns-forwarder-2026-11/results-bbb-invoices-2026-11-11.md)):
-a burst of 12 000 lookups from 4 runners gave 9..24 IPv6-only answers and
-22..39 failures per runner directly, **0 and 0** through the forwarder
-(41 upstream queries for the whole burst).
+**Evidence so far is a synthetic test, not CI traffic**
+([results](docs/spikes/dns-forwarder-2026-11/results-bbb-invoices-2026-11-11.md)):
+a burst script resolving the same 20 hostnames from 4 containers at once
+(3 000 lookups each, 128 in parallel, ~9 s) reproduced the reported
+symptom directly (9..24 IPv6-only answers, 22..39 failures per container)
+and showed none through the forwarder. The load was raised on purpose until
+the failure appeared (a light run showed nothing), and repeating 20 names
+inflates the cache hit rate, so the numbers say the symptom exists under
+bursts and the forwarder removes it, not how often real jobs hit it. The
+metrics below show the real picture over time.
 
 **Metrics** (segment `dns`, from the forwarder's control socket on each
 scrape; per runner config labels `profile, scale_set, driver`):
@@ -655,10 +675,34 @@ scrape; per runner config labels `profile, scale_set, driver`):
 | `gha_scaleset_dns_cache_entries`, `gha_scaleset_dns_clients` | |
 | `gha_scaleset_dns_silent_clients` | runners registered > 60 s that never asked: they can't reach it |
 | `gha_scaleset_dns_unknown_clients_total`, `..._refused_sources_total`, `..._coalesced_total` | |
+| `gha_scaleset_dns_query_duration_seconds{source}` | histogram, per runner config: what a runner waits for; `source`: cache, upstream, stale, error |
+| `gha_scaleset_dns_listening{addr}` | 1 while bound (where), 0 while waiting for the daemon's announcement |
+| `gha_scaleset_dns_start_time_seconds` | forwarder start (restarts reset its counters) |
+| `gha_scaleset_dns_upstream_info{upstream}`, `..._upstream_changes_total` | upstream servers in use; set changes (cache flushed) |
+| `gha_scaleset_dns_upstream_inflight` | upstream lookups in flight (after merging) |
+| `gha_scaleset_dns_tcp_queries_total`, `..._truncated_total` | queries over TCP; UDP replies sent truncated |
+| `gha_scaleset_dns_cache_capacity`, `..._cache_evictions_total` | cache bound; unexpired entries pushed out (raise `maxEntries` if it grows) |
+| `gha_scaleset_dns_dropped_total{reason}` | no answer at all: `overload`, `malformed` |
 
-Alerts: `gha_scaleset_dns_up == 0` for 5m, `gha_scaleset_dns_firewall_ok == 0`,
+Useful queries:
+
+```promql
+# share of lookups answered from cache
+sum(rate(gha_scaleset_dns_cache_hits_total[1h])) / (sum(rate(gha_scaleset_dns_cache_hits_total[1h])) + sum(rate(gha_scaleset_dns_cache_misses_total[1h])))
+# p95 lookup time per runner config, and per source
+histogram_quantile(0.95, sum by (profile, le) (rate(gha_scaleset_dns_query_duration_seconds_bucket[1h])))
+histogram_quantile(0.95, sum by (source, le) (rate(gha_scaleset_dns_query_duration_seconds_bucket[1h])))
+# failing upstream attempts per server
+sum by (upstream, result) (rate(gha_scaleset_dns_upstream_queries_total{result!="ok"}[1h]))
+# queries answered SERVFAIL (nothing else could be done)
+sum(rate(gha_scaleset_dns_queries_total{rcode="SERVFAIL"}[1h]))
+```
+
+Alerts: `gha_scaleset_dns_up == 0` for 5m, `gha_scaleset_dns_listening == 0`
+for 5m, `gha_scaleset_dns_firewall_ok == 0`,
 `gha_scaleset_dns_silent_clients > 0` for 5m,
-`rate(gha_scaleset_dns_upstream_queries_total{result!="ok"}[5m]) > 0.1`.
+`rate(gha_scaleset_dns_upstream_queries_total{result!="ok"}[5m]) > 0.1`,
+`rate(gha_scaleset_dns_dropped_total[5m]) > 0`.
 
 ## Registry cache (caching public and private images)
 
@@ -795,7 +839,10 @@ disk image is mounted by a separate root oneshot,
 `gha-registry-cache-storage.service`, so the mount is in the host's mount
 namespace (the sandboxed unit's own namespace would hide it). The
 daemon reaches the cache only over the control socket; runners only over
-`registryCache.listen` on the runner network.
+`registryCache.listen` on the runner network. With `listen: auto` (default)
+the cache binds the address the daemon announces on the control socket
+(the runner network's gateway IP:5500), remembered in
+`/var/lib/gha-registry-cache/listen.json` across restarts (rfc GHA-020).
 
 ## The runner image
 
@@ -935,7 +982,8 @@ Prereqs already on the host: Docker 29 with `live-restore`, Sysbox 0.7.1 (`sysbo
    cd /opt/gha-scaleset-src && sudo ./deploy/install.sh   # installs binary/unit, builds image, creates /srv/gha/{shared,repos}
    sudo install -m 0600 app.pem /etc/gha-scaleset/app.pem
    sudo $EDITOR /etc/gha-scaleset/config.yaml        # add `user: gha-scaleset` to run unprivileged
-   sudo systemctl enable --now gha-scaleset          # first start creates network + firewall
+   sudo ./deploy/install-dns.sh /etc/gha-scaleset/config.yaml && sudo systemctl enable --now gha-dns   # runner DNS forwarder
+   sudo systemctl enable --now gha-scaleset          # first start creates network + firewall, announces listen addresses
    sudo gha-scaleset -config /etc/gha-scaleset/config.yaml -check
    journalctl -fu gha-scaleset
    ```
@@ -945,10 +993,13 @@ Prereqs already on the host: Docker 29 with `live-restore`, Sysbox 0.7.1 (`sysbo
    either runner; jobs that use the host Docker (and leave compose networks
    behind) belong on `nt-broker` explicitly, everything else on `bbb-ci`.
 
-As deployed (2026-11-07): config `/home/bbb/gha-scaleset/config.yaml`
+As deployed (2026-11-11): config `/home/bbb/gha-scaleset/config.yaml`
 (`user: gha-scaleset`, registry cache for docker.io/ghcr.io/quay.io/public.ecr.aws,
-50 GiB image), binary `/usr/local/bin/gha-scaleset`, releases under
-`/home/bbb/gha-scaleset/releases/`, metrics `127.0.0.1:9464`.
+50 GiB image; DNS forwarder `gha-dns` with defaults; runner image
+`bbb-gha-runner:0.7.0`), binary `/usr/local/bin/gha-scaleset`, metrics
+`127.0.0.1:9464`. Copies for `gha-dns` / `gha-registry-cache`:
+`/etc/gha-scaleset/dns.yaml`, `/etc/gha-scaleset/registry-cache.yaml`
+(re-run `install-dns.sh` / `install-registry-cache.sh` after config changes).
 
 ### Smoke test workflow
 
@@ -980,8 +1031,10 @@ The daemon starts as root and does all privileged setup itself:
    private/special range (RFC1918, CGNAT incl. Tailscale, link-local,
    loopback, multicast) and the host itself are blocked (rejected, so
    connections fail at once instead of timing out), except the registry
-   cache port (and a legacy `runner.registryMirror` on the bridge IP). The
-   **only** setting is the exception list:
+   cache port, the DNS forwarder port (udp+tcp) and a legacy
+   `runner.registryMirror` on the gateway IP. Their `listen: auto` resolves
+   to that gateway IP here (rfc GHA-020). The **only** setting is the
+   exception list:
 
    ```yaml
    network:
@@ -994,7 +1047,11 @@ The daemon starts as root and does all privileged setup itself:
    refuses to start and says what. Rules are swapped in with no moment
    unfiltered; `-check` compares the installed rules with what the config
    generates. One summary line is logged, e.g. `firewall set up
-   summary="network gha-ci (adopted) subnet=... bridge=... dns=... hostPorts=5500 allow=..."`.
+   summary="network gha-ci (adopted) subnet=... bridge=... dns=... hostPorts=53,53/udp,5500 allow=..."`.
+
+   `gha-ci` is just the default name (`runner.network`): on bbb-invoices it
+   was created by the old `deploy/setup-network.sh` as `10.213.0.0/24` and
+   is adopted; on a fresh host the daemon creates it.
 2. **Slices** (`limits.cpus`, `limits.memoryMB`): `gha-runners.slice` caps all
    runners together; each profile gets `gha-runners-<profile>.slice` (its own
    `limits`, may only lower the root's). Created only when a limit is set.
@@ -1121,6 +1178,10 @@ everyday profile on one host:
 | upgrade runner version | bump `RUNNER_VERSION` in `image/Dockerfile`, rebuild, update `runner.image` |
 | remove scale set | `gha-scaleset -config ... -delete-scaleset` |
 | registry cache status | `systemctl status gha-registry-cache`, `curl -s --unix-socket /run/gha-registry-cache/control.sock http://c/stats`, `findmnt /srv/gha/registry-cache` |
+| where the cache / DNS forwarder listen | `curl -s --unix-socket /run/gha-registry-cache/control.sock http://c/listen`, `curl -s --unix-socket /run/gha-dns/control.sock http://d/listen` |
+| DNS forwarder status | `systemctl status gha-dns`, `curl -s --unix-socket /run/gha-dns/control.sock http://d/stats`, `curl -s '127.0.0.1:9464/metrics?segments=dns'` |
+| which DNS a runner uses | `docker exec <runner> cat /etc/docker/daemon.json` (`dns`), `docker inspect -f '{{.HostConfig.Dns}}' <runner>` |
+| DNS back to Docker's default | `runner.dns.use: host`, `systemctl restart gha-scaleset` (new runners) |
 | registry cache routing in a job | `gha-registries show` (bypass: `sudo gha-registries off`) |
 | firewall as installed vs. config | `gha-scaleset -config ... -check` (logs `firewall ok summary=...`) |
 | what runs where, resource use | `curl -s 127.0.0.1:9464/metrics?segments=runners` |
@@ -1131,6 +1192,15 @@ everyday profile on one host:
 Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
+
+**0.15.0** (rfc GHA-020): `dns.listen` and `registryCache.listen` default to
+`auto` (the runner network's gateway IP, detected by the daemon and announced
+to the services). An explicit address keeps working unchanged. Re-run
+`install-dns.sh` and `install-registry-cache.sh` (units gain a
+`StateDirectory`), restart `gha-dns`, `gha-registry-cache`, then
+`gha-scaleset`. Until the daemon has announced the address once, a service
+with `auto` is not bound (runners use their fallback: direct DNS, direct
+pulls). More DNS statistics (see Runner DNS forwarder).
 
 **0.14.0** (rfc GHA-018) adds the runner DNS forwarder, **on by default**:
 new runners (and their jobs' containers) resolve through it. Install it

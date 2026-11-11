@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/diskimg"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/rebind"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/regcache"
 )
 
@@ -133,36 +135,39 @@ func (cs *cacheService) checkPins(gc config.RegistryCacheConfig, hardCap bool, l
 	return nil
 }
 
-// serve runs the public and control servers and the sweeper until ctx ends
-// or a server fails, then shuts down and saves the cache metadata.
+// serve runs the control server, the public server (on registryCache.listen,
+// or with auto where the daemon announces, rfc GHA-020) and the sweeper
+// until ctx ends or the control server fails; then shuts down and saves the
+// cache metadata.
 func (cs *cacheService) serve(ctx context.Context, gc config.RegistryCacheConfig, log *slog.Logger) error {
-	pub, err := net.Listen("tcp", gc.Listen)
-	if err != nil {
-		return fmt.Errorf("registryCache.listen: %w", err)
-	}
 	ctl, err := regcache.ListenUnix(gc.Control, 0o660)
 	if err != nil {
-		pub.Close()
 		return fmt.Errorf("registryCache.control: %w", err)
 	}
-	// Generous write timeout: a large layer through a slow upstream takes minutes.
-	pubSrv := &http.Server{Handler: regcache.Public(cs.gw, cs.runners), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
-	ctlSrv := &http.Server{Handler: regcache.Control(cs.runners, cs.gw, cs.store, func() int64 { return cs.limit }), ReadHeaderTimeout: 5 * time.Second}
-	errc := make(chan error, 2)
-	go func() { errc <- pubSrv.Serve(pub) }()
+	// No write timeout on pub: a large layer through a slow upstream takes minutes.
+	pub := &http.Server{Handler: regcache.Public(cs.gw, cs.runners), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	binder := rebind.New(cs.bindPublic(pub, log), rebind.StatePath())
+	mux := http.NewServeMux()
+	listening := func() bool { _, _, b := binder.Current(); return b }
+	mux.Handle("/", regcache.ControlWith(cs.runners, cs.gw, cs.store, func() int64 { return cs.limit }, listening))
+	binder.Routes(mux)
+	ctlSrv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	errc := make(chan error, 1)
 	go func() { errc <- ctlSrv.Serve(ctl) }()
+	startListen(binder, gc.ListenSpec(), "registryCache.listen", log)
 	cs.sweep("start", log)
 	go cs.sweepLoop(ctx, gc.Eviction.SweepInterval.Duration, log)
 	select {
 	case <-ctx.Done():
 	case err := <-errc:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Error("registry cache server", "err", err)
+			log.Error("registry cache control server", "err", err)
 		}
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	_ = pubSrv.Shutdown(sctx)
+	binder.Close()
+	_ = pub.Shutdown(sctx)
 	_ = ctlSrv.Shutdown(sctx)
 	_ = os.Remove(gc.Control)
 	if err := cs.store.SaveMeta(true); err != nil {
@@ -170,6 +175,36 @@ func (cs *cacheService) serve(ctx context.Context, gc config.RegistryCacheConfig
 	}
 	log.Info("registry cache stopped")
 	return nil
+}
+
+// bindPublic serves the registry API on an announced address (Binder's
+// BindFunc): each bind gets its own listener on the shared server.
+func (cs *cacheService) bindPublic(pub *http.Server, log *slog.Logger) rebind.BindFunc {
+	return func(l rebind.Listen) (io.Closer, error) {
+		ln, err := net.Listen("tcp", l.Addr)
+		if err != nil {
+			return nil, fmt.Errorf("listen %s: %w", l.Addr, err)
+		}
+		go func() { _ = pub.Serve(ln) }()
+		log.Info("registry cache listening", "listen", l.Addr)
+		return ln, nil // closing the listener ends that Serve; open connections finish
+	}
+}
+
+// startListen binds an explicit listen address, else the remembered one,
+// else waits for the daemon's announcement (rfc GHA-020).
+func startListen(b *rebind.Binder, spec config.ListenSpec, key string, log *slog.Logger) {
+	if !spec.Auto {
+		if err := b.Set(rebind.Listen{Addr: spec.Addr.String()}, rebind.SourceConfig); err != nil {
+			log.Error("can't listen on "+key+"; waiting for the daemon", "listen", spec.Addr.String(), "err", err)
+		}
+		return
+	}
+	if l, ok, err := b.Restore(); err != nil {
+		log.Warn("remembered listen address not usable; waiting for the daemon", "listen", l.Addr, "err", err)
+	} else if !ok {
+		log.Info(key + ": auto; waiting for gha-scaleset to announce the runner network's gateway IP")
+	}
 }
 
 // sweepLoop sweeps every interval, and right away (at most every 10s) when
@@ -249,8 +284,7 @@ func cacheValue(res *config.Resolved, key string) (string, error) {
 		n, err := config.ParseSize(g.Storage.Limit)
 		return fmt.Sprint(n), err
 	case "registryCache.port":
-		_, port, err := net.SplitHostPort(g.Listen)
-		return port, err
+		return fmt.Sprint(g.ListenSpec().Addr.Port()), nil
 	}
 	return "", fmt.Errorf("unknown registry cache key %q", key)
 }

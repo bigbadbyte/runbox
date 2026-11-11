@@ -130,6 +130,7 @@ func setupNetwork(ctx context.Context, dk *runtime.Docker, res *config.Resolved,
 	if err != nil {
 		return err
 	}
+	res.ResolveListen(h.Gateway) // rfc GHA-020: auto listen = this network's gateway
 	if _, err := exec.LookPath("iptables"); err != nil {
 		return errors.New("firewall: iptables not found")
 	}

@@ -180,7 +180,7 @@ network:
 # the job's docker login, relayed by the runner image's credential helper).
 registryCache:
   enabled: true
-  listen: 10.213.0.1:5500            # gha-ci bridge IP; opened in the runner firewall
+  listen: auto                       # = the runner network's gateway IP:5500 (detected); or ip:port
   control: /run/gha-registry-cache/control.sock
   dir: /srv/gha/registry-cache
   storage:
@@ -224,7 +224,7 @@ registryCache:
 # the same for everyone: a runner can't change what a name resolves to.
 dns:
   enabled: true
-  listen: 10.213.0.1:53              # gha-ci bridge IP; opened in the runner firewall (udp+tcp)
+  listen: auto:53                    # = the runner network's gateway IP:53 (detected, announced to the forwarder); or ip:port
   control: /run/gha-dns/control.sock
   upstreams: [host, 9.9.9.9]         # host = what the host uses (re-read on change); then Quad9
   timeout: 1s                        # per upstream attempt

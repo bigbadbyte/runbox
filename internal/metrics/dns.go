@@ -25,6 +25,7 @@ type dnsCollector struct {
 	p   map[string]*prometheus.Desc // per-profile counters
 	ur  *prometheus.Desc            // upstream results
 	ud  *prometheus.Desc            // upstream duration histogram
+	st  dnsStatsDescs               // rfc GHA-020 statistics
 }
 
 // NewDNSCollector returns the collector for the "dns" segment.
@@ -52,6 +53,7 @@ func NewDNSCollector(src DNSStats) prometheus.Collector {
 		},
 		ur: d("upstream_queries_total", "Upstream attempts by server and result (ok, timeout, servfail, refused, truncated: retried over TCP, error).", "upstream", "result"),
 		ud: d("upstream_duration_seconds", "Duration of successful upstream attempts.", "upstream"),
+		st: newDNSStatsDescs(),
 	}
 }
 
@@ -65,6 +67,7 @@ func (c *dnsCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.q
 	ch <- c.ur
 	ch <- c.ud
+	c.st.describe(ch)
 }
 
 func (c *dnsCollector) Collect(ch chan<- prometheus.Metric) {
@@ -92,6 +95,7 @@ func (c *dnsCollector) Collect(ch chan<- prometheus.Metric) {
 	for _, u := range s.Upstreams {
 		c.collectUpstream(ch, u)
 	}
+	c.st.collect(ch, s)
 }
 
 func (c *dnsCollector) collectProfile(ch chan<- prometheus.Metric, p dnsfwd.ProfileSnapshot) {
@@ -108,11 +112,5 @@ func (c *dnsCollector) collectUpstream(ch chan<- prometheus.Metric, u dnsfwd.Ups
 	for r, n := range u.Results {
 		ch <- prometheus.MustNewConstMetric(c.ur, prometheus.CounterValue, float64(n), u.Server, r)
 	}
-	buckets := map[float64]uint64{}
-	for i, b := range dnsfwd.DurBuckets {
-		if i < len(u.Buckets) {
-			buckets[b] = uint64(u.Buckets[i])
-		}
-	}
-	ch <- prometheus.MustNewConstHistogram(c.ud, uint64(u.DurCount), u.DurSum, buckets, u.Server)
+	ch <- prometheus.MustNewConstHistogram(c.ud, uint64(u.DurCount), u.DurSum, cumulative(dnsfwd.DurBuckets, u.Buckets), u.Server)
 }

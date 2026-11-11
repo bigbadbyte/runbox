@@ -9,7 +9,8 @@ package config
 //     (YAML: aux: {gloss: {app: {installationID: 2}}}, flags: --aux.gloss.app.installationID 2,
 //     env: GHA_SCALESET_AUX_GLOSS_APP_INSTALLATIONID=2).
 //   - Precedence per profile: root (defaults < file < env < flags) < aux file < aux env < aux flags.
-//   - Global keys (logLevel, logFormat, metrics.*, runner.runtime, runner.network) are root-only.
+//   - Global keys (logLevel, logFormat, metrics.*, runner.runtime, runner.network, registryCache.*,
+//     dns.*, ...: options marked root()) are root-only.
 //   - Bounded keys: the root value is an absolute limit. Ceilings (maxRunners,
 //     runner.resources.max.*, maxLifetime, idleTimeout) may only be lowered
 //     by a profile; floors (minRunners) may only be raised.

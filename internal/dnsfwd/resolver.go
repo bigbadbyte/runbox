@@ -64,6 +64,7 @@ func NewResolver(o Options) *Resolver {
 		o.Clients = NewClients(Client{AAAA: PolicyOnlyIfNoA})
 	}
 	r := &Resolver{opts: o, cache: newCache(o.Cache, o.Now), stats: o.Stats, flight: map[key]*call{}}
+	r.cache.onEvict = o.Stats.evicted
 	r.up = &upstreams{servers: o.Servers, ex: o.Ex, retry: o.Retry, obs: o.Stats, sleep: sleepCtx}
 	return r
 }
@@ -73,6 +74,9 @@ func (r *Resolver) Stats() *Stats { return r.stats }
 
 // CacheLen is the number of cache entries.
 func (r *Resolver) CacheLen() int { return r.cache.len() }
+
+// CacheCapacity is the cache's entry bound.
+func (r *Resolver) CacheCapacity() int { return r.cache.capacity() }
 
 // Flush empties the cache (the upstream set changed).
 func (r *Resolver) Flush() { r.cache.flush() }
@@ -85,8 +89,13 @@ func (r *Resolver) Handle(ctx context.Context, src netip.Addr, b []byte, udp boo
 		q, _ := parseQuery(b)
 		return rcodeReply(q, dnsmessage.RCodeRefused)
 	}
+	start := time.Now()
+	if !udp {
+		r.stats.tcpQueries.Add(1)
+	}
 	q, err := parseQuery(b)
 	if err != nil {
+		r.stats.Dropped(DropMalformed)
 		if q.id == 0 && q.q.Name.Length == 0 && len(b) < 12 {
 			return nil // not even a header: drop
 		}
@@ -97,12 +106,12 @@ func (r *Resolver) Handle(ctx context.Context, src netip.Addr, b []byte, udp boo
 		r.stats.unknownClients.Add(1)
 	}
 	if q.opcode != 0 {
-		return r.finish(cl, q, &answer{rcode: dnsmessage.RCodeNotImplemented}, udp)
+		return r.finish(cl, q, outcome{a: &answer{rcode: dnsmessage.RCodeNotImplemented}, source: SourceError}, udp, start)
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.opts.QueryTimeout)
 	defer cancel()
-	a := r.answerFor(ctx, cl, q)
-	return r.finish(cl, q, a, udp)
+	a, source := r.answerFor(ctx, cl, q)
+	return r.finish(cl, q, outcome{a: a, source: source}, udp, start)
 }
 
 // ProbeName is the only name the host itself may ask (the daemon's check).
@@ -119,18 +128,18 @@ func (r *Resolver) hostProbe(src netip.Addr, b []byte) bool {
 
 // answerFor resolves q (cache, coalesced upstream, stale) and applies the
 // client's AAAA policy.
-func (r *Resolver) answerFor(ctx context.Context, cl Client, q query) *answer {
+func (r *Resolver) answerFor(ctx context.Context, cl Client, q query) (*answer, string) {
 	if q.q.Type == dnsmessage.TypeALL {
-		return &answer{rcode: dnsmessage.RCodeNotImplemented} // RFC 8482: no ANY
+		return &answer{rcode: dnsmessage.RCodeNotImplemented}, SourceError // RFC 8482: no ANY
 	}
-	a := r.lookup(ctx, cl, q.q, q.do)
+	a, source := r.lookup(ctx, cl, q.q, q.do)
 	pol := Policy(cl.AAAA)
 	if pol == nil {
 		pol = onlyIfNoA{}
 	}
 	hasA := func(ctx context.Context) (bool, error) {
 		aq := dnsmessage.Question{Name: q.q.Name, Type: dnsmessage.TypeA, Class: q.q.Class}
-		x := r.lookup(ctx, cl, aq, false) // counted as the client's cache hit/miss, not as a query
+		x, _ := r.lookup(ctx, cl, aq, false) // counted as the client's cache hit/miss, not as a query
 		if x.rcode != dnsmessage.RCodeSuccess && x.rcode != dnsmessage.RCodeNameError {
 			return false, errLookup
 		}
@@ -140,7 +149,10 @@ func (r *Resolver) answerFor(ctx context.Context, cl Client, q query) *answer {
 	if filtered {
 		r.stats.count(cl, func(p *profileStats) { p.aaaaFiltered.Add(1) })
 	}
-	return out
+	if out.rcode == dnsmessage.RCodeServerFailure {
+		source = SourceError
+	}
+	return out, source
 }
 
 type lookupError struct{}
@@ -151,23 +163,23 @@ var errLookup error = lookupError{}
 
 // lookup returns the answer for (q, do): fresh from cache, else one shared
 // upstream query, else a stale entry, else SERVFAIL.
-func (r *Resolver) lookup(ctx context.Context, cl Client, q dnsmessage.Question, do bool) *answer {
+func (r *Resolver) lookup(ctx context.Context, cl Client, q dnsmessage.Question, do bool) (*answer, string) {
 	k := keyOf(q, do)
 	fresh, stale := r.cache.lookup(k)
 	if fresh != nil {
 		r.stats.count(cl, func(p *profileStats) { p.hits.Add(1) })
-		return fresh
+		return fresh, SourceCache
 	}
 	r.stats.count(cl, func(p *profileStats) { p.misses.Add(1) })
 	a, err := r.coalesced(ctx, k, q, do)
 	if err == nil {
-		return a
+		return a, SourceUpstream
 	}
 	if stale != nil {
 		r.stats.count(cl, func(p *profileStats) { p.stale.Add(1) })
-		return stale
+		return stale, SourceStale
 	}
-	return &answer{rcode: dnsmessage.RCodeServerFailure}
+	return &answer{rcode: dnsmessage.RCodeServerFailure}, SourceError
 }
 
 // coalesced runs one upstream lookup per key at a time; concurrent callers
@@ -201,7 +213,9 @@ func (r *Resolver) run(k key, c *call, q dnsmessage.Question, do bool) {
 	budget := time.Duration(max(1, r.opts.Retry.Attempts))*r.opts.Retry.Timeout + time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
+	r.stats.inflight.Add(1)
 	c.a, c.err = r.up.resolve(ctx, q, do)
+	r.stats.inflight.Add(-1)
 	if c.err == nil {
 		r.cache.store(k, c.a)
 	}
@@ -211,12 +225,24 @@ func (r *Resolver) run(k key, c *call, q dnsmessage.Question, do bool) {
 	close(c.done)
 }
 
-// finish counts the query and packs the reply.
-func (r *Resolver) finish(cl Client, q query, a *answer, udp bool) []byte {
-	r.stats.query(cl, q.q.Type, a.rcode)
-	b, err := reply(q, a, udp)
+// outcome is the answer to send and where it came from (metrics).
+type outcome struct {
+	a      *answer
+	source string
+}
+
+// finish counts the query (type, rcode, duration by source) and packs the reply.
+func (r *Resolver) finish(cl Client, q query, o outcome, udp bool, start time.Time) []byte {
+	r.stats.query(cl, q.q.Type, o.a.rcode)
+	b, err := reply(q, o.a, udp)
 	if err != nil {
-		return rcodeReply(q, dnsmessage.RCodeServerFailure)
+		b = rcodeReply(q, dnsmessage.RCodeServerFailure)
+	} else if udp && isTruncated(b) {
+		r.stats.truncated.Add(1)
 	}
+	r.stats.answered(cl, o.source, time.Since(start))
 	return b
 }
+
+// isTruncated: the TC bit of a packed reply.
+func isTruncated(b []byte) bool { return len(b) > 2 && b[2]&0x02 != 0 }

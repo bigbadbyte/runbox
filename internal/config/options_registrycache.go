@@ -20,7 +20,7 @@ func cacheServiceOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.RegistryCache.Enabled })
 			}),
-		mk("registryCache.listen", kString, "10.213.0.1:5500", "Address the registry cache listens on and runners reach (the runner network's gateway IP; opened in the runner firewall).",
+		mk("registryCache.listen", kString, "auto", "Address the registry cache listens on and runners reach. auto (default; auto:<port> for another port than 5500): the runner network's gateway IP, detected by the daemon and announced to the cache (rfc GHA-020). An explicit ip:port must be that IP (checked at start). Opened in the runner firewall.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.RegistryCache.Listen })
 			}),

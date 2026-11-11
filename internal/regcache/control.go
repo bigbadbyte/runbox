@@ -25,6 +25,12 @@ import (
 // The socket's file permissions are the access control (0660, owned by the
 // registry cache user, group of the daemon).
 func Control(rs *Runners, g *RegistryCache, st *Store, limit func() int64) http.Handler {
+	return ControlWith(rs, g, st, limit, nil)
+}
+
+// ControlWith is Control plus "listening" in /stats (1 while the public API
+// is bound; rfc GHA-020). listening nil: not reported.
+func ControlWith(rs *Runners, g *RegistryCache, st *Store, limit func() int64, listening func() bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /runners/{token}", func(w http.ResponseWriter, r *http.Request) {
 		t := r.PathValue("token")
@@ -74,6 +80,12 @@ func Control(rs *Runners, g *RegistryCache, st *Store, limit func() int64) http.
 		}
 		for k, v := range lab {
 			out[k] = v
+		}
+		if listening != nil {
+			out["listening"] = 0
+			if listening() {
+				out["listening"] = 1
+			}
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	})

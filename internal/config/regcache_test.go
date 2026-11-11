@@ -23,7 +23,7 @@ aux:
 		t.Fatal(err)
 	}
 	g := r.RegistryCache
-	if !g.Enabled || g.Listen != "10.213.0.1:5500" || g.Dir != "/srv/gha/registry-cache" || g.Storage.Cap != "hard" ||
+	if !g.Enabled || g.Listen != "auto" || g.Dir != "/srv/gha/registry-cache" || g.Storage.Cap != "hard" ||
 		g.Eviction.Strategy != "lru" || g.Eviction.HighWater != 90 || g.Eviction.LowWater != 80 {
 		t.Fatalf("defaults: %+v", g)
 	}
@@ -43,6 +43,7 @@ func TestRegistryCacheValidation(t *testing.T) {
 		"duplicate registry":                "registryCache: {enabled: true}\nrunner: {registries: [ghcr.io, GHCR.io]}",
 		"listen on all interfaces":          `registryCache: {enabled: true, listen: "0.0.0.0:5500"}`,
 		"listen not ip:port":                `registryCache: {enabled: true, listen: "cache:5500"}`,
+		"listen auto bad port":              `registryCache: {enabled: true, listen: "auto:x"}`,
 		"relative dir":                      `registryCache: {enabled: true, dir: cache}`,
 		"bad limit":                         `registryCache: {enabled: true, storage: {limit: lots}}`,
 		"bad cap":                           `registryCache: {enabled: true, storage: {cap: maybe}}`,

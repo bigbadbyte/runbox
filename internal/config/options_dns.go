@@ -13,7 +13,7 @@ func dnsServiceOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.DNS.Enabled })
 			}).root(),
-		mk("dns.listen", kString, "10.213.0.1:53", "Address the forwarder listens on (UDP+TCP) and runners use: the runner network's gateway IP (checked at start; opened in the runner firewall).",
+		mk("dns.listen", kString, "auto", "Address the forwarder listens on (UDP+TCP) and runners use. auto (default; auto:<port> for another port than 53): the runner network's gateway IP, detected by the daemon and announced to the forwarder (rfc GHA-020). An explicit ip:port must be that IP (checked at start). Opened in the runner firewall.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.DNS.Listen })
 			}).root(),

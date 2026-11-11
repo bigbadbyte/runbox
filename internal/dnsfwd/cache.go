@@ -34,6 +34,8 @@ type cache struct {
 	mu  sync.Mutex
 	lru *list.List // front = most recently used
 	idx map[key]*list.Element
+
+	onEvict func() // an unexpired entry pushed out by the LRU bound (metrics)
 }
 
 func newCache(cfg CacheConfig, now func() time.Time) *cache {
@@ -80,7 +82,11 @@ func (c *cache) store(k key, a *answer) {
 	}
 	c.idx[k] = c.lru.PushFront(&entry{k: k, a: a, stored: now, expires: now.Add(ttl)})
 	for c.lru.Len() > c.cfg.MaxEntries {
-		c.removeLocked(c.lru.Back())
+		old := c.lru.Back()
+		if c.onEvict != nil && now.Before(old.Value.(*entry).expires) {
+			c.onEvict()
+		}
+		c.removeLocked(old)
 	}
 }
 
@@ -96,6 +102,9 @@ func (c *cache) flush() {
 	c.idx = map[key]*list.Element{}
 	c.mu.Unlock()
 }
+
+// capacity is the configured bound (metrics).
+func (c *cache) capacity() int { return c.cfg.MaxEntries }
 
 // len is the number of entries (metrics).
 func (c *cache) len() int {

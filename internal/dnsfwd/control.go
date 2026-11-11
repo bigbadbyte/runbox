@@ -26,6 +26,13 @@ import (
 // The socket's file permissions are the access control (0660).
 func Control(r *Resolver, cl *Clients) http.Handler {
 	mux := http.NewServeMux()
+	ControlRoutes(mux, r, cl)
+	return mux
+}
+
+// ControlRoutes adds the control API to mux (the service adds PUT/GET
+// /listen next to it, rfc GHA-020).
+func ControlRoutes(mux *http.ServeMux, r *Resolver, cl *Clients) {
 	mux.HandleFunc("PUT /clients/{ip}", func(w http.ResponseWriter, req *http.Request) {
 		ip, err := netip.ParseAddr(req.PathValue("ip"))
 		var c Client
@@ -66,10 +73,10 @@ func Control(r *Resolver, cl *Clients) http.Handler {
 	mux.HandleFunc("GET /stats", func(w http.ResponseWriter, _ *http.Request) {
 		s := r.Stats().Snapshot()
 		s.CacheEntries, s.Clients, s.SilentClients = r.CacheLen(), cl.Len(), cl.Silent(SilentGrace)
+		s.CacheCapacity = r.CacheCapacity()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(s)
 	})
-	return mux
 }
 
 // SilentGrace: a runner registered this long without a single query can't

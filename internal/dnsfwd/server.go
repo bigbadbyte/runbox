@@ -83,6 +83,9 @@ func (s *Server) serveUDP(ctx context.Context, pc net.PacketConn, sem chan struc
 		case sem <- struct{}{}:
 		default:
 			queryBufs.Put(bp)
+			if st, ok := s.H.(interface{ Stats() *Stats }); ok {
+				st.Stats().Dropped(DropOverload)
+			}
 			continue // overloaded: drop, the stub resolver retries
 		}
 		go func() {

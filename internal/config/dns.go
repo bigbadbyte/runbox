@@ -3,7 +3,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"net"
 	"path/filepath"
 	"time"
 
@@ -39,13 +38,8 @@ func (d DNSConfig) validate() []error {
 
 func (d DNSConfig) validateEndpoints() []error {
 	var errs []error
-	host, port, err := net.SplitHostPort(d.Listen)
-	ip := net.ParseIP(host)
-	switch {
-	case err != nil || port == "" || ip == nil || ip.To4() == nil:
-		errs = append(errs, fmt.Errorf("dns.listen: %q must be IPv4 ip:port (the runner network's gateway IP, e.g. 10.213.0.1:53)", d.Listen))
-	case ip.IsUnspecified():
-		errs = append(errs, fmt.Errorf("dns.listen: %q would answer on every interface; bind the runner network's gateway IP", d.Listen))
+	if _, err := ParseListen("dns.listen", d.Listen, DNSPort); err != nil {
+		errs = append(errs, err)
 	}
 	if !filepath.IsAbs(d.Control) {
 		errs = append(errs, fmt.Errorf("dns.control: %q must be an absolute path", d.Control))

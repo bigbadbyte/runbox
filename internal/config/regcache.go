@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"net"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -31,12 +30,8 @@ func (g RegistryCacheConfig) validate() []error {
 }
 
 func (g RegistryCacheConfig) validateListen() []error {
-	host, port, err := net.SplitHostPort(g.Listen)
-	if err != nil || port == "" || net.ParseIP(host) == nil {
-		return []error{fmt.Errorf("registryCache.listen: %q must be ip:port (the runner network's gateway IP, e.g. 10.213.0.1:5500)", g.Listen)}
-	}
-	if net.ParseIP(host).IsUnspecified() {
-		return []error{fmt.Errorf("registryCache.listen: %q would expose the registry cache on every interface; bind the runner network's gateway IP", g.Listen)}
+	if _, err := ParseListen("registryCache.listen", g.Listen, RegistryCachePort); err != nil {
+		return []error{err}
 	}
 	return nil
 }

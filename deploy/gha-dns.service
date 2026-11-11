@@ -14,6 +14,10 @@ Group=gha-dns
 # inside RuntimeDirectory (gha-scaleset is in group gha-dns).
 RuntimeDirectory=gha-dns
 RuntimeDirectoryMode=0750
+# Remembers the listen address announced by gha-scaleset (listen: auto,
+# rfc GHA-020), so a restart binds it without waiting for the daemon.
+StateDirectory=gha-dns
+StateDirectoryMode=0700
 ExecStart=/usr/local/bin/gha-scaleset dns -config /etc/gha-scaleset/dns.yaml
 Restart=always
 RestartSec=2

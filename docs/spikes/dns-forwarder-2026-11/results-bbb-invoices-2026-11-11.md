@@ -1,5 +1,15 @@
 # Runner DNS forwarder: live check on bbb-invoices, 2026-11-11 (rfc GHA-018)
 
+> **What these numbers are.** A synthetic burst test, not CI traffic:
+> `burst.py` resolves the same 20 hostnames over and over (3 000 lookups per
+> container, 128 threads, ~9 s), in plain `runc` containers on `gha-ci`
+> (not Sysbox runners). The load was raised until the reported symptom
+> appeared (1 container x 64 threads showed nothing), and repeating 20 names
+> makes the cache hit rate unrealistically high. So: the symptom is real
+> under bursts and the forwarder removes it; how often real jobs hit it is
+> for the `dns` metrics to show. The "after" runs went to a test forwarder
+> on port 5353 (DNAT inside the test container), not the deployed one.
+
 Host: systemd-resolved stub; uplinks `192.0.2.10`, `192.0.2.11` (+ one
 IPv6, not usable by runners). Docker 29.1.2, Sysbox, runner network `gha-ci`
 (10.213.0.0/24). gha-scaleset 0.14.0, runner image `bbb-gha-runner:0.7.0`.
@@ -25,7 +35,7 @@ embedded DNS -> host stub -> uplinks:
 
 ## Through the forwarder (after)
 
-Same burst, forwarder on the bridge IP (first build: one UDP socket):
+Same burst, test forwarder on the bridge IP:5353 (first build: one UDP socket):
 `v6only 0` but `fail 55..77`, p95 ~4 s: the socket's receive buffer
 overflowed (host `RcvbufErrors` +24 000). Fixed (one SO_REUSEPORT socket per
 CPU, 4 MiB buffers, pooled read buffers), same burst:
@@ -41,7 +51,8 @@ Baseline re-run right after (A/B, same minute): v6only 14..24, fail 28..39.
 Forwarder stats for the 12 000 lookups: 33 504 cache hits, 96 misses, **41
 upstream queries** (all ok, 17 ms avg), 55 coalesced; 9 600 AAAA answers
 filtered (`onlyIfNoA`). The few 5 s outliers are client-side (glibc stub
-retry after a lost packet inside the runner), not the forwarder.
+retry after a lost packet inside the runner), not the forwarder (not
+verified).
 
 ## Container paths (runner image 0.7.0, `GHA_RUNNER_DNS` set)
 

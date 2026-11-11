@@ -13,7 +13,7 @@ func TestDNSDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := r.DNS
-	if !d.Enabled || d.Listen != "10.213.0.1:53" || d.Control != "/run/gha-dns/control.sock" || strings.Join(d.Upstreams, ",") != "host" ||
+	if !d.Enabled || d.Listen != "auto" || d.Control != "/run/gha-dns/control.sock" || strings.Join(d.Upstreams, ",") != "host" ||
 		d.Timeout.Duration != time.Second || d.Attempts != 3 || d.Cache.MaxEntries != 50000 || d.Cache.ServeStale.Duration != time.Hour ||
 		d.CheckInterval.Duration != 2*time.Minute {
 		t.Fatalf("defaults: %+v", d)

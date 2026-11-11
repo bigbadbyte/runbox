@@ -340,7 +340,7 @@ func wrapKeys(keys []string) string {
 }
 
 const profilesIntroHelp = `Profiles (one daemon, several GitHub orgs/repos/clients):
-  The root of the config is the "default" profile (active only when it has a url).
+  The root of the config is the "default" profile ("root" in metrics; active only when it has a url).
   aux.<name> adds a profile: its own scale set + listener, with values overriding
   the root for that profile only:
     file:  aux: {gloss: {url: https://github.com/gloss, app: {installationID: 2}}}

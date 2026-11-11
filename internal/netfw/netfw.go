@@ -7,8 +7,8 @@
 //     network.allow entry, then REJECT every private/special range; the rest
 //     (the internet) passes.
 //   - host path (chain GHA-CI-IN from INPUT, -i <bridge>): established, the
-//     registry cache port on the bridge gateway IP, network.allow entries
-//     that are host addresses, then REJECT.
+//     host ports on the bridge gateway IP (registry cache tcp, DNS forwarder
+//     udp+tcp), network.allow entries that are host addresses, then REJECT.
 //
 // REJECT (tcp-reset / icmp-admin-prohibited), never DROP: blocked
 // connections fail immediately instead of hanging in connect timeouts.

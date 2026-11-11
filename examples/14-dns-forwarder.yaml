@@ -24,7 +24,7 @@ app:
 
 dns:                                  # the forwarder itself: host-wide (root only)
   enabled: true
-  listen: 10.213.0.1:53               # the runner bridge IP (checked at start)
+  listen: auto                        # the runner network's gateway IP:53, detected by the daemon (default)
   upstreams: [host, 9.9.9.9]          # what the host uses, then Quad9 as a second opinion
   timeout: 1s                         # per attempt; 3 attempts rotate across the servers
   cache:

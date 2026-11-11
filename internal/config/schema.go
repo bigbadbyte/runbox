@@ -83,7 +83,7 @@ func auxSchema() map[string]any {
 			"Each entry is a profile: one scale set + listener, with its values overriding the root for that profile only. " +
 			"The root is the \"default\" profile (\"root\" in metrics; both names are reserved) and is active only when it has a url. " +
 			"CLI: --aux.<profile>.<key>, env: GHA_SCALESET_AUX_<PROFILE>_<KEY>. " +
-			"logLevel, logFormat, metrics.*, runner.runtime and runner.network are global (root only). Root values are absolute limits: " +
+			"Global keys (root only): see gha-scaleset -h, e.g. logLevel, metrics.*, runner.runtime, runner.network, registryCache.*, dns.*. Root values are absolute limits: " +
 			"a profile may only lower maxRunners, runner.resources.max.*, runner.maxLifetime/idleTimeout and only raise " +
 			"minRunners; all profiles together never exceed the root maxRunners, and the sum of profile minRunners must fit within it. " +
 			"Profiles of different GitHub owners must not share volumes.shared.hostPath.",

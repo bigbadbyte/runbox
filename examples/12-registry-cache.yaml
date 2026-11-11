@@ -51,7 +51,7 @@ registryCache:
   enabled: true
   # The runner network's bridge IP (gha-ci); the daemon opens this port in the
   # runner firewall itself. Never 0.0.0.0.
-  listen: 10.213.0.1:5500
+  listen: auto                       # the runner network's gateway IP:5500 (detected by the daemon)
   storage:
     # cap: hard (default): the cache lives on an ext4 image of exactly this
     # size, /srv/gha/registry-cache.img, loop-mounted at the cache dir by

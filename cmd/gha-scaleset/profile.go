@@ -29,6 +29,7 @@ type daemon struct {
 	checkOnly, killBusy, deleteSet bool
 	rec                            *metrics.Recorder // nil = metrics off
 	slices                         map[string]string // profile ID -> systemd slice for runners (nil = none)
+	gwy                            runnerGateway     // detected runner network (rfc GHA-020)
 	shared                                           // set up once by runAll, used by every profile
 }
 
@@ -58,10 +59,15 @@ func (d *daemon) runAll(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("docker client: %w", err)
 	}
+	if err := d.detectGateway(ctx, dk); err != nil {
+		return err
+	}
+	d.announceListen(ctx) // before the probes: an auto-listen service binds now
 	ready, err := d.preflight(ctx, dk)
 	if err != nil || d.checkOnly {
 		return err
 	}
+	go d.announceLoop(ctx, d.log.With("component", "listen"))
 	if err := d.setupShared(ctx, dk); err != nil {
 		return err
 	}

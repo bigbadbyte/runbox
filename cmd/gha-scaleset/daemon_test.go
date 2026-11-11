@@ -637,8 +637,9 @@ func TestRunAllAndDaemonWithoutDocker(t *testing.T) {
 	// a profile whose preflight fails: Docker unreachable
 	res := &config.Resolved{LogLevel: "error", Profiles: []config.Profile{testProfile("a", "a-ci")}}
 	err := (&daemon{res: res, log: discard()}).runAll(ctx)
-	if err == nil || !strings.Contains(err.Error(), "profile a") {
-		t.Fatalf("unreachable docker must fail preflight: %v", err)
+	// (fails at the runner network lookup now, before preflight: rfc GHA-020)
+	if err == nil || !strings.Contains(err.Error(), "runner network gha-ci") {
+		t.Fatalf("unreachable docker must fail before any listener starts: %v", err)
 	}
 	f := func(check, del bool) *cliFlags {
 		path, kill := "", false

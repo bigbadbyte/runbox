@@ -56,6 +56,7 @@ func NewRegistryCacheCollector(src RegistryCacheStats) prometheus.Collector {
 			"reservedBytes": d("reserved_bytes", "Bytes held by in-flight downloads."),
 			"limitBytes":    d("limit_bytes", "Cache size limit."),
 			"pinnedBytes":   d("pinned_bytes", "Bytes held by pinned images (never evicted; rfc GHA-010)."),
+			"listening":     d("listening", "1 while the registry cache's runner API is bound, 0 while it waits for the daemon to announce the address (registryCache.listen: auto, rfc GHA-020)."),
 		},
 		byReason:      prometheus.NewDesc(prometheus.BuildFQName(ns, "registry_cache", "evicted_by_reason_total"), "Objects removed by the sweeper, by reason: ttl (image past its maxAge since last use), full (above highWater), orphan (referenced by no cached image).", []string{"reason"}, nil),
 		bytesByReason: prometheus.NewDesc(prometheus.BuildFQName(ns, "registry_cache", "evicted_bytes_by_reason_total"), "Bytes removed by the sweeper, by reason.", []string{"reason"}, nil),

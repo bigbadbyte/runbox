@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/rebind"
 )
 
 func cacheRes(t *testing.T) *config.Resolved {
@@ -86,12 +87,24 @@ func TestServeRegistryCacheErrors(t *testing.T) {
 	if err := serveRegistryCache(context.Background(), res, log); err == nil || !strings.Contains(err.Error(), "enabled is false") {
 		t.Fatalf("disabled: %v", err)
 	}
+	// rfc GHA-020: a busy listen address is no longer fatal: the service runs
+	// on its control socket, logs the error and waits for the daemon's
+	// announcement (it may move the address). GET /listen says it isn't bound.
 	res = cacheRes(t)
 	busy, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer busy.Close()
 	res.RegistryCache.Listen = busy.Addr().String()
-	if err := serveRegistryCache(context.Background(), res, log); err == nil || !strings.Contains(err.Error(), "registryCache.listen") {
-		t.Fatalf("port in use: %v", err)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	buf := &syncBuf{}
+	go func() { done <- serveRegistryCache(ctx, res, slog.New(slog.NewTextHandler(buf, nil))) }()
+	waitFor(t, func() bool { return strings.Contains(buf.String(), "can't listen on registryCache.listen") })
+	if st := listenStatus(t, res.RegistryCache.Control); st.Bound {
+		t.Fatalf("busy port: must not claim to be bound: %+v", st)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 	res = cacheRes(t)
 	res.Profiles[0].Config.Run.Registries = nil
@@ -186,5 +199,54 @@ func TestPrepareCacheStorageNeedsRoot(t *testing.T) {
 	err := prepareCacheStorage(cacheRes(t), slog.New(slog.DiscardHandler), "nobody")
 	if err == nil || !strings.Contains(err.Error(), "must run as root") {
 		t.Fatalf("%v", err)
+	}
+}
+
+// listenStatus asks a service's control socket GET /listen.
+func listenStatus(t *testing.T, sock string) rebind.Status {
+	t.Helper()
+	c := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+	}}}
+	var st rebind.Status
+	for i := 0; i < 100; i++ {
+		r, err := c.Get("http://c/listen")
+		if err == nil {
+			_ = json.NewDecoder(r.Body).Decode(&st)
+			r.Body.Close()
+			return st
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("control socket never answered")
+	return st
+}
+
+// auto: the cache starts unbound and binds where the daemon announces.
+func TestRegistryCacheAutoListen(t *testing.T) {
+	res := cacheRes(t)
+	addr := res.RegistryCache.Listen
+	res.RegistryCache.Listen = "auto"
+	t.Setenv("STATE_DIRECTORY", t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serveRegistryCache(ctx, res, slog.New(slog.DiscardHandler)) }()
+	if st := listenStatus(t, res.RegistryCache.Control); st.Bound {
+		t.Fatalf("auto: unbound until announced: %+v", st)
+	}
+	if err := rebind.Announce(ctx, res.RegistryCache.Control, rebind.Listen{Addr: addr}); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get("http://" + addr + "/v2/")
+	if err != nil {
+		t.Fatalf("announced address not served: %v", err)
+	}
+	resp.Body.Close()
+	if st := listenStatus(t, res.RegistryCache.Control); !st.Bound || st.Addr != addr || st.Source != rebind.SourceDaemon {
+		t.Fatalf("status %+v", st)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

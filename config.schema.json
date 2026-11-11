@@ -672,7 +672,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/profile"
       },
-      "description": "Extra GitHub connections served by the same daemon (other orgs/repos/Apps/clients). Each entry is a profile: one scale set + listener, with its values overriding the root for that profile only. The root is the \"default\" profile (\"root\" in metrics; both names are reserved) and is active only when it has a url. CLI: --aux.<profile>.<key>, env: GHA_SCALESET_AUX_<PROFILE>_<KEY>. logLevel, logFormat, metrics.*, runner.runtime and runner.network are global (root only). Root values are absolute limits: a profile may only lower maxRunners, runner.resources.max.*, runner.maxLifetime/idleTimeout and only raise minRunners; all profiles together never exceed the root maxRunners, and the sum of profile minRunners must fit within it. Profiles of different GitHub owners must not share volumes.shared.hostPath.",
+      "description": "Extra GitHub connections served by the same daemon (other orgs/repos/Apps/clients). Each entry is a profile: one scale set + listener, with its values overriding the root for that profile only. The root is the \"default\" profile (\"root\" in metrics; both names are reserved) and is active only when it has a url. CLI: --aux.<profile>.<key>, env: GHA_SCALESET_AUX_<PROFILE>_<KEY>. Global keys (root only): see gha-scaleset -h, e.g. logLevel, metrics.*, runner.runtime, runner.network, registryCache.*, dns.*. Root values are absolute limits: a profile may only lower maxRunners, runner.resources.max.*, runner.maxLifetime/idleTimeout and only raise minRunners; all profiles together never exceed the root maxRunners, and the sum of profile minRunners must fit within it. Profiles of different GitHub owners must not share volumes.shared.hostPath.",
       "propertyNames": {
         "not": {
           "enum": [
@@ -748,8 +748,8 @@
           "type": "boolean"
         },
         "listen": {
-          "default": "10.213.0.1:53",
-          "description": "Address the forwarder listens on (UDP+TCP) and runners use: the runner network's gateway IP (checked at start; opened in the runner firewall). {global: root only}",
+          "default": "auto",
+          "description": "Address the forwarder listens on (UDP+TCP) and runners use. auto (default; auto:<port> for another port than 53): the runner network's gateway IP, detected by the daemon and announced to the forwarder (rfc GHA-020). An explicit ip:port must be that IP (checked at start). Opened in the runner firewall. {global: root only}",
           "type": "string"
         },
         "timeout": {
@@ -1048,8 +1048,8 @@
           "type": "object"
         },
         "listen": {
-          "default": "10.213.0.1:5500",
-          "description": "Address the registry cache listens on and runners reach (the runner network's gateway IP; opened in the runner firewall). {global: root only}",
+          "default": "auto",
+          "description": "Address the registry cache listens on and runners reach. auto (default; auto:<port> for another port than 5500): the runner network's gateway IP, detected by the daemon and announced to the cache (rfc GHA-020). An explicit ip:port must be that IP (checked at start). Opened in the runner firewall. {global: root only}",
           "type": "string"
         },
         "rules": {
