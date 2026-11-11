@@ -62,14 +62,16 @@ func serveDNS(ctx context.Context, res *config.Resolved, log *slog.Logger) error
 	}
 	ctl, err := dnsfwd.ListenUnix(d.Control, 0o660)
 	if err != nil {
-		udp.Close()
+		for _, pc := range udp {
+			pc.Close()
+		}
 		tcp.Close()
 		return fmt.Errorf("dns.control: %w", err)
 	}
 	ctlSrv := &http.Server{Handler: dnsfwd.Control(r.res, r.clients), ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = ctlSrv.Serve(ctl) }()
 	servers := list.Servers()
-	log.Info("DNS forwarder serving", "listen", d.Listen, "subnet", subnet, "upstreams", strings.Join(servers, ","),
+	log.Info("DNS forwarder serving", "listen", d.Listen, "udpSockets", len(udp), "subnet", subnet, "upstreams", strings.Join(servers, ","),
 		"timeout", d.Timeout.Duration, "attempts", d.Attempts, "cacheEntries", d.Cache.MaxEntries)
 	if len(servers) == 0 {
 		log.Warn("no upstream DNS servers found (dns.upstreams: host found none in the host's resolver files); every query fails until there are")

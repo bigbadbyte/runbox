@@ -9,7 +9,7 @@ import (
 
 // Listen opens UDP and TCP sockets on addr (no IP_FREEBIND off Linux: the
 // address must exist).
-func Listen(ctx context.Context, addr string) (net.PacketConn, net.Listener, error) {
+func Listen(ctx context.Context, addr string) ([]net.PacketConn, net.Listener, error) {
 	var lc net.ListenConfig
 	pc, err := lc.ListenPacket(ctx, "udp4", addr)
 	if err != nil {
@@ -20,5 +20,5 @@ func Listen(ctx context.Context, addr string) (net.PacketConn, net.Listener, err
 		pc.Close()
 		return nil, nil, err
 	}
-	return pc, ln, nil
+	return []net.PacketConn{pc}, ln, nil
 }

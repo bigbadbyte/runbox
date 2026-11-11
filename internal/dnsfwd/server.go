@@ -22,16 +22,27 @@ type Server struct {
 	MaxInflight int
 }
 
-// Serve runs until ctx ends. udp and tcp are listening sockets on the
-// same address (see Listen).
-func (s *Server) Serve(ctx context.Context, udp net.PacketConn, tcp net.Listener) error {
+// Serve runs until ctx ends. udp are one or more sockets on the address
+// (SO_REUSEPORT: the kernel spreads clients across them, each with its own
+// receive buffer and reader), tcp its listener (see Listen).
+func (s *Server) Serve(ctx context.Context, udp []net.PacketConn, tcp net.Listener) error {
 	var wg sync.WaitGroup
-	errc := make(chan error, 2)
-	wg.Add(2)
-	go func() { defer wg.Done(); errc <- s.serveUDP(ctx, udp) }()
+	errc := make(chan error, len(udp)+1)
+	limit := s.MaxInflight
+	if limit <= 0 {
+		limit = 1024
+	}
+	sem := make(chan struct{}, limit) // shared by all UDP readers
+	for _, pc := range udp {
+		wg.Add(1)
+		go func() { defer wg.Done(); errc <- s.serveUDP(ctx, pc, sem) }()
+	}
+	wg.Add(1)
 	go func() { defer wg.Done(); errc <- s.serveTCP(ctx, tcp) }()
 	<-ctx.Done()
-	_ = udp.Close()
+	for _, pc := range udp {
+		_ = pc.Close()
+	}
 	_ = tcp.Close()
 	wg.Wait()
 	close(errc)
@@ -43,19 +54,20 @@ func (s *Server) Serve(ctx context.Context, udp net.PacketConn, tcp net.Listener
 	return nil
 }
 
-func (s *Server) serveUDP(ctx context.Context, pc net.PacketConn) error {
-	limit := s.MaxInflight
-	if limit <= 0 {
-		limit = 1024
-	}
-	sem := make(chan struct{}, limit)
+// queryBufs recycles UDP read buffers (queries are small; a 4 KiB query
+// is cut and answered FORMERR, which is fine).
+var queryBufs = sync.Pool{New: func() any { b := make([]byte, 4096); return &b }}
+
+func (s *Server) serveUDP(ctx context.Context, pc net.PacketConn, sem chan struct{}) error {
 	for {
-		buf := make([]byte, 65535)
+		bp := queryBufs.Get().(*[]byte)
+		buf := *bp
 		n, addr, err := pc.ReadFrom(buf)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
+			queryBufs.Put(bp)
 			var ne net.Error
 			if errors.As(err, &ne) && ne.Timeout() {
 				continue
@@ -64,19 +76,21 @@ func (s *Server) serveUDP(ctx context.Context, pc net.PacketConn) error {
 		}
 		src, ok := addrOf(addr)
 		if !ok {
+			queryBufs.Put(bp)
 			continue
 		}
 		select {
 		case sem <- struct{}{}:
 		default:
+			queryBufs.Put(bp)
 			continue // overloaded: drop, the stub resolver retries
 		}
-		go func(b []byte) {
-			defer func() { <-sem }()
-			if out := s.H.Handle(ctx, src, b, true); out != nil {
+		go func() {
+			defer func() { <-sem; queryBufs.Put(bp) }()
+			if out := s.H.Handle(ctx, src, buf[:n], true); out != nil {
 				_, _ = pc.WriteTo(out, addr)
 			}
-		}(buf[:n])
+		}()
 	}
 }
 

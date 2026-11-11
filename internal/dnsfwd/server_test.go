@@ -2,11 +2,11 @@ package dnsfwd
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"net/netip"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,16 +19,11 @@ func upstreamServer(t *testing.T, truncUDP bool) string {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	pc, ln, err := Listen(ctx, "127.0.0.1:0")
+	pcs, ln, err := Listen(ctx, "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := pc.LocalAddr().String()
-	ln.Close()
-	ln, err = net.Listen("tcp4", addr) // same port for TCP
-	if err != nil {
-		t.Fatal(err)
-	}
+	addr := pcs[0].LocalAddr().String()
 	h := handlerFunc(func(_ context.Context, _ netip.Addr, b []byte, udp bool) []byte {
 		var m dnsmessage.Message
 		if m.Unpack(b) != nil || len(m.Questions) != 1 {
@@ -42,7 +37,7 @@ func upstreamServer(t *testing.T, truncUDP bool) string {
 		out, _ := r.Pack()
 		return out
 	})
-	go func() { _ = (&Server{H: h}).Serve(ctx, pc, ln) }()
+	go func() { _ = (&Server{H: h}).Serve(ctx, pcs, ln) }()
 	return addr
 }
 
@@ -78,16 +73,12 @@ func TestServerEndToEnd(t *testing.T) {
 		Retry: RetryConfig{Timeout: time.Second, Attempts: 2}, Cache: CacheConfig{MaxTTL: time.Hour}})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	pc, ln, err := Listen(ctx, "127.0.0.1:0")
+	pcs, ln, err := Listen(ctx, "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := pc.LocalAddr().String()
-	ln.Close()
-	if ln, err = net.Listen("tcp4", addr); err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = (&Server{H: r}).Serve(ctx, pc, ln) }()
+	addr := pcs[0].LocalAddr().String()
+	go func() { _ = (&Server{H: r}).Serve(ctx, pcs, ln) }()
 	q := dnsmessage.Question{Name: dnsmessage.MustNewName("dual.example."), Type: dnsmessage.TypeAAAA, Class: dnsmessage.ClassINET}
 	for _, network := range []string{"udp", "tcp"} {
 		p := &PlainDNS{}
@@ -199,5 +190,40 @@ func TestSilentClients(t *testing.T) {
 	c.Set(b, Client{Profile: "gloss", AAAA: PolicyPass}) // new runner on a reused IP
 	if c.Silent(SilentGrace) != 0 {
 		t.Fatal("a new runner on a reused IP starts a fresh grace period")
+	}
+}
+
+// Load: many concurrent clients on separate sockets all get answers.
+func TestServerUnderLoad(t *testing.T) {
+	r := NewResolver(Options{Admit: netip.MustParsePrefix("127.0.0.0/8").Contains, Servers: func() []string { return []string{"192.0.2.53:53"} },
+		Retry: RetryConfig{Timeout: time.Second, Attempts: 2}, Cache: CacheConfig{MaxTTL: time.Hour}, Ex: &fakeEx{}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pcs, ln, err := Listen(ctx, "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := pcs[0].LocalAddr().String()
+	go func() { _ = (&Server{H: r}).Serve(ctx, pcs, ln) }()
+	q := dnsmessage.Question{Name: dnsmessage.MustNewName("dual.example."), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	fails := 0
+	for i := 0; i < 200; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cctx, ccancel := context.WithTimeout(ctx, 3*time.Second)
+			defer ccancel()
+			if _, err := (&PlainDNS{}).exchange(cctx, "udp", addr, q, false); err != nil {
+				mu.Lock()
+				fails++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if fails > 0 {
+		t.Fatalf("%d of 200 concurrent queries failed", fails)
 	}
 }
