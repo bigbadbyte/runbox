@@ -60,7 +60,7 @@ Workflows: `runs-on: [self-hosted, linux, x64]` (the defaults) or the scale set 
 
 ## Layout
 
-Contributing: [PROJECT.md](../../PROJECT.md) (invariants, package rings,
+Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
 `make gate`), with the repo's [AGENTS.md](../../AGENTS.md) and
 [DEVELOPMENT.md](../../DEVELOPMENT.md).
 
@@ -75,7 +75,7 @@ Contributing: [PROJECT.md](../../PROJECT.md) (invariants, package rings,
 | `internal/scaler` | CI-agnostic scaling: accept jobs, keep `min(max, min+assigned)` runners, global budget, timeouts, per-job volumes |
 | `internal/runtime` | Docker API (owner-labelled containers), runner network, repo-volume slots + ID-mapped mounts |
 | `internal/testutil` | fakes shared by tests (runtime, mounter); never imported by production code |
-| `cmd/sizecaps`, `cmd/covergate` | CI gates: size caps and coverage floor (see [PROJECT.md](../../PROJECT.md)) |
+| `cmd/sizecaps`, `cmd/covergate` | CI gates: size caps and coverage floor (see [PROJECT.md](PROJECT.md)) |
 | `internal/regcache` | registry cache: per-runner tokens, upstream access check, content store, exact cap, eviction, stale-on-error, control socket |
 | `cmd/docker-credential-gha` | credential helper in the runner image: relays a job's `docker login` to the registry cache |
 | `internal/netfw` | runner firewall: detection (subnet, bridge, DNS) + rules, `network.allow`, gap-free apply, check |
