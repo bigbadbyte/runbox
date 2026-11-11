@@ -1,7 +1,7 @@
 ---
 id: GHA-020
 title: "RFC amendment (GHA-018, GHA-006): listen addresses detected (auto, default) for the DNS forwarder and the registry cache; DNS forwarder statistics"
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: high
 depends: [GHA-018]
@@ -86,20 +86,31 @@ rebind, remember, control handler, announce client) used by both services
 
 ## Acceptance criteria
 
-- [ ] `auto`/`auto:<port>` accepted (schema, flags/env, validation), default
+- [x] `auto`/`auto:<port>` accepted (schema, flags/env, validation), default
       for both; explicit `ip:port` unchanged.
-- [ ] Daemon resolves auto in every start path before firewall, endpoint
+- [x] Daemon resolves auto in every start path before firewall, endpoint
       check, runner specs, probes; test with a network on another subnet.
-- [ ] Services: control-only start with auto; bind on announce; rebind on
+- [x] Services: control-only start with auto; bind on announce; rebind on
       change; remembered address restored at start; tests.
-- [ ] DNS statistics above, tests.
-- [ ] README (DNS, registry cache, deploy, operations, firewall), help,
+- [x] DNS statistics above, tests.
+- [x] README (DNS, registry cache, deploy, operations, firewall), help,
       examples, schema descriptions; README/results wording of the GHA-018
       burst test as synthetic; units with StateDirectory.
-- [ ] `make gate`; deployed on bbb-invoices with `auto` (both services bound
+- [x] `make gate`; deployed on bbb-invoices with `auto` (both services bound
       from the daemon's announcement; metrics visible).
 
 ## Completion
-- Commit/PR:
-- Date:
-- Notes:
+- Commit/PR: gha-scaleset 0.15.0 (a255390, plus the deploy follow-up commit).
+- Date: 2026-11-11
+- Notes: deployed on bbb-invoices with `registryCache.listen: auto` (was
+  `10.213.0.1:5500`) and `dns.listen: auto` (default). Both services start
+  unbound, bind 10.213.0.1:53 / :5500 on the daemon's announcement (source
+  daemon), and after a service-only restart bind the remembered address
+  (source state). New metrics visible (`dns_listening`, `dns_query_duration_seconds`,
+  `registry_cache_listening`, ...). Coverage: rebind 96%, dnsfwd 90%, total 86.3%.
+  Found during the deploy: (1) `install-registry-cache.sh` and
+  `registry-cache-storage.sh` were committed without the executable bit
+  (fixed); (2) the registry cache was down ~20 s (14:30:44-14:31:02):
+  restarted with the 0.15 binary before its config copy was refreshed, and
+  the copy (from 0.10) still had keys removed in 0.11.0. No runners were
+  running. Upgrade note added (refresh copies before restarting).

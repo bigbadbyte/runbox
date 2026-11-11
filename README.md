@@ -1197,8 +1197,10 @@ immutable; keep the previous binary for rollback.
 `auto` (the runner network's gateway IP, detected by the daemon and announced
 to the services). An explicit address keeps working unchanged. Re-run
 `install-dns.sh` and `install-registry-cache.sh` (units gain a
-`StateDirectory`), restart `gha-dns`, `gha-registry-cache`, then
-`gha-scaleset`. Until the daemon has announced the address once, a service
+`StateDirectory`; the scripts also refresh the services' config copies)
+**before** restarting `gha-dns`, `gha-registry-cache`, then `gha-scaleset`:
+a copy older than 0.11.0 still has removed keys (`runner.memoryMB`, ...),
+which the new binary refuses, so the service would not start. Until the daemon has announced the address once, a service
 with `auto` is not bound (runners use their fallback: direct DNS, direct
 pulls). More DNS statistics (see Runner DNS forwarder).
 
