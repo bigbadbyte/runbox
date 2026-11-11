@@ -37,7 +37,7 @@ func newResMetrics(rec *metrics.Recorder, rt runtime.Runtime, mc config.MetricsC
 	if rec == nil {
 		return nil
 	}
-	if _, err := os.Stat("/sys/fs/cgroup/cgroup.controllers"); goruntime.GOOS != "linux" || err != nil {
+	if _, err := os.Stat(cgroupV2Probe); goruntime.GOOS != "linux" || err != nil {
 		if mc.RunLabels || mc.PerRun.Enabled {
 			log.Warn("metrics.runLabels / metrics.perRun need per-runner metrics (Linux, cgroup v2); ignored here", "os", goruntime.GOOS)
 		}
@@ -161,7 +161,7 @@ func runnerDockerDir(id string) string {
 // /var/lib/docker (the runner's own images and containers).
 func runnerDiskDirs(id string) []metrics.DiskDir {
 	var out []metrics.DiskDir
-	if d := filepath.Join("/var/lib/sysbox/docker", id); dirExists(d) {
+	if d := filepath.Join(sysboxDockerRoot, id); dirExists(d) {
 		out = append(out, metrics.DiskDir{Mount: "/var/lib/docker", Path: d})
 	} else if d := mountSourceOf(id, "/var/lib/docker"); d != "" {
 		// runner.resources.max.diskMB: /var/lib/docker is a bind of <disk image>/docker
@@ -190,7 +190,7 @@ func upperDir(id string) string {
 	if err != nil {
 		return ""
 	}
-	mi, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "mountinfo"))
+	mi, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "mountinfo"))
 	if err != nil {
 		return ""
 	}
@@ -209,7 +209,7 @@ func upperDir(id string) string {
 // runner container, from the container's Docker config on the host
 // (config.v2.json MountPoints), "" if there is none.
 func mountSourceOf(id, target string) string {
-	b, err := os.ReadFile(filepath.Join("/var/lib/docker/containers", id, "config.v2.json"))
+	b, err := os.ReadFile(filepath.Join(dockerContainersRoot, id, "config.v2.json"))
 	if err != nil {
 		return ""
 	}
@@ -234,3 +234,12 @@ func metricsOptions(mc config.MetricsConfig) metrics.Options {
 
 // cgroupReader is shared by the collector and upperDir (one path cache).
 var cgroupReader = resources.NewReader()
+
+// Host paths read for per-runner metrics. Variables only so tests can point
+// them at fixtures; production never changes them.
+var (
+	cgroupV2Probe        = "/sys/fs/cgroup/cgroup.controllers" // exists = cgroup v2
+	sysboxDockerRoot     = "/var/lib/sysbox/docker"            // Sysbox per-container /var/lib/docker
+	dockerContainersRoot = "/var/lib/docker/containers"        // Docker's per-container config.v2.json
+	procRoot             = "/proc"                             // <pid>/mountinfo
+)

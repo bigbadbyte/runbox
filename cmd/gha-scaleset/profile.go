@@ -86,9 +86,17 @@ func (d *daemon) runAll(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// dockerChecks is the part of *runtime.Docker that preflight needs (an
+// interface so tests can fake Docker; production passes *runtime.Docker).
+type dockerChecks interface {
+	Preflight(ctx context.Context, runtimeName, network, img string, pull bool) error
+	CheckContract(ctx context.Context, img, want string) error
+	List(ctx context.Context, owner string) ([]runtime.Container, error)
+}
+
 // preflight checks every profile (and the registry cache); all must pass
 // before any listener starts.
-func (d *daemon) preflight(ctx context.Context, dk *runtime.Docker) ([]readyProfile, error) {
+func (d *daemon) preflight(ctx context.Context, dk dockerChecks) ([]readyProfile, error) {
 	var ready []readyProfile
 	var errs []error
 	for _, p := range d.res.Profiles {
@@ -118,7 +126,9 @@ func (d *daemon) preflight(ctx context.Context, dk *runtime.Docker) ([]readyProf
 }
 
 // setupShared: registry cache link, resource metrics, budget, admission.
-func (d *daemon) setupShared(ctx context.Context, dk *runtime.Docker) error {
+// dk is only used for per-runner pid lookups (runtime.Runtime so tests can
+// pass a fake; production passes *runtime.Docker).
+func (d *daemon) setupShared(ctx context.Context, dk runtime.Runtime) error {
 	d.gw = newCacheLink(d.res, d.log)
 	if d.gw != nil {
 		go d.gw.syncLoop(ctx)
@@ -140,7 +150,7 @@ func (d *daemon) setupShared(ctx context.Context, dk *runtime.Docker) error {
 	return nil
 }
 
-func prepare(ctx context.Context, dk *runtime.Docker, p config.Profile, log *slog.Logger) (ci.Pool, error) {
+func prepare(ctx context.Context, dk dockerChecks, p config.Profile, log *slog.Logger) (ci.Pool, error) {
 	drv, err := ci.Get(p.Driver)
 	if err != nil {
 		return nil, err
@@ -377,7 +387,7 @@ func (d *daemon) runnerSpec(p config.Profile, log *slog.Logger) (runtime.Spec, e
 		if mx.DiskMB > 0 {
 			at = filepath.Dir(diskRoot)
 		}
-		if tmpl.IODev, err = ioDevice(at); err != nil {
+		if tmpl.IODev, err = ioDeviceOf(at); err != nil {
 			return runtime.Spec{}, fmt.Errorf("runner I/O limits: find the disk of %s: %w", at, err)
 		}
 	}

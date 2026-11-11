@@ -37,6 +37,22 @@ const EnvChild = "GHA_SCALESET_DROPPED"
 // Caps the daemon keeps when it manages per-job volumes.
 var VolumeCaps = []uintptr{unix.CAP_SYS_ADMIN, unix.CAP_SYS_PTRACE, unix.CAP_DAC_OVERRIDE, unix.CAP_CHOWN}
 
+// Test seams. These exist only so tests can observe what Exec and lockDown
+// would do without being root; production code never reassigns them and they
+// default to the real calls.
+var (
+	// geteuid is os.Geteuid (tests: pretend to be root).
+	geteuid = os.Geteuid
+	// executable is os.Executable (tests: simulate a lookup failure).
+	executable = os.Executable
+	// allThreadsSyscall is syscall.AllThreadsSyscall (tests: record the
+	// prctl calls instead of locking down the test process).
+	allThreadsSyscall = syscall.AllThreadsSyscall
+	// startChild is (*exec.Cmd).Start (tests: inspect the command instead
+	// of starting it with dropped credentials).
+	startChild = (*exec.Cmd).Start
+)
+
 // IsChild reports whether this process is the dropped child.
 func IsChild() bool { return os.Getenv(EnvChild) == "1" }
 
@@ -67,7 +83,7 @@ func Target(name string) (uid, gid uint32, groups []uint32, err error) {
 // keeping only caps (ambient). It blocks until the child exits, forwarding
 // SIGTERM/SIGINT/SIGHUP, and returns the child's exit code.
 func Exec(name string, caps []uintptr, extraEnv ...string) (int, error) {
-	if os.Geteuid() != 0 {
+	if geteuid() != 0 {
 		return 0, errors.New("privilege drop needs to start as root")
 	}
 	uid, gid, groups, err := Target(name)
@@ -77,7 +93,7 @@ func Exec(name string, caps []uintptr, extraEnv ...string) (int, error) {
 	if uid == 0 {
 		return 0, errors.New("user: refusing to \"drop\" to root")
 	}
-	self, err := os.Executable()
+	self, err := executable()
 	if err != nil {
 		return 0, err
 	}
@@ -96,7 +112,7 @@ func Exec(name string, caps []uintptr, extraEnv ...string) (int, error) {
 	if err := lockDown(caps); err != nil {
 		return 0, err
 	}
-	if err := cmd.Start(); err != nil {
+	if err := startChild(cmd); err != nil {
 		return 0, fmt.Errorf("start as %s: %w", name, err)
 	}
 	sig := make(chan os.Signal, 4)
@@ -127,11 +143,11 @@ func lockDown(keep []uintptr) error {
 		if kept[c] {
 			continue
 		}
-		if _, _, e := syscall.AllThreadsSyscall(syscall.SYS_PRCTL, unix.PR_CAPBSET_DROP, c, 0); e != 0 && e != syscall.EINVAL {
+		if _, _, e := allThreadsSyscall(syscall.SYS_PRCTL, unix.PR_CAPBSET_DROP, c, 0); e != 0 && e != syscall.EINVAL {
 			return fmt.Errorf("drop capability %d from the bounding set: %w", c, e)
 		}
 	}
-	if _, _, e := syscall.AllThreadsSyscall(syscall.SYS_PRCTL, unix.PR_SET_NO_NEW_PRIVS, 1, 0); e != 0 {
+	if _, _, e := allThreadsSyscall(syscall.SYS_PRCTL, unix.PR_SET_NO_NEW_PRIVS, 1, 0); e != 0 {
 		return fmt.Errorf("set no_new_privs: %w", e)
 	}
 	return nil

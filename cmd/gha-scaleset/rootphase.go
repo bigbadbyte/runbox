@@ -374,6 +374,10 @@ func (d runnerDisk) Prepare(name string) (string, string, error) {
 
 func (d runnerDisk) Release(name string) error { return diskimg.Remove(d.x, d.img(name)) }
 
+// ioDeviceOf is ioDevice; a variable only so tests can see which path's
+// disk runnerSpec looks up without touching the host's /var/lib.
+var ioDeviceOf = ioDevice
+
 // ioDevice returns "major:minor" of the whole disk holding path (cgroup
 // io.max works on whole devices, not partitions).
 func ioDevice(path string) (string, error) {

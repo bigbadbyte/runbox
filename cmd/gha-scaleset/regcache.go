@@ -27,6 +27,13 @@ import (
 // GHA-006). It reads the same config as the daemon, needs no Docker access and
 // no privileges: only its cache dir, its listen address and the control socket.
 func runRegistryCache(res *config.Resolved, log *slog.Logger) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return serveRegistryCache(ctx, res, log)
+}
+
+// serveRegistryCache runs the registry cache until ctx ends.
+func serveRegistryCache(ctx context.Context, res *config.Resolved, log *slog.Logger) error {
 	gc := res.RegistryCache
 	if !gc.Enabled {
 		return errors.New("registryCache.enabled is false")
@@ -44,8 +51,6 @@ func runRegistryCache(res *config.Resolved, log *slog.Logger) error {
 		UpstreamTimeout: gc.UpstreamTimeout.Duration, Logger: log.With("component", "registry-cache")}, cs.runners, cs.store)
 	log.Info("registry cache serving", "listen", gc.Listen, "registries", strings.Join(regs, ","),
 		"cached", cs.store.Count(), "used", regcache.HumanBytes(cs.store.Used()))
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	return cs.serve(ctx, gc, log)
 }
 
