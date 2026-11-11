@@ -1,6 +1,6 @@
 ---
 id: GHA-017
-title: Selectable runner runtime (sysbox-runc | runc | host) with an opt-in host confinement layer
+title: Selectable runner runtime (sysbox-runc | runc | host) with a runtime-independent pivot_root sandbox
 state: TODO
 owner: ""
 priority: medium
@@ -69,8 +69,12 @@ affected. Not fixable through gha-scaleset configuration today.
 1. Workloads that Sysbox can't run (nested namespaces like bwrap, other
    mount-heavy tooling) can run on gha-scaleset runners without changing the
    workloads, on runners an admin explicitly designates for trusted jobs.
-2. Such runners are still confined as far as possible, by an optional
-   confinement layer the admin can switch on for any runtime.
+2. Such runners still protect the host from **accidents**: a CI job that runs
+   `rm -rf --no-preserve-root /`, removes system packages, or writes to a
+   raw disk must not damage the host. Deliberate escapes by a job with
+   `SYS_ADMIN` are out of scope (trusted jobs only); that is stated, not
+   hidden. The protection is one sandbox layer that works the same on every
+   runtime.
 3. Nobody gets a weaker runner by accident: the default stays `sysbox-runc`,
    weaker runtimes need an explicit root-level acknowledgement, and every
    feature a runtime can't provide is rejected at config load.
@@ -82,8 +86,8 @@ affected. Not fixable through gha-scaleset configuration today.
 | Value | What the runner is | Job isolation from the host | Nested Docker | bwrap / nested namespaces |
 |---|---|---|---|---|
 | `sysbox-runc` (default) | container under Sysbox, unprivileged | user namespace + Sysbox, host kernel | yes, unprivileged | no (Sysbox bug above) |
-| `runc` | container under runc, **privileged** | none from the container itself: a privileged container can take over the host | yes | yes |
-| `host` | the runner runs as a process tree on the host, no container | none from a container; depends entirely on confinement (§3) | via a private rootless dockerd (§4) or none | yes, if unprivileged user namespaces are permitted (§4) |
+| `runc` | container under runc, **privileged** | from accidents: the sandbox (§3); from a deliberate escape: none | yes | yes |
+| `host` | the runner runs as a process tree on the host, no container | from accidents: the sandbox (§3); from a deliberate escape: only with a user namespace (§4) | yes (§4) | yes as root; as a normal user needs an AppArmor userns allowance on Ubuntu (§4) |
 
 `runc` is always privileged: an unprivileged runc container can't start the
 runner's dockerd, so that variant has no use. Other runtime names are
@@ -115,65 +119,89 @@ aux:
 - Startup logs a WARN per profile not on `sysbox-runc`, and
   `gha_scaleset_runtime_info{profile,runtime,confinement}` is exported.
 
-### 3. Confinement layer (any runtime, opt-in)
+### 3. Sandbox layer (every runtime)
 
-The question: can chroot / pivot_root protect the host? On their own, no:
-
-- **chroot** is not a security boundary for root (escapes are trivial with
-  `CAP_SYS_CHROOT` or an open directory fd), and a privileged container or a
-  host process is root-equivalent.
-- **pivot_root** in a new mount namespace is better (old root unmounted, not
-  reachable by path) and is what containers already do. But a privileged
-  process can still mount host devices, load modules, write `/sys`, use raw
-  I/O, or re-enter host namespaces via `/proc/1/ns/*`.
-
-What actually confines is the combination containers use, applied
-deliberately. Proposed `runner.confinement` (per profile; root sets the
-minimum), applied to every runtime:
+A sandbox step runs **inside whatever the runtime started, just before the
+runner entrypoint**: a small static helper in the runner image
+(`/usr/local/bin/gha-sandbox`, Go, no libc needed after the pivot) that sets
+up the job's root and execs the entrypoint. Same code and same mount order on
+every runtime, so the job sees the same filesystem semantics everywhere
+(Liskov: each runtime is substitutable behind it).
 
 ```yaml
 runner:
-  confinement:
-    enabled: true               # default false for sysbox-runc (already confined), true for runc and host
-    readOnlyRoot: true          # runner sees / read-only except its work dirs and tmpfs /tmp
-    userns: true                # map runner root to an unprivileged host uid range (host, runc where possible)
-    dropCaps: true              # capability bounding set reduced to what nested workloads need
-    seccomp: default            # default | unconfined | <path>
-    noNewPrivileges: true
-    hideHost: true              # masked /proc/sys, /sys/firmware, /dev except a minimal set; no host /run, /var/run/docker.sock
+  sandbox:
+    enabled: true        # default: true for runc and host, false for sysbox-runc (see below)
+    devices: minimal     # minimal (null, zero, full, random, urandom, tty, pts) | host (refused unless allowedRuntimes ack)
 ```
+
+Steps (verified with a prototype on bbb-invoices, 2026-11-11, see Evidence):
+
+1. New mount, pid, uts and ipc namespaces; `/` made private.
+2. **Root = overlay**: lower = the runner image root fs (read-only, shared by
+   all runners using that image digest), upper + work = per-runner directory.
+   On the runner's disk image when `runner.resources.max.diskMB` is set, so a
+   job filling the disk fills only its own capped image.
+3. Fresh kernel filesystems in the new root: `proc` (nosuid, nodev, noexec),
+   `sysfs` **read-only**, tmpfs `/tmp` (1777), tmpfs `/dev` with only the
+   minimal device nodes bind-mounted, `devpts` (newinstance).
+4. **`volumes:` carried over unchanged**: every mount the runtime set up from
+   `volumes:` (shared, extra, the per-job repo/workflow slots with `rslave`
+   propagation) is bind-mounted at its `mountPath` in the new root with the
+   same flags (`ro`, `noexec`, `nosuid`, `nodev`). `volumes:` stays the only
+   place host paths are declared; the sandbox adds none.
+5. `pivot_root` into the overlay, old root **detached** (`MNT_DETACH`) and its
+   mount point removed, so no path leads back to the previous root.
+6. Drop `CAP_MKNOD` and `CAP_SYS_MODULE`, `CAP_SYS_RAWIO`, `CAP_SYS_BOOT`
+   from the bounding set (not needed by dockerd or bwrap); keep `SYS_ADMIN`
+   (needed by both). Exec the entrypoint.
+
+What protects what:
+
+| Accident | Stopped by |
+|---|---|
+| `rm -rf --no-preserve-root /`, `apt-get remove`, `yum remove python`, overwriting `/usr` | **copy-on-write**: writes and deletes land in the per-runner upper layer (deletes as overlay whiteouts); lower layer and host untouched; thrown away with the runner |
+| `dd of=/dev/sda`, `mkfs`, mounting a host disk | **no device**: the sandbox `/dev` has no block devices, `CAP_MKNOD` is dropped so none can be created, and the runtime's device cgroup denies block devices. CoW does *not* help here (a device write goes to the disk) |
+| writing to `/sys` (disk, driver, kernel settings) | `sysfs` read-only |
+| loading kernel modules, raw port I/O, reboot | dropped capabilities |
+| filling the host disk | upper layer on the runner's disk image (`max.diskMB`) |
+| writing into persistent volumes | **not stopped by design**: writable `volumes:` are the place jobs keep data across runs; set `mode: r` (or `rx`) to protect one |
+
+Not stopped (documented): a job deliberately using `SYS_ADMIN` to escape
+(e.g. re-mounting, `nsenter` into host namespaces through a still-reachable
+`/proc` of a privileged container). Only a user namespace closes that (§4
+for `host`; not available with privileged `runc`).
 
 Per runtime:
 
 | | `sysbox-runc` | `runc` (privileged) | `host` |
 |---|---|---|---|
-| mount ns + pivot_root into a private root | already | already | **added**: runner started in its own mount ns with pivot_root into an overlay of the image root fs (same image contents as the container runtimes) |
-| user namespace (root inside != root outside) | already | **conflicts with privileged** (privileged + userns-remap is not supported by Docker); so `runc` cannot get this: documented as the main gap | added if permitted (§4) |
-| capability reduction / no_new_privs | already | partial: privileged grants all caps; a "nearly privileged" profile (`SYS_ADMIN`, `NET_ADMIN`, seccomp/AppArmor unconfined, no device access) is offered as `confinement.dropCaps` for runc: enough for dockerd and bwrap (reproduced: bwrap works with `SYS_ADMIN` + unconfined), not `--privileged` | added |
-| read-only host root, masked /proc /sys | already | applied through Docker options (`ReadonlyPaths`, `MaskedPaths`) | added |
-| cgroup limits (CPU, memory, pids, IO), slices | as today | as today | runner placed in a transient systemd scope under `gha-runners.slice` |
-| firewall (`gha-ci` rules) | as today | as today | own network namespace with a veth on `gha-ci`, so the same rules apply |
+| Sandbox default | off (Sysbox already isolates; see caveat) | **on** | **on** (it is the runtime's confinement) |
+| Lower layer | the container's image | the container's image | the runner image unpacked once per digest |
+| Upper layer | per-runner dir inside the container | per-runner dir inside the container | per-runner dir or disk image on the host |
+| Device protection | Sysbox already | the sandbox `/dev` + device cgroup (a privileged container otherwise sees every host device) | the sandbox `/dev` + device cgroup of the runner's scope |
 
-The honest summary for the RFC's acceptance: confinement makes `runc` and
-`host` runners hard to break out of by accident and by ordinary tooling, but
-**without a user namespace a determined job with `SYS_ADMIN` can still reach
-the host kernel**. `runc` + confinement is "trusted jobs, defence in depth",
-not a security boundary. `host` + confinement *with* a user namespace is the
-strongest of the two and close to an unprivileged container.
+Caveat for Sysbox: its mount interception fails for a `proc` mount after
+`pivot_root` into a **fresh tmpfs** (Context). The sandbox pivots into an
+overlay, not a tmpfs; whether that triggers the same bug is the first thing
+to test. If it does, `sandbox.enabled` stays off and is refused for
+`sysbox-runc` until Sysbox is fixed.
+
+Further hardening on top of the sandbox (`runner.confinement`, opt-in, per
+profile, root sets the minimum): `seccomp` profile, `noNewPrivileges`, user
+namespace where the runtime allows it (§4).
 
 ### 4. The `host` runtime
 
 The runner is a process tree on the host, started by the daemon:
 
 - **Root fs:** the configured runner image is unpacked once per image digest
-  (`docker image save` / export into `/var/lib/gha-scaleset/rootfs/<digest>`,
-  read-only), and each runner gets an overlay (image lower, per-runner upper
-  on its disk image or a dir) as its root. So the job environment equals the
-  container runtimes' (same tools, same entrypoint).
-- **Start:** `unshare` mount, pid, uts, ipc, net (+ user if enabled) →
-  pivot_root into the overlay → mount fresh `/proc`, `/dev` (minimal),
-  `/sys` (read-only) → join the runner's cgroup scope → exec the entrypoint
-  as uid 1001. Implemented in Go (`internal/runtime/host`), a second
+  (`docker create` + export into `/var/lib/gha-scaleset/rootfs/<digest>`,
+  read-only) and used as the sandbox's lower layer (§3). So the job
+  environment equals the container runtimes' (same tools, same entrypoint).
+- **Start:** the daemon creates the runner's network namespace (veth on
+  `gha-ci`) and cgroup scope, then runs the same sandbox helper (§3) with
+  `+net` (+ user if enabled), which execs the entrypoint as uid 1001. Implemented in Go (`internal/runtime/host`), a second
   `runtime.Runtime` implementation (Lifecycle, Inventory, Inspector);
   `Pid`/`Wait`/`List` map to the process tree, owner keys are kept in a
   state file instead of container labels.
@@ -188,7 +216,12 @@ The runner is a process tree on the host, started by the daemon:
   allowing `userns`, or the restriction lifted for the runner's profile.
   The daemon installs a dedicated AppArmor profile for host runners (allow
   `userns`, deny the rest of the host) instead of changing the sysctl
-  globally. To verify in the spike.
+  globally. Verified 2026-11-11: inside the prototype sandbox, bwrap as root
+  works; bwrap as an unprivileged user fails (`setting up uid map:
+  Permission denied`; kernel: `apparmor="DENIED" profile="unprivileged_userns"
+  capname="setpcap"/"net_admin"`). The arx payment fixtures run as root, so
+  they are not affected; jobs running bwrap as a normal user need the
+  profile.
 - **Per-job volumes:** attached with the same ID-mapped mount code (the
   runner has a real host pid and userns), so likely supported; to verify.
 - **Cleanup:** kill the scope, unmount the overlay and staging mounts,
@@ -207,6 +240,7 @@ The runner is a process tree on the host, started by the daemon:
 | Floors/limits (GHA-011) | yes | yes | yes (scope under the slice) |
 | Per-runner metrics | yes | yes (fix: Docker data path for non-Sysbox) | yes (scope cgroup + own netns) |
 | Registry cache | yes | yes | yes |
+| Sandbox (CoW root, minimal /dev, read-only /sys) | off by default (to test, see §3 caveat) | on | on |
 
 The table lives in code as GHA-003's capability model (one row per runtime),
 so adding Kata later is one row.
@@ -214,8 +248,8 @@ so adding Kata later is one row.
 ### 6. Config, docs, metrics
 
 - Option table: `runner.runtime` (per profile, enum), `runner.allowedRuntimes`
-  (root), `runner.confinement.*` (per profile, root minimum for booleans:
-  a profile may only turn confinement up). Schema, flags/env, examples
+  (root), `runner.sandbox.*` and `runner.confinement.*` (per profile, root
+  minimum for booleans: a profile may only turn them up). Schema, flags/env, examples
   (99-advanced; a new `14-trusted-nested-runner.yaml` with a Sysbox root and
   a confined `runc` profile for bwrap jobs), README "Runtimes" section with
   the tables above and the threat statement, PROJECT.md invariants updated
@@ -223,6 +257,26 @@ so adding Kata later is one row.
   runtimes need `allowedRuntimes`").
 - Preflight: runtime-aware messages; `host` checks overlay, userns,
   AppArmor; `-check` reports the effective confinement per profile.
+
+## Evidence (bbb-invoices, 2026-11-11)
+
+Prototype sandbox on the host (no Sysbox, no user namespace): new
+mount/pid/uts/ipc namespaces, overlay root (lower: read-only Debian bookworm
+root fs with bubblewrap 0.8.0, upper: per-run dir), fresh `/proc`, read-only
+`/sys`, tmpfs `/tmp`, minimal `/dev`, `pivot_root`, old root detached.
+
+| Inside the sandbox | Result |
+|---|---|
+| `bwrap --die-with-parent --unshare-pid --ro-bind / / --tmpfs /tmp --proc /proc --dev /dev -- true` | works |
+| `/tmp` private inside bwrap | yes (empty) |
+| own pid namespace inside bwrap | yes (4 processes visible) |
+| `bwrap --unshare-all --unshare-user --uid 1000 ...` (store-review) | works |
+| bwrap as an unprivileged user | fails: AppArmor `unprivileged_userns` (see §4) |
+| `apt-get remove perl-base` | removed inside the sandbox only |
+| `rm -rf --no-preserve-root /` | sandbox emptied; host `/` unchanged (29 entries before and after), lower layer intact (17 whiteouts in the upper layer) |
+
+Host services (gha-scaleset, sysbox-fs, docker) active throughout; all test
+files and mounts removed afterwards.
 
 ## Acceptance criteria
 
@@ -236,10 +290,18 @@ so adding Kata later is one row.
 - [ ] `host`: second `runtime.Runtime` implementation (rootfs from image,
       overlay per runner, namespaces + pivot_root, cgroup scope, veth on
       `gha-ci`, cleanup and adoption).
-- [ ] `runner.confinement` for all runtimes as specified; measured in a live
-      test what each switch blocks (escape attempts: mount host block device,
-      write `/sys`, `nsenter` via `/proc/1/ns`, reach the Docker socket,
-      reach a private IP).
+- [ ] Sandbox helper in the runner image, used by every runtime: overlay root
+      (CoW), `volumes:` carried over with their flags, minimal `/dev`,
+      read-only `/sys`, fresh `/proc`, tmpfs `/tmp`, old root detached,
+      capabilities dropped as in §3.
+- [ ] Live accident tests per runtime with the sandbox on: `rm -rf
+      --no-preserve-root /`, removing a system package, `dd of=/dev/sda`
+      (no device), `mknod` (refused), writing `/sys` (read-only), filling the
+      disk (capped); host and lower layer unchanged afterwards.
+- [ ] Sysbox + sandbox tested (overlay pivot vs the proc-mount bug);
+      default and refusal decided from the result.
+- [ ] `runner.confinement` (seccomp, noNewPrivileges, userns where allowed)
+      for all runtimes; documented what it adds over the sandbox.
 - [ ] The bwrap command from Context passes on `runc` and on `host` runners,
       and the arx payment job passes on a trusted profile without changes to
       the tests.
@@ -265,7 +327,12 @@ so adding Kata later is one row.
 - `host` rootless dockerd: storage driver and cgroup v2 delegation inside a
   user namespace; measure build performance vs Sysbox.
 - Whether `host` without user namespaces should be allowed at all, or only
-  with `confinement.userns: true`.
+  with `confinement.userns: true`. (Current view: allowed, since the goal is
+  accident protection and the sandbox provides it; userns is extra.)
+- Sysbox + sandbox: does the overlay pivot avoid the proc-mount bug?
+- Upper layer size and placement when `max.diskMB` is not set: under
+  `/var/lib/gha-scaleset/runners/<name>`, removed with the runner; a cap
+  without a disk image would need quota (xfs/ext4 project quota) - decide.
 - Effort estimate: `runc` + gate + confinement for runc ≈ 3–4 days; `host`
   ≈ 1.5–2 weeks (rootfs, namespaces, cgroups, net, cleanup, rootless
   dockerd, AppArmor), plus live verification.
