@@ -288,6 +288,10 @@ const stageDir = "/run/gha-scaleset/stage"
 
 // startMounts builds the mounts applied at container start: the shared volume
 // (managed: always nosuid,nodev) and every extra volume, with their mode.
+// volumeStager stages volume flags on the host; a variable only so tests can
+// record staging instead of mounting.
+var volumeStager runtime.Stager = runtime.HostStager{Dir: stageDir}
+
 func startMounts(p config.Profile, st runtime.Stager) ([]runtime.VolumeMount, error) {
 	var out []runtime.VolumeMount
 	add := func(name string, v config.Volume, managed bool, env string) error {
@@ -373,7 +377,7 @@ func (d *daemon) newScaler(r readyProfile, dk runtime.Runtime, pm *metrics.Profi
 // limits, floors (rfc GHA-011), mounts, I/O device.
 func (d *daemon) runnerSpec(p config.Profile, log *slog.Logger) (runtime.Spec, error) {
 	cfg := p.Config
-	mounts, err := startMounts(p, runtime.HostStager{Dir: stageDir})
+	mounts, err := startMounts(p, volumeStager)
 	if err != nil {
 		return runtime.Spec{}, err
 	}
