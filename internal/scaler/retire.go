@@ -118,33 +118,39 @@ func (s *Scaler) retryPendingRemovals(ctx context.Context) {
 // enforceTimeouts kills runners that outlived MaxLifetime and recycles idle runners
 // above MinRunners that waited longer than IdleTimeout.
 func (s *Scaler) enforceTimeouts(ctx context.Context) {
-	now := s.o.Now()
-	var kill []string
-	s.mu.Lock()
-	idle := 0
-	for _, r := range s.runners {
-		if !r.busy && !r.pending && !r.retiring {
-			idle++
-		}
-	}
-	for name, r := range s.runners {
-		if r.pending || r.retiring {
-			continue // already being removed
-		}
-		switch {
-		case now.Sub(r.started) > s.o.MaxLifetime:
-			kill = append(kill, name)
-		case !r.busy && now.Sub(r.started) > s.o.IdleTimeout && idle > s.o.MinRunners:
-			kill = append(kill, name)
-			idle--
-		}
-	}
-	s.mu.Unlock()
-	for _, n := range kill {
+	for _, n := range s.timedOut(s.o.Now()) {
 		s.log.Warn("runner timed out", "name", n)
 		s.retire(ctx, n, "timeout")
 	}
 }
+
+// timedOut: runners past maxLifetime, and idle ones past idleTimeout while
+// more than minRunners are idle (so the warm pool is kept).
+func (s *Scaler) timedOut(now time.Time) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idle := 0
+	for _, r := range s.runners {
+		if r.idle() {
+			idle++
+		}
+	}
+	var kill []string
+	for name, r := range s.runners {
+		switch {
+		case r.pending || r.retiring: // already being removed
+		case now.Sub(r.started) > s.o.MaxLifetime:
+			kill = append(kill, name)
+		case r.idle() && now.Sub(r.started) > s.o.IdleTimeout && idle > s.o.MinRunners:
+			kill = append(kill, name)
+			idle--
+		}
+	}
+	return kill
+}
+
+// idle: not busy and not on its way out.
+func (r *runner) idle() bool { return !r.busy && !r.pending && !r.retiring }
 
 // Shutdown removes idle runners. Busy runners are left running so a daemon restart
 // does not kill in-flight jobs; the next start adopts them (see Adopt). With

@@ -40,18 +40,32 @@ import (
 // has no register..dockerd phases on the critical path; those are skipped.
 var PrepPhases = []string{"queue", "dispatch", "admission", "register", "prepare", "container", "boot", "config", "dockerd", "runner_start", "runner_session", "job_fetch", "volumes"}
 
-// Phases is one runner's prep timeline (all times absolute).
+// Phases is one runner's prep timeline (all times absolute), grouped by
+// whose clock wrote it (embedded: fields read as p.Decided, p.JobHook, ...).
 type Phases struct {
+	DaemonMarks
+	ContainerMarks
+	CIMarks
+}
+
+// DaemonMarks: the daemon's own steps.
+type DaemonMarks struct {
 	Decided time.Time // scaler decided to start this runner
 	// WaitedFrom: the profile started waiting for room for its min (rfc
 	// GHA-011); zero = got room right away. admission = WaitedFrom -> Decided.
 	WaitedFrom                    time.Time
 	Registered, Prepared, Started time.Time
-	// From the container (zero if the image doesn't write them).
+	JobStarted                    time.Time // CI system reported the job as started (daemon clock)
+}
+
+// ContainerMarks: written by the runner image (zero if it doesn't).
+type ContainerMarks struct {
 	Entrypoint, Config, DockerdStart, DockerdReady, RunnerStart, JobHook, JobReady time.Time
-	JobStarted                                                                     time.Time // CI system reported the job as started (daemon clock)
-	// CI system's own timestamps (its clock): queued, handed to the pool,
-	// assigned to this runner.
+}
+
+// CIMarks: the CI system's own timestamps (its clock): queued, handed to
+// the pool, assigned to this runner.
+type CIMarks struct {
 	Queued, PoolAssigned, RunnerAssigned time.Time
 }
 
@@ -64,84 +78,93 @@ func ParseContainerPhases(r io.Reader, p *Phases) {
 			continue
 		}
 		sec, err := strconv.ParseFloat(f[1], 64)
-		if err != nil || sec <= 0 {
+		field, known := containerMarks[f[0]]
+		if err != nil || sec <= 0 || !known {
 			continue
 		}
-		t := time.Unix(0, int64(sec*1e9))
-		switch f[0] {
-		case "entrypoint":
-			p.Entrypoint = t
-		case "config":
-			p.Config = t
-		case "dockerd_start":
-			p.DockerdStart = t
-		case "dockerd_ready":
-			p.DockerdReady = t
-		case "runner_start":
-			p.RunnerStart = t
-		case "job_hook":
-			if p.JobHook.IsZero() {
-				p.JobHook = t
-			}
-		case "job_ready":
-			if p.JobReady.IsZero() {
-				p.JobReady = t
-			}
+		if dst := field(p); dst.IsZero() || !firstWins[f[0]] {
+			*dst = time.Unix(0, int64(sec*1e9))
 		}
 	}
 }
+
+// containerMarks maps a mark written by the runner image to its field (a new
+// mark = one entry here).
+var containerMarks = map[string]func(*Phases) *time.Time{
+	"entrypoint":    func(p *Phases) *time.Time { return &p.Entrypoint },
+	"config":        func(p *Phases) *time.Time { return &p.Config },
+	"dockerd_start": func(p *Phases) *time.Time { return &p.DockerdStart },
+	"dockerd_ready": func(p *Phases) *time.Time { return &p.DockerdReady },
+	"runner_start":  func(p *Phases) *time.Time { return &p.RunnerStart },
+	"job_hook":      func(p *Phases) *time.Time { return &p.JobHook },
+	"job_ready":     func(p *Phases) *time.Time { return &p.JobReady },
+}
+
+// firstWins: marks the hook may write again (later jobs' hooks) keep the
+// first value.
+var firstWins = map[string]bool{"job_hook": true, "job_ready": true}
 
 // Durations returns the phases that can be computed (missing or
 // out-of-order ends skipped) and the total wait: queued -> first step.
 func (p Phases) Durations() (map[string]time.Duration, time.Duration) {
 	out := map[string]time.Duration{}
-	add := func(name string, a, b time.Time) {
-		if !a.IsZero() && !b.IsZero() && !b.Before(a) {
-			out[name] = b.Sub(a)
+	jobArrived := firstSet(p.JobHook, p.JobStarted) // first in-container sign of the job
+	for _, sp := range p.spans(jobArrived) {
+		if a, b := sp.from, sp.to; !a.IsZero() && !b.IsZero() && !b.Before(a) {
+			out[sp.name] = b.Sub(a)
 		}
 	}
-	jobArrived := p.JobHook // first in-container sign of the job
-	if jobArrived.IsZero() {
-		jobArrived = p.JobStarted
-	}
-	add("queue", p.Queued, p.PoolAssigned)
-	warm := !p.PoolAssigned.IsZero() && !p.Started.IsZero() && p.Started.Before(p.PoolAssigned)
-	if !warm {
-		if !p.WaitedFrom.IsZero() && !p.WaitedFrom.Before(p.PoolAssigned) {
-			add("dispatch", p.PoolAssigned, p.WaitedFrom)
-			add("admission", p.WaitedFrom, p.Decided)
-		} else {
-			add("dispatch", p.PoolAssigned, p.Decided)
-		}
-		add("register", p.Decided, p.Registered)
-		add("prepare", p.Registered, p.Prepared)
-		add("container", p.Prepared, p.Started)
-		add("boot", p.Started, p.Entrypoint)
-		add("config", p.Entrypoint, p.DockerdStart)
-		add("dockerd", p.DockerdStart, p.DockerdReady)
-		add("runner_start", p.DockerdReady, p.RunnerStart)
-		add("runner_session", p.RunnerStart, p.RunnerAssigned)
-	} else {
-		add("runner_session", p.PoolAssigned, p.RunnerAssigned)
-	}
-	add("job_fetch", p.RunnerAssigned, jobArrived)
-	add("volumes", p.JobHook, p.JobReady)
-	end := p.JobReady
-	if end.IsZero() {
-		end = jobArrived
-	}
-	start := p.Queued
-	if start.IsZero() {
-		start = p.PoolAssigned
-	}
-	if start.IsZero() {
-		start = p.Decided
-	}
+	start := firstSet(p.Queued, p.PoolAssigned, p.Decided)
+	end := firstSet(p.JobReady, jobArrived)
 	var total time.Duration
 	if !start.IsZero() && !end.IsZero() && end.After(start) {
 		total = end.Sub(start)
 	}
 	return out, total
+}
+
+type span struct {
+	name     string
+	from, to time.Time
+}
+
+// spans lists the phases in order. A warm runner (up before the job came)
+// has no start-up phases on the critical path.
+func (p Phases) spans(jobArrived time.Time) []span {
+	out := []span{{"queue", p.Queued, p.PoolAssigned}}
+	warm := !p.PoolAssigned.IsZero() && !p.Started.IsZero() && p.Started.Before(p.PoolAssigned)
+	if warm {
+		out = append(out, span{"runner_session", p.PoolAssigned, p.RunnerAssigned})
+	} else {
+		out = append(out, p.dispatchSpans()...)
+		out = append(out,
+			span{"register", p.Decided, p.Registered},
+			span{"prepare", p.Registered, p.Prepared},
+			span{"container", p.Prepared, p.Started},
+			span{"boot", p.Started, p.Entrypoint},
+			span{"config", p.Entrypoint, p.DockerdStart},
+			span{"dockerd", p.DockerdStart, p.DockerdReady},
+			span{"runner_start", p.DockerdReady, p.RunnerStart},
+			span{"runner_session", p.RunnerStart, p.RunnerAssigned})
+	}
+	return append(out, span{"job_fetch", p.RunnerAssigned, jobArrived}, span{"volumes", p.JobHook, p.JobReady})
+}
+
+// dispatchSpans: handed to the pool -> decision, split by the wait for room.
+func (p Phases) dispatchSpans() []span {
+	if !p.WaitedFrom.IsZero() && !p.WaitedFrom.Before(p.PoolAssigned) {
+		return []span{{"dispatch", p.PoolAssigned, p.WaitedFrom}, {"admission", p.WaitedFrom, p.Decided}}
+	}
+	return []span{{"dispatch", p.PoolAssigned, p.Decided}}
+}
+
+func firstSet(ts ...time.Time) time.Time {
+	for _, t := range ts {
+		if !t.IsZero() {
+			return t
+		}
+	}
+	return time.Time{}
 }
 
 // Summary renders the phases in order for a log line ("register=0.21s ...").
