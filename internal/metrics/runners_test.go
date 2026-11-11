@@ -15,7 +15,7 @@ import (
 
 type fakeRunners struct{ rs []RunnerSnapshot }
 
-func (f *fakeRunners) Profile() (string, string)         { return "default", "bbb-ci" }
+func (f *fakeRunners) Profile() ProfileID                { return testID }
 func (f *fakeRunners) RunnerSnapshots() []RunnerSnapshot { return f.rs }
 
 func cgFixture(t *testing.T, id string) *resources.Reader {
@@ -51,28 +51,28 @@ func TestRunnerCollector(t *testing.T) {
 	rec.AddSegment("runners", reg)
 	_, out := scrapeSeg(t, rec, "?segments=runners")
 	for _, want := range []string{
-		`gha_scaleset_runner_cpu_seconds_total{job="test",mode="user",profile="default",repo="bigbadbyte/lib-devops",runner="gha-bbb-ci-1",scale_set="bbb-ci",workflow="ci.yml"} 4`,
+		`gha_scaleset_runner_cpu_seconds_total{driver="github",job="test",mode="user",profile="root",repo="bigbadbyte/lib-devops",runner="gha-bbb-ci-1",scale_set="bbb-ci",workflow="ci.yml"} 4`,
 		`gha_scaleset_runner_cpu_limit_cores{`,
-		`gha_scaleset_runner_memory_bytes{job="test",profile="default",repo="bigbadbyte/lib-devops",runner="gha-bbb-ci-1",scale_set="bbb-ci",type="anon",workflow="ci.yml"} 1.048576e+06`,
+		`gha_scaleset_runner_memory_bytes{driver="github",job="test",profile="root",repo="bigbadbyte/lib-devops",runner="gha-bbb-ci-1",scale_set="bbb-ci",type="anon",workflow="ci.yml"} 1.048576e+06`,
 		`gha_scaleset_runner_io_bytes_total{device="8:0"`,
 		`gha_scaleset_runner_disk_used_bytes{`,
-		`gha_scaleset_runner_job_info{event="",job="test",job_id="42",job_mode="host",profile="default",repo="bigbadbyte/lib-devops",run_id="42"`,
+		`gha_scaleset_runner_job_info{driver="github",event="",job="test",job_id="42",job_mode="host",profile="root",repo="bigbadbyte/lib-devops",run_id="42"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s", want)
 		}
 	}
 	// runner finishes: per-job histograms observed, runner series go away
-	c.Finish("default", "bbb-ci", src.rs[0])
+	c.Finish(testID, src.rs[0])
 	src.rs = nil
 	_, out = scrapeSeg(t, rec, "?segments=runners")
 	if strings.Contains(out, "gha_scaleset_runner_cpu_seconds_total") {
 		t.Error("series of a removed runner still exported")
 	}
 	for _, want := range []string{
-		`gha_scaleset_job_cpu_seconds_count{job="test",job_mode="host",profile="default",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml"} 1`,
-		`gha_scaleset_job_cpu_seconds_sum{job="test",job_mode="host",profile="default",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml"} 5`,
-		`gha_scaleset_job_io_bytes_sum{job="test",job_mode="host",op="write"`,
+		`gha_scaleset_job_cpu_seconds_count{driver="github",job="test",job_mode="host",profile="root",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml"} 1`,
+		`gha_scaleset_job_cpu_seconds_sum{driver="github",job="test",job_mode="host",profile="root",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml"} 5`,
+		`gha_scaleset_job_io_bytes_sum{driver="github",job="test",job_mode="host",op="write"`,
 		`gha_scaleset_job_memory_peak_bytes_count{`,
 	} {
 		if !strings.Contains(out, want) {
@@ -80,7 +80,7 @@ func TestRunnerCollector(t *testing.T) {
 		}
 	}
 	// a runner that never ran a job is not summarised
-	c.Finish("default", "bbb-ci", RunnerSnapshot{Name: "idle", Container: "cid1"})
+	c.Finish(testID, RunnerSnapshot{Name: "idle", Container: "cid1"})
 	_, out = scrapeSeg(t, rec, "?segments=runners")
 	if strings.Count(out, "gha_scaleset_job_cpu_seconds_count") != 1 {
 		t.Error("idle runner summarised")
@@ -137,10 +137,10 @@ func TestNestedContainers(t *testing.T) {
 	rec.AddSegment("runners", reg)
 	_, out := scrapeSeg(t, rec, "?segments=runners")
 	for _, want := range []string{
-		`gha_scaleset_runner_container_cpu_seconds_total{container="1f2e3d_node22_aa11bb",image="node:22",job="test",job_mode="container",mode="user",profile="default",repo="o/r",role="job",runner="gha-bbb-ci-1",scale_set="bbb-ci",service="",workflow="ci.yml"} 3`,
-		`gha_scaleset_runner_container_memory_peak_bytes{container="63ceaa62272b4c4ca3c3e825ac925f3c_postgres16_cc22dd",image="postgres:16",job="test",job_mode="container",profile="default",repo="o/r",role="service",runner="gha-bbb-ci-1",scale_set="bbb-ci",service="db",workflow="ci.yml"} 4.194304e+06`,
+		`gha_scaleset_runner_container_cpu_seconds_total{container="1f2e3d_node22_aa11bb",driver="github",image="node:22",job="test",job_mode="container",mode="user",profile="root",repo="o/r",role="job",runner="gha-bbb-ci-1",scale_set="bbb-ci",service="",workflow="ci.yml"} 3`,
+		`gha_scaleset_runner_container_memory_peak_bytes{container="63ceaa62272b4c4ca3c3e825ac925f3c_postgres16_cc22dd",driver="github",image="postgres:16",job="test",job_mode="container",profile="root",repo="o/r",role="service",runner="gha-bbb-ci-1",scale_set="bbb-ci",service="db",workflow="ci.yml"} 4.194304e+06`,
 		`role="step"`,
-		`gha_scaleset_runner_job_info{event="",job="test",job_id=`, `job_mode="container"`,
+		`gha_scaleset_runner_job_info{driver="github",event="",job="test",job_id=`, `job_mode="container"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s", want)
@@ -148,13 +148,13 @@ func TestNestedContainers(t *testing.T) {
 	}
 	_ = os.RemoveAll(filepath.Join(dockerDir, "containers", stepID)) // step container ends before the job
 	c.RefreshNested()
-	c.Finish("default", "bbb-ci", src.rs[0])
+	c.Finish(testID, src.rs[0])
 	src.rs = nil
 	_, out = scrapeSeg(t, rec, "?segments=runners")
 	for _, want := range []string{
-		`gha_scaleset_job_container_cpu_seconds_count{image="alpine:3.20",job="test",job_mode="container",profile="default",repo="o/r",role="step",scale_set="bbb-ci",workflow="ci.yml"} 1`,
-		`gha_scaleset_job_container_memory_peak_bytes_count{image="postgres:16",job="test",job_mode="container",profile="default",repo="o/r",role="service",scale_set="bbb-ci",workflow="ci.yml"} 1`,
-		`gha_scaleset_job_cpu_seconds_count{job="test",job_mode="container",profile="default",repo="o/r",scale_set="bbb-ci",workflow="ci.yml"} 1`,
+		`gha_scaleset_job_container_cpu_seconds_count{driver="github",image="alpine:3.20",job="test",job_mode="container",profile="root",repo="o/r",role="step",scale_set="bbb-ci",workflow="ci.yml"} 1`,
+		`gha_scaleset_job_container_memory_peak_bytes_count{driver="github",image="postgres:16",job="test",job_mode="container",profile="root",repo="o/r",role="service",scale_set="bbb-ci",workflow="ci.yml"} 1`,
+		`gha_scaleset_job_cpu_seconds_count{driver="github",job="test",job_mode="container",profile="root",repo="o/r",scale_set="bbb-ci",workflow="ci.yml"} 1`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing per-job %s", want)
@@ -172,13 +172,13 @@ func TestJobModeHost(t *testing.T) {
 	c.EnableNested(func(string) string { return t.TempDir() })
 	src := &fakeRunners{rs: []RunnerSnapshot{{Name: "x", Container: "cid2", Repo: "o/r", Workflow: "w.yml", Job: "j"}}}
 	c.Add(src)
-	c.Finish("default", "bbb-ci", src.rs[0])
+	c.Finish(testID, src.rs[0])
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(c)
 	rec := New("1")
 	rec.AddSegment("runners", reg)
 	_, out := scrapeSeg(t, rec, "?segments=runners")
-	if !strings.Contains(out, `gha_scaleset_job_cpu_seconds_count{job="j",job_mode="host",`) {
+	if !strings.Contains(out, `gha_scaleset_job_cpu_seconds_count{driver="github",job="j",job_mode="host",`) {
 		t.Fatalf("plain job not job_mode=host:\n%s", out)
 	}
 }
@@ -193,13 +193,16 @@ func TestFinishAfterContainerExited(t *testing.T) {
 	c.Add(src)
 	c.RefreshNested() // periodic sample while the job runs
 	_ = os.RemoveAll(r.CgroupDir("cid3"))
-	c.Finish("default", "bbb-ci", src.rs[0])
+	c.Finish(testID, src.rs[0])
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(c)
 	rec := New("1")
 	rec.AddSegment("runners", reg)
 	_, out := scrapeSeg(t, rec, "?segments=runners")
-	if !strings.Contains(out, `gha_scaleset_job_cpu_seconds_sum{job="j",job_mode="host",profile="default",repo="o/r",scale_set="bbb-ci",workflow="w.yml"} 5`) {
+	if !strings.Contains(out, `gha_scaleset_job_cpu_seconds_sum{driver="github",job="j",job_mode="host",profile="root",repo="o/r",scale_set="bbb-ci",workflow="w.yml"} 5`) {
 		t.Fatalf("job summary lost when the runner exited first:\n%s", out)
 	}
 }
+
+// testID is the profile of the test fixtures: the root config.
+var testID = ProfileID{Profile: "root", ScaleSet: "bbb-ci", Driver: "github"}

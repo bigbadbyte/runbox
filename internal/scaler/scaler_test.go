@@ -490,7 +490,7 @@ func TestStaleSlotsCleanedOnlyForOwnPrefix(t *testing.T) {
 
 func TestScalerRecordsMetrics(t *testing.T) {
 	rec := metrics.New("t")
-	pm := rec.Profile("default", "ci")
+	pm := rec.Profile(metrics.ProfileID{Profile: "root", ScaleSet: "ci", Driver: "github"})
 	used := -1
 	b := NewBudget(4)
 	rt := testutil.NewFake()
@@ -523,12 +523,12 @@ func TestScalerRecordsMetrics(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	for _, w := range []string{
-		`gha_scaleset_runners_started_total{profile="default",scale_set="ci"} 2`,
-		`gha_scaleset_jobs_completed_total{profile="default",result="failed",scale_set="ci"} 1`,
-		`gha_scaleset_runner_startup_seconds_sum{profile="default",scale_set="ci"} 40`,
-		`gha_scaleset_job_duration_seconds_sum{profile="default",scale_set="ci"} 120`,
-		`gha_scaleset_runners_removed_total{profile="default",reason="job_completed",scale_set="ci"} 1`,
-		`gha_scaleset_desired_runners{profile="default",scale_set="ci"} 1`,
+		`gha_scaleset_runners_started_total{driver="github",profile="root",scale_set="ci"} 2`,
+		`gha_scaleset_jobs_completed_total{driver="github",profile="root",result="failed",scale_set="ci"} 1`,
+		`gha_scaleset_runner_startup_seconds_sum{driver="github",profile="root",scale_set="ci"} 40`,
+		`gha_scaleset_job_duration_seconds_sum{driver="github",profile="root",scale_set="ci"} 120`,
+		`gha_scaleset_runners_removed_total{driver="github",profile="root",reason="job_completed",scale_set="ci"} 1`,
+		`gha_scaleset_desired_runners{driver="github",profile="root",scale_set="ci"} 1`,
 	} {
 		if !strings.Contains(string(body), w) {
 			t.Errorf("missing %s", w)

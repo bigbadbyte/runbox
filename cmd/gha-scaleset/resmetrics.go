@@ -81,20 +81,20 @@ func (m *resMetrics) lookupPid(rt runtime.Runtime) func(context.Context, string)
 }
 
 // track adds a profile's scaler.
-func (m *resMetrics) track(profile, scaleSet string, sc *scaler.Scaler) {
+func (m *resMetrics) track(id metrics.ProfileID, sc *scaler.Scaler) {
 	if m == nil {
 		return
 	}
-	m.c.Add(scalerSource{profile: profile, set: scaleSet, sc: sc})
+	m.c.Add(scalerSource{id: id, sc: sc})
 }
 
 // beforeRemove records the per-job summary and forgets the cached pid.
-func (m *resMetrics) beforeRemove(profile, scaleSet string) scaler.RetireHook {
+func (m *resMetrics) beforeRemove(id metrics.ProfileID) scaler.RetireHook {
 	if m == nil {
 		return nil
 	}
 	return func(r scaler.RunnerInfo) {
-		m.c.Finish(profile, scaleSet, snapshot(r))
+		m.c.Finish(id, snapshot(r))
 		m.mu.Lock()
 		delete(m.pid, r.Container)
 		m.mu.Unlock()
@@ -124,11 +124,17 @@ func (m *resMetrics) diskLoop(ctx context.Context) {
 }
 
 type scalerSource struct {
-	profile, set string
-	sc           *scaler.Scaler
+	id metrics.ProfileID
+	sc *scaler.Scaler
 }
 
-func (s scalerSource) Profile() (string, string) { return s.profile, s.set }
+func (s scalerSource) Profile() metrics.ProfileID { return s.id }
+
+// metricsID is a profile's identity in metrics (rfc GHA-017): its metrics
+// name ("root" for the root config), scale set and CI driver.
+func metricsID(p config.Profile) metrics.ProfileID {
+	return metrics.ProfileID{Profile: p.MetricsName(), ScaleSet: p.Config.Name, Driver: p.Driver}
+}
 func (s scalerSource) RunnerSnapshots() []metrics.RunnerSnapshot {
 	rs := s.sc.Runners()
 	out := make([]metrics.RunnerSnapshot, 0, len(rs))

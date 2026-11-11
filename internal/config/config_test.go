@@ -291,6 +291,8 @@ func TestSchemaRejectsBadDocs(t *testing.T) {
 		"runner: {nope: 1}\n",
 		"labels: [a, a]\n",
 		"url: ftp://x\n",
+		"aux: {default: {url: https://github.com/x}}\n",
+		"aux: {root: {url: https://github.com/x}}\n", // rfc GHA-017: the root's metrics name
 	}
 	for _, d := range bad {
 		p := filepath.Join(t.TempDir(), "b.yaml")

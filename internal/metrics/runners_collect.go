@@ -34,9 +34,9 @@ func (c *RunnerCollector) Collect(ch chan<- prometheus.Metric) {
 	defer cancel()
 	live := map[string]bool{}
 	for _, src := range c.snapshotSources() {
-		prof, set := src.Profile()
+		id := src.Profile()
 		for _, r := range src.RunnerSnapshots() {
-			if c.collectRunner(ctx, ch, prof, set, r) {
+			if c.collectRunner(ctx, ch, id, r) {
 				live[r.Container] = true
 			}
 		}
@@ -76,7 +76,7 @@ func (e emitter) emitMap2(d *prometheus.Desc, t prometheus.ValueType, m map[stri
 
 // collectRunner reads one runner's sample and emits its series; false when
 // the container is gone or not started yet.
-func (c *RunnerCollector) collectRunner(ctx context.Context, ch chan<- prometheus.Metric, prof, set string, r RunnerSnapshot) bool {
+func (c *RunnerCollector) collectRunner(ctx context.Context, ch chan<- prometheus.Metric, id ProfileID, r RunnerSnapshot) bool {
 	pid := r.Pid
 	if pid == 0 && c.pid != nil {
 		pid, _ = c.pid(ctx, r.Container)
@@ -88,7 +88,7 @@ func (c *RunnerCollector) collectRunner(ctx context.Context, ch chan<- prometheu
 	c.mu.Lock()
 	c.last[r.Container] = s
 	c.mu.Unlock()
-	lv := []string{prof, set, r.Name, r.Repo, r.Workflow, r.Job}
+	lv := id.values(r.Name, r.Repo, r.Workflow, r.Job)
 	info := append(append([]string{}, lv...), r.RunID)
 	if c.opts.RunLabels {
 		lv = append(lv, r.WorkflowRunID, r.RunID, r.Event)

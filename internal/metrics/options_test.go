@@ -64,8 +64,8 @@ func TestRunLabels(t *testing.T) {
 
 func TestExemplars(t *testing.T) {
 	c, _, rec := collectorRec(t, Options{Exemplars: true})
-	c.Finish("default", "bbb-ci", runSnap("1001"))
-	rec.Profile("default", "bbb-ci").JobCompleted("succeeded", 90*time.Second, Run{WorkflowRunID: "1001", Runner: "r-1001", Event: "push"})
+	c.Finish(testID, runSnap("1001"))
+	rec.Profile(testID).JobCompleted("succeeded", 90*time.Second, Run{WorkflowRunID: "1001", Runner: "r-1001", Event: "push"})
 	ct, out := scrapeAs(t, rec, "?segments=core,runners", acceptOM)
 	if !strings.HasPrefix(ct, "application/openmetrics-text") {
 		t.Fatalf("content type %q", ct)
@@ -100,7 +100,7 @@ func TestExemplars(t *testing.T) {
 
 func TestExemplarsOff(t *testing.T) {
 	c, _, rec := collectorRec(t, Options{})
-	c.Finish("default", "bbb-ci", runSnap("1001"))
+	c.Finish(testID, runSnap("1001"))
 	ct, out := scrapeAs(t, rec, "?segments=runners", acceptOM)
 	if !strings.HasPrefix(ct, "text/plain") || strings.Contains(out, "# {") {
 		t.Errorf("exemplars off must serve plain text without exemplars: %q", ct)
@@ -128,8 +128,8 @@ func TestNativeHistograms(t *testing.T) {
 		pr := prometheus.NewRegistry()
 		pr.MustRegister(p)
 		rec.AddSegment("per_run", pr)
-		c.Finish("default", "bbb-ci", runSnap("1001"))
-		rec.Profile("default", "bbb-ci").JobCompleted("succeeded", 90*time.Second, Run{})
+		c.Finish(testID, runSnap("1001"))
+		rec.Profile(testID).JobCompleted("succeeded", 90*time.Second, Run{})
 		g, _ := rec.gatherer("")
 		mfs, err := g.Gather()
 		if err != nil {
@@ -175,7 +175,7 @@ func TestJobSummaryLog(t *testing.T) {
 			got = args
 		}
 	})
-	c.Finish("default", "bbb-ci", runSnap("1001"))
+	c.Finish(testID, runSnap("1001"))
 	m := map[any]any{}
 	for i := 0; i+1 < len(got); i += 2 {
 		m[got[i]] = got[i+1]

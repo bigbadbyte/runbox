@@ -1,6 +1,7 @@
 // Package metrics exposes gha-scaleset state in Prometheus format on /metrics.
 //
-// All per-profile series carry profile="<default|aux name>" and scale_set="<name>".
+// All per-profile series carry profile="<root|aux name>", scale_set="<name>"
+// and driver="<CI driver>" (ProfileID; rfc GHA-017).
 // A nil *Recorder is valid and records nothing (metrics disabled).
 package metrics
 
@@ -194,11 +195,11 @@ func (r *Recorder) SetGlobalUsed(n int) {
 }
 
 // Profile returns a recorder bound to one profile (nil-safe).
-func (r *Recorder) Profile(profile, scaleSet string) *Profile {
+func (r *Recorder) Profile(id ProfileID) *Profile {
 	if r == nil {
 		return nil
 	}
-	return &Profile{r: r, l: prometheus.Labels{"profile": profile, "scale_set": scaleSet}}
+	return &Profile{r: r, l: id.labels()}
 }
 
 // Profile records metrics for one profile. A nil *Profile records nothing.

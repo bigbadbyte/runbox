@@ -12,7 +12,7 @@ import (
 
 // RunnerSource lists the runners of one profile (scaler.Scaler adapter).
 type RunnerSource interface {
-	Profile() (profile, scaleSet string)
+	Profile() ProfileID
 	RunnerSnapshots() []RunnerSnapshot
 }
 
@@ -74,7 +74,7 @@ func (c *RunnerCollector) SetLogger(log func(msg string, args ...any)) {
 // (families gha_scaleset_run_job_*, same buckets as gha_scaleset_job_*).
 // p is a collector of its own: register it (segment "per_run").
 func (c *RunnerCollector) EnablePerRun(p *PerRun) {
-	jl := []string{"profile", "scale_set", "repo", "workflow", "job", "job_mode"}
+	jl := pl("repo", "workflow", "job", "job_mode")
 	cl := append(append([]string{}, jl...), "role", "image")
 	cpuB, bytesB := prometheus.ExponentialBuckets(1, 4, 10), prometheus.ExponentialBuckets(16<<20, 4, 9)
 	p.family("job_cpu_seconds", "CPU seconds used per job.", jl, cpuB)
@@ -86,6 +86,7 @@ func (c *RunnerCollector) EnablePerRun(p *PerRun) {
 	p.family("job_container_memory_peak_bytes", "Peak memory per nested container and job.", cl, bytesB)
 	p.mu.Lock()
 	p.opts = c.opts
+	p.dropStaleLocked()
 	p.mu.Unlock()
 	c.perRun = p
 }
@@ -110,12 +111,12 @@ func NewRunnerCollector(r *resources.Reader, pid func(context.Context, string) (
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	base := []string{"profile", "scale_set", "runner", "repo", "workflow", "job"}
+	base := pl("runner", "repo", "workflow", "job")
 	l := base // runner series
 	if o.RunLabels {
 		l = append(append([]string{}, base...), runLabelNames...)
 	}
-	jl0 := []string{"profile", "scale_set", "repo", "workflow", "job"}
+	jl0 := pl("repo", "workflow", "job")
 	return &RunnerCollector{
 		r: r, pid: pid, diskDir: diskDirs, disk: map[string]map[string]float64{}, last: map[string]*resources.Sample{}, opts: o, log: func(string, ...any) {},
 		runnerDescs: newRunnerDescs(base, l),
@@ -152,7 +153,7 @@ func newRunnerDescs(base, l []string) runnerDescs {
 
 // newJobHists builds the per-job summary histograms.
 func newJobHists(o Options) jobHists {
-	jl := []string{"profile", "scale_set", "repo", "workflow", "job", "job_mode"}
+	jl := pl("repo", "workflow", "job", "job_mode")
 	h := func(name, help string, buckets []float64, extra ...string) *prometheus.HistogramVec {
 		return prometheus.NewHistogramVec(o.histOpts(prometheus.HistogramOpts{Namespace: ns, Subsystem: "job", Name: name, Help: help, Buckets: buckets}),
 			append(append([]string{}, jl...), extra...))
@@ -288,7 +289,7 @@ type jobTotals struct {
 // Finish records a runner's per-job summary from its final sample. Call
 // right before the container is removed. Runners that never ran a job are
 // skipped.
-func (c *RunnerCollector) Finish(profile, scaleSet string, r RunnerSnapshot) {
+func (c *RunnerCollector) Finish(id ProfileID, r RunnerSnapshot) {
 	if !r.hasJob() {
 		return
 	}
@@ -302,12 +303,12 @@ func (c *RunnerCollector) Finish(profile, scaleSet string, r RunnerSnapshot) {
 	rn := c.nested.refresh(r.Container)
 	mode := rn.mode()
 	for _, ns := range rn.samples(true) { // incl. containers that already ended
-		jl := []string{profile, scaleSet, r.Repo, r.Workflow, r.Job, mode, ns.n.Role, ns.n.Image}
+		jl := id.values(r.Repo, r.Workflow, r.Job, mode, ns.n.Role, ns.n.Image)
 		o.observe(c.nd.jobCPU, "job_container_cpu_seconds", ns.cpuUser+ns.cpuSys, jl...)
 		o.observe(c.nd.jobMemPeak, "job_container_memory_peak_bytes", ns.peak, jl...)
 	}
 	c.nested.forget(r.Container)
-	lv := []string{profile, scaleSet, r.Repo, r.Workflow, r.Job, mode}
+	lv := id.values(r.Repo, r.Workflow, r.Job, mode)
 	t := c.observeJob(o, s, r.Container, lv)
 	c.log("job summary", "run", r.WorkflowRunID, "event", r.Event, "repo", r.Repo, "workflow", r.Workflow, "job", r.Job,
 		"runner", r.Name, "job_mode", mode, "cpu_s", round2(s.CPUUserSec+s.CPUSystemSec), "mem_peak", int64(s.MemPeak),

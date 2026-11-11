@@ -70,7 +70,7 @@ func (d *daemon) runAll(ctx context.Context) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			pm := d.rec.Profile(r.p.ID, r.p.Config.Name)
+			pm := d.rec.Profile(metricsID(r.p))
 			pm.Limits(r.p.MinRunners, r.p.MaxRunners)
 			if err := d.runProfile(ctx, dk, r, pm); err != nil && !errors.Is(err, context.Canceled) {
 				errc <- fmt.Errorf("profile %s: %w", r.p.ID, err)
@@ -201,7 +201,7 @@ func (d *daemon) runProfile(ctx context.Context, dk runtime.Runtime, r readyProf
 		return err
 	}
 	d.gw.track(sc)
-	d.shared.res.track(r.p.ID, r.p.Config.Name, sc)
+	d.shared.res.track(metricsID(r.p), sc)
 	sc.CleanupStaleSlots()
 	defer sc.Shutdown(context.WithoutCancel(ctx), d.killBusy)
 	// Housekeeping runs for the whole profile lifetime: timeouts, pending
@@ -340,7 +340,7 @@ func (d *daemon) newScaler(r readyProfile, dk runtime.Runtime, pm *metrics.Profi
 	o.Admission = scaler.Admission{Ledger: d.ledger, Need: needOf(cfg.Run.Resources), Priority: cfg.Run.Priority,
 		MaxWait: cfg.Run.Resources.MaxWait.Duration}
 	o.Hooks = scaler.Hooks{Metrics: pm, BudgetMetrics: func(used int) { rec.SetGlobalUsed(used) },
-		BeforeRemove: d.shared.res.beforeRemove(p.ID, cfg.Name), Jobs: scaler.OpenJobStore(stateDir(), runtime.OwnerKey(p.ID, cfg.Name))}
+		BeforeRemove: d.shared.res.beforeRemove(metricsID(p)), Jobs: scaler.OpenJobStore(stateDir(), runtime.OwnerKey(p.ID, cfg.Name))}
 	o.Resources = scaler.Resources{JobVolumes: jobVolumes(cfg), RegistryCache: d.gw.client(p), CacheURL: d.gw.url(),
 		CacheRegistries: d.gw.registries(p), Disk: disk}
 	return scaler.New(o, r.pool, dk), nil

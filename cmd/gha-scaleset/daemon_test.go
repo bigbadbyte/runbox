@@ -223,7 +223,7 @@ func TestNewScalerWiring(t *testing.T) {
 	p := testProfile("acme", "acme-ci")
 	p.Config.MinRunners = 1
 	p.Config.Run.Resources.Min = config.ResourceMin{CPUs: 1.5, MemoryMB: 1024}
-	sc := startOne(t, d, rt, p, rec.Profile("acme", "acme-ci"), 0) // MinRunners alone starts one
+	sc := startOne(t, d, rt, p, rec.Profile(metricsID(p)), 0) // MinRunners alone starts one
 	if len(rt.Started) != 1 {
 		t.Fatalf("MinRunners=1 must start one runner, started %d", len(rt.Started))
 	}
@@ -303,10 +303,10 @@ func TestNewScalerAdmissionPriorityAndMaxWait(t *testing.T) {
 	d.ledger.Force("x/y/held", scaler.Capacity{CPUs: 1})
 	p := mk("w", 0)
 	p.Config.Run.Resources.MaxWait.Duration = time.Nanosecond
-	sc := startOne(t, d, testutil.NewFake(), p, rec.Profile("w", "w-ci"), 1)
+	sc := startOne(t, d, testutil.NewFake(), p, rec.Profile(metricsID(p)), 1)
 	time.Sleep(time.Millisecond)
 	_ = sc.HandleEvent(context.Background(), ci.Event{Demand: 1})
-	if m := scrape(t, rec); !strings.Contains(m, `gha_scaleset_admission_overdue_total{profile="w",scale_set="w-ci"} 1`) {
+	if m := scrape(t, rec); !strings.Contains(m, `gha_scaleset_admission_overdue_total{driver="testfake",profile="w",scale_set="w-ci"} 1`) {
 		t.Fatalf("maxWait not passed through:\n%s", grepLines(m, "admission"))
 	}
 }
@@ -557,6 +557,26 @@ func TestSetupShared(t *testing.T) {
 	res.Profiles[0].Config.Run.Resources.Min.CPUs = 100
 	if err := (&daemon{res: res, log: discard()}).setupShared(ctx, testutil.NewFake()); err == nil {
 		t.Fatal("impossible min must fail")
+	}
+}
+
+// rfc GHA-017: per-profile series carry the profile's metrics name ("root"
+// for the root config) and its driver.
+func TestMetricsID(t *testing.T) {
+	root := testProfile(config.DefaultProfile, "bbb-ci")
+	if id := metricsID(root); id != (metrics.ProfileID{Profile: "root", ScaleSet: "bbb-ci", Driver: "testfake"}) {
+		t.Fatalf("root: %+v", id)
+	}
+	if id := metricsID(testProfile("gloss", "gloss-ci")); id.Profile != "gloss" || id.Driver != "testfake" {
+		t.Fatalf("aux: %+v", id)
+	}
+	// wired: a started runner shows up under the root's metrics name and driver
+	t.Setenv("STATE_DIRECTORY", t.TempDir())
+	rec := metrics.New("test")
+	d := &daemon{log: discard(), rec: rec}
+	startOne(t, d, testutil.NewFake(), root, rec.Profile(metricsID(root)), 1)
+	if m := scrape(t, rec); !strings.Contains(m, `gha_scaleset_runners_started_total{driver="testfake",profile="root",scale_set="bbb-ci"} 1`) {
+		t.Fatalf("root profile series:\n%s", grepLines(m, "runners_started"))
 	}
 }
 

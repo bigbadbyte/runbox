@@ -31,6 +31,16 @@ import (
 // DefaultProfile is the name of the root profile.
 const DefaultProfile = "default"
 
+// RootMetricsName is the root profile's name in metrics (rfc GHA-017); it is
+// reserved, so no aux profile can collide with it there.
+const RootMetricsName = "root"
+
+// reservedProfileNames can't be used for aux profiles.
+var reservedProfileNames = map[string]string{
+	DefaultProfile:  "reserved for the root profile",
+	RootMetricsName: "reserved: it is the root profile's name in metrics",
+}
+
 var profileNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 // rootOnlyKeys are dotted keys an aux profile may not set.
@@ -71,6 +81,15 @@ type Profile struct {
 	*Config
 }
 
+// MetricsName is the profile's "profile" label in metrics: "root" for the
+// root profile, else the aux name.
+func (p Profile) MetricsName() string {
+	if p.ID == DefaultProfile {
+		return RootMetricsName
+	}
+	return p.ID
+}
+
 // Resolved is the complete runtime configuration.
 type Resolved struct {
 	LogLevel      string
@@ -101,8 +120,8 @@ func (r *Resolved) Names() []string {
 }
 
 func checkProfileName(n string) error {
-	if n == DefaultProfile {
-		return fmt.Errorf("aux profile name %q is reserved for the root profile", n)
+	if why, ok := reservedProfileNames[n]; ok {
+		return fmt.Errorf("aux profile name %q is %s", n, why)
 	}
 	if !profileNameRE.MatchString(n) {
 		return fmt.Errorf("aux profile name %q: must match %s", n, profileNameRE)

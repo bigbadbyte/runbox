@@ -2,8 +2,26 @@ package metrics
 
 import "github.com/prometheus/client_golang/prometheus"
 
-// profileLabels are the labels of every per-profile series.
-var profileLabels = []string{"profile", "scale_set"}
+// profileLabels are the labels of every per-profile series, in the order of
+// ProfileID.values.
+var profileLabels = []string{"profile", "scale_set", "driver"}
+
+// ProfileID identifies the runner config (profile) behind per-profile
+// series: its name in metrics ("root" for the root config, rfc GHA-017),
+// its scale set and its CI driver.
+type ProfileID struct {
+	Profile, ScaleSet, Driver string
+}
+
+// values returns the label values in profileLabels order, plus extra.
+func (id ProfileID) values(extra ...string) []string {
+	return append([]string{id.Profile, id.ScaleSet, id.Driver}, extra...)
+}
+
+// labels returns the profile labels as a label map.
+func (id ProfileID) labels() prometheus.Labels {
+	return prometheus.Labels{"profile": id.Profile, "scale_set": id.ScaleSet, "driver": id.Driver}
+}
 
 // durBuckets are the buckets of the long (job-scale) duration histograms.
 var durBuckets = []float64{5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400}

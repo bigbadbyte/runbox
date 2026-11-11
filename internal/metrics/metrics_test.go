@@ -42,7 +42,7 @@ func TestEndpointsAndSeries(t *testing.T) {
 	r.SetReady()
 	r.SetGlobalMax(6)
 	r.SetGlobalUsed(2)
-	p := r.Profile("gloss", "gloss-ci")
+	p := r.Profile(ProfileID{Profile: "gloss", ScaleSet: "gloss-ci", Driver: "github"})
 	p.Limits(1, 3)
 	p.ListenerUp(true)
 	p.State(2, 1, 1)
@@ -69,26 +69,26 @@ func TestEndpointsAndSeries(t *testing.T) {
 		`gha_scaleset_build_info{version="1.2.3"} 1`,
 		`gha_scaleset_global_max_runners 6`,
 		`gha_scaleset_global_runners 2`,
-		`gha_scaleset_min_runners{profile="gloss",scale_set="gloss-ci"} 1`,
-		`gha_scaleset_max_runners{profile="gloss",scale_set="gloss-ci"} 3`,
-		`gha_scaleset_listener_up{profile="gloss",scale_set="gloss-ci"} 1`,
-		`gha_scaleset_desired_runners{profile="gloss",scale_set="gloss-ci"} 2`,
-		`gha_scaleset_runners{profile="gloss",scale_set="gloss-ci",state="busy"} 1`,
-		`gha_scaleset_runners{profile="gloss",scale_set="gloss-ci",state="idle"} 1`,
-		`gha_scaleset_runners_started_total{profile="gloss",scale_set="gloss-ci"} 1`,
-		`gha_scaleset_jobs_acquired_total{profile="gloss",scale_set="gloss-ci"} 2`,
-		`gha_scaleset_jobs_started_total{profile="gloss",scale_set="gloss-ci"} 1`,
-		`gha_scaleset_jobs_completed_total{profile="gloss",result="succeeded",scale_set="gloss-ci"} 1`,
-		`gha_scaleset_jobs_completed_total{profile="gloss",result="unknown",scale_set="gloss-ci"} 1`,
-		`gha_scaleset_runners_removed_total{profile="gloss",reason="job_completed",scale_set="gloss-ci"} 1`,
-		`gha_scaleset_volume_attach_total{kind="repo",profile="gloss",result="ok",scale_set="gloss-ci"} 1`,
-		`gha_scaleset_volume_attach_total{kind="workflow",profile="gloss",result="error",scale_set="gloss-ci"} 1`,
-		`gha_scaleset_global_cap_deferrals_total{profile="gloss",scale_set="gloss-ci"} 1`,
-		`gha_scaleset_profile_restarts_total{profile="gloss",scale_set="gloss-ci"} 1`,
-		`gha_scaleset_runner_start_failures_total{profile="gloss",scale_set="gloss-ci"} 1`,
-		`gha_scaleset_runner_startup_seconds_count{profile="gloss",scale_set="gloss-ci"} 1`,
-		`gha_scaleset_job_duration_seconds_sum{profile="gloss",scale_set="gloss-ci"} 90`,
-		`gha_scaleset_job_queue_seconds_sum{profile="gloss",scale_set="gloss-ci"} 3`,
+		`gha_scaleset_min_runners{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_max_runners{driver="github",profile="gloss",scale_set="gloss-ci"} 3`,
+		`gha_scaleset_listener_up{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_desired_runners{driver="github",profile="gloss",scale_set="gloss-ci"} 2`,
+		`gha_scaleset_runners{driver="github",profile="gloss",scale_set="gloss-ci",state="busy"} 1`,
+		`gha_scaleset_runners{driver="github",profile="gloss",scale_set="gloss-ci",state="idle"} 1`,
+		`gha_scaleset_runners_started_total{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_jobs_acquired_total{driver="github",profile="gloss",scale_set="gloss-ci"} 2`,
+		`gha_scaleset_jobs_started_total{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_jobs_completed_total{driver="github",profile="gloss",result="succeeded",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_jobs_completed_total{driver="github",profile="gloss",result="unknown",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_runners_removed_total{driver="github",profile="gloss",reason="job_completed",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_volume_attach_total{driver="github",kind="repo",profile="gloss",result="ok",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_volume_attach_total{driver="github",kind="workflow",profile="gloss",result="error",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_global_cap_deferrals_total{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_profile_restarts_total{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_runner_start_failures_total{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_runner_startup_seconds_count{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_job_duration_seconds_sum{driver="github",profile="gloss",scale_set="gloss-ci"} 90`,
+		`gha_scaleset_job_queue_seconds_sum{driver="github",profile="gloss",scale_set="gloss-ci"} 3`,
 		`process_resident_memory_bytes`,
 		`go_goroutines`,
 	}
@@ -104,7 +104,7 @@ func TestNilRecorderIsNoop(t *testing.T) {
 	r.SetReady()
 	r.SetGlobalMax(1)
 	r.SetGlobalUsed(1)
-	p := r.Profile("x", "y") // nil
+	p := r.Profile(ProfileID{Profile: "x", ScaleSet: "y"}) // nil
 	p.Limits(0, 1)
 	p.State(1, 1, 0)
 	p.RunnerStarted()

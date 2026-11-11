@@ -47,6 +47,7 @@ type PerRunObs struct {
 type perRunFamily struct {
 	desc    *prometheus.Desc
 	buckets []float64
+	labels  int // label count (incl. perRunLabels): stored observations must match
 }
 
 // perRunLabels are appended to the source family's labels.
@@ -73,7 +74,25 @@ func (p *PerRun) family(name, help string, labels []string, buckets []float64) {
 	p.fams[name] = perRunFamily{
 		desc:    prometheus.NewDesc(ns+"_run_"+name, help+" Per workflow run (metrics.perRun; series expire metrics.perRun.ttl after the job ended).", l, nil),
 		buckets: buckets,
+		labels:  len(l),
 	}
+}
+
+// dropStaleLocked drops loaded observations whose label count doesn't match
+// their family: state written by a version with another label set (e.g.
+// before the driver label, rfc GHA-017) would otherwise be exported with
+// shifted labels. Call after the families are registered.
+func (p *PerRun) dropStaleLocked() {
+	kept := p.obs[:0]
+	for _, o := range p.obs {
+		if f, ok := p.fams[o.Family]; !ok || len(o.Labels) == f.labels {
+			kept = append(kept, o) // unknown families are skipped at scrape time
+		}
+	}
+	if n := len(p.obs) - len(kept); n > 0 {
+		p.log("per-run metrics: dropped observations stored with an older label set", "dropped", n)
+	}
+	p.obs = kept
 }
 
 // add records one job's observations (labels without workflow_run_id/event)

@@ -233,10 +233,20 @@ func TestCrossProfileSafety(t *testing.T) {
 }
 
 func TestBadProfileNames(t *testing.T) {
-	for _, n := range []string{"Default", "default", "1abc", "a_b", strings.Repeat("a", 40)} {
+	for _, n := range []string{"Default", "default", "root", "1abc", "a_b", strings.Repeat("a", 40)} {
 		if _, err := resolveFile(t, twoClients+"  "+n+": {url: https://github.com/x}\n", nil, nil); err == nil {
 			t.Errorf("profile name %q accepted", n)
 		}
+	}
+}
+
+// rfc GHA-017: the root runner config is "root" in metrics, aux profiles by name.
+func TestMetricsName(t *testing.T) {
+	if n := (Profile{ID: DefaultProfile}).MetricsName(); n != "root" {
+		t.Errorf("root profile metrics name %q", n)
+	}
+	if n := (Profile{ID: "gloss"}).MetricsName(); n != "gloss" {
+		t.Errorf("aux profile metrics name %q", n)
 	}
 }
 

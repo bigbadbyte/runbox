@@ -64,9 +64,9 @@ func TestNewResMetricsDisabled(t *testing.T) {
 	}
 	// all methods are nil-safe
 	var m *resMetrics
-	m.track("a", "b", nil)
+	m.track(metrics.ProfileID{Profile: "a", ScaleSet: "b"}, nil)
 	m.diskLoop(context.Background())
-	if m.beforeRemove("a", "b") != nil {
+	if m.beforeRemove(metrics.ProfileID{}) != nil {
 		t.Fatal("nil resMetrics must give no hook")
 	}
 }
@@ -100,10 +100,10 @@ func TestNewResMetricsEnabled(t *testing.T) {
 	d.shared.res = m
 	p := testProfile("acme", "acme-ci")
 	sc := startOne(t, d, rt, p, nil, 1)
-	m.track("acme", "acme-ci", sc)
-	src := scalerSource{profile: "acme", set: "acme-ci", sc: sc}
-	if pr, set := src.Profile(); pr != "acme" || set != "acme-ci" {
-		t.Fatalf("source profile %s %s", pr, set)
+	m.track(metricsID(p), sc)
+	src := scalerSource{id: metricsID(p), sc: sc}
+	if id := src.Profile(); id != metricsID(p) {
+		t.Fatalf("source profile %+v", id)
 	}
 	snaps := src.RunnerSnapshots()
 	if len(snaps) != 1 || snaps[0].Container != "cid-1" || snaps[0].Name != rt.Started[0].Name {
@@ -114,7 +114,7 @@ func TestNewResMetricsEnabled(t *testing.T) {
 	if pid, err := m.lookupPid(rt)(context.Background(), "cid-1"); pid != 4242 || err != nil {
 		t.Fatal(pid, err)
 	}
-	hook := m.beforeRemove("acme", "acme-ci")
+	hook := m.beforeRemove(metricsID(p))
 	hook(scaler.RunnerInfo{Name: "r", Container: "cid-1", Job: scaler.JobInfo{Repo: "o/r", Job: "build"}})
 	m.mu.Lock()
 	_, cached := m.pid["cid-1"]

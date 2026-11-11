@@ -345,7 +345,7 @@ handoff to first step for a cold runner, of which gha-scaleset's own work
 runner's dockerd and GitHub's runner session.
 
 **Per-runner resources** (segment `runners`, Linux/cgroup v2), labelled
-`profile, scale_set, runner, repo, workflow, job`:
+`profile, scale_set, driver, runner, repo, workflow, job`:
 
 | Series | Meaning |
 |---|---|
@@ -359,7 +359,7 @@ runner's dockerd and GitHub's runner session.
 
 Runner series disappear with the runner. For history, every finished job
 adds to `gha_scaleset_job_{cpu_seconds,memory_peak_bytes,io_bytes,network_bytes,disk_used_bytes}`
-histograms (labels `profile, scale_set, repo, workflow, job, job_mode`), e.g.
+histograms (labels `profile, scale_set, driver, repo, workflow, job, job_mode`), e.g.
 the p95 peak memory of a workflow:
 `histogram_quantile(0.95, sum by (le) (rate(gha_scaleset_job_memory_peak_bytes_bucket{workflow="ci.yml"}[7d])))`.
 
@@ -513,7 +513,19 @@ left out.
 - `/healthz`: process alive
 - `/readyz`: 200 once every profile passed preflight
 
-Per-profile series carry `profile` and `scale_set` labels:
+Per-profile series carry `profile`, `scale_set` and `driver` labels (rfc
+[GHA-017](../../rfc/archive/GHA-017-metrics-driver-label-root-profile.md)):
+
+| Label | Value |
+|---|---|
+| `profile` | the runner config: `root` for the root of the config, else the `aux.<name>` |
+| `scale_set` | the scale set name (`name`) |
+| `driver` | the CI driver (`driver`, e.g. `github`) |
+| `runner` | (runner series only) the runner container, e.g. `gha-bbb-ci-1a2b3c4d` |
+
+`root` is only the metrics name; config, `-profile`, logs and container
+labels call the root profile `default`. Both names are reserved for `aux`.
+E.g. busy runners per driver: `sum by (driver) (gha_scaleset_runners{state="busy"})`.
 
 | Metric | Type | |
 |---|---|---|
@@ -1012,6 +1024,20 @@ everyday profile on one host:
 Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
+
+**0.13.0** (rfc GHA-017) changes metric labels, not config:
+
+| Before | Now |
+|---|---|
+| `profile="default"` | `profile="root"` |
+| labels `profile, scale_set, …` | `profile, scale_set, driver, …` on every per-profile, runner, job and per-run series |
+| `aux.root` allowed | refused (reserved, like `aux.default`) |
+
+Series start anew once (new label set). Fix dashboards, recording rules and
+alerts that match `profile="default"` or an exact label set, e.g.
+`sum without (driver) (…)` to keep old aggregations. Per-run observations
+stored by 0.12 (`per-run-metrics.json`) have the old label set: they are
+dropped at start (logged), new runs are kept as before.
 
 **0.11.0** moved the per-runner limits under `runner.resources.max`
 (rfc GHA-011). The old keys are **removed**: the daemon refuses to start and
