@@ -613,6 +613,15 @@ runner:
     aaaa: onlyIfNoA
 ```
 
+**Give it a second, independent upstream.** `upstreams: [host]` usually
+means one provider's resolvers. When they fail for a zone, the forwarder has
+nothing to fail over to. Seen on bbb-invoices on 2026-11-11: Hoster A's
+resolvers answered SERVFAIL (`EDE 22 No Reachable Authority`) for every
+`*.ubuntu.com` name while Canonical's IPv4 nameservers were unreachable, so
+`apt-get update` in image builds failed. `upstreams: [host, 9.9.9.9]` fixed it
+at once: the forwarder moves on after SERVFAIL. `gha_scaleset_dns_upstream_queries_total{result="servfail"}`
+shows it happening.
+
 Upstreams and the cache are the same for every runner config: the
 forwarder knows runners by address, which a job (root in its own network
 namespace) could fake, so nothing that decides what a name resolves to may
