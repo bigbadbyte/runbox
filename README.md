@@ -83,7 +83,7 @@ Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
 | `cmd/sizecaps`, `cmd/covergate` | CI gates: size caps and coverage floor (see [PROJECT.md](PROJECT.md)) |
 | `internal/dnsfwd` | runner DNS forwarder: cache, coalescing, upstream retry/failover/TCP, serve-stale, AAAA policies, UDP+TCP server, control socket |
 | `internal/regcache` | registry cache: per-runner tokens, upstream access check, content store, exact cap, eviction, stale-on-error, control socket |
-| `cmd/docker-credential-gha` | credential helper in the runner image: relays a job's `docker login` to the registry cache |
+| `cmd/docker-credential-gha` | in the runner image: `watch` relays the job's `docker login`s (plain Docker config) to the registry cache; the credential helper protocol stays for old configs |
 | `internal/netfw` | runner firewall: detection (subnet, bridge, DNS) + rules, `network.allow`, gap-free apply, check |
 | `internal/privdrop` | root setup then re-exec as `user:` with exact capabilities |
 | `internal/diskimg` | ext4 disk images (loop mounts via syscalls): registry cache, `runner.resources.max.diskMB` |
@@ -740,10 +740,29 @@ The registry comes from the image name: `busybox` is `docker.io`,
 (directly, or through the registry cache); there is no fallback to *other*
 registries.
 
-**Private images**: log in as usual; the runner image's credential helper
-(`docker-credential-gha`) stores the login locally (so direct pulls keep working)
-and relays it to the registry cache for this runner. Credentials stay in the registry cache's
-memory, per runner, until the runner is gone; never on disk, never logged.
+**Private images**: log in as usual (`docker login`, `docker/login-action`).
+Docker stores the login in its normal plain form (`auths` in
+`~/.docker/config.json`; the runner image sets no credential helper, rfc
+GHA-021), so every tool and every container that mounts that config can use
+it. A small watcher in the runner (`docker-credential-gha watch`) relays new,
+changed and removed logins to the registry cache for this runner, within
+about a second. Credentials stay in the registry cache's memory, per runner,
+until the runner is gone; never on disk, never logged.
+
+Which logins reach the cache:
+
+| Where the job logs in | Login works | Cached private pulls |
+|---|---|---|
+| a step on the runner | yes | yes |
+| inside a `container:` job (docker CLI in the image, `HOME=/github/home`) | yes | yes |
+| a container that mounts the runner's `~/.docker` | yes | yes (same file) |
+| `container:` / `services:` `credentials:` | yes (the runner logs in) | no: pulled directly |
+| own `DOCKER_CONFIG` elsewhere, or a credential helper the job configures | yes | no: pulled directly |
+| a dind daemon started by the job | yes, against that daemon | never: it doesn't know the cache |
+
+"Pulled directly" means just that: the registry cache refuses an image it
+can't verify for this runner and the runner's Docker pulls it from the
+registry with the job's credentials, as without the cache.
 
 **Bypass**: per profile with `runner.registries: ~`; per job with
 `sudo gha-registries off` as the first step (`gha-registries show` lists the
@@ -1192,6 +1211,14 @@ everyday profile on one host:
 Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
+
+**0.15.1** (rfc GHA-021): runner image only. The runner's Docker config no
+longer names a credential helper (`credsStore: "gha"`), so containers that
+mount `~/.docker` (fixture/tool images, `docker:cli`) pull again instead of
+failing with `docker-credential-gha: executable file not found`. Logins are
+relayed to the registry cache by a watcher instead. Raise `runner.image` to
+`gha-runner:0.15.1` and restart; workarounds such as a separate plain
+`DOCKER_CONFIG` for those jobs can stay or go.
 
 **0.15.0** (rfc GHA-020): `dns.listen` and `registryCache.listen` default to
 `auto` (the runner network's gateway IP, detected by the daemon and announced

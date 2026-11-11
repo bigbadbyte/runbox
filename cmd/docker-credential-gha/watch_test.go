@@ -1,0 +1,138 @@
+package main
+
+import (
+	"encoding/base64"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func writeConfig(t *testing.T, path string, auths map[string]string) {
+	t.Helper()
+	body := `{"auths":{`
+	first := true
+	for server, userpass := range auths {
+		if !first {
+			body += ","
+		}
+		first = false
+		body += `"` + server + `":{"auth":"` + base64.StdEncoding.EncodeToString([]byte(userpass)) + `"}`
+	}
+	body += `}}`
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil { // docker writes config.json the same way
+		t.Fatal(err)
+	}
+}
+
+func TestReadLogins(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	if m, err := readLogins(p); err != nil || len(m) != 0 {
+		t.Fatalf("missing file: %v %v", m, err)
+	}
+	_ = os.WriteFile(p, []byte(`{"auths":{"ghcr.io":{"auth":"`+base64.StdEncoding.EncodeToString([]byte("bot:s3:cret"))+`"},`+
+		`"bad.io":{"auth":"%%%"},"token.io":{"identitytoken":"x"}},"credsStore":"desktop"}`), 0o600)
+	m, err := readLogins(p)
+	if err != nil || len(m) != 1 || m["ghcr.io"] != (login{user: "bot", secret: "s3:cret"}) {
+		t.Fatalf("logins %v %v", m, err)
+	}
+	_ = os.WriteFile(p, []byte(`{"auths":`), 0o600)
+	if _, err := readLogins(p); err == nil {
+		t.Fatal("half-written file must be an error (retried)")
+	}
+}
+
+// rfc GHA-021: logins made with Docker's default (plain) store reach the
+// registry cache; logouts are dropped there too.
+func TestWatchRelaysLoginsAndLogouts(t *testing.T) {
+	gw := &fakeGW{creds: map[string]string{}, tok: "runnerTOKEN1234567890"}
+	srv := httptest.NewServer(gw)
+	defer srv.Close()
+	h := setup(t, srv.URL, gw.tok)
+	t.Setenv("DOCKER_CONFIG", "")
+	old := watchInterval
+	watchInterval = 5 * time.Millisecond
+	t.Cleanup(func() { watchInterval = old })
+	p := configPath()
+	if p != filepath.Join(h, ".docker", "config.json") {
+		t.Fatalf("config path %s", p)
+	}
+	_ = os.MkdirAll(filepath.Dir(p), 0o700)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() { watchLoop(p, stop); close(done) }()
+	waitCreds := func(want map[string]string) {
+		t.Helper()
+		for i := 0; i < 400; i++ {
+			gw.mu.Lock()
+			ok := len(gw.creds) == len(want)
+			for k, v := range want {
+				ok = ok && gw.creds[k] == v
+			}
+			gw.mu.Unlock()
+			if ok {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		gw.mu.Lock()
+		defer gw.mu.Unlock()
+		t.Fatalf("cache creds %v, want %v (calls %v)", gw.creds, want, gw.calls)
+	}
+	writeConfig(t, p, map[string]string{"ghcr.io": "bot:one"})
+	waitCreds(map[string]string{"ghcr.io": "bot"})
+	writeConfig(t, p, map[string]string{"ghcr.io": "bot:one", "https://index.docker.io/v1/": "me:two"})
+	waitCreds(map[string]string{"ghcr.io": "bot", "index.docker.io": "me"})
+	writeConfig(t, p, map[string]string{"https://index.docker.io/v1/": "me:two"}) // docker logout ghcr.io
+	waitCreds(map[string]string{"index.docker.io": "me"})
+	_ = os.Remove(p)
+	waitCreds(map[string]string{})
+	close(stop)
+	<-done
+	t.Setenv("DOCKER_CONFIG", "/x")
+	if configPath() != "/x/config.json" {
+		t.Fatal("DOCKER_CONFIG")
+	}
+}
+
+// A container job's `docker login` lands in _work/_temp/_github_home (its
+// /github/home): watched too.
+func TestWatchContainerJobHome(t *testing.T) {
+	gw := &fakeGW{creds: map[string]string{}, tok: "runnerTOKEN1234567890"}
+	srv := httptest.NewServer(gw)
+	defer srv.Close()
+	h := setup(t, srv.URL, gw.tok)
+	t.Setenv("DOCKER_CONFIG", "")
+	old := watchInterval
+	watchInterval = 5 * time.Millisecond
+	t.Cleanup(func() { watchInterval = old })
+	paths := watchedConfigs()
+	if len(paths) != 2 || paths[1] != filepath.Join(h, "_work", "_temp", "_github_home", ".docker", "config.json") {
+		t.Fatalf("paths %v", paths)
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() { watchAll(paths, stop); close(done) }()
+	_ = os.MkdirAll(filepath.Dir(paths[1]), 0o700) // created by the runner when the job starts
+	writeConfig(t, paths[1], map[string]string{"ghcr.io": "ctr:pw"})
+	for i := 0; i < 400; i++ {
+		gw.mu.Lock()
+		got := gw.creds["ghcr.io"]
+		gw.mu.Unlock()
+		if got == "ctr" {
+			break
+		}
+		if i == 399 {
+			t.Fatalf("container job login not relayed: %v", gw.calls)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(stop)
+	<-done
+}

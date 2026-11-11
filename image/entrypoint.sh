@@ -50,9 +50,15 @@ echo "$daemon_json" > /etc/docker/daemon.json
 # this runner's token, credential helper config. No-op without GHA_REGISTRY_CACHE_*.
 mark config
 /usr/local/bin/gha-registries render
-# The token is only for the credential helper (via its 0600 file); don't leak
-# it into the job environment.
+# The token is only for the login relay (via its 0600 file); don't leak it
+# into the job environment.
 unset GHA_REGISTRY_CACHE_TOKEN GHA_GATEWAY_TOKEN
+# Relay the job's `docker login`s to the registry cache (rfc GHA-021): watches
+# the runner's and the container job's plain Docker configs; ends with the
+# container.
+if [[ -s /home/runner/.config/gha/registry-cache.env ]]; then
+  as_runner /usr/local/bin/docker-credential-gha watch </dev/null >/dev/null 2>&1 &
+fi
 
 mark dockerd_start
 dockerd --group docker >/var/log/dockerd.log 2>&1 &

@@ -17,7 +17,10 @@
 #   /etc/gha-scaleset/buildkitd.toml   same for buildx docker-container builders
 #                                      (setup-buildx-action: buildkitd-config:)
 #   ~runner/.config/gha/registry-cache.env    URL + token for docker-credential-gha
-# and sets "credsStore": "gha" in ~runner/.docker/config.json.
+#                                      (the entrypoint runs `docker-credential-gha watch`:
+#                                      relays the job's docker logins to the cache)
+# ~runner/.docker/config.json gets NO credential helper (rfc GHA-021): logins stay
+# in Docker's default plain form, usable by any tool or container that mounts it.
 set -euo pipefail
 CERTS=${GHA_CERTS_DIR:-/etc/docker/certs.d}
 STATE=${GHA_STATE_DIR:-/etc/gha-scaleset}
@@ -35,6 +38,10 @@ upstream() { # registry -> upstream server URL (the fallback when the registry c
     *) echo "https://$1" ;;
   esac
 }
+
+# owned_by_runner: chown to the runner user (skipped by the tests, which
+# don't run as root).
+owned_by_runner() { [[ -n "${GHA_REGISTRIES_TEST:-}" ]] || chown "$RUSER:$RUSER" "$@"; }
 
 valid_registry() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$ ]]; }
 
@@ -68,19 +75,18 @@ EOF
   mv "$bk.tmp" "$bk"
   chmod 0644 "$bk"
   # credential helper config (runner only: the token is this runner's secret)
-  install -d -m 0700 -o "$RUSER" -g "$RUSER" "$RHOME/.config" "$RHOME/.config/gha"
+  install -d -m 0700 "$RHOME/.config" "$RHOME/.config/gha"
   printf 'GHA_REGISTRY_CACHE_URL=%s\nGHA_REGISTRY_CACHE_TOKEN=%s\n' "$url" "$tok" >"$RHOME/.config/gha/registry-cache.env"
-  chown "$RUSER:$RUSER" "$RHOME/.config/gha/registry-cache.env"
   chmod 0600 "$RHOME/.config/gha/registry-cache.env"
-  install -d -m 0700 -o "$RUSER" -g "$RUSER" "$RHOME/.docker"
+  owned_by_runner "$RHOME/.config" "$RHOME/.config/gha" "$RHOME/.config/gha/registry-cache.env"
+  # Drop a credsStore "gha" an older image (< rfc GHA-021) put into the
+  # runner's Docker config: containers mounting it would need the helper.
   local cfg="$RHOME/.docker/config.json"
-  if [[ -s "$cfg" ]]; then
-    jq '. + {"credsStore": "gha"}' "$cfg" >"$cfg.tmp" && mv "$cfg.tmp" "$cfg"
-  else
-    echo '{"credsStore": "gha"}' >"$cfg"
+  if [[ -s "$cfg" ]] && jq -e '.credsStore == "gha"' "$cfg" >/dev/null 2>&1; then
+    jq 'del(.credsStore)' "$cfg" >"$cfg.tmp" && mv "$cfg.tmp" "$cfg"
+    chmod 0600 "$cfg"
+    owned_by_runner "$cfg"
   fi
-  chown "$RUSER:$RUSER" "$cfg"
-  chmod 0600 "$cfg"
   rm -f "$OFF"
   enable
 }
@@ -99,7 +105,7 @@ disable() {
   done
 }
 
-need_root() { [[ $EUID -eq 0 ]] || { echo "gha-registries $1: run with sudo" >&2; exit 1; }; }
+need_root() { [[ $EUID -eq 0 || -n "${GHA_REGISTRIES_TEST:-}" ]] || { echo "gha-registries $1: run with sudo" >&2; exit 1; }; }
 
 case "${1:-show}" in
   render) need_root render; render ;;

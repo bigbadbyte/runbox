@@ -70,6 +70,16 @@ func TestRunnerImageShipsRegistryCacheClient(t *testing.T) {
 	if !strings.Contains(string(ep), "gha-registries render") || !strings.Contains(string(ep), "unset GHA_REGISTRY_CACHE_TOKEN") {
 		t.Error("entrypoint must render registry cache config and drop the token from the job env")
 	}
+	if !strings.Contains(string(ep), "docker-credential-gha watch") {
+		t.Error("entrypoint must start the login relay (docker-credential-gha watch)")
+	}
+	// rfc GHA-021: the runner's Docker config must not name a credential
+	// helper: containers that mount it (docker:cli, tool images) don't have it
+	// and every pull, even of public images, fails.
+	gr, _ := os.ReadFile("../../image/gha-registries.sh")
+	if strings.Contains(string(gr), `{"credsStore": "gha"}`) || strings.Contains(string(gr), `. + {"credsStore"`) {
+		t.Error("gha-registries must not set credsStore in the runner's Docker config")
+	}
 	di, _ := os.ReadFile("../../.dockerignore")
 	for _, want := range []string{"!cmd/docker-credential-gha/", "!image/", "!go.mod"} {
 		if !strings.Contains(string(di), want) {

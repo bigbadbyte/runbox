@@ -1,12 +1,18 @@
-// docker-credential-gha is the Docker credential helper of the gha-scaleset
-// runner image (rfc GHA-006). It behaves like a plain file credential store
-// (so the job's own direct pulls and pushes keep working) and additionally
-// relays logins to the registry cache for this runner, so that the registry cache
-// can check the job's access upstream and serve cached private images.
+// docker-credential-gha relays the job's Docker logins to the registry cache
+// of a gha-scaleset runner (rfc GHA-006), so the cache can check the job's
+// access upstream and serve cached private images.
 //
-// Docker calls it as `docker-credential-gha store|get|erase|list` with JSON on
-// stdin (https://github.com/docker/docker-credential-helpers). The runner image
-// sets "credsStore": "gha" in the runner user's ~/.docker/config.json.
+// Since rfc GHA-021 it runs as `docker-credential-gha watch` (started by the
+// runner entrypoint): Docker keeps logins in its default plain form in the
+// runner's ~/.docker/config.json (and, for `container:` jobs, in the job
+// container's home), readable by every tool and every container that mounts
+// it, and the watcher relays them. It is no longer Docker's "credsStore": a
+// config naming a helper broke `docker` in containers that mount the
+// runner's config but don't have the helper binary.
+//
+// The credential helper protocol (`store|get|erase|list`, JSON on stdin,
+// https://github.com/docker/docker-credential-helpers) is kept for configs
+// written by older runner images.
 //
 // Registry cache URL and runner token: ~/.config/gha/registry-cache.env (0600, written by the
 // image entrypoint). Docker does not pass the job's environment to every helper
@@ -167,7 +173,7 @@ func hostOf(server string) string {
 func run(cmd string, in []byte, out io.Writer) error {
 	h, ok := commands[cmd]
 	if !ok {
-		return fmt.Errorf("unknown command %q (store|get|erase|list)", cmd)
+		return fmt.Errorf("unknown command %q (watch|store|get|erase|list)", cmd)
 	}
 	return h(in, out)
 }
@@ -181,6 +187,10 @@ var commands = map[string]func(in []byte, out io.Writer) error{
 	"version": func(_ []byte, out io.Writer) error {
 		_, err := fmt.Fprintln(out, "docker-credential-gha (gha-scaleset)")
 		return err
+	},
+	"watch": func([]byte, io.Writer) error {
+		watchAll(watchedConfigs(), nil) // until the runner container ends
+		return nil
 	},
 }
 
@@ -252,11 +262,11 @@ var errNotFound = errors.New("not found")
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: docker-credential-gha store|get|erase|list")
+		fmt.Fprintln(os.Stderr, "usage: docker-credential-gha watch|store|get|erase|list")
 		os.Exit(1)
 	}
 	var in []byte
-	if os.Args[1] != "list" && os.Args[1] != "version" {
+	if os.Args[1] != "list" && os.Args[1] != "version" && os.Args[1] != "watch" {
 		in, _ = io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
 	}
 	if err := run(os.Args[1], in, os.Stdout); err != nil {
