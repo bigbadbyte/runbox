@@ -16,13 +16,14 @@ import (
 	"strings"
 	"syscall"
 
+	dockerbackend "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
+
 	"golang.org/x/sys/unix"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/diskimg"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/slices"
 )
@@ -34,7 +35,7 @@ import (
 // legacy setup-network.sh).
 //
 // checkOnly verifies instead of changing anything.
-func rootPhase(ctx context.Context, dk *runtime.Docker, res *config.Resolved, log *slog.Logger, checkOnly bool) (map[string]string, error) {
+func rootPhase(ctx context.Context, dk *dockerbackend.Docker, res *config.Resolved, log *slog.Logger, checkOnly bool) (map[string]string, error) {
 	if privdrop.IsChild() {
 		return profileSlices(res), nil
 	}
@@ -124,7 +125,7 @@ func cacheHostPorts(res *config.Resolved, gw string) []int {
 	return out
 }
 
-func setupNetwork(ctx context.Context, dk *runtime.Docker, res *config.Resolved, log *slog.Logger, checkOnly bool) error {
+func setupNetwork(ctx context.Context, dk *dockerbackend.Docker, res *config.Resolved, log *slog.Logger, checkOnly bool) error {
 	netfw.SetChainPrefix(os.Getenv("GHA_SCALESET_FW_CHAIN_PREFIX")) // scratch tests only
 	h, allow, err := runnerNetwork(ctx, dk, res, checkOnly)
 	if err != nil {
@@ -155,7 +156,7 @@ func setupNetwork(ctx context.Context, dk *runtime.Docker, res *config.Resolved,
 
 // runnerNetwork detects (and unless checkOnly creates) the one runner
 // network all profiles share, and parses network.allow against its subnet.
-func runnerNetwork(ctx context.Context, dk *runtime.Docker, res *config.Resolved, checkOnly bool) (netfw.Host, []netfw.Allow, error) {
+func runnerNetwork(ctx context.Context, dk *dockerbackend.Docker, res *config.Resolved, checkOnly bool) (netfw.Host, []netfw.Allow, error) {
 	nets := networks(res)
 	if len(nets) != 1 {
 		// one bridge, one firewall: the chains are shared by name

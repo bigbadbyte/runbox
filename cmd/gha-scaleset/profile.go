@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	dockerbackend "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
+
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/diskimg"
@@ -49,29 +51,34 @@ type readyProfile struct {
 	p    config.Profile
 	pool ci.Pool
 	log  *slog.Logger
+	rt   runtime.Backend // the profile's runner.runtime (rfc GHA-022)
 }
 
 // runAll runs every profile concurrently. Preflight (docker runtime, network,
 // image, cache dir, GitHub credentials) must pass for ALL profiles before any
 // listener starts; after that a profile that fails only retries itself.
 func (d *daemon) runAll(ctx context.Context) error {
-	dk, err := runtime.NewDocker()
+	engine, err := dockerbackend.NewDocker()
 	if err != nil {
 		return fmt.Errorf("docker client: %w", err)
 	}
-	if err := d.detectGateway(ctx, dk); err != nil {
+	if err := d.detectGateway(ctx, engine); err != nil {
 		return err
 	}
 	d.announceListen(ctx) // before the probes: an auto-listen service binds now
-	ready, err := d.preflight(ctx, dk)
+	ready, err := d.preflight(ctx)
 	if err != nil || d.checkOnly {
 		return err
 	}
 	go d.announceLoop(ctx, d.log.With("component", "listen"))
-	if err := d.setupShared(ctx, dk); err != nil {
+	shared, err := sharedBackend(d.res)
+	if err != nil {
 		return err
 	}
-	running, _ := dk.CountManaged(ctx)
+	if err := d.setupShared(ctx, shared); err != nil {
+		return err
+	}
+	running := countManaged(ctx, ready)
 	d.log.Info("runner bounds", "globalMin", d.res.GlobalMin, "globalMax", d.res.GlobalMax,
 		"profiles", strings.Join(d.res.Names(), ","), "alreadyRunning", running)
 	var wg sync.WaitGroup
@@ -82,7 +89,7 @@ func (d *daemon) runAll(ctx context.Context) error {
 			defer wg.Done()
 			pm := d.rec.Profile(metricsID(r.p))
 			pm.Limits(r.p.MinRunners, r.p.MaxRunners)
-			if err := d.runProfile(ctx, dk, r, pm); err != nil && !errors.Is(err, context.Canceled) {
+			if err := d.runProfile(ctx, r.rt, r, pm); err != nil && !errors.Is(err, context.Canceled) {
 				errc <- fmt.Errorf("profile %s: %w", r.p.ID, err)
 			}
 		}()
@@ -96,29 +103,56 @@ func (d *daemon) runAll(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// dockerChecks is the part of *runtime.Docker that preflight needs (an
-// interface so tests can fake Docker; production passes *runtime.Docker).
-type dockerChecks interface {
-	Preflight(ctx context.Context, runtimeName, network, img string, pull bool) error
-	CheckContract(ctx context.Context, img, want string) error
-	List(ctx context.Context, owner string) ([]runtime.Container, error)
+// backendOf resolves a profile's runner.runtime to its backend (rfc
+// GHA-022); a variable so tests can supply fakes.
+var backendOf = runtime.Get
+
+// sharedBackend is the backend the daemon-wide services (resource metrics,
+// DNS forwarder addresses) ask for runner pids and addresses. Every profile
+// uses the same runtime until rfc GHA-017 makes it per profile; those
+// lookups then go per runner through the runner's own backend.
+func sharedBackend(res *config.Resolved) (runtime.Backend, error) {
+	name := dockerbackend.SysboxName
+	if len(res.Profiles) > 0 {
+		name = res.Profiles[0].Run.Runtime
+	}
+	return backendOf(name)
+}
+
+// countManaged sums the running runners of every backend in use (each
+// backend once).
+func countManaged(ctx context.Context, ready []readyProfile) int {
+	seen, total := map[string]bool{}, 0
+	for _, r := range ready {
+		if seen[r.rt.Name()] {
+			continue
+		}
+		seen[r.rt.Name()] = true
+		n, _ := r.rt.CountManaged(ctx)
+		total += n
+	}
+	return total
 }
 
 // preflight checks every profile (and the registry cache); all must pass
 // before any listener starts.
-func (d *daemon) preflight(ctx context.Context, dk dockerChecks) ([]readyProfile, error) {
+func (d *daemon) preflight(ctx context.Context) ([]readyProfile, error) {
 	var ready []readyProfile
 	var errs []error
 	for _, p := range d.res.Profiles {
 		plog := d.log.With("profile", p.ID, "driver", p.Driver)
-		pool, err := prepare(ctx, dk, p, plog)
+		rt, err := backendOf(p.Run.Runtime)
+		var pool ci.Pool
+		if err == nil {
+			pool, err = prepare(ctx, rt, p, plog)
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("profile %s: %w", p.ID, err))
 			continue
 		}
 		plog.Info("preflight ok", "url", p.URL, "pool", p.Config.Name, "runtime", p.Run.Runtime,
 			"network", p.Run.Network, "image", p.Run.Image)
-		ready = append(ready, readyProfile{p, pool, plog})
+		ready = append(ready, readyProfile{p, pool, plog, rt})
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
@@ -145,9 +179,9 @@ func (d *daemon) preflight(ctx context.Context, dk dockerChecks) ([]readyProfile
 }
 
 // setupShared: registry cache link, resource metrics, budget, admission.
-// dk is only used for per-runner pid lookups (runtime.Runtime so tests can
+// dk is only used for per-runner pid lookups (runtime.Backend so tests can
 // pass a fake; production passes *runtime.Docker).
-func (d *daemon) setupShared(ctx context.Context, dk runtime.Runtime) error {
+func (d *daemon) setupShared(ctx context.Context, dk runtime.Backend) error {
 	d.gw = newCacheLink(d.res, d.log)
 	if d.gw != nil {
 		go d.gw.syncLoop(ctx)
@@ -170,15 +204,12 @@ func (d *daemon) setupShared(ctx context.Context, dk runtime.Runtime) error {
 	return nil
 }
 
-func prepare(ctx context.Context, dk dockerChecks, p config.Profile, log *slog.Logger) (ci.Pool, error) {
+func prepare(ctx context.Context, rt runtime.Backend, p config.Profile, log *slog.Logger) (ci.Pool, error) {
 	drv, err := ci.Get(p.Driver)
 	if err != nil {
 		return nil, err
 	}
-	if err := dk.Preflight(ctx, p.Run.Runtime, p.Run.Network, p.Run.Image, false); err != nil {
-		return nil, err
-	}
-	if err := dk.CheckContract(ctx, p.Run.Image, drv.Image().Contract); err != nil {
+	if err := rt.Preflight(ctx, runtime.PreflightSpec{Network: p.Run.Network, Image: p.Run.Image, Contract: drv.Image().Contract}); err != nil {
 		return nil, err
 	}
 	if err := checkVolumeDirs(p); err != nil {
@@ -190,7 +221,7 @@ func prepare(ctx context.Context, dk dockerChecks, p config.Profile, log *slog.L
 		Group: p.RunnerGroup, URL: p.URL, Version: version,
 		Credentials: ci.Credentials{AppID: p.App.ClientID, InstallationID: p.App.InstallationID, PrivateKey: p.App.PrivateKey, Token: p.Token},
 		LiveRunners: func(ctx context.Context) (int, error) {
-			cs, err := dk.List(ctx, owner)
+			cs, err := rt.List(ctx, owner)
 			return len(cs), err
 		},
 	})
@@ -209,7 +240,7 @@ func prepare(ctx context.Context, dk dockerChecks, p config.Profile, log *slog.L
 // system down, revoked credentials, rate limit), with backoff. Busy runners
 // keep exactly one budget slot across any number of reconnects (rfc GHA-004).
 // Errors only restart this profile's session and never affect other profiles.
-func (d *daemon) runProfile(ctx context.Context, dk runtime.Runtime, r readyProfile, pm *metrics.Profile) error {
+func (d *daemon) runProfile(ctx context.Context, dk runtime.Backend, r readyProfile, pm *metrics.Profile) error {
 	if d.deleteSet {
 		return r.pool.Delete(ctx)
 	}
@@ -345,7 +376,7 @@ func ledgerMetrics(ctx context.Context, l *scaler.Ledger, rec *metrics.Recorder)
 var sessionBackoff = 5 * time.Second
 
 // newScaler builds the profile's Scaler from its config.
-func (d *daemon) newScaler(r readyProfile, dk runtime.Runtime, pm *metrics.Profile) (*scaler.Scaler, error) {
+func (d *daemon) newScaler(r readyProfile, dk runtime.Backend, pm *metrics.Profile) (*scaler.Scaler, error) {
 	p, cfg := r.p, r.p.Config
 	tmpl, err := d.runnerSpec(p, r.log)
 	if err != nil {

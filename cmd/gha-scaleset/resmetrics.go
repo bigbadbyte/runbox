@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -32,7 +33,7 @@ type resMetrics struct {
 
 // newResMetrics returns nil where cgroup v2 isn't available (non-Linux).
 // perRun (rfc GHA-013) is only used when enabled.
-func newResMetrics(rec *metrics.Recorder, rt runtime.Runtime, mc config.MetricsConfig, log *slog.Logger) *resMetrics {
+func newResMetrics(rec *metrics.Recorder, rt runtime.Backend, mc config.MetricsConfig, log *slog.Logger) *resMetrics {
 	perRun := mc.PerRun
 	if rec == nil {
 		return nil
@@ -62,7 +63,15 @@ func newResMetrics(rec *metrics.Recorder, rt runtime.Runtime, mc config.MetricsC
 	return m
 }
 
-func (m *resMetrics) lookupPid(rt runtime.Runtime) func(context.Context, string) (int, error) {
+// lookupPid resolves a runner's init pid through the backend's PidSource
+// (host-kernel backends); backends without one have no pid-based metrics.
+func (m *resMetrics) lookupPid(rt runtime.Backend) func(context.Context, string) (int, error) {
+	ps, ok := rt.(runtime.PidSource)
+	if !ok {
+		return func(context.Context, string) (int, error) {
+			return 0, errors.New("runtime " + rt.Name() + " has no host pids")
+		}
+	}
 	return func(ctx context.Context, id string) (int, error) {
 		m.mu.Lock()
 		p, ok := m.pid[id]
@@ -70,7 +79,7 @@ func (m *resMetrics) lookupPid(rt runtime.Runtime) func(context.Context, string)
 		if ok {
 			return p, nil
 		}
-		p, err := rt.Pid(ctx, id)
+		p, err := ps.Pid(ctx, id)
 		if err == nil && p > 0 {
 			m.mu.Lock()
 			m.pid[id] = p

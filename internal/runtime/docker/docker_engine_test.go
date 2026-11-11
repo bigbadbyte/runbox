@@ -1,4 +1,4 @@
-package runtime
+package docker
 
 import (
 	"archive/tar"
@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
@@ -160,26 +162,26 @@ func TestCheckContractInspectError(t *testing.T) {
 
 // --- Start -------------------------------------------------------------------
 
-func fullSpec() Spec {
-	return Spec{
-		SpecIdentity: SpecIdentity{Name: "gha-gloss-ci-abc", Owner: "gloss/ci", Profile: "gloss", ScaleSet: "ci"},
+func fullSpec() runtime.Spec {
+	return runtime.Spec{
+		SpecIdentity: runtime.SpecIdentity{Name: "gha-gloss-ci-abc", Owner: "gloss/ci", Profile: "gloss", ScaleSet: "ci"},
 		Image:        "runner:1",
 		Runtime:      "sysbox-runc",
 		Network:      "gha",
-		ResourceLimits: ResourceLimits{CPUs: 1.5, MemoryMB: 2048, PidsLimit: 4096,
+		ResourceLimits: runtime.ResourceLimits{CPUs: 1.5, MemoryMB: 2048, PidsLimit: 4096,
 			CgroupParent: "gha-runners-gloss.slice", CPUShares: 1536, MemoryLowMB: 512},
-		IOLimits:   IOLimits{IODev: "8:0", IOReadBps: 100, IOWriteBps: 200, IOReadIOPS: 0, IOWriteIOPS: 40, IOWeight: 300},
+		IOLimits:   runtime.IOLimits{IODev: "8:0", IOReadBps: 100, IOWriteBps: 200, IOReadIOPS: 0, IOWriteIOPS: 40, IOWeight: 300},
 		DiskDocker: "/srv/disk/docker", DiskWork: "/srv/disk/work",
-		Mounts: []VolumeMount{
+		Mounts: []runtime.VolumeMount{
 			{Source: "/stage/shared", Target: "/shared", ReadOnly: true, Env: "RUNNER_SHARED_DIR"},
 			{Source: "/srv/tools", Target: "/tools"},
 		},
-		JobSlots: []JobSlot{
+		JobSlots: []runtime.JobSlot{
 			{Kind: "repo", Slot: "/srv/repos/.slots/r", Mount: "/repo"},
 			{Kind: "workflow", Slot: "/srv/wf/.slots/r", Mount: "/workflow"},
 		},
 		RegistryMirror: "http://10.0.0.1:5000",
-		RegistryCache:  CacheSpec{URL: "http://10.0.0.1:5001", Token: "tok", Registries: []string{"ghcr.io", "docker.io"}},
+		RegistryCache:  runtime.CacheSpec{URL: "http://10.0.0.1:5001", Token: "tok", Registries: []string{"ghcr.io", "docker.io"}},
 		Env:            map[string]string{"B": "2", "A": "1"},
 		Entrypoint:     []string{"/bin/sh"},
 		DNS:            []string{"10.0.0.1", "192.0.2.10"},
@@ -327,13 +329,13 @@ func TestContainerEnvOrder(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("env\n got %v\nwant %v", got, want)
 	}
-	if env := containerEnv(Spec{}); len(env) != 0 {
+	if env := containerEnv(runtime.Spec{}); len(env) != 0 {
 		t.Fatalf("empty spec env %v", env)
 	}
 }
 
 func TestRegistryCacheEnvNeedsAllParts(t *testing.T) {
-	for _, g := range []CacheSpec{
+	for _, g := range []runtime.CacheSpec{
 		{Token: "t", Registries: []string{"r"}},
 		{URL: "u", Registries: []string{"r"}},
 		{URL: "u", Token: "t"},
@@ -353,7 +355,7 @@ func TestContainerConfigWithoutTokenHasNoTokenLabel(t *testing.T) {
 }
 
 func TestHostConfigMinimal(t *testing.T) {
-	hc := hostConfig(Spec{Runtime: "runc", Network: "n"})
+	hc := hostConfig(runtime.Spec{Runtime: "runc", Network: "n"})
 	r := hc.Resources
 	if r.BlkioDeviceReadBps != nil || r.BlkioDeviceWriteBps != nil || r.BlkioDeviceReadIOps != nil || r.BlkioDeviceWriteIOps != nil || r.BlkioWeight != 0 {
 		t.Fatalf("blkio set without limits: %+v", r)
@@ -366,12 +368,12 @@ func TestHostConfigMinimal(t *testing.T) {
 func TestApplyIOLimits(t *testing.T) {
 	var r container.Resources
 	// rates without a device are ignored; weight applies on its own
-	applyIOLimits(&r, IOLimits{IOReadBps: 5, IOWeight: 10})
+	applyIOLimits(&r, runtime.IOLimits{IOReadBps: 5, IOWeight: 10})
 	if r.BlkioDeviceReadBps != nil || r.BlkioWeight != 10 {
 		t.Fatalf("%+v", r)
 	}
 	r = container.Resources{}
-	applyIOLimits(&r, IOLimits{IODev: "259:1", IOReadIOPS: 7})
+	applyIOLimits(&r, runtime.IOLimits{IODev: "259:1", IOReadIOPS: 7})
 	if r.BlkioWeight != 0 || r.BlkioDeviceReadBps != nil || len(r.BlkioDeviceReadIOps) != 1 ||
 		r.BlkioDeviceReadIOps[0].Path != "/dev/block/259:1" || r.BlkioDeviceReadIOps[0].Rate != 7 {
 		t.Fatalf("%+v", r)
@@ -389,7 +391,7 @@ func TestThrottle(t *testing.T) {
 }
 
 func TestBindMountsOnlyJobSlots(t *testing.T) {
-	ms := bindMounts(Spec{JobSlots: []JobSlot{{Kind: "repo", Slot: "/s", Mount: "/m"}}})
+	ms := bindMounts(runtime.Spec{JobSlots: []runtime.JobSlot{{Kind: "repo", Slot: "/s", Mount: "/m"}}})
 	if len(ms) != 1 || ms[0].Type != mount.TypeBind || ms[0].BindOptions.Propagation != mount.PropagationRSlave {
 		t.Fatalf("%+v", ms)
 	}
@@ -413,7 +415,7 @@ func TestSmallHelpers(t *testing.T) {
 			t.Errorf("firstNonEmpty(%q) = %q", c.in, got)
 		}
 	}
-	if OwnerKey("p", "s") != "p/s" {
+	if runtime.OwnerKey("p", "s") != "p/s" {
 		t.Error("OwnerKey")
 	}
 }
@@ -509,7 +511,7 @@ func TestListFiltersByOwner(t *testing.T) {
 	if all != "1" || !reflect.DeepEqual(q["label"], []string{LabelManaged + "=true"}) || len(q["status"]) != 0 {
 		t.Fatalf("query all=%q filters=%v", all, q)
 	}
-	want := []Container{
+	want := []runtime.Container{
 		{ID: "a", Name: "runner-a", Running: true, Created: time.Unix(100, 0), CacheToken: "new"},
 		{ID: "b", Name: "gha-b", Running: false, Created: time.Unix(200, 0), CacheToken: "old"},
 		{ID: "d", Name: "", Running: true, Created: time.Unix(0, 0)},

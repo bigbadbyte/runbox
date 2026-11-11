@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	dockerbackend "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
+
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 )
 
@@ -33,7 +35,7 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	dk, err := runtime.NewDocker()
+	dk, err := dockerbackend.NewDocker()
 	must(err, "docker")
 	st := runtime.HostStager{Dir: "/run/gha-scaleset/stage-probe"}
 	stage := func(key, src string, f runtime.Flags) string {

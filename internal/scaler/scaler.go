@@ -194,7 +194,7 @@ type runner struct {
 type Scaler struct {
 	o    Options
 	pool Pool
-	rt   runtime.Runtime
+	rt   runtime.Backend
 	log  *slog.Logger
 
 	// opMu serializes Scale and Tick so reconcile never overshoots.
@@ -219,7 +219,7 @@ type Scaler struct {
 var _ ci.Handler = (*Scaler)(nil)
 
 // New creates a Scaler. Call Adopt before the pool starts delivering events.
-func New(o Options, pool Pool, rt runtime.Runtime) *Scaler {
+func New(o Options, pool Pool, rt runtime.Backend) *Scaler {
 	if o.Now == nil {
 		o.Now = time.Now
 	}

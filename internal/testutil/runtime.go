@@ -12,10 +12,83 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 )
 
-// Fake is an in-memory runtime.Runtime for tests.
-var _ runtime.Runtime = (*Fake)(nil)
+// Fake is an in-memory runtime.Backend for tests.
+var (
+	_ runtime.Backend        = (*Fake)(nil)
+	_ runtime.VolumeAttacher = (*Fake)(nil)
+	_ runtime.FileReader     = (*Fake)(nil)
+	_ runtime.PidSource      = (*Fake)(nil)
+)
 
-// Fake is an in-memory runtime.Runtime for tests.
+// FakeName is the fake backend's runtime name.
+const FakeName = "fake"
+
+// Name implements runtime.Backend.
+func (f *Fake) Name() string { return FakeName }
+
+// Capabilities implements runtime.Backend: everything (tests that need a
+// missing ability use Minimal).
+func (f *Fake) Capabilities() runtime.Capabilities {
+	return runtime.Capabilities{Isolation: runtime.IsolationContainerUserns, HostKernel: true, NestedDocker: true,
+		NestedNamespaces: true, LiveVolumes: true, StartVolumes: true, NoexecVolumes: true, DiskCap: true,
+		Floors: true, IOLimits: true, Stats: true}
+}
+
+// Preflight implements runtime.Backend.
+func (f *Fake) Preflight(context.Context, runtime.PreflightSpec) error { return nil }
+
+// Attacher implements runtime.VolumeAttacher with the container's fake pid.
+func (f *Fake) Attacher(ctx context.Context, id string) (func(*runtime.JobVolume, string, []string) (string, error), error) {
+	pid, err := f.Pid(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return func(v *runtime.JobVolume, runner string, key []string) (string, error) {
+		return v.Attach(runner, key, pid)
+	}, nil
+}
+
+// Minimal wraps a Fake and exposes only the mandatory Backend methods (no
+// VolumeAttacher, FileReader, PidSource): the "ability missing" paths.
+type Minimal struct{ F *Fake }
+
+var _ runtime.Backend = Minimal{}
+
+// Name implements runtime.Backend.
+func (m Minimal) Name() string { return "minimal" }
+
+// Capabilities implements runtime.Backend: no live volumes, no stats.
+func (m Minimal) Capabilities() runtime.Capabilities {
+	c := m.F.Capabilities()
+	c.LiveVolumes, c.Stats = false, false
+	return c
+}
+
+// Preflight implements runtime.Backend.
+func (m Minimal) Preflight(ctx context.Context, p runtime.PreflightSpec) error {
+	return m.F.Preflight(ctx, p)
+}
+
+// Start implements runtime.Lifecycle.
+func (m Minimal) Start(ctx context.Context, s runtime.Spec) (string, error) { return m.F.Start(ctx, s) }
+
+// Wait implements runtime.Lifecycle.
+func (m Minimal) Wait(ctx context.Context, id string) error { return m.F.Wait(ctx, id) }
+
+// Remove implements runtime.Lifecycle.
+func (m Minimal) Remove(ctx context.Context, id, owner string) error {
+	return m.F.Remove(ctx, id, owner)
+}
+
+// List implements runtime.Inventory.
+func (m Minimal) List(ctx context.Context, owner string) ([]runtime.Container, error) {
+	return m.F.List(ctx, owner)
+}
+
+// CountManaged implements runtime.Inventory.
+func (m Minimal) CountManaged(ctx context.Context) (int, error) { return m.F.CountManaged(ctx) }
+
+// Fake is an in-memory runtime.Backend for tests.
 type Fake struct {
 	mu       sync.Mutex
 	seq      int

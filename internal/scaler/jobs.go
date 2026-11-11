@@ -3,6 +3,7 @@ package scaler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -111,7 +112,7 @@ func (s *Scaler) notePrep(j ci.RunnerJob) {
 				return
 			}
 			ctx, cancel := context.WithTimeout(s.bg, 5*time.Second)
-			b, err := s.rt.ReadFile(ctx, id, "/run/gha-phases")
+			b, err := s.readFile(ctx, id, "/run/gha-phases")
 			cancel()
 			if err == nil {
 				ParseContainerPhases(strings.NewReader(string(b)), &ph)
@@ -161,7 +162,7 @@ func (s *Scaler) attachJobVolumes(ctx context.Context, rj ci.RunnerJob) {
 	if !ok {
 		return
 	}
-	pid, err := s.rt.Pid(ctx, r.id)
+	attach, err := s.volumeAttacher(ctx, r.id)
 	for _, v := range s.o.JobVolumes {
 		if err != nil {
 			s.log.Error(v.Kind+" volume NOT attached; the job will fail its volume check", "runner", j.RunnerName, "err", err)
@@ -175,7 +176,7 @@ func (s *Scaler) attachJobVolumes(ctx context.Context, rj ci.RunnerJob) {
 			s.o.Metrics.VolumeAttach(v.Kind, false)
 			continue
 		}
-		dir, aerr := v.Attach(j.RunnerName, key, pid)
+		dir, aerr := attach(v, j.RunnerName, key)
 		if aerr != nil {
 			s.log.Error(v.Kind+" volume NOT attached; the job will fail its volume check", "runner", j.RunnerName,
 				"key", strings.Join(key, "/"), "err", aerr)
@@ -218,4 +219,24 @@ func (s *Scaler) CleanupStaleSlots() {
 			}
 		}
 	}
+}
+
+// volumeAttacher: the backend's per-job volume attach for one runner
+// (rfc GHA-022). Config load rejects per-job volumes on backends without
+// it, so missing it here is an error.
+func (s *Scaler) volumeAttacher(ctx context.Context, id string) (func(*runtime.JobVolume, string, []string) (string, error), error) {
+	va, ok := s.rt.(runtime.VolumeAttacher)
+	if !ok {
+		return nil, errors.New("runtime " + s.rt.Name() + " can't attach per-job volumes")
+	}
+	return va.Attacher(ctx, id)
+}
+
+// readFile reads a file from inside a runner, if the backend can.
+func (s *Scaler) readFile(ctx context.Context, id, path string) ([]byte, error) {
+	fr, ok := s.rt.(runtime.FileReader)
+	if !ok {
+		return nil, errors.New("runtime " + s.rt.Name() + " can't read runner files")
+	}
+	return fr.ReadFile(ctx, id, path)
 }

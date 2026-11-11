@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 
+	dockerbackend "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
+
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
@@ -19,7 +21,6 @@ import (
 	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/driver/github" // registers driver "github"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/regcache"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 )
 
 var version = "dev"
@@ -136,12 +137,12 @@ func runDaemon(res *config.Resolved, f *cliFlags) int {
 // done = the process should exit with code (setup failed, or the
 // unprivileged child ran and finished).
 func (d *daemon) setup(ctx context.Context, cfgPath string) (code int, done bool) {
-	dk, err := runtime.NewDocker()
+	engine, err := dockerbackend.NewDocker()
 	if err != nil {
 		d.log.Error("docker client", "err", err)
 		return 1, true
 	}
-	if d.slices, err = rootPhase(ctx, dk, d.res, d.log, d.checkOnly); err != nil {
+	if d.slices, err = rootPhase(ctx, engine, d.res, d.log, d.checkOnly); err != nil {
 		d.log.Error("setup", "err", err)
 		return 1, true
 	}

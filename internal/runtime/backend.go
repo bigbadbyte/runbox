@@ -1,0 +1,128 @@
+package runtime
+
+import (
+	"context"
+	"fmt"
+	"net/netip"
+	"sort"
+	"strings"
+	"sync"
+)
+
+// Backend is one runner runtime (rfc GHA-022): what `runner.runtime` names.
+// Each backend registers itself with Register; adding a runtime (runc, host,
+// kata, microvm, kvm, ...) is a new package plus registration, with no
+// changes to the scaler, config or metrics. A backend declares what it can
+// do (Capabilities); config load rejects features it lacks. Optional
+// abilities (VolumeAttacher, FileReader, PidSource, Addresser) are separate
+// interfaces a backend implements only if its Capabilities say so; callers
+// type-assert and fall back.
+type Backend interface {
+	Name() string
+	Capabilities() Capabilities
+	Preflight(ctx context.Context, p PreflightSpec) error
+	Lifecycle
+	Inventory
+}
+
+// PreflightSpec is what a backend checks before any job is accepted.
+type PreflightSpec struct {
+	Network, Image string
+	Pull           bool
+	Contract       string // CI driver image contract ("" = not checked)
+}
+
+// Isolation is how a runner is separated from the host.
+type Isolation string
+
+// Isolation levels.
+const (
+	IsolationContainerUserns Isolation = "container+userns" // user namespace: root inside is not root outside
+	IsolationContainer       Isolation = "container"        // namespaces only (e.g. privileged runc)
+	IsolationProcess         Isolation = "process"          // runner on the host (sandbox only)
+	IsolationVM              Isolation = "vm"               // own kernel (kata, microvm, kvm)
+)
+
+// Capabilities is what a backend can ever do. Config load intersects it with
+// the OS's (config.HostCapabilities) and rejects configured features that
+// are missing, naming the key.
+type Capabilities struct {
+	Isolation        Isolation
+	HostKernel       bool // job processes live in the host kernel
+	NestedDocker     bool // dockerd inside the runner
+	NestedNamespaces bool // bwrap-style user/mount/pid namespaces inside the job
+	LiveVolumes      bool // per-job volumes attached after start (VolumeAttacher)
+	StartVolumes     bool // shared/extra volumes at start
+	NoexecVolumes    bool // noexec/nosuid/nodev honoured on volumes
+	DiskCap          bool // runner.resources.max.diskMB
+	Floors           bool // rfc GHA-011 cpu.weight / memory.low
+	IOLimits         bool // bandwidth/IOPS limits
+	Stats            bool // per-runner resource metrics (PidSource + host cgroups)
+}
+
+// VolumeAttacher attaches per-job volumes into a running runner (repo,
+// workflow). Container backends in the host kernel do it with an ID-mapped
+// mount into the runner's user namespace. Attacher prepares one runner (e.g.
+// resolves its namespace once); the returned function attaches one volume
+// for the job's key and returns the host directory attached.
+type VolumeAttacher interface {
+	Attacher(ctx context.Context, id string) (func(v *JobVolume, runner string, key []string) (string, error), error)
+}
+
+// FileReader reads a small file from inside a runner (running or exited).
+type FileReader interface {
+	ReadFile(ctx context.Context, id, path string) ([]byte, error)
+}
+
+// PidSource gives the host pid of a runner's init (host-kernel backends
+// only): resource metrics read its network counters.
+type PidSource interface {
+	Pid(ctx context.Context, id string) (int, error)
+}
+
+// Addresser gives a runner's address on a network (DNS forwarder, firewall).
+type Addresser interface {
+	Addr(ctx context.Context, id, network string) (netip.Addr, error)
+}
+
+var (
+	regMu    sync.RWMutex
+	backends = map[string]Backend{}
+)
+
+// Register adds a backend under its name; called from init. Registering a
+// name twice is a programming error.
+func Register(b Backend) {
+	regMu.Lock()
+	defer regMu.Unlock()
+	if _, dup := backends[b.Name()]; dup {
+		panic("runtime: duplicate backend " + b.Name())
+	}
+	backends[b.Name()] = b
+}
+
+// Get returns the backend registered under name.
+func Get(name string) (Backend, error) {
+	regMu.RLock()
+	defer regMu.RUnlock()
+	if b, ok := backends[name]; ok {
+		return b, nil
+	}
+	return nil, fmt.Errorf("runtime %q is not available (have: %s)", name, strings.Join(namesLocked(), ", "))
+}
+
+// Names lists the registered backends, sorted (config enum, help, schema).
+func Names() []string {
+	regMu.RLock()
+	defer regMu.RUnlock()
+	return namesLocked()
+}
+
+func namesLocked() []string {
+	out := make([]string, 0, len(backends))
+	for n := range backends {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}

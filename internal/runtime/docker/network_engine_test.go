@@ -1,4 +1,4 @@
-package runtime
+package docker
 
 import (
 	"context"
@@ -10,48 +10,30 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/docker/docker/api/types/network"
 
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/hostnet"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
 )
 
-// hostDNSFixtures points gatherHostDNS at temp files (missing unless written).
+// hostDNSFixtures points hostnet.GatherDNS at temp files (missing unless written).
 func hostDNSFixtures(t *testing.T, resolved, resolv, daemon string) {
 	t.Helper()
 	d := t.TempDir()
-	old := [3]string{resolvedConfPath, resolvConfPath, daemonJSONPath}
-	t.Cleanup(func() { resolvedConfPath, resolvConfPath, daemonJSONPath = old[0], old[1], old[2] })
-	paths := []*string{&resolvedConfPath, &resolvConfPath, &daemonJSONPath}
+	var paths [3]string
 	for i, content := range []string{resolved, resolv, daemon} {
-		*paths[i] = filepath.Join(d, "f"+itoa(i))
+		paths[i] = filepath.Join(d, "f"+strconv.Itoa(i))
 		if content != "" {
-			if err := os.WriteFile(*paths[i], []byte(content), 0o644); err != nil {
+			if err := os.WriteFile(paths[i], []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-}
-
-func TestGatherHostDNS(t *testing.T) {
-	hostDNSFixtures(t, "nameserver 10.0.0.53\n", "nameserver 127.0.0.53\n", `{"dns":["1.1.1.1","9.9.9.9"]}`)
-	var in netfw.Inputs
-	gatherHostDNS(&in)
-	if in.ResolvedConf != "nameserver 10.0.0.53\n" || in.ResolvConf != "nameserver 127.0.0.53\n" ||
-		!reflect.DeepEqual(in.DockerDaemonDNS, []string{"1.1.1.1", "9.9.9.9"}) {
-		t.Fatalf("%+v", in)
-	}
-}
-
-func TestGatherHostDNSMissingAndBadFiles(t *testing.T) {
-	hostDNSFixtures(t, "", "", "{not json")
-	in := netfw.Inputs{DockerDaemonDNS: []string{"keep"}}
-	gatherHostDNS(&in)
-	if in.ResolvedConf != "" || in.ResolvConf != "" || !reflect.DeepEqual(in.DockerDaemonDNS, []string{"keep"}) {
-		t.Fatalf("%+v", in)
-	}
+	t.Cleanup(hostnet.SetDNSFilesForTest(paths[0], paths[1], paths[2]))
 }
 
 func TestGatherNetworkExisting(t *testing.T) {
@@ -156,7 +138,7 @@ func TestFirstIP(t *testing.T) {
 }
 
 func TestHostIPv4AddrsOnlyIPv4(t *testing.T) {
-	addrs := hostIPv4Addrs()
+	addrs := hostnet.IPv4Addrs()
 	for _, a := range addrs {
 		if ip := net.ParseIP(a); ip == nil || ip.To4() == nil {
 			t.Errorf("non-IPv4 %q", a)
@@ -193,13 +175,5 @@ func TestCreateNetwork(t *testing.T) {
 	e.onErr("POST /networks/create", http.StatusConflict)
 	if err := d.CreateNetwork(context.Background(), h); err == nil {
 		t.Fatal("create error swallowed")
-	}
-}
-
-// rfc GHA-018: same rule as the firewall (resolved uplinks, no stub, IPv4).
-func TestHostDNS(t *testing.T) {
-	hostDNSFixtures(t, "nameserver 192.0.2.10\nnameserver 2001:db8::1:53\n", "nameserver 127.0.0.53\n", "")
-	if got := HostDNS(); len(got) != 1 || got[0].String() != "192.0.2.10" {
-		t.Fatalf("host dns %v", got)
 	}
 }

@@ -1,16 +1,17 @@
 // Package runtime starts and removes per-job runner containers via the Docker API.
-package runtime
+package docker
 
 import (
 	"archive/tar"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/netip"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 
 	"github.com/docker/docker/api/types/blkiodev"
 	"github.com/docker/docker/api/types/container"
@@ -40,9 +41,6 @@ const (
 	labelCacheTokenOld = "io.bbb.gha-scaleset.gateway-token"
 )
 
-// OwnerKey builds the ownership key for a profile's scale set.
-func OwnerKey(profile, scaleSet string) string { return profile + "/" + scaleSet }
-
 // legacyOwner maps containers created before profiles existed (no owner label)
 // to the default profile, so an upgrade adopts its own running runners.
 func ownerOf(labels map[string]string) string {
@@ -50,140 +48,12 @@ func ownerOf(labels map[string]string) string {
 		return o
 	}
 	if labels[LabelManaged] == "true" && labels[LabelScaleSet] != "" {
-		return OwnerKey("default", labels[LabelScaleSet])
+		return runtime.OwnerKey("default", labels[LabelScaleSet])
 	}
 	return ""
 }
 
-// Spec describes one runner container. Its fields are grouped into embedded
-// sub-structs (SpecIdentity, ResourceLimits, IOLimits); the promoted field
-// names (spec.Name, spec.CPUs, Spec{IODev: ...}) work as if declared here.
-type Spec struct {
-	SpecIdentity
-	Image   string
-	Runtime string
-	Network string
-	ResourceLimits
-	IOLimits
-	// Disk: host dirs on a capped disk image for the runner's own
-	// /var/lib/docker and work dir ("" = not capped).
-	DiskDocker, DiskWork string
-	// Mounts: volumes bind-mounted at container start (shared + extra volumes).
-	Mounts []VolumeMount
-	// JobSlots: per-runner slots of per-job volumes (repo, workflow), mounted
-	// rslave so the directory attached on JobStarted propagates in.
-	JobSlots       []JobSlot
-	RegistryMirror string
-	// RegistryCache: registry cache client config for this runner (empty URL = none).
-	RegistryCache CacheSpec
-	// Env: CI-driver registration env (e.g. ACTIONS_RUNNER_INPUT_JITCONFIG).
-	Env map[string]string
-	// Entrypoint overrides the image entrypoint (diagnostics only; empty = image default).
-	Entrypoint []string
-	// DNS: servers the runner (and, via GHA_RUNNER_DNS, its own dockerd's
-	// containers) resolve through, in order; empty = Docker's default (rfc GHA-018).
-	DNS []string
-}
-
-// SpecIdentity names a runner container and its owning profile / scale set.
-type SpecIdentity struct {
-	Name     string
-	Owner    string // OwnerKey(profile, scale set)
-	Profile  string
-	ScaleSet string
-}
-
-// ResourceLimits are the CPU / memory / pids caps and floors of a runner.
-type ResourceLimits struct {
-	CPUs      float64
-	MemoryMB  int64
-	PidsLimit int64
-	// CgroupParent: systemd slice the runner runs in (rfc GHA-009 limits),
-	// e.g. gha-runners-default.slice. "" = Docker's default.
-	CgroupParent string
-	// Floors (rfc GHA-011): CPUShares -> cpu.weight (1024 per guaranteed
-	// CPU, 0 = Docker default), MemoryLowMB -> memory.low (0 = none).
-	CPUShares   int64
-	MemoryLowMB int64
-}
-
-// IOLimits are block IO limits on device IODev ("major:minor"); 0 =
-// unlimited/default.
-type IOLimits struct {
-	IODev                   string
-	IOReadBps, IOWriteBps   uint64
-	IOReadIOPS, IOWriteIOPS uint64
-	IOWeight                uint16
-}
-
-// CacheSpec is what a runner needs to use the registry cache.
-type CacheSpec struct {
-	URL        string   // http://<gateway ip>:<port>
-	Token      string   // this runner's token
-	Registries []string // registries routed through the registry cache
-}
-
-// VolumeMount is a bind mount applied at container start. Source may be a
-// staging mount prepared by Stager (to apply noexec), or the host path itself.
-type VolumeMount struct {
-	Source   string
-	Target   string
-	ReadOnly bool
-	Env      string // optional env var exported with Target (e.g. RUNNER_SHARED_DIR)
-}
-
-// JobSlot is one per-job volume's slot for a runner.
-type JobSlot struct {
-	Kind  string // "repo" | "workflow" -> env RUNNER_<KIND>_DIR
-	Slot  string // host slot directory
-	Mount string // mount point inside the runner
-}
-
-// Container is a managed runner container as seen by List.
-type Container struct {
-	ID      string
-	Name    string
-	Running bool
-	Created time.Time
-	// CacheToken is the runner's registry cache token ("" = none).
-	CacheToken string
-}
-
-// Runtime is what the scaler needs from a container engine. Implemented by Docker
-// and by a fake in tests. It is the composition of the role interfaces below,
-// so consumers needing less can depend on just one of them.
-type Runtime interface {
-	Lifecycle
-	Inventory
-	Inspector
-}
-
-// Lifecycle starts, removes and waits for runner containers.
-type Lifecycle interface {
-	Start(ctx context.Context, s Spec) (id string, err error)
-	// Remove must refuse containers not owned by owner (see OwnerKey).
-	Remove(ctx context.Context, id, owner string) error
-	// Wait returns when the container exits (or ctx ends).
-	Wait(ctx context.Context, id string) error
-}
-
-// Inventory enumerates managed runner containers.
-type Inventory interface {
-	// List returns all containers owned by owner.
-	List(ctx context.Context, owner string) ([]Container, error)
-	// CountManaged returns all running managed runner containers (all profiles).
-	CountManaged(ctx context.Context) (int, error)
-}
-
-// Inspector looks inside a single runner container.
-type Inspector interface {
-	// Pid returns the host pid of the container's init process (0 if not running).
-	Pid(ctx context.Context, id string) (int, error)
-	// ReadFile returns a small file from a container (running or exited).
-	ReadFile(ctx context.Context, id, path string) ([]byte, error)
-}
-
-// Docker implements Runtime on the local Docker Engine.
+// Docker is the Docker Engine client the Docker backends use.
 type Docker struct{ c *dockerclient.Client }
 
 // NewDocker connects using DOCKER_HOST or the default socket. Extra client
@@ -256,7 +126,7 @@ func (d *Docker) CheckContract(ctx context.Context, img, want string) error {
 
 // Start creates and starts a runner container. The container is NOT auto-removed by
 // Docker, so its exit can be observed; the scaler removes it.
-func (d *Docker) Start(ctx context.Context, s Spec) (string, error) {
+func (d *Docker) Start(ctx context.Context, s runtime.Spec) (string, error) {
 	created, err := d.c.ContainerCreate(ctx, containerConfig(s), hostConfig(s), nil, nil, s.Name)
 	if err != nil {
 		return "", fmt.Errorf("create %s: %w", s.Name, err)
@@ -270,7 +140,7 @@ func (d *Docker) Start(ctx context.Context, s Spec) (string, error) {
 
 // containerConfig builds the container config: image, hostname, env and the
 // ownership labels.
-func containerConfig(s Spec) *container.Config {
+func containerConfig(s runtime.Spec) *container.Config {
 	cfg := &container.Config{
 		Entrypoint: s.Entrypoint,
 		Image:      s.Image,
@@ -292,7 +162,7 @@ func containerConfig(s Spec) *container.Config {
 
 // containerEnv builds the runner env in a fixed order: driver env (sorted by
 // key), registry mirror, registry cache, volume env, job slot env.
-func containerEnv(s Spec) []string {
+func containerEnv(s runtime.Spec) []string {
 	var env []string
 	keys := make([]string, 0, len(s.Env))
 	for k := range s.Env {
@@ -321,7 +191,7 @@ func containerEnv(s Spec) []string {
 
 // registryCacheEnv returns the registry cache client env, or nil unless URL,
 // token and registries are all set.
-func registryCacheEnv(g CacheSpec) []string {
+func registryCacheEnv(g runtime.CacheSpec) []string {
 	if g.URL == "" || g.Token == "" || len(g.Registries) == 0 {
 		return nil
 	}
@@ -334,7 +204,7 @@ func registryCacheEnv(g CacheSpec) []string {
 
 // jobSlotEnv returns RUNNER_<KIND>_DIR per job slot plus
 // GHA_SCALESET_JOB_MOUNTS listing all slot mounts (nil without slots).
-func jobSlotEnv(slots []JobSlot) []string {
+func jobSlotEnv(slots []runtime.JobSlot) []string {
 	var env, waitFor []string
 	for _, js := range slots {
 		env = append(env, "RUNNER_"+strings.ToUpper(js.Kind)+"_DIR="+js.Mount)
@@ -349,7 +219,7 @@ func jobSlotEnv(slots []JobSlot) []string {
 
 // hostConfig builds the unprivileged host config: runtime, network, resource
 // and IO limits, logging and bind mounts.
-func hostConfig(s Spec) *container.HostConfig {
+func hostConfig(s runtime.Spec) *container.HostConfig {
 	hc := &container.HostConfig{
 		Runtime:     s.Runtime,
 		NetworkMode: container.NetworkMode(s.Network),
@@ -379,7 +249,7 @@ func hostConfig(s Spec) *container.HostConfig {
 
 // applyIOLimits sets the blkio throttles (only with a device) and weight;
 // zero values leave Docker's defaults.
-func applyIOLimits(r *container.Resources, l IOLimits) {
+func applyIOLimits(r *container.Resources, l runtime.IOLimits) {
 	if l.IODev != "" {
 		r.BlkioDeviceReadBps = throttle(l.IODev, l.IOReadBps)
 		r.BlkioDeviceWriteBps = throttle(l.IODev, l.IOWriteBps)
@@ -401,7 +271,7 @@ func throttle(dev string, rate uint64) []*blkiodev.ThrottleDevice {
 
 // bindMounts returns the container's bind mounts in order: capped disk dirs,
 // volumes, then job slots (rslave).
-func bindMounts(s Spec) []mount.Mount {
+func bindMounts(s runtime.Spec) []mount.Mount {
 	var ms []mount.Mount
 	if s.DiskDocker != "" {
 		ms = append(ms, mount.Mount{Type: mount.TypeBind, Source: s.DiskDocker, Target: "/var/lib/docker"})
@@ -443,13 +313,13 @@ func (d *Docker) Remove(ctx context.Context, id, owner string) error {
 }
 
 // List returns managed containers owned by owner.
-func (d *Docker) List(ctx context.Context, owner string) ([]Container, error) {
+func (d *Docker) List(ctx context.Context, owner string) ([]runtime.Container, error) {
 	f := filters.NewArgs(filters.Arg("label", LabelManaged+"=true"))
 	cs, err := d.c.ContainerList(ctx, container.ListOptions{All: true, Filters: f})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Container, 0, len(cs))
+	out := make([]runtime.Container, 0, len(cs))
 	for _, c := range cs {
 		if ownerOf(c.Labels) != owner {
 			continue
@@ -458,7 +328,7 @@ func (d *Docker) List(ctx context.Context, owner string) ([]Container, error) {
 		if name == "" && len(c.Names) > 0 {
 			name = strings.TrimPrefix(c.Names[0], "/")
 		}
-		out = append(out, Container{
+		out = append(out, runtime.Container{
 			ID:         c.ID,
 			Name:       name,
 			Running:    c.State == "running",
@@ -523,9 +393,6 @@ func (d *Docker) Wait(ctx context.Context, id string) error {
 		return ctx.Err()
 	}
 }
-
-// ErrNotFound is returned by fakes for missing containers.
-var ErrNotFound = errors.New("container not found")
 
 func short(id string) string {
 	if len(id) > 12 {

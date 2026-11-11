@@ -1,14 +1,14 @@
 //go:build linux
 
-package runtime
+package hostnet
 
 import (
 	"os"
 	"strings"
 )
 
-// hostRoutes returns IPv4 destination prefixes from /proc/net/route.
-func hostRoutes() []string {
+// Routes returns IPv4 destination prefixes from /proc/net/route.
+func Routes() []string {
 	b, err := os.ReadFile("/proc/net/route")
 	if err != nil {
 		return nil

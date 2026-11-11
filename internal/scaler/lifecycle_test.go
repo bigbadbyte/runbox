@@ -46,7 +46,7 @@ func (f *flakyRT) Remove(ctx context.Context, id, owner string) error {
 	return f.Fake.Remove(ctx, id, owner)
 }
 
-func lcScaler(t *testing.T, rt runtime.Runtime, b *Budget, profile string, max int, clk *clock) *Scaler {
+func lcScaler(t *testing.T, rt runtime.Backend, b *Budget, profile string, max int, clk *clock) *Scaler {
 	t.Helper()
 	o := Options{Profile: profile, ScaleSetName: "ci", MaxRunners: max, NamePrefix: "gha-" + profile + "-",
 		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Budget: b, RemoveRetry: time.Minute}

@@ -7,28 +7,23 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/dnsfwd"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/hostnet"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 )
 
-// addressable is the part of the runtime that knows container addresses
-// (*runtime.Docker); runtimes without it get no forwarder registration.
-type addressable interface {
-	ContainerIP(ctx context.Context, id, network string) (netip.Addr, error)
-}
-
 // hostDNSOf reads the host's upstream DNS (runners' fallback); a variable so
 // tests don't read the real /etc.
-var hostDNSOf = runtime.HostDNS
+var hostDNSOf = hostnet.HostDNS
 
 // setupDNS creates the forwarder link (rfc GHA-018) and its drift check.
-func (d *daemon) setupDNS(ctx context.Context, rt runtime.Runtime) {
+func (d *daemon) setupDNS(ctx context.Context, rt runtime.Backend) {
 	d.hostDNS = hostDNSOf()
 	lookup := func(context.Context, string, string) (netip.Addr, error) {
 		return netip.Addr{}, errors.New("runtime has no container addresses")
 	}
-	if a, ok := rt.(addressable); ok {
-		lookup = a.ContainerIP
+	if a, ok := rt.(runtime.Addresser); ok {
+		lookup = a.Addr
 	}
 	d.dns = newDNSLink(d.res, dnsfwd.NewControlClient(d.res.DNS.Control), lookup, d.log)
 	if d.dns == nil {

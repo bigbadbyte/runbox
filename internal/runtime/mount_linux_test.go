@@ -148,11 +148,3 @@ func TestHostMounterUnprivileged(t *testing.T) {
 		t.Fatalf("Detach of a non-mount must be a no-op: %v", err)
 	}
 }
-
-func TestHostRoutesFormat(t *testing.T) {
-	for _, p := range hostRoutes() {
-		if !strings.Contains(p, "/") || strings.Count(p, ".") != 3 {
-			t.Errorf("route %q", p)
-		}
-	}
-}

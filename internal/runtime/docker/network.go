@@ -1,16 +1,14 @@
-package runtime
+package docker
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net"
-	"net/netip"
-	"os"
 
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/errdefs"
 
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/hostnet"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
 )
 
@@ -34,9 +32,9 @@ func (d *Docker) GatherNetwork(ctx context.Context, name string) (netfw.Inputs, 
 			in.UsedPrefixes = append(in.UsedPrefixes, c.Subnet)
 		}
 	}
-	in.UsedPrefixes = append(in.UsedPrefixes, hostRoutes()...)
-	gatherHostDNS(&in)
-	in.HostAddrs = append(in.HostAddrs, hostIPv4Addrs()...)
+	in.UsedPrefixes = append(in.UsedPrefixes, hostnet.Routes()...)
+	hostnet.GatherDNS(&in)
+	in.HostAddrs = append(in.HostAddrs, hostnet.IPv4Addrs()...)
 	return in, nil
 }
 
@@ -57,57 +55,6 @@ func applyNetworkInspect(in *netfw.Inputs, n network.Inspect) {
 		}
 	}
 	in.NetworkIPv6 = n.EnableIPv6
-}
-
-// Host files read by gatherHostDNS (variables so tests can point them at
-// fixtures).
-var (
-	resolvedConfPath = "/run/systemd/resolve/resolv.conf"
-	resolvConfPath   = "/etc/resolv.conf"
-	daemonJSONPath   = "/etc/docker/daemon.json"
-)
-
-// gatherHostDNS reads the host's resolver configs and Docker daemon DNS
-// servers; unreadable files are skipped.
-func gatherHostDNS(in *netfw.Inputs) {
-	if b, err := os.ReadFile(resolvedConfPath); err == nil {
-		in.ResolvedConf = string(b)
-	}
-	if b, err := os.ReadFile(resolvConfPath); err == nil {
-		in.ResolvConf = string(b)
-	}
-	if b, err := os.ReadFile(daemonJSONPath); err == nil {
-		var dj struct {
-			DNS []string `json:"dns"`
-		}
-		if json.Unmarshal(b, &dj) == nil {
-			in.DockerDaemonDNS = dj.DNS
-		}
-	}
-}
-
-// HostDNS returns the host's upstream DNS servers by the firewall's rule
-// (netfw.HostDNS): what runners may reach on port 53, the DNS forwarder's
-// "host" upstream and the runners' fallback (rfc GHA-018).
-func HostDNS() []netip.Addr {
-	var in netfw.Inputs
-	gatherHostDNS(&in)
-	return netfw.HostDNS(in.ResolvedConf, in.ResolvConf, in.DockerDaemonDNS)
-}
-
-// hostIPv4Addrs lists the host's IPv4 interface addresses (nil on error).
-func hostIPv4Addrs() []string {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, a := range addrs {
-		if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil {
-			out = append(out, ipn.IP.String())
-		}
-	}
-	return out
 }
 
 func firstIP(cidr string) string {

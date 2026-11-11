@@ -75,29 +75,34 @@ var testDriver = &fakeDriver{}
 
 func init() { ci.Register(testDriver) }
 
-// fakeDocker implements dockerChecks.
+// fakeDocker is a runtime.Backend recording preflight and listing (the
+// rest from testutil.Fake).
 type fakeDocker struct {
-	preErr, contractErr error
-	contract            string
-	preArgs             []string
-	listOwner           string
-	list                []runtime.Container
+	*testutil.Fake
+	preErr    error
+	pre       runtime.PreflightSpec
+	listOwner string
+	list      []runtime.Container
 }
 
-func (f *fakeDocker) Preflight(_ context.Context, rt, network, img string, pull bool) error {
-	f.preArgs = []string{rt, network, img}
-	if pull {
-		f.preArgs = append(f.preArgs, "pull")
-	}
+func newFakeDocker() *fakeDocker { return &fakeDocker{Fake: testutil.NewFake()} }
+
+func (f *fakeDocker) Name() string { return "sysbox-runc" }
+func (f *fakeDocker) Preflight(_ context.Context, p runtime.PreflightSpec) error {
+	f.pre = p
 	return f.preErr
-}
-func (f *fakeDocker) CheckContract(_ context.Context, _, want string) error {
-	f.contract = want
-	return f.contractErr
 }
 func (f *fakeDocker) List(_ context.Context, owner string) ([]runtime.Container, error) {
 	f.listOwner = owner
 	return f.list, nil
+}
+
+// useBackend makes every profile resolve to b (restored at test end).
+func useBackend(t *testing.T, b runtime.Backend) {
+	t.Helper()
+	prev := backendOf
+	backendOf = func(string) (runtime.Backend, error) { return b, nil }
+	t.Cleanup(func() { backendOf = prev })
 }
 
 func discard() *slog.Logger { return slog.New(slog.DiscardHandler) }
@@ -417,13 +422,14 @@ func TestPrepare(t *testing.T) {
 	ctx := context.Background()
 	p := testProfile("acme", "acme-ci")
 	p.Config.URL, p.Config.Labels, p.Config.RunnerGroup, p.Config.Token = "https://github.com/acme", []string{"linux", "ACME-CI"}, "g", "tok"
-	dk := &fakeDocker{list: []runtime.Container{{ID: "a"}, {ID: "b"}}}
+	dk := newFakeDocker()
+	dk.list = []runtime.Container{{ID: "a"}, {ID: "b"}}
 	pool, err := prepare(ctx, dk, p, discard())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(dk.preArgs, ",") != "sysbox-runc,gha-ci,img:1" || dk.contract != "testfake/v1" {
-		t.Fatalf("docker checks: preflight=%v contract=%q", dk.preArgs, dk.contract)
+	if want := (runtime.PreflightSpec{Network: "gha-ci", Image: "img:1", Contract: "testfake/v1"}); dk.pre != want {
+		t.Fatalf("backend preflight: %+v", dk.pre)
 	}
 	s := testDriver.spec
 	if s.Profile != "acme" || s.Name != "acme-ci" || s.URL != "https://github.com/acme" || s.Group != "g" || s.MaxRunners != 2 ||
@@ -442,13 +448,12 @@ func TestPrepare(t *testing.T) {
 		open error
 		want string
 	}{
-		"driver":   {&fakeDocker{}, func(p *config.Profile) { p.Config.Driver = "nope" }, nil, "unknown CI driver"},
-		"docker":   {&fakeDocker{preErr: errors.New("no sysbox")}, nil, nil, "no sysbox"},
-		"contract": {&fakeDocker{contractErr: errors.New("bad contract")}, nil, nil, "bad contract"},
-		"volume": {&fakeDocker{}, func(p *config.Profile) {
+		"driver":  {newFakeDocker(), func(p *config.Profile) { p.Config.Driver = "nope" }, nil, "unknown CI driver"},
+		"runtime": {&fakeDocker{Fake: testutil.NewFake(), preErr: errors.New("no sysbox")}, nil, nil, "no sysbox"},
+		"volume": {newFakeDocker(), func(p *config.Profile) {
 			p.Config.Volumes = config.VolumesConfig{"repo": {HostPath: "/nonexistent/x"}}
 		}, nil, "volumes.repo.hostPath"},
-		"open": {&fakeDocker{}, nil, errors.New("bad credentials"), "bad credentials"},
+		"open": {newFakeDocker(), nil, errors.New("bad credentials"), "bad credentials"},
 	} {
 		q := testProfile("acme", "acme-ci")
 		if c.mut != nil {
@@ -486,23 +491,24 @@ func TestPreflight(t *testing.T) {
 	log, buf := bufLogger()
 	res := &config.Resolved{Profiles: []config.Profile{testProfile("a", "a-ci"), testProfile("b", "b-ci")}}
 	d := &daemon{res: res, log: log}
-	ready, err := d.preflight(ctx, &fakeDocker{})
+	useBackend(t, newFakeDocker())
+	ready, err := d.preflight(ctx)
 	if err != nil || len(ready) != 2 || ready[0].p.ID != "a" || ready[1].pool == nil || ready[1].log == nil {
 		t.Fatalf("preflight: %v %+v", err, ready)
 	}
 	// one bad profile fails all (no listener starts)
 	res.Profiles[1].Config.Driver = "nope"
-	if ready, err := d.preflight(ctx, &fakeDocker{}); err == nil || ready != nil || !strings.Contains(err.Error(), "profile b") {
+	if ready, err := d.preflight(ctx); err == nil || ready != nil || !strings.Contains(err.Error(), "profile b") {
 		t.Fatalf("one failing profile: %v %v", ready, err)
 	}
 	res.Profiles = res.Profiles[:1]
 	// registry cache down: only a warning
 	res.RegistryCache = config.RegistryCacheConfig{Enabled: true, Listen: "127.0.0.1:1", Control: filepath.Join(t.TempDir(), "none.sock")}
-	if ready, err := d.preflight(ctx, &fakeDocker{}); err != nil || len(ready) != 1 || !strings.Contains(buf.String(), "registry cache check failed") {
+	if ready, err := d.preflight(ctx); err != nil || len(ready) != 1 || !strings.Contains(buf.String(), "registry cache check failed") {
 		t.Fatalf("cache down: %v %d\n%s", err, len(ready), buf.String())
 	}
 	res.RegistryCache, _ = cacheServer(t)
-	if _, err := d.preflight(ctx, &fakeDocker{}); err != nil || !strings.Contains(buf.String(), "registry cache ok") {
+	if _, err := d.preflight(ctx); err != nil || !strings.Contains(buf.String(), "registry cache ok") {
 		t.Fatalf("cache up: %v\n%s", err, buf.String())
 	}
 }

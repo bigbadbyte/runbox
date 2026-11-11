@@ -53,7 +53,7 @@ func (f *fakeCache) Sync(_ context.Context, ts []string) error {
 
 func (f *fakeCache) registered() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.reg) }
 
-func gwScaler(t *testing.T, rt runtime.Runtime, gw RegistryCache) *Scaler {
+func gwScaler(t *testing.T, rt runtime.Backend, gw RegistryCache) *Scaler {
 	t.Helper()
 	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 3, NamePrefix: "gha-default-",
 		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, RemoveRetry: time.Minute,
