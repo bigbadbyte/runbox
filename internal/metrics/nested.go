@@ -50,15 +50,8 @@ func (t *nestedTracker) refresh(runnerID string) *runnerNested {
 	if t == nil || t.dirs == nil {
 		return nil
 	}
-	dir := t.dirs(runnerID)
-	ns, _ := resources.ListNested(dir)
-	t.mu.Lock()
-	rn := t.by[runnerID]
-	if rn == nil {
-		rn = &runnerNested{seen: map[string]*nestedSample{}}
-		t.by[runnerID] = rn
-	}
-	t.mu.Unlock()
+	ns, _ := resources.ListNested(t.dirs(runnerID))
+	rn := t.runner(runnerID)
 	present := map[string]bool{}
 	for _, n := range ns {
 		present[n.ID] = true
@@ -69,29 +62,8 @@ func (t *nestedTracker) refresh(runnerID string) *runnerNested {
 		if err != nil {
 			continue // not running (no cgroup): keep what we had
 		}
-		smp := &nestedSample{n: n, cpuUser: s.CPUUserSec, cpuSys: s.CPUSystemSec, anon: s.Memory["anon"], file: s.Memory["file"],
-			peak: s.MemPeak, pressure: s.Pressure}
-		for _, ops := range s.IOBytes {
-			smp.ioRead += ops["read"]
-			smp.ioWrite += ops["write"]
-		}
 		t.mu.Lock()
-		if _, ok := rn.seen[n.ID]; !ok {
-			rn.order = append(rn.order, n.ID)
-		}
-		if old, ok := rn.seen[n.ID]; ok {
-			if old.peak > smp.peak {
-				smp.peak = old.peak
-			}
-			// The runner creates a service container first and connects it
-			// to the job network (with its alias) right after: an early
-			// sample may have seen it without the alias. Keep the more
-			// specific role once known.
-			if rank(old.n.Role) > rank(smp.n.Role) {
-				smp.n.Role, smp.n.Service = old.n.Role, old.n.Service
-			}
-		}
-		rn.seen[n.ID] = smp
+		rn.record(newNestedSample(n, s))
 		t.mu.Unlock()
 	}
 	t.mu.Lock()
@@ -102,6 +74,48 @@ func (t *nestedTracker) refresh(runnerID string) *runnerNested {
 	}
 	t.mu.Unlock()
 	return rn
+}
+
+// runner returns the state of runnerID, creating it on first use.
+func (t *nestedTracker) runner(runnerID string) *runnerNested {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	rn := t.by[runnerID]
+	if rn == nil {
+		rn = &runnerNested{seen: map[string]*nestedSample{}}
+		t.by[runnerID] = rn
+	}
+	return rn
+}
+
+// newNestedSample converts a cgroup sample of nested container n.
+func newNestedSample(n resources.Nested, s *resources.Sample) *nestedSample {
+	smp := &nestedSample{n: n, cpuUser: s.CPUUserSec, cpuSys: s.CPUSystemSec, anon: s.Memory["anon"], file: s.Memory["file"],
+		peak: s.MemPeak, pressure: s.Pressure}
+	smp.ioRead, smp.ioWrite = ioTotals(s.IOBytes)
+	return smp
+}
+
+// record stores smp as the latest sample of its container, keeping the
+// highest peak and the most specific role seen so far. Caller holds t.mu.
+func (rn *runnerNested) record(smp *nestedSample) {
+	id := smp.n.ID
+	old, ok := rn.seen[id]
+	if !ok {
+		rn.order = append(rn.order, id)
+	} else {
+		if old.peak > smp.peak {
+			smp.peak = old.peak
+		}
+		// The runner creates a service container first and connects it
+		// to the job network (with its alias) right after: an early
+		// sample may have seen it without the alias. Keep the more
+		// specific role once known.
+		if rank(old.n.Role) > rank(smp.n.Role) {
+			smp.n.Role, smp.n.Service = old.n.Role, old.n.Service
+		}
+	}
+	rn.seen[id] = smp
 }
 
 // forget drops a runner's state (after its job summary was recorded).

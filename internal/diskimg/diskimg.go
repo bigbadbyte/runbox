@@ -53,37 +53,41 @@ func Ensure(x Exec, im Image) (string, error) {
 	if im.SizeMB < 1 {
 		return "", errors.New("diskimg: size must be >= 1 MB")
 	}
-	want := im.SizeMB << 20
 	if err := os.MkdirAll(filepath.Dir(im.File), 0o700); err != nil {
 		return "", err
 	}
 	if err := os.MkdirAll(im.Mount, 0o755); err != nil {
 		return "", err
 	}
-	action := "kept"
+	action, err := sizeImage(x, im)
+	if err != nil {
+		return "", err
+	}
+	if !mounted(im.Mount) {
+		if err := mountLoop(im.File, im.Mount, im.NoExec); err != nil {
+			return "", err
+		}
+	}
+	if action == "grown" {
+		if err := growFS(x, im.Mount); err != nil {
+			return "", err
+		}
+	}
+	return action, nil
+}
+
+// sizeImage makes the image file exactly im.SizeMB: creates and formats it
+// if missing ("created"), extends it if smaller ("grown"), else "kept".
+// Shrinking is refused.
+func sizeImage(x Exec, im Image) (string, error) {
+	want := im.SizeMB << 20
 	st, err := os.Stat(im.File)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		f, err := os.OpenFile(im.File, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err != nil {
+		if err := createImage(x, im, want); err != nil {
 			return "", err
 		}
-		err = f.Truncate(want)
-		f.Close()
-		if err != nil {
-			return "", err
-		}
-		if im.Preallocate {
-			if _, err := x("fallocate", "-l", strconv.FormatInt(want, 10), im.File); err != nil {
-				_ = os.Remove(im.File)
-				return "", err
-			}
-		}
-		if _, err := x("mkfs.ext4", "-q", "-F", "-m", "0", "-E", "lazy_itable_init=1,lazy_journal_init=1", im.File); err != nil {
-			_ = os.Remove(im.File)
-			return "", err
-		}
-		action = "created"
+		return "created", nil
 	case err != nil:
 		return "", err
 	case st.Size() > want:
@@ -92,26 +96,48 @@ func Ensure(x Exec, im Image) (string, error) {
 		if err := os.Truncate(im.File, want); err != nil {
 			return "", err
 		}
-		action = "grown"
+		return "grown", nil
 	}
-	if !mounted(im.Mount) {
-		if err := mountLoop(im.File, im.Mount, im.NoExec); err != nil {
-			return "", err
+	return "kept", nil
+}
+
+// createImage creates a new sparse image file of want bytes (fallocated
+// with Preallocate) and formats it ext4. A failed fallocate/mkfs removes it.
+func createImage(x Exec, im Image, want int64) error {
+	f, err := os.OpenFile(im.File, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	err = f.Truncate(want)
+	f.Close()
+	if err != nil {
+		return err
+	}
+	if im.Preallocate {
+		if _, err := x("fallocate", "-l", strconv.FormatInt(want, 10), im.File); err != nil {
+			_ = os.Remove(im.File)
+			return err
 		}
 	}
-	if action == "grown" {
-		dev, err := loopDevOf(filepath.Clean(im.Mount))
-		if err != nil {
-			return "", err
-		}
-		if err := refreshCapacity(dev); err != nil {
-			return "", err
-		}
-		if _, err := x("resize2fs", dev); err != nil {
-			return "", err
-		}
+	if _, err := x("mkfs.ext4", "-q", "-F", "-m", "0", "-E", "lazy_itable_init=1,lazy_journal_init=1", im.File); err != nil {
+		_ = os.Remove(im.File)
+		return err
 	}
-	return action, nil
+	return nil
+}
+
+// growFS makes the loop device behind mount see the grown file and resizes
+// the file system online.
+func growFS(x Exec, mount string) error {
+	dev, err := loopDevOf(filepath.Clean(mount))
+	if err != nil {
+		return err
+	}
+	if err := refreshCapacity(dev); err != nil {
+		return err
+	}
+	_, err = x("resize2fs", dev)
+	return err
 }
 
 // Remove unmounts and deletes the image (runner removal). Missing = ok.

@@ -79,41 +79,60 @@ func ParseAllow(s string) (Allow, error) {
 		}
 	}
 	var a Allow
+	var err error
+	if a.Prefix, err = parseAllowAddr(s, addr); err != nil {
+		return Allow{}, err
+	}
+	if port != "" {
+		if a.Port, a.Proto, err = parseAllowPort(s, port); err != nil {
+			return Allow{}, err
+		}
+	}
+	return a, nil
+}
+
+// parseAllowAddr parses the address part (IPv4 address or CIDR) of entry s.
+// A prefix covering everything (/0) is refused.
+func parseAllowAddr(s, addr string) (netip.Prefix, error) {
+	var pfx netip.Prefix
 	if strings.Contains(addr, "/") {
 		p, err := netip.ParsePrefix(addr)
 		if err != nil {
-			return Allow{}, fmt.Errorf("%q: not an IPv4 address or CIDR (hostnames are not accepted)", s)
+			return netip.Prefix{}, fmt.Errorf("%q: not an IPv4 address or CIDR (hostnames are not accepted)", s)
 		}
-		a.Prefix = p.Masked()
+		pfx = p.Masked()
 	} else {
 		ip, err := netip.ParseAddr(addr)
 		if err != nil {
-			return Allow{}, fmt.Errorf("%q: not an IPv4 address or CIDR (hostnames are not accepted)", s)
+			return netip.Prefix{}, fmt.Errorf("%q: not an IPv4 address or CIDR (hostnames are not accepted)", s)
 		}
-		a.Prefix = netip.PrefixFrom(ip, ip.BitLen())
+		pfx = netip.PrefixFrom(ip, ip.BitLen())
 	}
-	if !a.Prefix.Addr().Is4() {
-		return Allow{}, fmt.Errorf("%q: only IPv4 is supported", s)
+	if !pfx.Addr().Is4() {
+		return netip.Prefix{}, fmt.Errorf("%q: only IPv4 is supported", s)
 	}
-	if a.Prefix.Bits() == 0 {
-		return Allow{}, fmt.Errorf("%q: allowing everything defeats the firewall", s)
+	if pfx.Bits() == 0 {
+		return netip.Prefix{}, fmt.Errorf("%q: allowing everything defeats the firewall", s)
 	}
-	if port != "" {
-		p, proto, _ := strings.Cut(port, "/")
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 1 || n > 65535 {
-			return Allow{}, fmt.Errorf("%q: bad port", s)
-		}
-		switch proto {
-		case "", "tcp":
-			proto = "tcp"
-		case "udp":
-		default:
-			return Allow{}, fmt.Errorf("%q: protocol must be tcp or udp", s)
-		}
-		a.Port, a.Proto = n, proto
+	return pfx, nil
+}
+
+// parseAllowPort parses "<port>[/tcp|/udp]" of entry s; the protocol
+// defaults to tcp.
+func parseAllowPort(s, port string) (int, string, error) {
+	p, proto, _ := strings.Cut(port, "/")
+	n, err := strconv.Atoi(p)
+	if err != nil || n < 1 || n > 65535 {
+		return 0, "", fmt.Errorf("%q: bad port", s)
 	}
-	return a, nil
+	switch proto {
+	case "", "tcp":
+		proto = "tcp"
+	case "udp":
+	default:
+		return 0, "", fmt.Errorf("%q: protocol must be tcp or udp", s)
+	}
+	return n, proto, nil
 }
 
 // ParseAllowList parses entries and rejects ones covering the runner subnet
@@ -173,31 +192,14 @@ func Detect(in Inputs) (Host, error) {
 	if h.Network == "" {
 		return h, errors.New("runner.network is empty")
 	}
+	var err error
 	if in.NetworkExists {
-		p, err := netip.ParsePrefix(in.NetworkSubnet)
-		if err != nil || !p.Addr().Is4() {
-			return h, fmt.Errorf("docker network %s: cannot detect its IPv4 subnet (%q)", h.Network, in.NetworkSubnet)
-		}
-		h.Subnet = p.Masked()
-		if g, err := netip.ParseAddr(in.NetworkGateway); err == nil {
-			h.Gateway = g
-		} else {
-			h.Gateway = h.Subnet.Addr().Next()
-		}
-		if h.Bridge == "" {
-			return h, fmt.Errorf("docker network %s: cannot detect its bridge interface (not a bridge network?)", h.Network)
-		}
-		if h.IPv6 {
-			return h, fmt.Errorf("docker network %s has IPv6 enabled; the firewall is IPv4 only", h.Network)
-		}
+		err = adoptNetwork(&h, in)
 	} else {
-		p, err := freeSubnet(in.UsedPrefixes)
-		if err != nil {
-			return h, err
-		}
-		h.Subnet = p
-		h.Gateway = p.Addr().Next()
-		h.Bridge = bridgeName(h.Network)
+		err = planNetwork(&h, in.UsedPrefixes)
+	}
+	if err != nil {
+		return h, err
 	}
 	h.DNS = detectDNS(in)
 	if len(h.DNS) == 0 {
@@ -209,6 +211,41 @@ func Detect(in Inputs) (Host, error) {
 		}
 	}
 	return h, nil
+}
+
+// adoptNetwork fills h's subnet and gateway from the existing network and
+// refuses one without an IPv4 subnet or bridge, or with IPv6 enabled.
+func adoptNetwork(h *Host, in Inputs) error {
+	p, err := netip.ParsePrefix(in.NetworkSubnet)
+	if err != nil || !p.Addr().Is4() {
+		return fmt.Errorf("docker network %s: cannot detect its IPv4 subnet (%q)", h.Network, in.NetworkSubnet)
+	}
+	h.Subnet = p.Masked()
+	if g, err := netip.ParseAddr(in.NetworkGateway); err == nil {
+		h.Gateway = g
+	} else {
+		h.Gateway = h.Subnet.Addr().Next()
+	}
+	if h.Bridge == "" {
+		return fmt.Errorf("docker network %s: cannot detect its bridge interface (not a bridge network?)", h.Network)
+	}
+	if h.IPv6 {
+		return fmt.Errorf("docker network %s has IPv6 enabled; the firewall is IPv4 only", h.Network)
+	}
+	return nil
+}
+
+// planNetwork picks a free subnet, gateway and bridge name for a network
+// still to be created.
+func planNetwork(h *Host, used []string) error {
+	p, err := freeSubnet(used)
+	if err != nil {
+		return err
+	}
+	h.Subnet = p
+	h.Gateway = p.Addr().Next()
+	h.Bridge = bridgeName(h.Network)
+	return nil
 }
 
 // bridgeName is "br-<network>" capped at the 15-byte interface name limit.

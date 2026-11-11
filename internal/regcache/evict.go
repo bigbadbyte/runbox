@@ -171,8 +171,30 @@ func (e *Evictor) graph(cands []Candidate) (map[string]*image, map[string]Candid
 	for _, c := range cands {
 		byDg[c.Digest] = c
 	}
-	kids := map[string][]string{} // manifest -> referenced digests (present)
-	isChild := map[string]bool{}
+	kids, isChild := e.references(cands, byDg)
+	imgs := map[string]*image{}
+	users := map[string][]string{} // object -> image roots using it
+	for _, c := range cands {
+		if !c.Manifest || isChild[c.Digest] {
+			continue
+		}
+		im := &image{root: c.Digest, objects: map[string]bool{}, stored: c.Stored}
+		im.walk(c.Digest, byDg, kids)
+		im.set = e.settingsFor(byDg[c.Digest].Repos)
+		imgs[c.Digest] = im
+		for d := range im.objects {
+			users[d] = append(users[d], c.Digest)
+		}
+	}
+	return imgs, byDg, users
+}
+
+// references reads every cached manifest and returns, per manifest, the
+// digests it references (kids) and the set of manifests that are referenced
+// by another cached manifest (isChild: index children, not image roots).
+func (e *Evictor) references(cands []Candidate, byDg map[string]Candidate) (kids map[string][]string, isChild map[string]bool) {
+	kids = map[string][]string{} // manifest -> referenced digests (present)
+	isChild = map[string]bool{}
 	for _, c := range cands {
 		if !c.Manifest {
 			continue
@@ -188,38 +210,37 @@ func (e *Evictor) graph(cands []Candidate) (map[string]*image, map[string]Candid
 			}
 		}
 	}
-	imgs := map[string]*image{}
-	users := map[string][]string{} // object -> image roots using it
-	for _, c := range cands {
-		if !c.Manifest || isChild[c.Digest] {
-			continue
-		}
-		im := &image{root: c.Digest, objects: map[string]bool{}, stored: c.Stored}
-		var walk func(d string)
-		walk = func(d string) {
-			if im.objects[d] {
-				return
-			}
-			oc, ok := byDg[d]
-			if !ok {
-				return
-			}
-			im.objects[d] = true
-			if oc.LastUsed.After(im.lastUsed) {
-				im.lastUsed = oc.LastUsed
-			}
-			for _, k := range kids[d] {
-				walk(k)
-			}
-		}
-		walk(c.Digest)
-		im.set = e.settingsFor(byDg[c.Digest].Repos)
-		imgs[c.Digest] = im
-		for d := range im.objects {
-			users[d] = append(users[d], c.Digest)
-		}
+	return kids, isChild
+}
+
+// walk adds d and everything it transitively references (if present in the
+// store) to the image, tracking the newest use among them.
+func (im *image) walk(d string, byDg map[string]Candidate, kids map[string][]string) {
+	if im.objects[d] {
+		return
 	}
-	return imgs, byDg, users
+	oc, ok := byDg[d]
+	if !ok {
+		return
+	}
+	im.objects[d] = true
+	if oc.LastUsed.After(im.lastUsed) {
+		im.lastUsed = oc.LastUsed
+	}
+	for _, k := range kids[d] {
+		im.walk(k, byDg, kids)
+	}
+}
+
+// sweep is the state of one Evictor.Sweep run.
+type sweep struct {
+	e     *Evictor
+	now   time.Time
+	res   SweepResult
+	imgs  map[string]*image    // image roots -> image
+	byDg  map[string]Candidate // every stored object
+	users map[string][]string  // object -> image roots using it
+	gone  map[string]bool      // images being removed
 }
 
 // Sweep removes, in this order: images past their TTL (since last use),
@@ -230,114 +251,142 @@ func (e *Evictor) graph(cands []Candidate) (map[string]*image, map[string]Candid
 func (e *Evictor) Sweep() SweepResult {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	res := SweepResult{Before: e.s.Used(), ByReason: map[string]int64{}, CountByReason: map[string]int{}}
-	now := e.now()
-	cands := e.s.Snapshot()
-	imgs, byDg, users := e.graph(cands)
-	gone := map[string]bool{} // images being removed
+	sw := &sweep{e: e, res: SweepResult{Before: e.s.Used(), ByReason: map[string]int64{}, CountByReason: map[string]int{}}}
+	sw.now = e.now()
+	sw.imgs, sw.byDg, sw.users = e.graph(e.s.Snapshot())
+	sw.gone = map[string]bool{}
 
-	remove := func(im *image, reason string) {
-		gone[im.root] = true
-		res.Images++
-		for d := range im.objects {
-			keep := false
-			for _, u := range users[d] {
-				if !gone[u] {
-					keep = true // still used by an image that stays
-					break
-				}
-			}
-			if keep {
-				continue
-			}
-			if n := e.s.Remove(d); n > 0 {
-				res.Removed++
-				res.Freed += n
-				res.ByReason[reason] += n
-				res.CountByReason[reason]++
-				if res.Digests == nil {
-					res.Digests = map[string]bool{}
-				}
-				res.Digests[d] = true
-			}
+	sw.expire()  // 1. TTL per image
+	sw.orphans() // 2. unreferenced objects past their own TTL
+	sw.shrink()  // 3. size: above highWater, down to lowWater
+	sw.summarize()
+	sw.res.After = e.s.Used()
+	_ = e.s.SaveMeta(sw.res.Removed > 0)
+	return sw.res
+}
+
+// removeObject deletes one object and accounts it under reason.
+func (sw *sweep) removeObject(d, reason string) {
+	n := sw.e.s.Remove(d)
+	if n <= 0 {
+		return
+	}
+	res := &sw.res
+	res.Removed++
+	res.Freed += n
+	res.ByReason[reason] += n
+	res.CountByReason[reason]++
+	if res.Digests == nil {
+		res.Digests = map[string]bool{}
+	}
+	res.Digests[d] = true
+}
+
+// removeImage marks the image gone and deletes its objects that no
+// remaining image still uses.
+func (sw *sweep) removeImage(im *image, reason string) {
+	sw.gone[im.root] = true
+	sw.res.Images++
+	for d := range im.objects {
+		if sw.stillUsed(d) {
+			continue
+		}
+		sw.removeObject(d, reason)
+	}
+}
+
+// stillUsed reports whether an image that stays uses object d.
+func (sw *sweep) stillUsed(d string) bool {
+	for _, u := range sw.users[d] {
+		if !sw.gone[u] {
+			return true
 		}
 	}
+	return false
+}
 
-	// 1. TTL per image
+// expire removes unpinned images unused for longer than their MaxAge,
+// least recently used first.
+func (sw *sweep) expire() {
 	var expired []*image
-	for _, im := range imgs {
-		if !im.set.Pin && im.set.MaxAge > 0 && now.Sub(im.lastUsed) > im.set.MaxAge {
+	for _, im := range sw.imgs {
+		if !im.set.Pin && im.set.MaxAge > 0 && sw.now.Sub(im.lastUsed) > im.set.MaxAge {
 			expired = append(expired, im)
 		}
 	}
 	sort.Slice(expired, func(i, j int) bool { return expired[i].lastUsed.Before(expired[j].lastUsed) })
 	for _, im := range expired {
-		remove(im, ReasonTTL)
+		sw.removeImage(im, ReasonTTL)
 	}
+}
 
-	// 2. orphans: objects no image references, past their own TTL
-	for d, c := range byDg {
-		if len(users[d]) > 0 || c.Manifest && imgs[d] != nil {
+// orphans removes objects no image references, past their own TTL.
+func (sw *sweep) orphans() {
+	for d, c := range sw.byDg {
+		if len(sw.users[d]) > 0 || c.Manifest && sw.imgs[d] != nil {
 			continue
 		}
-		set := e.settingsFor(c.Repos)
-		if set.Pin || now.Sub(c.LastUsed) <= set.MaxAge {
+		set := sw.e.settingsFor(c.Repos)
+		if set.Pin || sw.now.Sub(c.LastUsed) <= set.MaxAge {
 			continue
 		}
-		if n := e.s.Remove(d); n > 0 {
-			res.Removed++
-			res.Freed += n
-			res.ByReason[ReasonOrphan] += n
-			res.CountByReason[ReasonOrphan]++
-			if res.Digests == nil {
-				res.Digests = map[string]bool{}
-			}
-			res.Digests[d] = true
+		sw.removeObject(d, ReasonOrphan)
+	}
+}
+
+// shrink, above highWater (lru/oldest strategies with a limit), removes
+// whole images (and loose objects as single-object "images"), never pinned
+// ones, in strategy order until usage is at or below lowWater.
+func (sw *sweep) shrink() {
+	p := sw.e.p
+	if p.Strategy == EvictTTL || p.Limit <= 0 || sw.e.s.Used()*100 <= p.Limit*int64(p.HighWater) {
+		return
+	}
+	target := p.Limit * int64(p.LowWater) / 100
+	for _, im := range sw.sizeOrder() {
+		if sw.e.s.Used() <= target {
+			break
+		}
+		sw.removeImage(im, ReasonFull)
+	}
+}
+
+// sizeOrder lists the size-eviction candidates sorted by the strategy:
+// first stored first (oldest) or least recently used first (lru).
+func (sw *sweep) sizeOrder() []*image {
+	var order []*image
+	for _, im := range sw.imgs {
+		if !sw.gone[im.root] && !im.set.Pin {
+			order = append(order, im)
 		}
 	}
-
-	// 3. size: whole images (and loose objects no image references, as
-	// single-object "images"), never pinned ones
-	if e.p.Strategy != EvictTTL && e.p.Limit > 0 && e.s.Used()*100 > e.p.Limit*int64(e.p.HighWater) {
-		target := e.p.Limit * int64(e.p.LowWater) / 100
-		var order []*image
-		for _, im := range imgs {
-			if !gone[im.root] && !im.set.Pin {
-				order = append(order, im)
-			}
+	for d, c := range sw.byDg {
+		if len(sw.users[d]) > 0 || sw.res.Digests[d] {
+			continue
 		}
-		for d, c := range byDg {
-			if len(users[d]) > 0 || res.Digests[d] {
-				continue
-			}
-			if set := e.settingsFor(c.Repos); !set.Pin {
-				order = append(order, &image{root: d, objects: map[string]bool{d: true}, lastUsed: c.LastUsed, stored: c.Stored, set: set})
-			}
-		}
-		if e.p.Strategy == EvictOldest {
-			sort.Slice(order, func(i, j int) bool { return order[i].stored.Before(order[j].stored) })
-		} else {
-			sort.Slice(order, func(i, j int) bool { return order[i].lastUsed.Before(order[j].lastUsed) })
-		}
-		for _, im := range order {
-			if e.s.Used() <= target {
-				break
-			}
-			remove(im, ReasonFull)
+		if set := sw.e.settingsFor(c.Repos); !set.Pin {
+			order = append(order, &image{root: d, objects: map[string]bool{d: true}, lastUsed: c.LastUsed, stored: c.Stored, set: set})
 		}
 	}
+	if sw.e.p.Strategy == EvictOldest {
+		sort.Slice(order, func(i, j int) bool { return order[i].stored.Before(order[j].stored) })
+	} else {
+		sort.Slice(order, func(i, j int) bool { return order[i].lastUsed.Before(order[j].lastUsed) })
+	}
+	return order
+}
 
+// summarize sets the human-readable Reason of the sweep (strongest first).
+func (sw *sweep) summarize() {
+	res := &sw.res
 	switch {
 	case res.ByReason[ReasonFull] > 0:
-		res.Reason = fmt.Sprintf("above high water (%d%%), %s", e.p.HighWater, e.p.Strategy)
+		res.Reason = fmt.Sprintf("above high water (%d%%), %s", sw.e.p.HighWater, sw.e.p.Strategy)
 	case res.ByReason[ReasonTTL] > 0:
 		res.Reason = ReasonTTL
 	case res.ByReason[ReasonOrphan] > 0:
 		res.Reason = "unreferenced"
 	}
-	res.After = e.s.Used()
-	_ = e.s.SaveMeta(res.Removed > 0)
-	return res
 }
 
 // Usage per rule: bytes held by images of each rule (an object shared by

@@ -266,59 +266,87 @@ func (p *Pool) ensureScaleSet(ctx context.Context) (*scaleset.RunnerScaleSet, er
 	if err != nil {
 		return nil, fmt.Errorf("get scale set: %w", err)
 	}
-	create := func() (*scaleset.RunnerScaleSet, error) {
-		return c.CreateRunnerScaleSet(ctx, &scaleset.RunnerScaleSet{
-			Name: spec.Name, RunnerGroupID: p.groupID, Labels: want, RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true},
-		})
-	}
 	var set *scaleset.RunnerScaleSet
 	switch {
 	case existing == nil:
 		log.Info("creating scale set", "name", spec.Name, "labels", spec.Labels)
-		if set, err = create(); err != nil {
+		if set, err = p.createScaleSet(ctx, want); err != nil {
 			return nil, fmt.Errorf("create scale set: %w", err)
 		}
 	case !sameLabels(existing.Labels, want):
-		// GitHub ignores label changes on PATCH (verified 2026-10-30); labels only
-		// take effect at creation. Recreate the scale set, but only while it has no
-		// runners, so no running job is cut off. Queued jobs are re-matched by GitHub.
-		busy := 0
-		if st := existing.Statistics; st != nil {
-			busy = max(st.TotalRegisteredRunners, st.TotalBusyRunners)
-		}
-		if spec.LiveRunners != nil {
-			n, err := spec.LiveRunners(ctx)
-			if err != nil {
-				return nil, fmt.Errorf("list runner containers: %w", err)
-			}
-			busy = max(busy, n)
-		}
-		if busy > 0 {
-			return nil, fmt.Errorf("scale set %q labels %s differ from config %s, but %d runners still exist; "+
-				"let them finish, then restart (or run with -delete-scaleset)",
-				existing.Name, strings.Join(labelNames(existing.Labels), ","), strings.Join(spec.Labels, ","), busy)
-		}
-		log.Warn("labels changed: recreating scale set (GitHub does not apply label updates)",
-			"from", labelNames(existing.Labels), "to", spec.Labels, "oldID", existing.ID)
-		if err := c.DeleteRunnerScaleSet(ctx, existing.ID); err != nil {
-			return nil, fmt.Errorf("delete scale set for relabel: %w", err)
-		}
-		if set, err = create(); err != nil {
-			return nil, fmt.Errorf("recreate scale set: %w", err)
+		if set, err = p.relabelScaleSet(ctx, existing, want); err != nil {
+			return nil, err
 		}
 	default:
 		return existing, nil
 	}
-	// Read back what GitHub actually stored: it may drop labels silently.
-	stored, err := c.GetRunnerScaleSetByID(ctx, set.ID)
+	return p.readBackScaleSet(ctx, set.ID)
+}
+
+// createScaleSet creates the scale set with the given labels (runner
+// self-update disabled).
+func (p *Pool) createScaleSet(ctx context.Context, want []scaleset.Label) (*scaleset.RunnerScaleSet, error) {
+	return p.client.CreateRunnerScaleSet(ctx, &scaleset.RunnerScaleSet{
+		Name: p.spec.Name, RunnerGroupID: p.groupID, Labels: want, RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true},
+	})
+}
+
+// relabelScaleSet replaces existing with a new scale set carrying want.
+// GitHub ignores label changes on PATCH (verified 2026-10-30); labels only
+// take effect at creation. Recreate the scale set, but only while it has no
+// runners, so no running job is cut off. Queued jobs are re-matched by GitHub.
+func (p *Pool) relabelScaleSet(ctx context.Context, existing *scaleset.RunnerScaleSet, want []scaleset.Label) (*scaleset.RunnerScaleSet, error) {
+	spec := p.spec
+	busy, err := p.busyRunners(ctx, existing)
+	if err != nil {
+		return nil, err
+	}
+	if busy > 0 {
+		return nil, fmt.Errorf("scale set %q labels %s differ from config %s, but %d runners still exist; "+
+			"let them finish, then restart (or run with -delete-scaleset)",
+			existing.Name, strings.Join(labelNames(existing.Labels), ","), strings.Join(spec.Labels, ","), busy)
+	}
+	p.log.Warn("labels changed: recreating scale set (GitHub does not apply label updates)",
+		"from", labelNames(existing.Labels), "to", spec.Labels, "oldID", existing.ID)
+	if err := p.client.DeleteRunnerScaleSet(ctx, existing.ID); err != nil {
+		return nil, fmt.Errorf("delete scale set for relabel: %w", err)
+	}
+	set, err := p.createScaleSet(ctx, want)
+	if err != nil {
+		return nil, fmt.Errorf("recreate scale set: %w", err)
+	}
+	return set, nil
+}
+
+// busyRunners is the larger of the runners GitHub reports for existing and
+// the live runner containers (if spec.LiveRunners is set).
+func (p *Pool) busyRunners(ctx context.Context, existing *scaleset.RunnerScaleSet) (int, error) {
+	busy := 0
+	if st := existing.Statistics; st != nil {
+		busy = max(st.TotalRegisteredRunners, st.TotalBusyRunners)
+	}
+	if p.spec.LiveRunners != nil {
+		n, err := p.spec.LiveRunners(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("list runner containers: %w", err)
+		}
+		busy = max(busy, n)
+	}
+	return busy, nil
+}
+
+// readBackScaleSet reads back what GitHub actually stored (it may drop
+// labels silently) and logs whether all configured labels were kept.
+func (p *Pool) readBackScaleSet(ctx context.Context, id int) (*scaleset.RunnerScaleSet, error) {
+	stored, err := p.client.GetRunnerScaleSetByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("read back scale set: %w", err)
 	}
-	if missing := MissingLabels(labelNames(stored.Labels), spec.Labels); len(missing) > 0 {
-		log.Warn("GitHub did not keep some configured labels; jobs requesting them will not be routed here",
+	if missing := MissingLabels(labelNames(stored.Labels), p.spec.Labels); len(missing) > 0 {
+		p.log.Warn("GitHub did not keep some configured labels; jobs requesting them will not be routed here",
 			"missing", strings.Join(missing, ","), "stored", labelNames(stored.Labels))
 	} else {
-		log.Info("scale set labels confirmed by GitHub", "labels", labelNames(stored.Labels))
+		p.log.Info("scale set labels confirmed by GitHub", "labels", labelNames(stored.Labels))
 	}
 	return stored, nil
 }

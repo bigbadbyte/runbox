@@ -26,46 +26,23 @@ const ns = "gha_scaleset"
 // Recorder holds all metrics. Create with New.
 type Recorder struct {
 	reg *prometheus.Registry // segment "core"
-	// segments: name -> gatherer, selected with /metrics?segments=a,b
-	// (default all). "core" = runner/job series, "go" = Go runtime and process.
-	segMu    sync.RWMutex // segments are added after Serve (runners, per_run)
-	segs     map[string]prometheus.Gatherer
-	segOrder []string
-
-	info          *prometheus.GaugeVec
-	globalMax     prometheus.Gauge
-	globalUsed    prometheus.Gauge
-	desired       *prometheus.GaugeVec
-	runners       *prometheus.GaugeVec // state=idle|busy
-	minRunners    *prometheus.GaugeVec
-	maxRunners    *prometheus.GaugeVec
-	listenerUp    *prometheus.GaugeVec
-	started       *prometheus.CounterVec
-	removed       *prometheus.CounterVec // reason
-	startFailures *prometheus.CounterVec
-	removeFails   *prometheus.CounterVec
-	pendingRemove *prometheus.GaugeVec
-	jobsStarted   *prometheus.CounterVec
-	jobsCompleted *prometheus.CounterVec // result
-	acquired      *prometheus.CounterVec
-	capDeferred   *prometheus.CounterVec
-	volAttach     *prometheus.CounterVec // kind, result=ok|error
-	restarts      *prometheus.CounterVec
-	startup       *prometheus.HistogramVec // container start -> job started
-	jobDuration   *prometheus.HistogramVec // job started -> completed
-	queueWait     *prometheus.HistogramVec // job queued -> runner assigned (GitHub timestamps)
-	prepPhase     *prometheus.HistogramVec // per prep phase (register, prepare, container, boot, ...)
-	prepTotal     *prometheus.HistogramVec // decision to start a runner -> job's first step can run
-	// rfc GHA-011
-	admDeferred *prometheus.CounterVec   // resource
-	admOverdue  *prometheus.CounterVec   // waits beyond maxWait
-	admWait     *prometheus.HistogramVec // first deferral -> got room
-	allocatable *prometheus.GaugeVec     // resource
-	booked      *prometheus.GaugeVec     // resource
+	segments
+	runnerGauges
+	runnerCounters
+	jobMetrics
+	admissionMetrics
 
 	opts Options
 
 	ready atomic.Bool
+}
+
+// segments maps name -> gatherer, selected with /metrics?segments=a,b
+// (default all). "core" = runner/job series, "go" = Go runtime and process.
+type segments struct {
+	segMu    sync.RWMutex // segments are added after Serve (runners, per_run)
+	segs     map[string]prometheus.Gatherer
+	segOrder []string
 }
 
 // New creates a Recorder with its own registry (plus Go and process
@@ -78,58 +55,32 @@ func New(version string, opts ...Options) *Recorder {
 	reg := prometheus.NewRegistry()
 	goReg := prometheus.NewRegistry()
 	goReg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
-	f := func(c prometheus.Collector) { reg.MustRegister(c) }
-	pl := []string{"profile", "scale_set"}
-	durBuckets := []float64{5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400}
-
-	r := &Recorder{reg: reg, segs: map[string]prometheus.Gatherer{"core": reg, "go": goReg}, segOrder: []string{"core", "go"}, opts: o}
-	hv := func(h prometheus.HistogramOpts, labels []string) *prometheus.HistogramVec {
-		h.Namespace = ns
-		return prometheus.NewHistogramVec(o.histOpts(h), labels)
+	r := &Recorder{
+		reg:              reg,
+		segments:         segments{segs: map[string]prometheus.Gatherer{"core": reg, "go": goReg}, segOrder: []string{"core", "go"}},
+		runnerGauges:     newRunnerGauges(),
+		runnerCounters:   newRunnerCounters(),
+		jobMetrics:       newJobMetrics(o),
+		admissionMetrics: newAdmissionMetrics(o),
+		opts:             o,
 	}
-	r.info = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "build_info", Help: "Build info (value is always 1)."}, []string{"version"})
-	r.globalMax = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: ns, Name: "global_max_runners", Help: "Server-wide runner cap (root maxRunners)."})
-	r.globalUsed = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: ns, Name: "global_runners", Help: "Runner containers counted against the server-wide cap."})
-	r.desired = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "desired_runners", Help: "Target runner count: min(maxRunners, minRunners + assigned jobs)."}, pl)
-	r.runners = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "runners", Help: "Runner containers by state."}, append(pl, "state"))
-	r.minRunners = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "min_runners", Help: "Configured minRunners."}, pl)
-	r.maxRunners = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "max_runners", Help: "Configured maxRunners."}, pl)
-	r.listenerUp = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "listener_up", Help: "1 while the profile's GitHub message session is active."}, pl)
-	r.started = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "runners_started_total", Help: "Runner containers started."}, pl)
-	r.removed = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "runners_removed_total", Help: "Runner containers removed, by reason."}, append(pl, "reason"))
-	r.removeFails = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "runner_remove_failures_total", Help: "Failed attempts to remove a runner container (retried; the runner keeps its capacity slot)."}, pl)
-	r.pendingRemove = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "runners_pending_removal", Help: "Runners whose container removal failed and is being retried."}, pl)
-	r.startFailures = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "runner_start_failures_total", Help: "Failed runner starts (JIT config, volume slot or container start)."}, pl)
-	r.jobsStarted = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "jobs_started_total", Help: "Jobs started on this profile's runners."}, pl)
-	r.jobsCompleted = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "jobs_completed_total", Help: "Jobs completed, by GitHub result."}, append(pl, "result"))
-	r.acquired = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "jobs_acquired_total", Help: "Jobs acquired from GitHub."}, pl)
-	r.capDeferred = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "global_cap_deferrals_total", Help: "Runner starts deferred because the server-wide cap was reached."}, pl)
-	r.volAttach = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "volume_attach_total", Help: "Per-job volume attachments, by kind and result."}, append(pl, "kind", "result"))
-	r.restarts = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "profile_restarts_total", Help: "Profile listener restarts after errors."}, pl)
-	r.startup = hv(prometheus.HistogramOpts{Name: "runner_startup_seconds", Help: "Runner container start until its job started.", Buckets: durBuckets}, pl)
-	r.jobDuration = hv(prometheus.HistogramOpts{Name: "job_duration_seconds", Help: "Job started until completed.", Buckets: durBuckets}, pl)
-	prepBuckets := []float64{0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 8, 13, 20, 30, 45, 60, 90, 120, 180, 300}
-	r.prepPhase = hv(prometheus.HistogramOpts{Name: "runner_prep_phase_seconds",
-		Help:    "Job wait, per phase (sequential, add up to runner_prep_seconds): queue (GitHub), dispatch (GitHub message to the daemon, incl. waiting for a free slot), register, prepare, container (gha-scaleset), boot, config, dockerd (runner image), runner_session (runner login + GitHub assignment), job_fetch (job download), volumes (per-job volumes). Warm runners skip register..dockerd.",
-		Buckets: prepBuckets}, append(pl, "phase"))
-	r.prepTotal = hv(prometheus.HistogramOpts{Name: "runner_prep_seconds",
-		Help: "Job handed to this scale set by GitHub (or queued, when GitHub reports it) until its first step can run: the sum of the prep phases.", Buckets: prepBuckets}, pl)
-	r.queueWait = hv(prometheus.HistogramOpts{Name: "job_queue_seconds", Help: "Job queued until a runner was assigned (GitHub timestamps).", Buckets: durBuckets}, pl)
-	r.admDeferred = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "admission_deferred_total", Help: "Runner starts deferred because the runner's min didn't fit (rfc GHA-011), by resource: cpus, memory, disk, memAvailable, or reserved (room kept for a waiting profile)."}, append(pl, "resource"))
-	r.admOverdue = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "admission_overdue_total", Help: "Waits for room that exceeded runner.resources.maxWait."}, pl)
-	r.admWait = hv(prometheus.HistogramOpts{Name: "admission_wait_seconds", Help: "Time a profile waited for room for its runner's min (first deferral until a runner got it).", Buckets: durBuckets}, pl)
-	r.allocatable = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "host_allocatable", Help: "What runner mins may book: host.capacity - host.reserve (cpus in cores, memory/disk in bytes)."}, []string{"resource"})
-	r.booked = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "host_booked", Help: "Sum of the mins of all runners (all profiles)."}, []string{"resource"})
-	for _, c := range []prometheus.Collector{r.admDeferred, r.admOverdue, r.admWait, r.allocatable, r.booked} {
-		f(c)
+	for _, c := range r.admissionMetrics.collectors() {
+		reg.MustRegister(c)
 	}
-	for _, c := range []prometheus.Collector{r.info, r.globalMax, r.globalUsed, r.desired, r.runners, r.minRunners, r.maxRunners,
-		r.listenerUp, r.started, r.removed, r.removeFails, r.pendingRemove, r.startFailures, r.jobsStarted, r.jobsCompleted, r.acquired, r.capDeferred,
-		r.volAttach, r.restarts, r.startup, r.jobDuration, r.queueWait, r.prepPhase, r.prepTotal} {
-		f(c)
+	for _, c := range r.coreCollectors() {
+		reg.MustRegister(c)
 	}
 	r.info.WithLabelValues(version).Set(1)
 	return r
+}
+
+// coreCollectors lists the runner and job collectors of segment "core" in
+// registration order.
+func (r *Recorder) coreCollectors() []prometheus.Collector {
+	g, c, j := &r.runnerGauges, &r.runnerCounters, &r.jobMetrics
+	return []prometheus.Collector{g.info, g.globalMax, g.globalUsed, g.desired, g.runners, g.minRunners, g.maxRunners,
+		g.listenerUp, c.started, c.removed, c.removeFails, g.pendingRemove, c.startFailures, j.jobsStarted, j.jobsCompleted, j.acquired, c.capDeferred,
+		j.volAttach, c.restarts, j.startup, j.jobDuration, j.queueWait, j.prepPhase, j.prepTotal}
 }
 
 // AddSegment registers an extra metrics segment (e.g. "registry_cache",
@@ -437,15 +388,26 @@ func (p *Profile) AdmissionWait(d time.Duration) {
 	}
 }
 
+// Capacity is an amount of host resources (cpus in cores, memory and disk
+// in MiB).
+type Capacity struct {
+	CPUs     float64
+	MemoryMB int64
+	DiskMB   int64
+}
+
 // SetHostCapacity exports allocatable and booked (cpus cores, memory/disk MiB in, bytes out).
-func (r *Recorder) SetHostCapacity(allocCPUs float64, allocMemMB, allocDiskMB int64, bookedCPUs float64, bookedMemMB, bookedDiskMB int64) {
+func (r *Recorder) SetHostCapacity(allocatable, booked Capacity) {
 	if r == nil {
 		return
 	}
-	r.allocatable.WithLabelValues("cpus").Set(allocCPUs)
-	r.allocatable.WithLabelValues("memory").Set(float64(allocMemMB) * (1 << 20))
-	r.allocatable.WithLabelValues("disk").Set(float64(allocDiskMB) * (1 << 20))
-	r.booked.WithLabelValues("cpus").Set(bookedCPUs)
-	r.booked.WithLabelValues("memory").Set(float64(bookedMemMB) * (1 << 20))
-	r.booked.WithLabelValues("disk").Set(float64(bookedDiskMB) * (1 << 20))
+	setCapacity(r.allocatable, allocatable)
+	setCapacity(r.booked, booked)
+}
+
+// setCapacity sets the cpus, memory and disk series of g (MiB -> bytes).
+func setCapacity(g *prometheus.GaugeVec, c Capacity) {
+	g.WithLabelValues("cpus").Set(c.CPUs)
+	g.WithLabelValues("memory").Set(float64(c.MemoryMB) * (1 << 20))
+	g.WithLabelValues("disk").Set(float64(c.DiskMB) * (1 << 20))
 }

@@ -548,7 +548,7 @@ func ledgerMetrics(ctx context.Context, l *scaler.Ledger, rec *metrics.Recorder)
 	defer t.Stop()
 	for {
 		a, b := l.Allocatable(), l.Booked()
-		rec.SetHostCapacity(a.CPUs, a.MemoryMB, a.DiskMB, b.CPUs, b.MemoryMB, b.DiskMB)
+		rec.SetHostCapacity(metrics.Capacity(a), metrics.Capacity(b))
 		select {
 		case <-ctx.Done():
 			return

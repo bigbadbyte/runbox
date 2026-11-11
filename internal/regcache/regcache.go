@@ -73,6 +73,11 @@ type Stats struct {
 	NotStored                     atomic.Int64 // streamed but not cached (full, mismatch)
 	Evicted, EvictedBytes         atomic.Int64 // removed by the sweeper
 
+	sweepStats // per-reason / per-rule numbers (not JSON-visible: unexported)
+}
+
+// sweepStats holds the labeled eviction numbers behind Stats.mu.
+type sweepStats struct {
 	mu          sync.Mutex
 	evictedBy   map[string][2]int64 // reason -> {objects, bytes}
 	ruleBytes   map[string]int64    // rule -> bytes held (last sweep)
@@ -166,13 +171,33 @@ func (g *RegistryCache) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	case reManifest.MatchString(p):
 		m := reManifest.FindStringSubmatch(p)
-		g.manifest(w, r, m[1], m[2], m[3], m[4])
+		g.manifest(&pullReq{w: w, r: r, token: m[1], reg: m[2], repo: m[3], ref: m[4]})
 	case reBlob.MatchString(p):
 		m := reBlob.FindStringSubmatch(p)
-		g.blob(w, r, m[1], m[2], m[3], m[4])
+		g.blob(&pullReq{w: w, r: r, token: m[1], reg: m[2], repo: m[3], ref: m[4]})
 	default:
 		writeErr(w, http.StatusNotFound, "NAME_UNKNOWN", "not found")
 	}
+}
+
+// pullReq bundles the values of one runner request for a manifest or blob.
+type pullReq struct {
+	w     http.ResponseWriter
+	r     *http.Request
+	token string // runner token from the path
+	reg   string // registry; normalized once check succeeds
+	repo  string
+	ref   string // tag or digest (manifests), digest (blobs)
+	key   string // grantKey(reg, repo), set after check
+}
+
+// upstreamReq is what a manifest request needs to talk to the upstream
+// registry: the repository, the image's effective settings and the remote
+// options (runner credentials, request context, transport).
+type upstreamReq struct {
+	rr   name.Repository
+	set  Settings
+	opts []remote.Option
 }
 
 // check validates token, registry and repository. Returns the normalized
@@ -222,91 +247,114 @@ func upstreamStatus(err error) int {
 	return http.StatusBadGateway
 }
 
-func (g *RegistryCache) manifest(w http.ResponseWriter, r *http.Request, token, reg, repo, ref string) {
-	reg, ok := g.check(w, token, reg, repo)
+// manifest serves a manifest: access is decided upstream with the runner's
+// own credentials (HEAD), the body comes from the cache when present.
+func (g *RegistryCache) manifest(pr *pullReq) {
+	w := pr.w
+	reg, ok := g.check(w, pr.token, pr.reg, pr.repo)
 	if !ok {
 		return
 	}
-	if !reRef.MatchString(ref) {
+	pr.reg = reg
+	if !reRef.MatchString(pr.ref) {
 		writeErr(w, http.StatusBadRequest, "MANIFEST_INVALID", "bad reference")
 		return
 	}
-	rr, err := g.repoRef(reg, repo)
+	rr, err := g.repoRef(reg, pr.repo)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "NAME_INVALID", err.Error())
 		return
 	}
-	key := grantKey(reg, repo)
-	set := g.settings(key)
-	ctx, cancel := context.WithTimeout(r.Context(), set.UpstreamTimeout)
+	pr.key = grantKey(reg, pr.repo)
+	set := g.settings(pr.key)
+	ctx, cancel := context.WithTimeout(pr.r.Context(), set.UpstreamTimeout)
 	defer cancel()
-	auth, anonymous := g.runners.auth(token, reg)
-	var mref name.Reference = rr.Tag(ref)
-	if strings.HasPrefix(ref, "sha256:") {
-		mref = rr.Digest(ref)
-	}
-	// The access decision: upstream, as this runner. Never from cache alone,
-	// except during an upstream outage for images known to be public or
-	// already pulled by this runner (stale-on-error).
-	g.stats.UpstreamHEAD.Add(1)
-	desc, err := remote.Head(mref, g.remoteOpts(ctx, auth)...)
-	var dg string
-	stale := false
-	if err != nil {
-		code := upstreamStatus(err)
-		if d, ok := g.staleDigest(set, token, reg, repo, ref, code); ok {
-			dg, stale = d, true
-		} else {
-			g.stats.Refused.Add(1)
-			g.log.Info("manifest refused by upstream", "registry", reg, "repo", repo, "ref", ref, "status", code)
-			writeErr(w, code, "DENIED", http.StatusText(code))
-			return
-		}
-	} else {
-		dg = desc.Digest.String()
-		if g.o.Tags != nil {
-			g.o.Tags.Resolved(reg, repo, ref, dg, anonymous)
-		}
-		g.runners.pulled(token, reg, repo, ref)
-	}
-	body, mt, cached := g.store.Manifest(dg, key)
-	switch {
-	case stale && !cached:
-		// outage and the manifest body is gone (evicted): nothing to serve
-		writeErr(w, http.StatusBadGateway, "UNAVAILABLE", "upstream unreachable and image not cached")
+	auth, anonymous := g.runners.auth(pr.token, reg)
+	up := upstreamReq{rr: rr, set: set, opts: g.remoteOpts(ctx, auth)}
+	dg, stale, ok := g.resolve(pr, up, anonymous)
+	if !ok {
 		return
-	case stale:
-		g.stats.StaleServed.Add(1)
-		g.log.Warn("upstream unreachable; serving cached manifest", "registry", reg, "repo", repo, "ref", ref, "digest", dg[:19])
 	}
-	if cached {
-		g.stats.ManifestHits.Add(1)
-	} else {
-		g.stats.ManifestMisses.Add(1)
-		g.stats.UpstreamGET.Add(1)
-		d, err := remote.Get(rr.Digest(dg), g.remoteOpts(ctx, auth)...)
-		if err != nil {
-			code := upstreamStatus(err)
-			writeErr(w, code, "DENIED", http.StatusText(code))
-			return
-		}
-		body, mt = d.Manifest, string(d.MediaType)
-		if !set.Cache {
-			g.stats.NotStored.Add(1) // cache: false for this image (rfc GHA-010)
-		} else if err := g.store.PutManifest(dg, mt, key, body, g.o.Room); err != nil {
-			g.stats.NotStored.Add(1)
-			g.log.Warn("manifest not cached", "digest", dg[:19], "err", err)
-		}
+	body, mt, ok := g.manifestBody(pr, up, dg, stale)
+	if !ok {
+		return
 	}
-	g.runners.grant(token, reg, repo, dg)
-	g.runners.grant(token, reg, repo, children(body)...)
+	g.runners.grant(pr.token, reg, pr.repo, dg)
+	g.runners.grant(pr.token, reg, pr.repo, children(body)...)
 	w.Header().Set("Content-Type", mt)
 	w.Header().Set("Docker-Content-Digest", dg)
 	w.Header().Set("Content-Length", fmt.Sprint(len(body)))
 	w.WriteHeader(http.StatusOK)
-	if r.Method == http.MethodGet {
+	if pr.r.Method == http.MethodGet {
 		_, _ = w.Write(body)
 	}
+}
+
+// resolve is the access decision: upstream, as this runner. Never from
+// cache alone, except during an upstream outage for images known to be
+// public or already pulled by this runner (stale-on-error). It returns the
+// manifest digest and whether it is a stale answer; on refusal it writes
+// the error and returns ok=false.
+func (g *RegistryCache) resolve(pr *pullReq, up upstreamReq, anonymous bool) (dg string, stale, ok bool) {
+	var mref name.Reference = up.rr.Tag(pr.ref)
+	if strings.HasPrefix(pr.ref, "sha256:") {
+		mref = up.rr.Digest(pr.ref)
+	}
+	g.stats.UpstreamHEAD.Add(1)
+	desc, err := remote.Head(mref, up.opts...)
+	if err != nil {
+		code := upstreamStatus(err)
+		if d, ok := g.staleDigest(up.set, pr, code); ok {
+			return d, true, true
+		}
+		g.stats.Refused.Add(1)
+		g.log.Info("manifest refused by upstream", "registry", pr.reg, "repo", pr.repo, "ref", pr.ref, "status", code)
+		writeErr(pr.w, code, "DENIED", http.StatusText(code))
+		return "", false, false
+	}
+	dg = desc.Digest.String()
+	if g.o.Tags != nil {
+		g.o.Tags.Resolved(pr.reg, pr.repo, pr.ref, dg, anonymous)
+	}
+	g.runners.pulled(pr.token, pr.reg, pr.repo, pr.ref)
+	return dg, false, true
+}
+
+// manifestBody returns the body and media type of manifest dg: from the
+// cache, or fetched upstream (and stored unless the image's rule says
+// cache: false). A stale answer is only served from the cache. On failure
+// it writes the error and returns ok=false.
+func (g *RegistryCache) manifestBody(pr *pullReq, up upstreamReq, dg string, stale bool) (body []byte, mt string, ok bool) {
+	body, mt, cached := g.store.Manifest(dg, pr.key)
+	switch {
+	case stale && !cached:
+		// outage and the manifest body is gone (evicted): nothing to serve
+		writeErr(pr.w, http.StatusBadGateway, "UNAVAILABLE", "upstream unreachable and image not cached")
+		return nil, "", false
+	case stale:
+		g.stats.StaleServed.Add(1)
+		g.log.Warn("upstream unreachable; serving cached manifest", "registry", pr.reg, "repo", pr.repo, "ref", pr.ref, "digest", dg[:19])
+	}
+	if cached {
+		g.stats.ManifestHits.Add(1)
+		return body, mt, true
+	}
+	g.stats.ManifestMisses.Add(1)
+	g.stats.UpstreamGET.Add(1)
+	d, err := remote.Get(up.rr.Digest(dg), up.opts...)
+	if err != nil {
+		code := upstreamStatus(err)
+		writeErr(pr.w, code, "DENIED", http.StatusText(code))
+		return nil, "", false
+	}
+	body, mt = d.Manifest, string(d.MediaType)
+	if !up.set.Cache {
+		g.stats.NotStored.Add(1) // cache: false for this image (rfc GHA-010)
+	} else if err := g.store.PutManifest(dg, mt, pr.key, body, g.o.Room); err != nil {
+		g.stats.NotStored.Add(1)
+		g.log.Warn("manifest not cached", "digest", dg[:19], "err", err)
+	}
+	return body, mt, true
 }
 
 // settings returns the effective per-image settings for "<registry>/<repo>".
@@ -328,7 +376,8 @@ func (g *RegistryCache) settings(key string) Settings {
 // staleDigest decides whether a cached manifest may be served for ref while
 // upstream answered code. Only outages qualify (no answer, timeout, 5xx);
 // 401/403/404 and other client errors are upstream's decision.
-func (g *RegistryCache) staleDigest(set Settings, token, reg, repo, ref string, code int) (string, bool) {
+func (g *RegistryCache) staleDigest(set Settings, pr *pullReq, code int) (string, bool) {
+	token, reg, repo, ref := pr.token, pr.reg, pr.repo, pr.ref
 	if !set.StaleOnError || g.o.Tags == nil {
 		return "", false
 	}
@@ -393,38 +442,55 @@ func children(body []byte) []string {
 	return out
 }
 
-func (g *RegistryCache) blob(w http.ResponseWriter, r *http.Request, token, reg, repo, dg string) {
-	reg, ok := g.check(w, token, reg, repo)
+// blob serves a blob: from the cache if this runner was granted it (by a
+// manifest upstream accepted for it, or an earlier upstream fetch),
+// otherwise streamed from upstream with the runner's own credentials.
+func (g *RegistryCache) blob(pr *pullReq) {
+	reg, ok := g.check(pr.w, pr.token, pr.reg, pr.repo)
 	if !ok {
 		return
 	}
-	key := grantKey(reg, repo)
-	if g.runners.granted(token, reg, repo, dg) {
-		if f, size, release, ok := g.store.OpenBlob(dg, key); ok {
-			defer release()
-			defer f.Close()
-			g.stats.BlobHits.Add(1)
-			w.Header().Set("Content-Type", "application/octet-stream")
-			w.Header().Set("Docker-Content-Digest", dg)
-			w.Header().Set("Content-Length", fmt.Sprint(size))
-			w.WriteHeader(http.StatusOK)
-			if r.Method == http.MethodGet {
-				n, _ := io.Copy(w, f)
-				g.stats.BytesFromCache.Add(n)
-			}
-			return
-		}
+	pr.reg = reg
+	pr.key = grantKey(reg, pr.repo)
+	if g.runners.granted(pr.token, reg, pr.repo, pr.ref) && g.serveCachedBlob(pr) {
+		return
 	}
-	// Not granted or not cached: fetch upstream with THIS runner's
-	// credentials; upstream's answer is the access decision.
-	rr, err := g.repoRef(reg, repo)
+	g.blobUpstream(pr)
+}
+
+// serveCachedBlob writes blob pr.ref from the store; false if not cached.
+func (g *RegistryCache) serveCachedBlob(pr *pullReq) bool {
+	f, size, release, ok := g.store.OpenBlob(pr.ref, pr.key)
+	if !ok {
+		return false
+	}
+	defer release()
+	defer f.Close()
+	g.stats.BlobHits.Add(1)
+	w := pr.w
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Docker-Content-Digest", pr.ref)
+	w.Header().Set("Content-Length", fmt.Sprint(size))
+	w.WriteHeader(http.StatusOK)
+	if pr.r.Method == http.MethodGet {
+		n, _ := io.Copy(w, f)
+		g.stats.BytesFromCache.Add(n)
+	}
+	return true
+}
+
+// blobUpstream fetches the blob upstream with THIS runner's credentials
+// (not granted or not cached); upstream's answer is the access decision.
+func (g *RegistryCache) blobUpstream(pr *pullReq) {
+	w, reg, dg := pr.w, pr.reg, pr.ref
+	rr, err := g.repoRef(reg, pr.repo)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "NAME_INVALID", err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), g.o.BlobTimeout)
+	ctx, cancel := context.WithTimeout(pr.r.Context(), g.o.BlobTimeout)
 	defer cancel()
-	auth, _ := g.runners.auth(token, reg)
+	auth, _ := g.runners.auth(pr.token, reg)
 	l, err := remote.Layer(rr.Digest(dg), g.remoteOpts(ctx, auth)...)
 	var rc io.ReadCloser
 	if err == nil {
@@ -433,31 +499,37 @@ func (g *RegistryCache) blob(w http.ResponseWriter, r *http.Request, token, reg,
 	if err != nil {
 		code := upstreamStatus(err)
 		g.stats.Refused.Add(1)
-		g.log.Info("blob refused by upstream", "registry", reg, "repo", repo, "digest", dg[:19], "status", code)
+		g.log.Info("blob refused by upstream", "registry", reg, "repo", pr.repo, "digest", dg[:19], "status", code)
 		writeErr(w, code, "DENIED", http.StatusText(code))
 		return
 	}
 	defer rc.Close()
 	g.stats.BlobMisses.Add(1)
 	g.stats.UpstreamGET.Add(1)
-	g.runners.grant(token, reg, repo, dg)
+	g.runners.grant(pr.token, reg, pr.repo, dg)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Docker-Content-Digest", dg)
 	if size, err := l.Size(); err == nil && size > 0 {
 		w.Header().Set("Content-Length", fmt.Sprint(size))
 	}
 	w.WriteHeader(http.StatusOK)
-	if r.Method == http.MethodHead {
+	if pr.r.Method == http.MethodHead {
 		return
 	}
-	if !g.settings(key).Cache { // cache: false (rfc GHA-010): stream only
-		n, _ := io.Copy(w, rc)
+	g.relayBlob(pr, rc)
+}
+
+// relayBlob streams an upstream blob body to the runner and, unless the
+// image's rule says cache: false, into the store at the same time.
+func (g *RegistryCache) relayBlob(pr *pullReq, rc io.Reader) {
+	if !g.settings(pr.key).Cache { // cache: false (rfc GHA-010): stream only
+		n, _ := io.Copy(pr.w, rc)
 		g.stats.BytesUpstream.Add(n)
 		g.stats.NotStored.Add(1)
 		return
 	}
-	bw := g.store.NewBlobWriter(dg, key, g.o.Room)
-	n, cerr := io.Copy(io.MultiWriter(w, bw), rc)
+	bw := g.store.NewBlobWriter(pr.ref, pr.key, g.o.Room)
+	n, cerr := io.Copy(io.MultiWriter(pr.w, bw), rc)
 	g.stats.BytesUpstream.Add(n)
 	if cerr != nil {
 		bw.Abort()
@@ -466,7 +538,7 @@ func (g *RegistryCache) blob(w http.ResponseWriter, r *http.Request, token, reg,
 	if err := bw.Commit(); err != nil {
 		g.stats.NotStored.Add(1)
 		if !errors.Is(err, ErrFull) {
-			g.log.Warn("blob not cached", "digest", dg[:19], "err", err)
+			g.log.Warn("blob not cached", "digest", pr.ref[:19], "err", err)
 		}
 	}
 }

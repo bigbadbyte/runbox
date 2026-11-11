@@ -19,20 +19,7 @@ func (d *Docker) GatherNetwork(ctx context.Context, name string) (netfw.Inputs, 
 	n, err := d.c.NetworkInspect(ctx, name, networkInspectOptions())
 	switch {
 	case err == nil:
-		in.NetworkExists = true
-		for _, c := range n.IPAM.Config {
-			if ip := net.ParseIP(firstIP(c.Subnet)); ip != nil && ip.To4() != nil {
-				in.NetworkSubnet, in.NetworkGateway = c.Subnet, c.Gateway
-				break
-			}
-		}
-		if n.Driver == "bridge" {
-			in.NetworkBridge = n.Options["com.docker.network.bridge.name"]
-			if in.NetworkBridge == "" && len(n.ID) >= 12 {
-				in.NetworkBridge = "br-" + n.ID[:12] // docker's default bridge name
-			}
-		}
-		in.NetworkIPv6 = n.EnableIPv6
+		applyNetworkInspect(&in, n)
 	case errdefs.IsNotFound(err):
 	default:
 		return in, fmt.Errorf("inspect network %s: %w", name, err)
@@ -47,6 +34,33 @@ func (d *Docker) GatherNetwork(ctx context.Context, name string) (netfw.Inputs, 
 		}
 	}
 	in.UsedPrefixes = append(in.UsedPrefixes, hostRoutes()...)
+	gatherHostDNS(&in)
+	in.HostAddrs = append(in.HostAddrs, hostIPv4Addrs()...)
+	return in, nil
+}
+
+// applyNetworkInspect records an existing runner network: its first IPv4
+// subnet/gateway, bridge name (bridge driver only) and IPv6 setting.
+func applyNetworkInspect(in *netfw.Inputs, n network.Inspect) {
+	in.NetworkExists = true
+	for _, c := range n.IPAM.Config {
+		if ip := net.ParseIP(firstIP(c.Subnet)); ip != nil && ip.To4() != nil {
+			in.NetworkSubnet, in.NetworkGateway = c.Subnet, c.Gateway
+			break
+		}
+	}
+	if n.Driver == "bridge" {
+		in.NetworkBridge = n.Options["com.docker.network.bridge.name"]
+		if in.NetworkBridge == "" && len(n.ID) >= 12 {
+			in.NetworkBridge = "br-" + n.ID[:12] // docker's default bridge name
+		}
+	}
+	in.NetworkIPv6 = n.EnableIPv6
+}
+
+// gatherHostDNS reads the host's resolver configs and Docker daemon DNS
+// servers; unreadable files are skipped.
+func gatherHostDNS(in *netfw.Inputs) {
 	if b, err := os.ReadFile("/run/systemd/resolve/resolv.conf"); err == nil {
 		in.ResolvedConf = string(b)
 	}
@@ -61,14 +75,21 @@ func (d *Docker) GatherNetwork(ctx context.Context, name string) (netfw.Inputs, 
 			in.DockerDaemonDNS = dj.DNS
 		}
 	}
-	if addrs, err := net.InterfaceAddrs(); err == nil {
-		for _, a := range addrs {
-			if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil {
-				in.HostAddrs = append(in.HostAddrs, ipn.IP.String())
-			}
+}
+
+// hostIPv4Addrs lists the host's IPv4 interface addresses (nil on error).
+func hostIPv4Addrs() []string {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, a := range addrs {
+		if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil {
+			out = append(out, ipn.IP.String())
 		}
 	}
-	return in, nil
+	return out
 }
 
 func firstIP(cidr string) string {

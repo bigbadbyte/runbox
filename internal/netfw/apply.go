@@ -27,52 +27,68 @@ func Apply(run Runner, forward, host, jumps []Rule) error {
 		rules []Rule
 		jump  Rule
 	}{{ChainForward, forward, jumps[0]}, {ChainHost, host, jumps[1]}} {
-		tmp := c.name + "-NEW"
-		_, _ = run("-N", tmp)
-		if _, err := run("-F", tmp); err != nil {
+		if err := applyChain(run, c.name, c.rules, c.jump); err != nil {
 			return err
 		}
-		for _, r := range c.rules {
-			r2 := append(Rule{}, r...)
-			r2[1] = tmp
-			if _, err := run(r2...); err != nil {
-				return err
-			}
-		}
-		// point the jump at the new chain (insert first, then drop the old jump)
-		parent, match := c.jump[0], c.jump[1:len(c.jump)-1]
-		newJump := append(append(Rule{parent}, match...), tmp)
-		if _, err := run(append(Rule{"-I", parent, "1"}, newJump[1:]...)...); err != nil {
-			return err
-		}
-		oldJump := append(append(Rule{parent}, match...), c.name)
-		for {
-			if _, err := run(append(Rule{"-D"}, oldJump...)...); err != nil {
-				break
-			}
-		}
-		// rebuild the real chain, swap jumps back, drop the temporary one
-		_, _ = run("-N", c.name)
-		if _, err := run("-F", c.name); err != nil {
-			return err
-		}
-		for _, r := range c.rules {
-			if _, err := run(r...); err != nil {
-				return err
-			}
-		}
-		if _, err := run(append(Rule{"-I", parent, "1"}, oldJump[1:]...)...); err != nil {
-			return err
-		}
-		for {
-			if _, err := run(append(Rule{"-D"}, newJump...)...); err != nil {
-				break
-			}
-		}
-		_, _ = run("-F", tmp)
-		_, _ = run("-X", tmp)
 	}
 	return nil
+}
+
+// applyChain swaps one chain in: build <name>-NEW, point the jump at it,
+// rebuild <name>, point the jump back, drop <name>-NEW.
+func applyChain(run Runner, name string, rules []Rule, jump Rule) error {
+	tmp := name + "-NEW"
+	if err := fillChain(run, tmp, rules, true); err != nil {
+		return err
+	}
+	// point the jump at the new chain (insert first, then drop the old jump)
+	parent, match := jump[0], jump[1:len(jump)-1]
+	newJump := append(append(Rule{parent}, match...), tmp)
+	if _, err := run(append(Rule{"-I", parent, "1"}, newJump[1:]...)...); err != nil {
+		return err
+	}
+	oldJump := append(append(Rule{parent}, match...), name)
+	deleteAll(run, oldJump)
+	// rebuild the real chain, swap jumps back, drop the temporary one
+	if err := fillChain(run, name, rules, false); err != nil {
+		return err
+	}
+	if _, err := run(append(Rule{"-I", parent, "1"}, oldJump[1:]...)...); err != nil {
+		return err
+	}
+	deleteAll(run, newJump)
+	_, _ = run("-F", tmp)
+	_, _ = run("-X", tmp)
+	return nil
+}
+
+// fillChain creates (if missing) and flushes chain, then appends rules. With
+// retarget, each rule's chain argument (index 1) is replaced by chain on a
+// copy; otherwise rules run as given.
+func fillChain(run Runner, chain string, rules []Rule, retarget bool) error {
+	_, _ = run("-N", chain)
+	if _, err := run("-F", chain); err != nil {
+		return err
+	}
+	for _, r := range rules {
+		if retarget {
+			r = append(Rule{}, r...)
+			r[1] = chain
+		}
+		if _, err := run(r...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deleteAll runs "-D rule" until it fails (no copy of the rule left).
+func deleteAll(run Runner, rule Rule) {
+	for {
+		if _, err := run(append(Rule{"-D"}, rule...)...); err != nil {
+			return
+		}
+	}
 }
 
 // Check verifies the installed chains equal the generated rules and the

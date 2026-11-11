@@ -81,15 +81,10 @@ func ListNested(dockerDir string) ([]Nested, error) {
 	return out, nil
 }
 
+// classify tells a nested container's role: step (not started by the
+// runner), job (tail -f /dev/null), service (has a network alias) or action.
 func classify(name string, c dockerConfigV2) (role, service string) {
-	byRunner := false
-	for k := range c.Config.Labels {
-		if reRunnerLabel.MatchString(k) {
-			byRunner = true
-			break
-		}
-	}
-	if !byRunner {
+	if !startedByRunner(c) {
 		return RoleStep, ""
 	}
 	cmd := append(append([]string{}, c.Config.Entrypoint...), c.Config.Cmd...)
@@ -99,18 +94,36 @@ func classify(name string, c dockerConfigV2) (role, service string) {
 	if len(cmd) >= 3 && filepath.Base(cmd[0]) == "tail" && cmd[1] == "-f" && cmd[2] == "/dev/null" {
 		return RoleJob, ""
 	}
-	// Services join the job network with --network-alias <alias> (the key
-	// under `services:`); job and action containers have no alias. Names
-	// are "<32-hex id>_<image>_<6 hex>" for all of them, so the alias is
-	// the only reliable signal (observed with actions/runner 2.338.1).
+	if a := serviceAlias(name, c); a != "" {
+		return RoleService, a
+	}
+	return RoleAction, ""
+}
+
+// startedByRunner reports whether the container carries a runner label.
+func startedByRunner(c dockerConfigV2) bool {
+	for k := range c.Config.Labels {
+		if reRunnerLabel.MatchString(k) {
+			return true
+		}
+	}
+	return false
+}
+
+// serviceAlias returns the container's service alias ("" = none).
+// Services join the job network with --network-alias <alias> (the key
+// under `services:`); job and action containers have no alias. Names
+// are "<32-hex id>_<image>_<6 hex>" for all of them, so the alias is
+// the only reliable signal (observed with actions/runner 2.338.1).
+func serviceAlias(name string, c dockerConfigV2) string {
 	for _, n := range c.NetworkSettings.Networks {
 		for _, a := range n.Aliases {
 			if a != "" && !strings.HasPrefix(name, a) {
-				return RoleService, a
+				return a
 			}
 		}
 	}
-	return RoleAction, ""
+	return ""
 }
 
 // NormImage shortens image references for labels: docker.io/library/ and

@@ -36,20 +36,40 @@ func (h HostStager) Stage(key, src string, f Flags) (string, error) {
 			return "", fmt.Errorf("stale staging mount %s: %w", dst, err)
 		}
 	}
-	if st.IsDir() {
-		if err := os.Mkdir(dst, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-			return "", err
-		}
-	} else {
-		fh, err := os.OpenFile(dst, os.O_CREATE|os.O_RDONLY, 0o600) // mount target for a file/socket/device
-		if err != nil {
-			return "", err
-		}
-		fh.Close()
+	if err := makeMountTarget(dst, st.IsDir()); err != nil {
+		return "", err
 	}
 	if err := unix.Mount(src, dst, "", unix.MS_BIND, ""); err != nil {
 		return "", fmt.Errorf("bind %s: %w", src, err)
 	}
+	if err := unix.Mount("", dst, "", remountFlags(f), ""); err != nil {
+		_ = unix.Unmount(dst, unix.MNT_DETACH)
+		return "", fmt.Errorf("apply flags to %s: %w", dst, err)
+	}
+	// private: mounts inside the source must not propagate through the stage.
+	_ = unix.Mount("", dst, "", unix.MS_PRIVATE, "")
+	return dst, nil
+}
+
+// makeMountTarget creates the bind target: a directory for a directory
+// source (existing is fine), else an empty file (file/socket/device).
+func makeMountTarget(dst string, dir bool) error {
+	if dir {
+		if err := os.Mkdir(dst, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		return nil
+	}
+	fh, err := os.OpenFile(dst, os.O_CREATE|os.O_RDONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	fh.Close()
+	return nil
+}
+
+// remountFlags returns the bind-remount flags applying f.
+func remountFlags(f Flags) uintptr {
 	flags := uintptr(unix.MS_BIND | unix.MS_REMOUNT)
 	if f.ReadOnly {
 		flags |= unix.MS_RDONLY
@@ -63,13 +83,7 @@ func (h HostStager) Stage(key, src string, f Flags) (string, error) {
 	if f.NoDev {
 		flags |= unix.MS_NODEV
 	}
-	if err := unix.Mount("", dst, "", flags, ""); err != nil {
-		_ = unix.Unmount(dst, unix.MNT_DETACH)
-		return "", fmt.Errorf("apply flags to %s: %w", dst, err)
-	}
-	// private: mounts inside the source must not propagate through the stage.
-	_ = unix.Mount("", dst, "", unix.MS_PRIVATE, "")
-	return dst, nil
+	return flags
 }
 
 // sameFile reports whether a and b are the same inode (a staging mount and
