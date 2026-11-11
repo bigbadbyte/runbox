@@ -96,7 +96,9 @@ func (b *Backend) Start(ctx context.Context, s runtime.Spec) (string, error) {
 }
 
 // Wait implements runtime.Lifecycle.
-func (b *Backend) Wait(ctx context.Context, id string) error { return b.with(func(d *Docker) error { return d.Wait(ctx, id) }) }
+func (b *Backend) Wait(ctx context.Context, id string) error {
+	return b.with(func(d *Docker) error { return d.Wait(ctx, id) })
+}
 
 // Remove implements runtime.Lifecycle.
 func (b *Backend) Remove(ctx context.Context, id, owner string) error {
@@ -155,7 +157,9 @@ func (b *Backend) Attacher(ctx context.Context, id string) (func(*runtime.JobVol
 	if err != nil {
 		return nil, err
 	}
-	return func(v *runtime.JobVolume, runner string, key []string) (string, error) { return v.Attach(runner, key, pid) }, nil
+	return func(v *runtime.JobVolume, runner string, key []string) (string, error) {
+		return v.Attach(runner, key, pid)
+	}, nil
 }
 
 func (b *Backend) with(f func(*Docker) error) error {
