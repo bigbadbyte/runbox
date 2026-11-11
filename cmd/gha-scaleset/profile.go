@@ -151,26 +151,8 @@ func prepare(ctx context.Context, dk *runtime.Docker, p config.Profile, log *slo
 	if err := dk.CheckContract(ctx, p.Run.Image, drv.Image().Contract); err != nil {
 		return nil, err
 	}
-	for _, name := range config.PredefinedVolumes {
-		v := p.Volumes.Get(name)
-		if v.HostPath == "" {
-			continue
-		}
-		if st, err := os.Stat(v.HostPath); err != nil || !st.IsDir() {
-			return nil, fmt.Errorf("volumes.%s.hostPath %s must be an existing directory (owned by %d:%d)", name, v.HostPath, runtime.RunnerUID, runtime.RunnerGID)
-		}
-	}
-	if caps := config.HostCapabilities(); !caps.StagedMounts && p.Volumes.Shared().HostPath != "" {
-		slog.Warn("volumes.shared is mounted WITHOUT nosuid,nodev on this OS (Linux-only hardening)", "os", caps.OS, "profile", p.ID)
-	}
-	for _, x := range p.Volumes.Extra() {
-		if _, err := os.Stat(x.HostPath); err != nil {
-			return nil, fmt.Errorf("volumes.%s.hostPath: %w", x.Name, err)
-		}
-		if x.Unsafe {
-			slog.Warn("UNSAFE volume: runners get host access through it", "profile", p.ID, "volume", x.Name,
-				"hostPath", x.HostPath, "mountPath", x.MountPath, "mode", x.Mode)
-		}
+	if err := checkVolumeDirs(p); err != nil {
+		return nil, err
 	}
 	owner := runtime.OwnerKey(p.ID, p.Config.Name)
 	pool, err := drv.Open(ctx, ci.PoolSpec{
@@ -436,4 +418,31 @@ func floors(r config.Resources, admission bool) (cpuShares int64, ioWeight uint1
 		ioWeight = uint16(min(1000, max(10, int64(c*100+0.5))))
 	}
 	return cpuShares, ioWeight, r.Min.MemoryMB
+}
+
+// checkVolumeDirs: every configured volume's host dir must exist; warn
+// about weaker isolation (no nosuid/nodev off Linux, unsafe volumes).
+func checkVolumeDirs(p config.Profile) error {
+	for _, name := range config.PredefinedVolumes {
+		v := p.Volumes.Get(name)
+		if v.HostPath == "" {
+			continue
+		}
+		if st, err := os.Stat(v.HostPath); err != nil || !st.IsDir() {
+			return fmt.Errorf("volumes.%s.hostPath %s must be an existing directory (owned by %d:%d)", name, v.HostPath, runtime.RunnerUID, runtime.RunnerGID)
+		}
+	}
+	if caps := config.HostCapabilities(); !caps.StagedMounts && p.Volumes.Shared().HostPath != "" {
+		slog.Warn("volumes.shared is mounted WITHOUT nosuid,nodev on this OS (Linux-only hardening)", "os", caps.OS, "profile", p.ID)
+	}
+	for _, x := range p.Volumes.Extra() {
+		if _, err := os.Stat(x.HostPath); err != nil {
+			return fmt.Errorf("volumes.%s.hostPath: %w", x.Name, err)
+		}
+		if x.Unsafe {
+			slog.Warn("UNSAFE volume: runners get host access through it", "profile", p.ID, "volume", x.Name,
+				"hostPath", x.HostPath, "mountPath", x.MountPath, "mode", x.Mode)
+		}
+	}
+	return nil
 }

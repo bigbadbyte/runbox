@@ -31,7 +31,27 @@ func runRegistryCache(res *config.Resolved, log *slog.Logger) error {
 	if !gc.Enabled {
 		return errors.New("registryCache.enabled is false")
 	}
-	// registries served = union of every profile's runner.registries
+	regs := cacheRegistries(res, log)
+	if err := os.MkdirAll(gc.Dir, 0o750); err != nil {
+		return err
+	}
+	cs, err := openCache(gc, log)
+	if err != nil {
+		return err
+	}
+	cs.gw = regcache.New(regcache.Options{Registries: regs, Room: cs.ev.Room, Tags: cs.tags, Rules: cs.rules,
+		StaleOnError: gc.StaleOnError, StaleMaxAge: gc.StaleMaxAge.Duration,
+		UpstreamTimeout: gc.UpstreamTimeout.Duration, Logger: log.With("component", "registry-cache")}, cs.runners, cs.store)
+	log.Info("registry cache serving", "listen", gc.Listen, "registries", strings.Join(regs, ","),
+		"cached", cs.store.Count(), "used", regcache.HumanBytes(cs.store.Used()))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return cs.serve(ctx, gc, log)
+}
+
+// cacheRegistries: the registries served, the union of every profile's
+// runner.registries.
+func cacheRegistries(res *config.Resolved, log *slog.Logger) []string {
 	seen := map[string]bool{}
 	var regs []string
 	for _, p := range res.Profiles {
@@ -46,56 +66,71 @@ func runRegistryCache(res *config.Resolved, log *slog.Logger) error {
 	if len(regs) == 0 {
 		log.Warn("no profile routes any registry through the registry cache (runner.registries); serving nothing")
 	}
-	if err := os.MkdirAll(gc.Dir, 0o750); err != nil {
-		return err
-	}
+	return regs
+}
+
+// cacheService is the running registry cache: store, eviction, tags, runners.
+type cacheService struct {
+	limit   int64
+	store   *regcache.Store
+	ev      *regcache.Evictor
+	rules   *regcache.Rules
+	tags    *regcache.Tags
+	runners *regcache.Runners
+	gw      *regcache.RegistryCache
+}
+
+// openCache opens the store and tag index and sets up eviction (limit, rules,
+// pins), refusing a hard cap that pinned images already exceed.
+func openCache(gc config.RegistryCacheConfig, log *slog.Logger) (*cacheService, error) {
 	configured, _ := config.ParseSize(gc.Storage.Limit)
 	total, free := fsSize(gc.Dir)
 	dec := regcache.DecideLimit(configured, total, free)
 	log.Info("registry cache "+dec.String(), "dir", gc.Dir, "cap", gc.Storage.Cap)
-
 	store, err := regcache.OpenStore(gc.Dir, nil)
 	if err != nil {
-		return fmt.Errorf("open cache: %w", err)
+		return nil, fmt.Errorf("open cache: %w", err)
 	}
+	cs := &cacheService{limit: dec.Limit, store: store, rules: cacheRules(gc), runners: regcache.NewRunners()}
 	pol := regcache.Policy{Limit: dec.Limit, HardCap: gc.Storage.Cap == "hard",
 		HighWater: gc.Eviction.HighWater, LowWater: gc.Eviction.LowWater,
-		Strategy: regcache.Strategy(gc.Eviction.Strategy), MaxAge: gc.Eviction.MaxAge.Duration}
+		Strategy: regcache.Strategy(gc.Eviction.Strategy), MaxAge: gc.Eviction.MaxAge.Duration, Rules: cs.rules}
 	for _, x := range gc.Eviction.Exclude {
 		pol.Exclude = append(pol.Exclude, regexp.MustCompile(x)) // validated at load
 	}
-	rules := cacheRules(gc)
-	pol.Rules = rules
 	if err := pol.Validate(); err != nil {
-		return err
+		return nil, err
 	}
-	ev := regcache.NewEvictor(store, pol, nil)
+	cs.ev = regcache.NewEvictor(store, pol, nil)
+	if err := cs.checkPins(gc, pol.HardCap, log); err != nil {
+		return nil, err
+	}
+	if cs.tags, err = regcache.OpenTags(gc.Dir, nil); err != nil {
+		return nil, fmt.Errorf("open tag index: %w", err)
+	}
+	return cs, nil
+}
+
+// checkPins: pinned images must fit a hard cap; warn when they take over half.
+func (cs *cacheService) checkPins(gc config.RegistryCacheConfig, hardCap bool, log *slog.Logger) error {
 	for _, w := range ruleWarnings(gc) {
 		log.Warn("registry cache rule", "note", w)
 	}
-	byRule, pinned := ev.Usage()
-	if pol.HardCap && dec.Limit > 0 && pinned > dec.Limit {
+	byRule, pinned := cs.ev.Usage()
+	if hardCap && cs.limit > 0 && pinned > cs.limit {
 		return fmt.Errorf("pinned images already hold %s, more than the limit %s: unpin some (registryCache.rules eviction.pin / eviction.exclude) or raise storage.limit",
-			regcache.HumanBytes(pinned), regcache.HumanBytes(dec.Limit))
+			regcache.HumanBytes(pinned), regcache.HumanBytes(cs.limit))
 	}
-	if dec.Limit > 0 && pinned*2 > dec.Limit {
-		log.Warn("pinned images hold more than half of the cache; new images may not fit", "pinned", regcache.HumanBytes(pinned), "limit", regcache.HumanBytes(dec.Limit))
+	if cs.limit > 0 && pinned*2 > cs.limit {
+		log.Warn("pinned images hold more than half of the cache; new images may not fit", "pinned", regcache.HumanBytes(pinned), "limit", regcache.HumanBytes(cs.limit))
 	}
 	log.Info("registry cache rules", "rules", len(gc.Rules), "pinned", regcache.HumanBytes(pinned), "byRule", fmt.Sprint(humanMap(byRule)))
-	tags, err := regcache.OpenTags(gc.Dir, nil)
-	if err != nil {
-		return fmt.Errorf("open tag index: %w", err)
-	}
-	runners := regcache.NewRunners()
-	gw := regcache.New(regcache.Options{Registries: regs, Room: ev.Room, Tags: tags, Rules: rules,
-		StaleOnError: gc.StaleOnError, StaleMaxAge: gc.StaleMaxAge.Duration,
-		UpstreamTimeout: gc.UpstreamTimeout.Duration, Logger: log.With("component", "registry-cache")}, runners, store)
-	log.Info("registry cache serving", "listen", gc.Listen, "registries", strings.Join(regs, ","),
-		"cached", store.Count(), "used", regcache.HumanBytes(store.Used()))
+	return nil
+}
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
+// serve runs the public and control servers and the sweeper until ctx ends
+// or a server fails, then shuts down and saves the cache metadata.
+func (cs *cacheService) serve(ctx context.Context, gc config.RegistryCacheConfig, log *slog.Logger) error {
 	pub, err := net.Listen("tcp", gc.Listen)
 	if err != nil {
 		return fmt.Errorf("registryCache.listen: %w", err)
@@ -106,55 +141,13 @@ func runRegistryCache(res *config.Resolved, log *slog.Logger) error {
 		return fmt.Errorf("registryCache.control: %w", err)
 	}
 	// Generous write timeout: a large layer through a slow upstream takes minutes.
-	pubSrv := &http.Server{Handler: regcache.Public(gw, runners), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
-	ctlSrv := &http.Server{Handler: regcache.Control(runners, gw, store, func() int64 { return dec.Limit }), ReadHeaderTimeout: 5 * time.Second}
+	pubSrv := &http.Server{Handler: regcache.Public(cs.gw, cs.runners), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	ctlSrv := &http.Server{Handler: regcache.Control(cs.runners, cs.gw, cs.store, func() int64 { return cs.limit }), ReadHeaderTimeout: 5 * time.Second}
 	errc := make(chan error, 2)
 	go func() { errc <- pubSrv.Serve(pub) }()
 	go func() { errc <- ctlSrv.Serve(ctl) }()
-
-	// Sweeps: every sweepInterval, and right away (at most every 10s) when
-	// the hard cap refuses a write, so space frees up for the next pull.
-	kick := make(chan struct{}, 1)
-	store.OnFull(func() {
-		select {
-		case kick <- struct{}{}:
-		default:
-		}
-	})
-	sweep := func(why string) {
-		r := ev.Sweep()
-		if len(r.Digests) > 0 {
-			tags.Forget(r.Digests)
-		}
-		byRule, pinned := ev.Usage()
-		gw.Stats().RecordSweep(r, byRule, pinned)
-		if r.Removed > 0 {
-			log.Info("cache sweep", "trigger", why, "reason", r.Reason, "images", r.Images, "removed", r.Removed,
-				"freed", regcache.HumanBytes(r.Freed), "used", regcache.HumanBytes(r.After), "limit", regcache.HumanBytes(dec.Limit))
-		}
-	}
-	sweep("start")
-	go func() {
-		t := time.NewTicker(gc.Eviction.SweepInterval.Duration)
-		defer t.Stop()
-		var last time.Time
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				sweep("interval")
-				last = time.Now()
-			case <-kick:
-				if time.Since(last) < 10*time.Second {
-					continue
-				}
-				sweep("cache full")
-				last = time.Now()
-			}
-		}
-	}()
-
+	cs.sweep("start", log)
+	go cs.sweepLoop(ctx, gc.Eviction.SweepInterval.Duration, log)
 	select {
 	case <-ctx.Done():
 	case err := <-errc:
@@ -167,11 +160,54 @@ func runRegistryCache(res *config.Resolved, log *slog.Logger) error {
 	_ = pubSrv.Shutdown(sctx)
 	_ = ctlSrv.Shutdown(sctx)
 	_ = os.Remove(gc.Control)
-	if err := store.SaveMeta(true); err != nil {
+	if err := cs.store.SaveMeta(true); err != nil {
 		log.Warn("save cache metadata", "err", err)
 	}
 	log.Info("registry cache stopped")
 	return nil
+}
+
+// sweepLoop sweeps every interval, and right away (at most every 10s) when
+// the hard cap refuses a write, so space frees up for the next pull.
+func (cs *cacheService) sweepLoop(ctx context.Context, interval time.Duration, log *slog.Logger) {
+	kick := make(chan struct{}, 1)
+	cs.store.OnFull(func() {
+		select {
+		case kick <- struct{}{}:
+		default:
+		}
+	})
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	var last time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			cs.sweep("interval", log)
+			last = time.Now()
+		case <-kick:
+			if time.Since(last) < 10*time.Second {
+				continue
+			}
+			cs.sweep("cache full", log)
+			last = time.Now()
+		}
+	}
+}
+
+func (cs *cacheService) sweep(why string, log *slog.Logger) {
+	r := cs.ev.Sweep()
+	if len(r.Digests) > 0 {
+		cs.tags.Forget(r.Digests)
+	}
+	byRule, pinned := cs.ev.Usage()
+	cs.gw.Stats().RecordSweep(r, byRule, pinned)
+	if r.Removed > 0 {
+		log.Info("cache sweep", "trigger", why, "reason", r.Reason, "images", r.Images, "removed", r.Removed,
+			"freed", regcache.HumanBytes(r.Freed), "used", regcache.HumanBytes(r.After), "limit", regcache.HumanBytes(cs.limit))
+	}
 }
 
 // fsSize returns total and free bytes of the filesystem holding dir.
@@ -241,50 +277,9 @@ func prepareCacheStorage(res *config.Resolved, log *slog.Logger, owner string) e
 		return errors.New("registryCache.storage.cap: hard needs an explicit registryCache.storage.limit (the default depends on free space and would change the image size on every start); set the limit, or storage.image: none")
 	}
 	sizeMB := (limit + 1<<20 - 1) >> 20
-	fresh := false
-	if _, err := os.Stat(img); errors.Is(err, os.ErrNotExist) {
-		fresh = true
-	}
-	// a plain-directory cache from before: move its content into the image
-	var legacy string
-	if fresh && !isMountpoint(g.Dir) {
-		if ents, _ := os.ReadDir(g.Dir); len(ents) > 0 {
-			legacy = g.Dir + ".pre-image"
-			if err := os.Rename(g.Dir, legacy); err != nil {
-				return fmt.Errorf("move existing cache aside: %w", err)
-			}
-			if err := os.MkdirAll(g.Dir, 0o750); err != nil {
-				return err
-			}
-		}
-	}
-	action, err := diskimg.Ensure(diskimg.System, diskimg.Image{File: img, Mount: g.Dir, SizeMB: sizeMB,
-		Preallocate: g.Storage.Preallocate, NoExec: true})
+	action, err := mountCacheImage(g, img, sizeMB, log)
 	if err != nil {
-		if legacy != "" { // put the old cache back so the service still works
-			_ = os.Remove(g.Dir)
-			_ = os.Rename(legacy, g.Dir)
-		}
-		return fmt.Errorf("registry cache image %s: %w", img, err)
-	}
-	// The mount must be real (and visible to us): copying into an unmounted
-	// dir would silently leave the cache on the host disk.
-	if !isMountpoint(g.Dir) {
-		if legacy != "" {
-			_ = os.Remove(g.Dir)
-			_ = os.Rename(legacy, g.Dir)
-		}
-		return fmt.Errorf("%s is not mounted at %s after setup (running in a private mount namespace? use gha-registry-cache-storage.service, not ExecStartPre=+ of the sandboxed unit)", img, g.Dir)
-	}
-	if legacy != "" {
-		out, err := exec.Command("cp", "-a", legacy+"/.", g.Dir+"/").CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("copy existing cache into the image: %v: %s (old cache kept at %s)", err, strings.TrimSpace(string(out)), legacy)
-		}
-		if err := os.RemoveAll(legacy); err != nil {
-			log.Warn("old cache dir not removed", "dir", legacy, "err", err)
-		}
-		log.Info("existing cache moved into the disk image", "from", legacy)
+		return err
 	}
 	if err := chownTree(g.Dir, int(uid), int(gid)); err != nil {
 		return err
@@ -294,6 +289,70 @@ func prepareCacheStorage(res *config.Resolved, log *slog.Logger, owner string) e
 	}
 	_ = os.RemoveAll(filepath.Join(g.Dir, "lost+found"))
 	log.Info("registry cache storage: disk image "+action, "image", img, "dir", g.Dir, "sizeMB", sizeMB, "preallocate", g.Storage.Preallocate)
+	return nil
+}
+
+// mountCacheImage creates/grows and mounts the cache disk image at g.Dir. A
+// plain-directory cache from before (first image, dir not a mount) is moved
+// aside and copied into the image; on failure it is put back so the service
+// still works.
+func mountCacheImage(g config.RegistryCacheConfig, img string, sizeMB int64, log *slog.Logger) (string, error) {
+	_, statErr := os.Stat(img)
+	var old legacyCache
+	if errors.Is(statErr, os.ErrNotExist) && !isMountpoint(g.Dir) {
+		if err := old.moveAside(g.Dir); err != nil {
+			return "", err
+		}
+	}
+	action, err := diskimg.Ensure(diskimg.System, diskimg.Image{File: img, Mount: g.Dir, SizeMB: sizeMB,
+		Preallocate: g.Storage.Preallocate, NoExec: true})
+	if err != nil {
+		old.restore(g.Dir)
+		return "", fmt.Errorf("registry cache image %s: %w", img, err)
+	}
+	// The mount must be real (and visible to us): copying into an unmounted
+	// dir would silently leave the cache on the host disk.
+	if !isMountpoint(g.Dir) {
+		old.restore(g.Dir)
+		return "", fmt.Errorf("%s is not mounted at %s after setup (running in a private mount namespace? use gha-registry-cache-storage.service, not ExecStartPre=+ of the sandboxed unit)", img, g.Dir)
+	}
+	return action, old.copyInto(g.Dir, log)
+}
+
+// legacyCache is a non-empty plain cache dir moved aside ("" = none).
+type legacyCache string
+
+func (l *legacyCache) moveAside(dir string) error {
+	if ents, _ := os.ReadDir(dir); len(ents) == 0 {
+		return nil
+	}
+	aside := dir + ".pre-image"
+	if err := os.Rename(dir, aside); err != nil {
+		return fmt.Errorf("move existing cache aside: %w", err)
+	}
+	*l = legacyCache(aside)
+	return os.MkdirAll(dir, 0o750)
+}
+
+func (l legacyCache) restore(dir string) {
+	if l != "" {
+		_ = os.Remove(dir)
+		_ = os.Rename(string(l), dir)
+	}
+}
+
+func (l legacyCache) copyInto(dir string, log *slog.Logger) error {
+	if l == "" {
+		return nil
+	}
+	out, err := exec.Command("cp", "-a", string(l)+"/.", dir+"/").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("copy existing cache into the image: %v: %s (old cache kept at %s)", err, strings.TrimSpace(string(out)), l)
+	}
+	if err := os.RemoveAll(string(l)); err != nil {
+		log.Warn("old cache dir not removed", "dir", string(l), "err", err)
+	}
+	log.Info("existing cache moved into the disk image", "from", string(l))
 	return nil
 }
 

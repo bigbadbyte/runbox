@@ -165,68 +165,87 @@ func hostOf(server string) string {
 }
 
 func run(cmd string, in []byte, out io.Writer) error {
-	switch cmd {
-	case "store":
-		var e entry
-		if err := json.Unmarshal(in, &e); err != nil || e.ServerURL == "" {
-			return errors.New("store: bad input")
-		}
-		unlock := lock()
-		m, err := load()
-		if err == nil {
-			m[e.ServerURL] = e
-			err = save(m)
-		}
-		unlock()
-		if err != nil {
-			return err
-		}
-		logf("store %s user=%s", hostOf(e.ServerURL), e.Username)
-		relay(http.MethodPost, "/_gha/creds", map[string]string{"registry": e.ServerURL, "username": e.Username, "secret": e.Secret})
-		return nil
-	case "get":
-		key := strings.TrimSpace(string(in))
-		m, err := load()
-		if err != nil {
-			return err
-		}
-		e, ok := m[key]
-		if !ok {
-			// docker-credential-helpers convention for "not found"
-			fmt.Fprint(out, "credentials not found in native keychain")
-			return errNotFound
-		}
-		return json.NewEncoder(out).Encode(e)
-	case "erase":
-		key := strings.TrimSpace(string(in))
-		unlock := lock()
-		m, err := load()
-		if err == nil {
-			delete(m, key)
-			err = save(m)
-		}
-		unlock()
-		if err != nil {
-			return err
-		}
-		logf("erase %s", hostOf(key))
-		relay(http.MethodDelete, "/_gha/creds/"+hostOf(key), nil)
-		return nil
-	case "list":
-		m, err := load()
-		if err != nil {
-			return err
-		}
-		res := map[string]string{}
-		for k, e := range m {
-			res[k] = e.Username
-		}
-		return json.NewEncoder(out).Encode(res)
-	case "version":
-		fmt.Fprintln(out, "docker-credential-gha (gha-scaleset)")
-		return nil
+	h, ok := commands[cmd]
+	if !ok {
+		return fmt.Errorf("unknown command %q (store|get|erase|list)", cmd)
 	}
-	return fmt.Errorf("unknown command %q (store|get|erase|list)", cmd)
+	return h(in, out)
+}
+
+// commands: the docker credential helper protocol (one entry per command).
+var commands = map[string]func(in []byte, out io.Writer) error{
+	"store": store,
+	"get":   get,
+	"erase": erase,
+	"list":  list,
+	"version": func(_ []byte, out io.Writer) error {
+		_, err := fmt.Fprintln(out, "docker-credential-gha (gha-scaleset)")
+		return err
+	},
+}
+
+// store saves a login and relays it to the registry cache.
+func store(in []byte, _ io.Writer) error {
+	var e entry
+	if err := json.Unmarshal(in, &e); err != nil || e.ServerURL == "" {
+		return errors.New("store: bad input")
+	}
+	if err := update(func(m map[string]entry) { m[e.ServerURL] = e }); err != nil {
+		return err
+	}
+	logf("store %s user=%s", hostOf(e.ServerURL), e.Username)
+	relay(http.MethodPost, "/_gha/creds", map[string]string{"registry": e.ServerURL, "username": e.Username, "secret": e.Secret})
+	return nil
+}
+
+func get(in []byte, out io.Writer) error {
+	key := strings.TrimSpace(string(in))
+	m, err := load()
+	if err != nil {
+		return err
+	}
+	e, ok := m[key]
+	if !ok {
+		// docker-credential-helpers convention for "not found"
+		fmt.Fprint(out, "credentials not found in native keychain")
+		return errNotFound
+	}
+	return json.NewEncoder(out).Encode(e)
+}
+
+// erase drops a login here and at the registry cache.
+func erase(in []byte, _ io.Writer) error {
+	key := strings.TrimSpace(string(in))
+	if err := update(func(m map[string]entry) { delete(m, key) }); err != nil {
+		return err
+	}
+	logf("erase %s", hostOf(key))
+	relay(http.MethodDelete, "/_gha/creds/"+hostOf(key), nil)
+	return nil
+}
+
+func list(_ []byte, out io.Writer) error {
+	m, err := load()
+	if err != nil {
+		return err
+	}
+	res := map[string]string{}
+	for k, e := range m {
+		res[k] = e.Username
+	}
+	return json.NewEncoder(out).Encode(res)
+}
+
+// update changes the stored logins under the file lock.
+func update(change func(map[string]entry)) error {
+	unlock := lock()
+	defer unlock()
+	m, err := load()
+	if err != nil {
+		return err
+	}
+	change(m)
+	return save(m)
 }
 
 var errNotFound = errors.New("not found")

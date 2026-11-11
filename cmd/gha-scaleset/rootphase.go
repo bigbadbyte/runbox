@@ -106,30 +106,9 @@ func cacheHostPorts(res *config.Resolved, gw string) []int {
 
 func setupNetwork(ctx context.Context, dk *runtime.Docker, res *config.Resolved, log *slog.Logger, checkOnly bool) error {
 	netfw.SetChainPrefix(os.Getenv("GHA_SCALESET_FW_CHAIN_PREFIX")) // scratch tests only
-	nets := networks(res)
-	if len(nets) != 1 {
-		// one bridge, one firewall: the chains are shared by name
-		return fmt.Errorf("firewall: all profiles must use the same runner.network (have %s)", strings.Join(nets, ","))
-	}
-	in, err := dk.GatherNetwork(ctx, nets[0])
+	h, allow, err := runnerNetwork(ctx, dk, res, checkOnly)
 	if err != nil {
 		return err
-	}
-	h, err := netfw.Detect(in)
-	if err != nil {
-		return fmt.Errorf("firewall: %w", err)
-	}
-	allow, err := netfw.ParseAllowList(res.Network.Allow, h.Subnet)
-	if err != nil {
-		return err
-	}
-	if !h.Exists {
-		if checkOnly {
-			return fmt.Errorf("network %s does not exist (it is created on the first real start)", h.Network)
-		}
-		if err := dk.CreateNetwork(ctx, h); err != nil {
-			return fmt.Errorf("create network %s: %w", h.Network, err)
-		}
 	}
 	if _, err := exec.LookPath("iptables"); err != nil {
 		return errors.New("firewall: iptables not found")
@@ -151,6 +130,38 @@ func setupNetwork(ctx context.Context, dk *runtime.Docker, res *config.Resolved,
 	}
 	log.Info("firewall set up", "summary", netfw.Summary(h, allow, ports))
 	return nil
+}
+
+// runnerNetwork detects (and unless checkOnly creates) the one runner
+// network all profiles share, and parses network.allow against its subnet.
+func runnerNetwork(ctx context.Context, dk *runtime.Docker, res *config.Resolved, checkOnly bool) (netfw.Host, []netfw.Allow, error) {
+	nets := networks(res)
+	if len(nets) != 1 {
+		// one bridge, one firewall: the chains are shared by name
+		return netfw.Host{}, nil, fmt.Errorf("firewall: all profiles must use the same runner.network (have %s)", strings.Join(nets, ","))
+	}
+	in, err := dk.GatherNetwork(ctx, nets[0])
+	if err != nil {
+		return netfw.Host{}, nil, err
+	}
+	h, err := netfw.Detect(in)
+	if err != nil {
+		return netfw.Host{}, nil, fmt.Errorf("firewall: %w", err)
+	}
+	allow, err := netfw.ParseAllowList(res.Network.Allow, h.Subnet)
+	if err != nil {
+		return netfw.Host{}, nil, err
+	}
+	if h.Exists {
+		return h, allow, nil
+	}
+	if checkOnly {
+		return netfw.Host{}, nil, fmt.Errorf("network %s does not exist (it is created on the first real start)", h.Network)
+	}
+	if err := dk.CreateNetwork(ctx, h); err != nil {
+		return netfw.Host{}, nil, fmt.Errorf("create network %s: %w", h.Network, err)
+	}
+	return h, allow, nil
 }
 
 // profileSlices maps profile ID -> slice, or nil when no limits are set
@@ -404,43 +415,48 @@ func unreachableFor(path, user string) string {
 	if err != nil {
 		return ""
 	}
-	inGroup := map[uint32]bool{gid: true}
+	who := accessor{uid: uid, groups: map[uint32]bool{gid: true}}
 	for _, g := range groups {
-		inGroup[g] = true
+		who.groups[g] = true
 	}
-	ok := func(p string, bit os.FileMode) bool {
-		st, err := os.Stat(p)
-		if err != nil {
-			return false
-		}
-		sys, _ := st.Sys().(*syscall.Stat_t)
-		m := st.Mode().Perm()
-		switch {
-		case sys != nil && sys.Uid == uid:
-			return m&(bit<<6) != 0
-		case sys != nil && inGroup[sys.Gid]:
-			return m&(bit<<3) != 0
-		default:
-			return m&bit != 0
-		}
-	}
-	dir := filepath.Dir(path)
 	var chain []string
-	for d := dir; ; d = filepath.Dir(d) {
+	for d := filepath.Dir(path); ; d = filepath.Dir(d) {
 		chain = append([]string{d}, chain...)
 		if d == "/" {
 			break
 		}
 	}
-	for _, d := range chain {
-		if !ok(d, 1) {
+	for _, d := range append(chain, path) {
+		if !who.may(d, 1) {
 			return d
 		}
 	}
-	if !ok(path, 1) {
-		return path
-	}
 	return ""
+}
+
+// accessor is a user (uid + groups) checking file permissions.
+type accessor struct {
+	uid    uint32
+	groups map[uint32]bool
+}
+
+// may: the user has permission bit (1 = x, 2 = w, 4 = r) on p, by owner,
+// group or other bits.
+func (a accessor) may(p string, bit os.FileMode) bool {
+	st, err := os.Stat(p)
+	if err != nil {
+		return false
+	}
+	sys, _ := st.Sys().(*syscall.Stat_t)
+	m := st.Mode().Perm()
+	switch {
+	case sys != nil && sys.Uid == a.uid:
+		return m&(bit<<6) != 0
+	case sys != nil && a.groups[sys.Gid]:
+		return m&(bit<<3) != 0
+	default:
+		return m&bit != 0
+	}
 }
 
 // checkRunnerEndpoints refuses addresses runners are told to use but could
@@ -459,31 +475,34 @@ func checkRunnerEndpoints(res *config.Resolved, h netfw.Host, allow []netfw.Allo
 		}
 	}
 	for _, p := range res.Profiles {
-		m := p.Config.Run.RegistryMirror
-		if m == "" {
-			continue
-		}
-		u, err := url.Parse(m)
-		if err != nil || u.Hostname() == "" {
-			continue
-		}
-		ip, err := netip.ParseAddr(u.Hostname())
-		if err != nil || !blockedAddr(ip) || u.Hostname() == gw {
-			continue // public or the bridge IP (opened): fine
-		}
-		ok := false
-		for _, a := range allow {
-			if a.Prefix.Contains(ip) {
-				ok = true
-				break
-			}
-		}
-		if !ok {
+		if m := p.Config.Run.RegistryMirror; !mirrorReachable(m, gw, allow) {
 			return fmt.Errorf("profile %s: runner.registryMirror %s is a private address runners can't reach (firewall); use the bridge IP %s, add it to network.allow, or drop it (registry cache: registryCache + runner.registries)",
 				p.ID, m, gw)
 		}
 	}
 	return nil
+}
+
+// mirrorReachable: no mirror, a public one, the bridge IP (opened), or a
+// private address covered by network.allow.
+func mirrorReachable(mirror, gw string, allow []netfw.Allow) bool {
+	if mirror == "" {
+		return true
+	}
+	u, err := url.Parse(mirror)
+	if err != nil || u.Hostname() == "" {
+		return true
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	if err != nil || !blockedAddr(ip) || u.Hostname() == gw {
+		return true
+	}
+	for _, a := range allow {
+		if a.Prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func blockedAddr(ip netip.Addr) bool {
