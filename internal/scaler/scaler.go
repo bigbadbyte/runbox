@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -70,19 +69,39 @@ type Pool interface {
 	Revoke(ctx context.Context, id string) error
 }
 
-// Options configures a Scaler.
+// Options configures a Scaler. Grouped by concern (embedded, so fields read
+// as o.Ledger, o.MaxLifetime, ...).
 type Options struct {
+	Identity
+	Sizing
+	Timing
+	Admission
+	Hooks
+	Resources
+}
+
+// Identity: who the scaler is and how it names runners.
+type Identity struct {
 	Profile      string // config profile ("default" or aux name)
 	ScaleSetName string // pool name (GitHub: scale set); part of the owner key
-	MinRunners   int
-	MaxRunners   int
-	Template     runtime.Spec // Name and Env are filled per runner
 	NamePrefix   string
-	MaxLifetime  time.Duration
-	IdleTimeout  time.Duration
+	Template     runtime.Spec // Name and Env are filled per runner
 	Logger       *slog.Logger
-	Now          func() time.Time
-	WaitRetry    time.Duration // delay before re-waiting on a broken wait stream (default 5s)
+}
+
+// Sizing: how many runners.
+type Sizing struct {
+	MinRunners int
+	MaxRunners int
+	Budget     *Budget // shared cross-profile cap (nil = none)
+}
+
+// Timing: lifetimes, retries and the clock.
+type Timing struct {
+	MaxLifetime time.Duration
+	IdleTimeout time.Duration
+	Now         func() time.Time
+	WaitRetry   time.Duration // delay before re-waiting on a broken wait stream (default 5s)
 	// AssignGrace: on Shutdown, idle runners younger than this are left
 	// running (a job may be assigned but not yet reported). Default 2m.
 	AssignGrace time.Duration
@@ -91,32 +110,42 @@ type Options struct {
 	// RemoveRetry is the first retry delay after a failed removal; it doubles
 	// up to 5 minutes (default 10s).
 	RemoveRetry time.Duration
-	Budget      *Budget // shared cross-profile cap (nil = none)
-	// Ledger books each runner's Need against host capacity across all
-	// profiles (rfc GHA-011; nil or zero Need = no admission).
+	// PrepReadDelay bounds how long to wait for the container's job-started
+	// hook mark before reporting prep phases (default 20s).
+	PrepReadDelay time.Duration
+}
+
+// Admission: the shared ledger books each runner's Need against host
+// capacity across all profiles (rfc GHA-011; nil or zero Need = none).
+type Admission struct {
 	Ledger   *Ledger
 	Need     Capacity
 	Priority int
 	MaxWait  time.Duration // waiting for room longer: warning + metric (0 = never)
-	// JobVolumes are attached per job on JobStarted: "repo" (owner/repo) and/or
-	// "workflow" (owner/repo/workflow file). Each runner gets a slot per volume.
-	JobVolumes []*runtime.JobVolume
-	Metrics    *metrics.Profile // nil = disabled
+}
+
+// Hooks: observers of the runner lifecycle.
+type Hooks struct {
+	Metrics *metrics.Profile // nil = disabled
 	// BudgetMetrics, if set, receives the global budget usage after each step.
 	BudgetMetrics func(used int)
-	// RegistryCache: registry cache control client and what runners get. Runners
-	// start even if the registry cache can't be reached (they fall back to upstream).
-	RegistryCache   RegistryCache
-	CacheURL        string
-	CacheRegistries []string
 	// BeforeRemove, if set, is called with the runner snapshot right before
 	// its container is removed (last chance to read its cgroup and disk).
 	BeforeRemove RetireHook
 	// Jobs persists runner -> job across daemon restarts (nil = memory only).
 	Jobs *JobStore
-	// PrepReadDelay bounds how long to wait for the container's job-started
-	// hook mark before reporting prep phases (default 20s).
-	PrepReadDelay time.Duration
+}
+
+// Resources: what each runner gets besides its container.
+type Resources struct {
+	// JobVolumes are attached per job on JobStarted: "repo" (owner/repo) and/or
+	// "workflow" (owner/repo/workflow file). Each runner gets a slot per volume.
+	JobVolumes []*runtime.JobVolume
+	// RegistryCache: registry cache control client and what runners get. Runners
+	// start even if the registry cache can't be reached (they fall back to upstream).
+	RegistryCache   RegistryCache
+	CacheURL        string
+	CacheRegistries []string
 	// Disk, if set, gives each runner its own capped disk (runner.resources.max.diskMB):
 	// Prepare before start (host dirs for /var/lib/docker and the work dir),
 	// Release after the container is confirmed gone (rfc GHA-009).
@@ -320,40 +349,6 @@ func (s *Scaler) HandleEvent(ctx context.Context, ev ci.Event) error {
 	return err
 }
 
-// runOf: exemplar labels of a job (rfc GHA-013).
-func runOf(j ci.RunnerJob) metrics.Run {
-	return metrics.Run{WorkflowRunID: j.Job.RunID, Runner: j.Runner, Event: j.Job.Event}
-}
-
-func (s *Scaler) recordJobStarted(j ci.RunnerJob) {
-	if s.o.Metrics == nil {
-		return
-	}
-	var startup, queued time.Duration
-	s.mu.Lock()
-	if r, ok := s.runners[j.Runner]; ok && !r.busy {
-		startup = s.o.Now().Sub(r.started)
-	}
-	s.mu.Unlock()
-	if q, a := j.Job.QueuedAt, j.Job.AssignedAt; !q.IsZero() && !a.IsZero() && a.After(q) {
-		queued = a.Sub(q)
-	}
-	s.o.Metrics.JobStarted(startup, queued, runOf(j))
-}
-
-func (s *Scaler) recordJobCompleted(j ci.RunnerJob) {
-	if s.o.Metrics == nil {
-		return
-	}
-	var d time.Duration
-	s.mu.Lock()
-	if r, ok := s.runners[j.Runner]; ok && r.busy && !r.busySince.IsZero() {
-		d = s.o.Now().Sub(r.busySince)
-	}
-	s.mu.Unlock()
-	s.o.Metrics.JobCompleted(j.Result, d, runOf(j))
-}
-
 // publishState exports current counts (and the shared budget) to metrics.
 func (s *Scaler) publishState() {
 	if s.o.Metrics == nil {
@@ -432,68 +427,25 @@ func (s *Scaler) reconcile(ctx context.Context) error {
 
 func (s *Scaler) startRunner(ctx context.Context, name string, waitedFrom time.Time) error {
 	ph := Phases{Decided: s.o.Now(), WaitedFrom: waitedFrom}
+	var undo rollback
 	reg, err := s.pool.Register(ctx, name)
 	if err != nil {
 		return fmt.Errorf("register runner: %w", err)
 	}
 	ph.Registered = s.o.Now()
-	revoke := func() {
-		if reg.ID != "" {
-			_ = s.pool.Revoke(context.WithoutCancel(ctx), reg.ID)
-		}
+	if reg.ID != "" {
+		// unregister so it doesn't linger as offline in the CI system
+		undo.add(func() { _ = s.pool.Revoke(context.WithoutCancel(ctx), reg.ID) })
 	}
-	spec := s.o.Template
-	spec.Name = name
-	spec.ScaleSet = s.o.ScaleSetName
-	spec.Profile = s.o.Profile
-	spec.Owner = s.owner()
-	spec.JobSlots = nil
-	for _, v := range s.o.JobVolumes {
-		slot, err := v.PrepareSlot(name)
-		if err != nil {
-			s.releaseSlots(name)
-			revoke()
-			return fmt.Errorf("prepare %s volume slot: %w", v.Kind, err)
-		}
-		spec.JobSlots = append(spec.JobSlots, runtime.JobSlot{Kind: v.Kind, Slot: slot, Mount: v.Mount})
-	}
-	spec.Env = reg.Env
-	if s.o.Disk != nil {
-		dd, wd, err := s.o.Disk.Prepare(name)
-		if err != nil {
-			s.releaseSlots(name)
-			revoke()
-			return fmt.Errorf("prepare runner disk: %w", err)
-		}
-		spec.DiskDocker, spec.DiskWork = dd, wd
-	}
-	releaseDisk := func() {
-		if s.o.Disk != nil {
-			if err := s.o.Disk.Release(name); err != nil {
-				s.log.Warn("release runner disk", "name", name, "err", err)
-			}
-		}
-	}
-	var cacheToken string
-	if s.cacheEnabled() {
-		cacheToken = randToken()
-		// Register before the container starts so its first pull is served.
-		// A failure only means this runner pulls directly (registry cache fallback).
-		if err := s.o.RegistryCache.Register(ctx, cacheToken); err != nil {
-			s.log.Warn("registry cache unreachable; runner pulls directly", "name", name, "err", err)
-		}
-		spec.RegistryCache = runtime.CacheSpec{URL: s.o.CacheURL, Token: cacheToken, Registries: s.o.CacheRegistries}
+	spec, cacheToken, err := s.prepareSpec(ctx, name, reg, &undo)
+	if err != nil {
+		undo.run()
+		return err
 	}
 	ph.Prepared = s.o.Now()
 	id, err := s.rt.Start(ctx, spec)
 	if err != nil {
-		s.releaseSlots(name)
-		releaseDisk()
-		if cacheToken != "" {
-			_ = s.o.RegistryCache.Unregister(context.WithoutCancel(ctx), cacheToken)
-		}
-		// Unregister the runner so it doesn't linger as offline in the CI system.
-		revoke()
+		undo.run()
 		return fmt.Errorf("start runner container: %w", err)
 	}
 	ph.Started = s.o.Now()
@@ -507,6 +459,58 @@ func (s *Scaler) startRunner(ctx context.Context, name string, waitedFrom time.T
 		"container", ph.Started.Sub(ph.Prepared).Round(time.Millisecond))
 	s.watch(r)
 	return nil
+}
+
+// prepareSpec builds the runner's container spec: per-job volume slots, its
+// own disk, registry cache token. Each step registers its cleanup in undo.
+func (s *Scaler) prepareSpec(ctx context.Context, name string, reg ci.Registration, undo *rollback) (runtime.Spec, string, error) {
+	spec := s.o.Template
+	spec.Name, spec.ScaleSet, spec.Profile, spec.Owner = name, s.o.ScaleSetName, s.o.Profile, s.owner()
+	spec.JobSlots, spec.Env = nil, reg.Env
+	undo.add(func() { s.releaseSlots(name) })
+	for _, v := range s.o.JobVolumes {
+		slot, err := v.PrepareSlot(name)
+		if err != nil {
+			return spec, "", fmt.Errorf("prepare %s volume slot: %w", v.Kind, err)
+		}
+		spec.JobSlots = append(spec.JobSlots, runtime.JobSlot{Kind: v.Kind, Slot: slot, Mount: v.Mount})
+	}
+	if s.o.Disk != nil {
+		dd, wd, err := s.o.Disk.Prepare(name)
+		if err != nil {
+			return spec, "", fmt.Errorf("prepare runner disk: %w", err)
+		}
+		spec.DiskDocker, spec.DiskWork = dd, wd
+		undo.add(func() {
+			if err := s.o.Disk.Release(name); err != nil {
+				s.log.Warn("release runner disk", "name", name, "err", err)
+			}
+		})
+	}
+	if !s.cacheEnabled() {
+		return spec, "", nil
+	}
+	token := randToken()
+	// Register before the container starts so its first pull is served.
+	// A failure only means this runner pulls directly (registry cache fallback).
+	if err := s.o.RegistryCache.Register(ctx, token); err != nil {
+		s.log.Warn("registry cache unreachable; runner pulls directly", "name", name, "err", err)
+	}
+	undo.add(func() { _ = s.o.RegistryCache.Unregister(context.WithoutCancel(ctx), token) })
+	spec.RegistryCache = runtime.CacheSpec{URL: s.o.CacheURL, Token: token, Registries: s.o.CacheRegistries}
+	return spec, token, nil
+}
+
+// rollback runs cleanups in reverse order (a failed start undoes what the
+// steps before it set up).
+type rollback []func()
+
+func (r *rollback) add(f func()) { *r = append(*r, f) }
+
+func (r rollback) run() {
+	for i := len(r) - 1; i >= 0; i-- {
+		r[i]()
+	}
 }
 
 // watch removes the container when the runner process exits on its own (normal
@@ -536,314 +540,6 @@ func (s *Scaler) watch(r *runner) {
 	}()
 }
 
-// assignGrace: how long after start an idle runner may still receive a job
-// assignment we haven't heard about (default 2m).
-func (s *Scaler) assignGrace() time.Duration {
-	if s.o.AssignGrace > 0 {
-		return s.o.AssignGrace
-	}
-	return 2 * time.Minute
-}
-
-func (s *Scaler) retryDelay() time.Duration {
-	if s.o.WaitRetry > 0 {
-		return s.o.WaitRetry
-	}
-	return 5 * time.Second
-}
-
-func (s *Scaler) markBusy(name, job, repo, workflowRef string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if r, ok := s.runners[name]; ok {
-		r.busy = true
-		r.busySince = s.o.Now()
-		s.log.Info("job started", "runner", name, "job", job, "repo", repo, "workflowRef", workflowRef)
-	}
-}
-
-func (s *Scaler) setJob(j ci.RunnerJob) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if r, ok := s.runners[j.Runner]; ok {
-		r.job = JobInfo{Repo: j.Job.Owner + "/" + j.Job.Repository, Workflow: workflowFile(j.Job.WorkflowRef), Job: j.Job.Name, RunID: j.Job.ID,
-			WorkflowRunID: j.Job.RunID, Event: j.Job.Event}
-		s.o.Jobs.put(j.Runner, r.job)
-	}
-}
-
-// workflowFile extracts "ci.yml" from "owner/repo/.github/workflows/ci.yml@refs/heads/main".
-func workflowFile(ref string) string {
-	ref, _, _ = strings.Cut(ref, "@")
-	if i := strings.LastIndex(ref, "/"); i >= 0 {
-		return ref[i+1:]
-	}
-	return ref
-}
-
-// notePrep marks the job as started and, shortly after (the job-started hook
-// runs once the runner has fetched the job), reads the container's phases
-// and reports the full prep timeline once per runner.
-func (s *Scaler) notePrep(j ci.RunnerJob) {
-	name := j.Runner
-	s.mu.Lock()
-	r, ok := s.runners[name]
-	if !ok || !r.phases.JobStarted.IsZero() {
-		s.mu.Unlock()
-		return
-	}
-	r.phases.JobStarted = s.o.Now()
-	r.phases.Queued, r.phases.PoolAssigned, r.phases.RunnerAssigned = j.Job.QueuedAt, j.Job.PoolAssignedAt, j.Job.AssignedAt
-	id := r.id
-	s.mu.Unlock()
-	delay := s.o.PrepReadDelay
-	if delay == 0 {
-		delay = 20 * time.Second
-	}
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		// poll until the hook marked job_ready (or give up after ~delay)
-		deadline := time.Now().Add(delay)
-		var ph Phases
-		for {
-			s.mu.Lock()
-			r, ok := s.runners[name]
-			if ok {
-				ph = r.phases
-			}
-			s.mu.Unlock()
-			if !ok {
-				return
-			}
-			ctx, cancel := context.WithTimeout(s.bg, 5*time.Second)
-			b, err := s.rt.ReadFile(ctx, id, "/run/gha-phases")
-			cancel()
-			if err == nil {
-				ParseContainerPhases(strings.NewReader(string(b)), &ph)
-			}
-			if !ph.JobReady.IsZero() || time.Now().After(deadline) {
-				break
-			}
-			select {
-			case <-s.bg.Done():
-				return
-			case <-time.After(500 * time.Millisecond):
-			}
-		}
-		d, total := ph.Durations()
-		s.o.Metrics.Prep(d, total, runOf(j))
-		s.log.Info("runner prep", "runner", name, "job", j.Job.Name, "phases", ph.Summary())
-	}()
-}
-
-// jobKey returns the directory key of a per-job volume for a job.
-func jobKey(kind string, j ci.Job) ([]string, error) {
-	switch kind {
-	case "repo":
-		return []string{j.Owner, j.Repository}, nil
-	case "workflow":
-		return runtime.WorkflowKey(j.Owner, j.Repository, j.WorkflowRef)
-	}
-	return nil, fmt.Errorf("unknown job volume kind %q", kind)
-}
-
-// attachJobVolumes mounts each per-job volume's directory into the runner that
-// started the job. On failure the job still starts, but the in-image
-// job-started hook fails it with a clear message instead of letting it write
-// into an empty placeholder.
-func (s *Scaler) attachJobVolumes(ctx context.Context, rj ci.RunnerJob) {
-	j := struct {
-		RunnerName     string
-		JobWorkflowRef string
-		job            ci.Job
-	}{rj.Runner, rj.Job.WorkflowRef, rj.Job}
-	if len(s.o.JobVolumes) == 0 {
-		return
-	}
-	s.mu.Lock()
-	r, ok := s.runners[j.RunnerName]
-	s.mu.Unlock()
-	if !ok {
-		return
-	}
-	pid, err := s.rt.Pid(ctx, r.id)
-	for _, v := range s.o.JobVolumes {
-		if err != nil {
-			s.log.Error(v.Kind+" volume NOT attached; the job will fail its volume check", "runner", j.RunnerName, "err", err)
-			s.o.Metrics.VolumeAttach(v.Kind, false)
-			continue
-		}
-		key, kerr := jobKey(v.Kind, j.job)
-		if kerr != nil {
-			s.log.Error(v.Kind+" volume NOT attached; the job will fail its volume check", "runner", j.RunnerName,
-				"workflowRef", j.JobWorkflowRef, "err", kerr)
-			s.o.Metrics.VolumeAttach(v.Kind, false)
-			continue
-		}
-		dir, aerr := v.Attach(j.RunnerName, key, pid)
-		if aerr != nil {
-			s.log.Error(v.Kind+" volume NOT attached; the job will fail its volume check", "runner", j.RunnerName,
-				"key", strings.Join(key, "/"), "err", aerr)
-			s.o.Metrics.VolumeAttach(v.Kind, false)
-			continue
-		}
-		s.o.Metrics.VolumeAttach(v.Kind, true)
-		s.log.Info(v.Kind+" volume attached", "runner", j.RunnerName, "key", strings.Join(key, "/"), "dir", dir)
-	}
-}
-
-func (s *Scaler) releaseSlots(name string) {
-	for _, v := range s.o.JobVolumes {
-		if err := v.Release(name); err != nil {
-			s.log.Warn("release "+v.Kind+" volume slot failed", "name", name, "err", err)
-		}
-	}
-}
-
-// CleanupStaleSlots releases volume slots of runners this scaler does not know
-// (left by a crash). Only slots with this profile's name prefix are touched,
-// since volume bases may be shared between profiles. Call after Adopt.
-func (s *Scaler) CleanupStaleSlots() {
-	for _, v := range s.o.JobVolumes {
-		names, err := v.Slots()
-		if err != nil {
-			s.log.Warn("list "+v.Kind+" volume slots", "err", err)
-			continue
-		}
-		for _, n := range names {
-			if !strings.HasPrefix(n, s.o.NamePrefix) {
-				continue
-			}
-			s.mu.Lock()
-			_, live := s.runners[n]
-			s.mu.Unlock()
-			if !live {
-				_ = v.Release(n)
-				s.log.Info("released stale "+v.Kind+" volume slot", "runner", n)
-			}
-		}
-	}
-}
-
-// retire removes a runner's container; only after the runtime confirms the
-// container is gone does it forget the runner, release its budget slot, its
-// volume slots and (if it never ran a job) its CI registration (rfc GHA-005).
-// If removal fails, the runner stays tracked as pending removal, keeps its
-// capacity and is retried by Tick with backoff. Idempotent and safe to call
-// concurrently: only one attempt per runner is in flight at a time.
-func (s *Scaler) retire(ctx context.Context, name, why string) {
-	s.mu.Lock()
-	r, ok := s.runners[name]
-	if !ok || r.retiring {
-		s.mu.Unlock()
-		return
-	}
-	r.retiring = true
-	if r.why == "" {
-		r.why = why // first reason wins (metrics label)
-	}
-	id, regID, neverBusy, cacheToken := r.id, r.regID, !r.busy, r.cacheToken
-	info := RunnerInfo{Name: r.name, Container: r.id, Busy: r.busy, Started: r.started, Job: r.job}
-	first := r.attempts == 0
-	s.mu.Unlock()
-	if first && s.o.BeforeRemove != nil {
-		s.o.BeforeRemove(info)
-	}
-
-	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.o.RemoveTimeout)
-	err := s.rt.Remove(rctx, id, s.owner())
-	cancel()
-
-	s.mu.Lock()
-	r.retiring = false
-	if err != nil {
-		r.pending = true
-		r.attempts++
-		delay := s.o.RemoveRetry << min(r.attempts-1, 5)
-		r.nextTry = s.o.Now().Add(min(delay, 5*time.Minute))
-		attempts, next, reason := r.attempts, r.nextTry, r.why
-		s.mu.Unlock()
-		s.o.Metrics.RemoveFailed()
-		s.log.Warn("remove runner container failed; keeping its slot and retrying", "name", name, "reason", reason,
-			"attempt", attempts, "retryAt", next.Format(time.RFC3339), "err", err)
-		return
-	}
-	delete(s.runners, name)
-	why = r.why
-	s.mu.Unlock()
-	s.o.Jobs.drop(name)
-
-	s.o.Budget.Release(s.slot(name))
-	s.o.Ledger.Release(s.slot(name))
-	s.releaseSlots(name)
-	if s.o.Disk != nil {
-		if err := s.o.Disk.Release(name); err != nil {
-			s.log.Warn("release runner disk image", "name", name, "err", err)
-		}
-	}
-	if cacheToken != "" && s.o.RegistryCache != nil {
-		// Drops the runner's relayed credentials and grants. A failure is
-		// harmless: the next periodic sync removes the token.
-		if err := s.o.RegistryCache.Unregister(context.WithoutCancel(ctx), cacheToken); err != nil {
-			s.log.Debug("unregister runner from registry cache", "name", name, "err", err)
-		}
-	}
-	if neverBusy && regID != "" {
-		// Never got a job: make sure the CI system forgets the registration.
-		_ = s.pool.Revoke(context.WithoutCancel(ctx), regID)
-	}
-	s.o.Metrics.RunnerRemoved(reasonLabel(why))
-	s.log.Info("runner removed", "name", name, "reason", why)
-}
-
-// retryPendingRemovals retries failed removals whose backoff has elapsed.
-func (s *Scaler) retryPendingRemovals(ctx context.Context) {
-	now := s.o.Now()
-	var due []string
-	s.mu.Lock()
-	for n, r := range s.runners {
-		if r.pending && !r.retiring && !now.Before(r.nextTry) {
-			due = append(due, n)
-		}
-	}
-	s.mu.Unlock()
-	for _, n := range due {
-		s.retire(ctx, n, "")
-	}
-}
-
-// enforceTimeouts kills runners that outlived MaxLifetime and recycles idle runners
-// above MinRunners that waited longer than IdleTimeout.
-func (s *Scaler) enforceTimeouts(ctx context.Context) {
-	now := s.o.Now()
-	var kill []string
-	s.mu.Lock()
-	idle := 0
-	for _, r := range s.runners {
-		if !r.busy && !r.pending && !r.retiring {
-			idle++
-		}
-	}
-	for name, r := range s.runners {
-		if r.pending || r.retiring {
-			continue // already being removed
-		}
-		switch {
-		case now.Sub(r.started) > s.o.MaxLifetime:
-			kill = append(kill, name)
-		case !r.busy && now.Sub(r.started) > s.o.IdleTimeout && idle > s.o.MinRunners:
-			kill = append(kill, name)
-			idle--
-		}
-	}
-	s.mu.Unlock()
-	for _, n := range kill {
-		s.log.Warn("runner timed out", "name", n)
-		s.retire(ctx, n, "timeout")
-	}
-}
-
 // Tick runs periodic housekeeping (timeouts + reconcile) independent of messages.
 func (s *Scaler) Tick(ctx context.Context) error {
 	s.opMu.Lock()
@@ -859,60 +555,6 @@ func (s *Scaler) Count() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.runners)
-}
-
-// Shutdown removes idle runners. Busy runners are left running so a daemon restart
-// does not kill in-flight jobs; the next start adopts them (see Adopt). With
-// killBusy=true every runner is removed and GitHub fails the running jobs.
-// Runners whose removal fails here, or was already pending, keep their
-// container and owner labels, so the next process start finds them via Adopt
-// and retries.
-func (s *Scaler) Shutdown(ctx context.Context, killBusy bool) {
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
-	// a stopped profile must not keep other profiles waiting for its claim
-	s.o.Ledger.Withdraw(s.ledgerKey())
-	s.cancel()
-	s.wg.Wait() // watchers stop on s.bg cancel; nothing else mutates runners now
-	s.mu.Lock()
-	var names []string
-	now := s.o.Now()
-	for n, r := range s.runners {
-		switch {
-		case killBusy || r.pending:
-			names = append(names, n)
-		case r.busy:
-			s.log.Info("leaving busy runner running across restart", "name", n)
-		case now.Sub(r.started) < s.assignGrace():
-			// Idle as far as we know, but the CI system may already have
-			// assigned it a job whose "started" message is still in flight;
-			// removing it would fail that job. The next process adopts it
-			// (it exits by itself after its job, or is recycled by the idle
-			// timeout).
-			s.log.Info("leaving young runner running across restart (job may be in flight)", "name", n)
-		default:
-			names = append(names, n)
-		}
-	}
-	s.mu.Unlock()
-	for _, n := range names {
-		s.retire(ctx, n, "shutdown")
-	}
-}
-
-// reasonLabel maps free-text removal reasons to a small, fixed label set.
-func reasonLabel(why string) string {
-	switch why {
-	case "job completed":
-		return "job_completed"
-	case "container exited":
-		return "exited"
-	case "timeout":
-		return "timeout"
-	case "shutdown":
-		return "shutdown"
-	}
-	return "other"
 }
 
 func (s *Scaler) owner() string { return runtime.OwnerKey(s.o.Profile, s.o.ScaleSetName) }
@@ -935,46 +577,4 @@ func short(id string) string {
 		return id[:12]
 	}
 	return id
-}
-
-// ledgerKey: the profile's claim key in the shared ledger (one per scaler).
-func (s *Scaler) ledgerKey() string { return s.owner() }
-
-// deferAdmission logs a refused start (once per change of reason) and
-// tracks the wait for maxWait and the metrics.
-func (s *Scaler) deferAdmission(r *Refusal, have, want int) {
-	now := s.o.Now()
-	reason := strings.Join(r.Short, ",")
-	if r.Blocked != "" {
-		reason = "reserved:" + r.Blocked
-	}
-	first := s.waitSince.IsZero()
-	if first {
-		s.waitSince = now
-	}
-	if first || reason != s.lastShort {
-		s.log.Info("no room for the runner's min, deferring", "reason", r.Error(), "have", have, "want", want)
-		s.lastShort = reason
-	}
-	for _, res := range r.Short {
-		if r.Blocked != "" {
-			res = "reserved"
-		}
-		s.o.Metrics.AdmissionDeferred(res)
-	}
-	if s.o.MaxWait > 0 && !s.overdue && now.Sub(s.waitSince) >= s.o.MaxWait {
-		s.overdue = true
-		s.log.Warn("waiting for room longer than runner.resources.maxWait", "waiting", now.Sub(s.waitSince).Round(time.Second),
-			"maxWait", s.o.MaxWait, "need", r.Need.String(), "free", r.Free.String())
-		s.o.Metrics.AdmissionOverdue()
-	}
-}
-
-// noteAdmitted ends a wait (a runner got its room, or nothing is wanted).
-func (s *Scaler) noteAdmitted() {
-	if s.waitSince.IsZero() {
-		return
-	}
-	s.o.Metrics.AdmissionWait(s.o.Now().Sub(s.waitSince))
-	s.waitSince, s.overdue, s.lastShort = time.Time{}, false, ""
 }

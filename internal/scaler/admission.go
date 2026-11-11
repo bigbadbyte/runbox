@@ -153,32 +153,43 @@ func (l *Ledger) TryBook(profile, key string, need Capacity, priority int) *Refu
 				Holders: "outside gha-scaleset (MemAvailable)"}
 		}
 	}
-	// anti-starvation: every claim that is ahead of us must still be able
-	// to get its room once the runners started after it are gone.
-	mine := l.claims[profile]
-	for _, c := range l.orderLocked() {
-		if c.profile == profile || (mine != nil && !ahead(c, mine)) || (mine == nil && c.priority < priority) {
-			continue
-		}
-		// room c gets once the runners it already waits for are gone:
-		// allocatable minus everything booked after c arrived, minus us.
-		// Runners booked before c are ignored: c waits them out anyway, so
-		// using room until they finish costs c nothing.
-		var later Capacity
-		for k, b := range l.booked {
-			if l.at[k].After(c.since) {
-				later = later.add(b)
-			}
-		}
-		if short := c.need.short(l.alloc.sub(later).sub(need)); len(short) > 0 {
-			l.claimLocked(profile, need, priority)
-			return &Refusal{Short: short, Need: need, Free: free, Blocked: c.profile}
-		}
+	if blocker, short := l.blockedByLocked(profile, need, priority); blocker != "" {
+		l.claimLocked(profile, need, priority)
+		return &Refusal{Short: short, Need: need, Free: free, Blocked: blocker}
 	}
 	l.booked[key] = need
 	l.at[key] = l.now()
 	delete(l.claims, profile)
 	return nil
+}
+
+// blockedByLocked: the first claim ahead of profile that booking need
+// would starve, and what it would run short of. Every claim ahead of us must
+// still get its room once the runners it already waits for are gone:
+// allocatable minus everything booked after it arrived, minus us. Runners
+// booked before it are ignored (it waits them out anyway, so using room
+// until they finish costs it nothing).
+func (l *Ledger) blockedByLocked(profile string, need Capacity, priority int) (string, []string) {
+	mine := l.claims[profile]
+	for _, c := range l.orderLocked() {
+		if c.profile == profile || (mine != nil && !ahead(c, mine)) || (mine == nil && c.priority < priority) {
+			continue
+		}
+		if short := c.need.short(l.alloc.sub(l.bookedAfterLocked(c.since)).sub(need)); len(short) > 0 {
+			return c.profile, short
+		}
+	}
+	return "", nil
+}
+
+func (l *Ledger) bookedAfterLocked(t time.Time) Capacity {
+	var later Capacity
+	for k, b := range l.booked {
+		if l.at[k].After(t) {
+			later = later.add(b)
+		}
+	}
+	return later
 }
 
 // ahead: a is served before b (priority, then first come).

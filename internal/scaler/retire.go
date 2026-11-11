@@ -1,0 +1,201 @@
+// Runner removal: retire, retried removals, lifetime/idle timeouts, shutdown.
+package scaler
+
+import (
+	"context"
+	"time"
+)
+
+// assignGrace: how long after start an idle runner may still receive a job
+// assignment we haven't heard about (default 2m).
+func (s *Scaler) assignGrace() time.Duration {
+	if s.o.AssignGrace > 0 {
+		return s.o.AssignGrace
+	}
+	return 2 * time.Minute
+}
+
+func (s *Scaler) retryDelay() time.Duration {
+	if s.o.WaitRetry > 0 {
+		return s.o.WaitRetry
+	}
+	return 5 * time.Second
+}
+
+// retire removes a runner's container; only after the runtime confirms the
+// container is gone does it forget the runner, release its budget slot, its
+// volume slots and (if it never ran a job) its CI registration (rfc GHA-005).
+// If removal fails, the runner stays tracked as pending removal, keeps its
+// capacity and is retried by Tick with backoff. Idempotent and safe to call
+// concurrently: only one attempt per runner is in flight at a time.
+func (s *Scaler) retire(ctx context.Context, name, why string) {
+	s.mu.Lock()
+	r, ok := s.runners[name]
+	if !ok || r.retiring {
+		s.mu.Unlock()
+		return
+	}
+	r.retiring = true
+	if r.why == "" {
+		r.why = why // first reason wins (metrics label)
+	}
+	id, regID, neverBusy, cacheToken := r.id, r.regID, !r.busy, r.cacheToken
+	info := RunnerInfo{Name: r.name, Container: r.id, Busy: r.busy, Started: r.started, Job: r.job}
+	first := r.attempts == 0
+	s.mu.Unlock()
+	if first && s.o.BeforeRemove != nil {
+		s.o.BeforeRemove(info)
+	}
+
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.o.RemoveTimeout)
+	err := s.rt.Remove(rctx, id, s.owner())
+	cancel()
+
+	s.mu.Lock()
+	r.retiring = false
+	if err != nil {
+		r.pending = true
+		r.attempts++
+		delay := s.o.RemoveRetry << min(r.attempts-1, 5)
+		r.nextTry = s.o.Now().Add(min(delay, 5*time.Minute))
+		attempts, next, reason := r.attempts, r.nextTry, r.why
+		s.mu.Unlock()
+		s.o.Metrics.RemoveFailed()
+		s.log.Warn("remove runner container failed; keeping its slot and retrying", "name", name, "reason", reason,
+			"attempt", attempts, "retryAt", next.Format(time.RFC3339), "err", err)
+		return
+	}
+	delete(s.runners, name)
+	why = r.why
+	s.mu.Unlock()
+	s.released(ctx, name, regID, cacheToken, neverBusy)
+	s.o.Metrics.RunnerRemoved(reasonLabel(why))
+	s.log.Info("runner removed", "name", name, "reason", why)
+}
+
+// released frees everything a runner held once its container is confirmed
+// gone: job record, budget slot, admission booking, volume slots, disk
+// image, registry cache token and (never busy) its CI registration.
+func (s *Scaler) released(ctx context.Context, name, regID, cacheToken string, neverBusy bool) {
+	s.o.Jobs.drop(name)
+	s.o.Budget.Release(s.slot(name))
+	s.o.Ledger.Release(s.slot(name))
+	s.releaseSlots(name)
+	if s.o.Disk != nil {
+		if err := s.o.Disk.Release(name); err != nil {
+			s.log.Warn("release runner disk image", "name", name, "err", err)
+		}
+	}
+	if cacheToken != "" && s.o.RegistryCache != nil {
+		// Drops the runner's relayed credentials and grants. A failure is
+		// harmless: the next periodic sync removes the token.
+		if err := s.o.RegistryCache.Unregister(context.WithoutCancel(ctx), cacheToken); err != nil {
+			s.log.Debug("unregister runner from registry cache", "name", name, "err", err)
+		}
+	}
+	if neverBusy && regID != "" {
+		// Never got a job: make sure the CI system forgets the registration.
+		_ = s.pool.Revoke(context.WithoutCancel(ctx), regID)
+	}
+}
+
+// retryPendingRemovals retries failed removals whose backoff has elapsed.
+func (s *Scaler) retryPendingRemovals(ctx context.Context) {
+	now := s.o.Now()
+	var due []string
+	s.mu.Lock()
+	for n, r := range s.runners {
+		if r.pending && !r.retiring && !now.Before(r.nextTry) {
+			due = append(due, n)
+		}
+	}
+	s.mu.Unlock()
+	for _, n := range due {
+		s.retire(ctx, n, "")
+	}
+}
+
+// enforceTimeouts kills runners that outlived MaxLifetime and recycles idle runners
+// above MinRunners that waited longer than IdleTimeout.
+func (s *Scaler) enforceTimeouts(ctx context.Context) {
+	now := s.o.Now()
+	var kill []string
+	s.mu.Lock()
+	idle := 0
+	for _, r := range s.runners {
+		if !r.busy && !r.pending && !r.retiring {
+			idle++
+		}
+	}
+	for name, r := range s.runners {
+		if r.pending || r.retiring {
+			continue // already being removed
+		}
+		switch {
+		case now.Sub(r.started) > s.o.MaxLifetime:
+			kill = append(kill, name)
+		case !r.busy && now.Sub(r.started) > s.o.IdleTimeout && idle > s.o.MinRunners:
+			kill = append(kill, name)
+			idle--
+		}
+	}
+	s.mu.Unlock()
+	for _, n := range kill {
+		s.log.Warn("runner timed out", "name", n)
+		s.retire(ctx, n, "timeout")
+	}
+}
+
+// Shutdown removes idle runners. Busy runners are left running so a daemon restart
+// does not kill in-flight jobs; the next start adopts them (see Adopt). With
+// killBusy=true every runner is removed and GitHub fails the running jobs.
+// Runners whose removal fails here, or was already pending, keep their
+// container and owner labels, so the next process start finds them via Adopt
+// and retries.
+func (s *Scaler) Shutdown(ctx context.Context, killBusy bool) {
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	// a stopped profile must not keep other profiles waiting for its claim
+	s.o.Ledger.Withdraw(s.ledgerKey())
+	s.cancel()
+	s.wg.Wait() // watchers stop on s.bg cancel; nothing else mutates runners now
+	s.mu.Lock()
+	var names []string
+	now := s.o.Now()
+	for n, r := range s.runners {
+		switch {
+		case killBusy || r.pending:
+			names = append(names, n)
+		case r.busy:
+			s.log.Info("leaving busy runner running across restart", "name", n)
+		case now.Sub(r.started) < s.assignGrace():
+			// Idle as far as we know, but the CI system may already have
+			// assigned it a job whose "started" message is still in flight;
+			// removing it would fail that job. The next process adopts it
+			// (it exits by itself after its job, or is recycled by the idle
+			// timeout).
+			s.log.Info("leaving young runner running across restart (job may be in flight)", "name", n)
+		default:
+			names = append(names, n)
+		}
+	}
+	s.mu.Unlock()
+	for _, n := range names {
+		s.retire(ctx, n, "shutdown")
+	}
+}
+
+// reasonLabel maps free-text removal reasons to a small, fixed label set.
+func reasonLabel(why string) string {
+	switch why {
+	case "job completed":
+		return "job_completed"
+	case "container exited":
+		return "exited"
+	case "timeout":
+		return "timeout"
+	case "shutdown":
+		return "shutdown"
+	}
+	return "other"
+}

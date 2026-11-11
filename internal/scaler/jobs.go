@@ -1,0 +1,221 @@
+// Job lifecycle: job events from the CI pool, job labels, prep timelines and per-job volumes.
+package scaler
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+)
+
+// runOf: exemplar labels of a job (rfc GHA-013).
+func runOf(j ci.RunnerJob) metrics.Run {
+	return metrics.Run{WorkflowRunID: j.Job.RunID, Runner: j.Runner, Event: j.Job.Event}
+}
+
+func (s *Scaler) recordJobStarted(j ci.RunnerJob) {
+	if s.o.Metrics == nil {
+		return
+	}
+	var startup, queued time.Duration
+	s.mu.Lock()
+	if r, ok := s.runners[j.Runner]; ok && !r.busy {
+		startup = s.o.Now().Sub(r.started)
+	}
+	s.mu.Unlock()
+	if q, a := j.Job.QueuedAt, j.Job.AssignedAt; !q.IsZero() && !a.IsZero() && a.After(q) {
+		queued = a.Sub(q)
+	}
+	s.o.Metrics.JobStarted(startup, queued, runOf(j))
+}
+
+func (s *Scaler) recordJobCompleted(j ci.RunnerJob) {
+	if s.o.Metrics == nil {
+		return
+	}
+	var d time.Duration
+	s.mu.Lock()
+	if r, ok := s.runners[j.Runner]; ok && r.busy && !r.busySince.IsZero() {
+		d = s.o.Now().Sub(r.busySince)
+	}
+	s.mu.Unlock()
+	s.o.Metrics.JobCompleted(j.Result, d, runOf(j))
+}
+
+func (s *Scaler) markBusy(name, job, repo, workflowRef string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.runners[name]; ok {
+		r.busy = true
+		r.busySince = s.o.Now()
+		s.log.Info("job started", "runner", name, "job", job, "repo", repo, "workflowRef", workflowRef)
+	}
+}
+
+func (s *Scaler) setJob(j ci.RunnerJob) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.runners[j.Runner]; ok {
+		r.job = JobInfo{Repo: j.Job.Owner + "/" + j.Job.Repository, Workflow: workflowFile(j.Job.WorkflowRef), Job: j.Job.Name, RunID: j.Job.ID,
+			WorkflowRunID: j.Job.RunID, Event: j.Job.Event}
+		s.o.Jobs.put(j.Runner, r.job)
+	}
+}
+
+// workflowFile extracts "ci.yml" from "owner/repo/.github/workflows/ci.yml@refs/heads/main".
+func workflowFile(ref string) string {
+	ref, _, _ = strings.Cut(ref, "@")
+	if i := strings.LastIndex(ref, "/"); i >= 0 {
+		return ref[i+1:]
+	}
+	return ref
+}
+
+// notePrep marks the job as started and, shortly after (the job-started hook
+// runs once the runner has fetched the job), reads the container's phases
+// and reports the full prep timeline once per runner.
+func (s *Scaler) notePrep(j ci.RunnerJob) {
+	name := j.Runner
+	s.mu.Lock()
+	r, ok := s.runners[name]
+	if !ok || !r.phases.JobStarted.IsZero() {
+		s.mu.Unlock()
+		return
+	}
+	r.phases.JobStarted = s.o.Now()
+	r.phases.Queued, r.phases.PoolAssigned, r.phases.RunnerAssigned = j.Job.QueuedAt, j.Job.PoolAssignedAt, j.Job.AssignedAt
+	id := r.id
+	s.mu.Unlock()
+	delay := s.o.PrepReadDelay
+	if delay == 0 {
+		delay = 20 * time.Second
+	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		// poll until the hook marked job_ready (or give up after ~delay)
+		deadline := time.Now().Add(delay)
+		var ph Phases
+		for {
+			s.mu.Lock()
+			r, ok := s.runners[name]
+			if ok {
+				ph = r.phases
+			}
+			s.mu.Unlock()
+			if !ok {
+				return
+			}
+			ctx, cancel := context.WithTimeout(s.bg, 5*time.Second)
+			b, err := s.rt.ReadFile(ctx, id, "/run/gha-phases")
+			cancel()
+			if err == nil {
+				ParseContainerPhases(strings.NewReader(string(b)), &ph)
+			}
+			if !ph.JobReady.IsZero() || time.Now().After(deadline) {
+				break
+			}
+			select {
+			case <-s.bg.Done():
+				return
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+		d, total := ph.Durations()
+		s.o.Metrics.Prep(d, total, runOf(j))
+		s.log.Info("runner prep", "runner", name, "job", j.Job.Name, "phases", ph.Summary())
+	}()
+}
+
+// jobKey returns the directory key of a per-job volume for a job.
+func jobKey(kind string, j ci.Job) ([]string, error) {
+	switch kind {
+	case "repo":
+		return []string{j.Owner, j.Repository}, nil
+	case "workflow":
+		return runtime.WorkflowKey(j.Owner, j.Repository, j.WorkflowRef)
+	}
+	return nil, fmt.Errorf("unknown job volume kind %q", kind)
+}
+
+// attachJobVolumes mounts each per-job volume's directory into the runner that
+// started the job. On failure the job still starts, but the in-image
+// job-started hook fails it with a clear message instead of letting it write
+// into an empty placeholder.
+func (s *Scaler) attachJobVolumes(ctx context.Context, rj ci.RunnerJob) {
+	j := struct {
+		RunnerName     string
+		JobWorkflowRef string
+		job            ci.Job
+	}{rj.Runner, rj.Job.WorkflowRef, rj.Job}
+	if len(s.o.JobVolumes) == 0 {
+		return
+	}
+	s.mu.Lock()
+	r, ok := s.runners[j.RunnerName]
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	pid, err := s.rt.Pid(ctx, r.id)
+	for _, v := range s.o.JobVolumes {
+		if err != nil {
+			s.log.Error(v.Kind+" volume NOT attached; the job will fail its volume check", "runner", j.RunnerName, "err", err)
+			s.o.Metrics.VolumeAttach(v.Kind, false)
+			continue
+		}
+		key, kerr := jobKey(v.Kind, j.job)
+		if kerr != nil {
+			s.log.Error(v.Kind+" volume NOT attached; the job will fail its volume check", "runner", j.RunnerName,
+				"workflowRef", j.JobWorkflowRef, "err", kerr)
+			s.o.Metrics.VolumeAttach(v.Kind, false)
+			continue
+		}
+		dir, aerr := v.Attach(j.RunnerName, key, pid)
+		if aerr != nil {
+			s.log.Error(v.Kind+" volume NOT attached; the job will fail its volume check", "runner", j.RunnerName,
+				"key", strings.Join(key, "/"), "err", aerr)
+			s.o.Metrics.VolumeAttach(v.Kind, false)
+			continue
+		}
+		s.o.Metrics.VolumeAttach(v.Kind, true)
+		s.log.Info(v.Kind+" volume attached", "runner", j.RunnerName, "key", strings.Join(key, "/"), "dir", dir)
+	}
+}
+
+func (s *Scaler) releaseSlots(name string) {
+	for _, v := range s.o.JobVolumes {
+		if err := v.Release(name); err != nil {
+			s.log.Warn("release "+v.Kind+" volume slot failed", "name", name, "err", err)
+		}
+	}
+}
+
+// CleanupStaleSlots releases volume slots of runners this scaler does not know
+// (left by a crash). Only slots with this profile's name prefix are touched,
+// since volume bases may be shared between profiles. Call after Adopt.
+func (s *Scaler) CleanupStaleSlots() {
+	for _, v := range s.o.JobVolumes {
+		names, err := v.Slots()
+		if err != nil {
+			s.log.Warn("list "+v.Kind+" volume slots", "err", err)
+			continue
+		}
+		for _, n := range names {
+			if !strings.HasPrefix(n, s.o.NamePrefix) {
+				continue
+			}
+			s.mu.Lock()
+			_, live := s.runners[n]
+			s.mu.Unlock()
+			if !live {
+				_ = v.Release(n)
+				s.log.Info("released stale "+v.Kind+" volume slot", "runner", n)
+			}
+		}
+	}
+}
