@@ -746,7 +746,8 @@ Docker stores the login in its normal plain form (`auths` in
 GHA-021), so every tool and every container that mounts that config can use
 it. A small watcher in the runner (`docker-credential-gha watch`) relays new,
 changed and removed logins to the registry cache for this runner, within
-about a second. Credentials stay in the registry cache's memory, per runner,
+about 0.2 s (a pull in that moment still works: it goes to the registry
+directly). Credentials stay in the registry cache's memory, per runner,
 until the runner is gone; never on disk, never logged.
 
 Which logins reach the cache:

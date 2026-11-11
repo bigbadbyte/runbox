@@ -102,8 +102,10 @@ func relayChanges(prev, cur map[string]login) map[string]login {
 	return cur
 }
 
-// watchInterval is how often the config is checked (a variable for tests).
-var watchInterval = time.Second
+// watchInterval is how often the config is checked (a stat; parsed only on
+// change). Short, because a job often pulls right after `docker login`: a
+// pull before the relay goes to the registry directly (works, not cached).
+var watchInterval = 200 * time.Millisecond
 
 // watchLoop checks the config every watchInterval until stop is closed;
 // only a changed file (size or mtime) is parsed.

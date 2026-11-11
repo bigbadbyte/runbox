@@ -25,6 +25,14 @@ found-in: GHA-011 live check - a scratch daemon on bbb-invoices removed prod's r
   directly from upstream until prod's daemon restarted. Nothing logged a
   conflict; `-check` of the prod config reported the drift only when run.
 
+- Same problem for the registry cache's runner tokens (found 2026-11-11,
+  rfc GHA-021 live check): each daemon re-syncs the cache's token set every
+  30 s with `PUT /runners` (replace), so a second daemon's runner tokens are
+  dropped within 30 s; its runners then pull uncached (`unknownRunner`
+  counter, 77 refusals in a 4-minute test). The DNS forwarder's client
+  sync (`PUT /clients`) has the same shape. Fix together: per-daemon
+  (owner-scoped) sync on both control sockets.
+
 ## Goal
 
 A daemon never removes rules another daemon on the same network needs, and
