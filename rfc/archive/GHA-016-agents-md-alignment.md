@@ -1,7 +1,7 @@
 ---
 id: GHA-016
 title: Align gha-scaleset with AGENTS.md / DEVELOPMENT.md (size caps, coverage floor, CI gates, layout, docs)
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: high
 depends: []
@@ -65,14 +65,35 @@ regress.
 
 ## Acceptance criteria
 
-- [ ] `make sizecaps` passes with an exceptions file where every entry has a reason; in CI.
-- [ ] `make cover` passes (total >= 80%, per-package floors); in CI.
-- [ ] Shared fakes in `internal/testutil`.
-- [ ] `tools/gha-scaleset/DEVELOPMENT.md` with invariants + commands; README link.
-- [ ] `CLAUDE.md` symlink.
-- [ ] Full gate green; CI green on the push; prod unaffected (no behaviour change).
+- [x] `make sizecaps` passes with an exceptions file where every entry has a reason; in CI.
+- [x] `make cover` passes (total >= 80%, per-package floors); in CI.
+- [x] Shared fakes in `internal/testutil`.
+- [x] `tools/gha-scaleset/DEVELOPMENT.md` with invariants + commands; README link.
+- [x] `CLAUDE.md` symlink.
+- [x] Full gate green; CI green on the push; prod unaffected (no behaviour change).
 
 ## Completion
-- Commit/PR:
-- Date:
+- Commit/PR: 093cb17 .. 9a0da8f (12 commits), release 0.12.0.
+- Date: 2026-11-11
 - Notes:
+  - Size caps: 92 findings -> 0 (one reviewed exception: cmd/volprobe main, a
+    manual linear diagnostic). Largest file now 556 lines (was 980).
+  - Coverage: total 69.6% -> 85.7%; driver/github 15 -> 100%, runtime 16 ->
+    92%, privdrop 50 -> 98%, cmd/gha-scaleset 32 -> 78%, diskimg 38 -> 73%.
+    Lower floors with reasons in coverage-floors.txt (host-only code).
+  - CI: `make sizecaps` and `make cover` in the PR and release workflows;
+    ran green on bbb-invoices for d718c16 (test, image, release, version).
+  - No behaviour change, verified by comparing before/after: -h,
+    -print-schema and 13 CLI paths (output + exit code), /metrics exposition,
+    registry cache /stats JSON, the iptables command sequence (incl. injected
+    failures), and the root-only cache storage path live on bbb-invoices
+    (create with legacy migration, keep, grow).
+  - Production seams added for tests (all default to the real thing): scaleset
+    HTTP options, docker client opts, DNS/cgroup/proc paths, privdrop syscalls,
+    a narrow dockerChecks interface. Listed in each package's doc comments.
+  - Decisions taken headlessly: QUESTIONS.md (component DEVELOPMENT.md instead
+    of filling the generic root files; in-repo checkers instead of
+    golangci-lint; floors for host-only code; golden/fuzz as follow-ups).
+  - Follow-ups (not done here): gated integration tests on a disposable root
+    VM to lift the host-only floors (QUESTIONS Q3); fuzz targets for the config
+    parsers (Q4).
