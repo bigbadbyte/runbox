@@ -1,8 +1,8 @@
 ---
 id: GHA-022
 title: Runtime backend interface - registry, capabilities, runtime-neutral runner spec (no behaviour change)
-state: TODO
-owner: ""
+state: WIP
+owner: "dit-darius"
 priority: high
 depends: []
 created: 2026-11-11
