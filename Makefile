@@ -11,12 +11,28 @@ PLATFORMS  ?= linux/amd64 linux/arm64 darwin/arm64
 # Runner image platforms (one multi-arch image).
 IMAGE_PLATFORMS ?= linux/amd64,linux/arm64
 
-.PHONY: test cross build dist dist-all image image-multiarch schema lint clean
+.PHONY: test gate sizecaps cover cross build dist dist-all image image-multiarch schema lint clean
 
 test:
 	go vet $(PKGS)
 	GOOS=darwin GOARCH=arm64 go vet $(PKGS)
 	go test -race -count=1 $(PKGS)
+
+# Everything CI enforces (DEVELOPMENT.md §3.3): formatting, vet, race tests,
+# size caps (§2.6), coverage floor (§3.2), schema up to date.
+gate: test sizecaps cover
+	@out=$$(gofmt -l cmd internal); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
+	go run ./cmd/gha-scaleset -print-schema | diff -q - config.schema.json
+
+# Hard size caps; exceptions (with reasons) in sizecaps-exceptions.txt.
+sizecaps:
+	go run ./cmd/sizecaps -exceptions sizecaps-exceptions.txt cmd internal
+
+# Coverage floor: total >= 80%, every package >= 80% unless coverage-floors.txt
+# gives a lower floor with a reason.
+cover:
+	go test -count=1 -coverprofile=coverage.out $(PKGS) >/dev/null
+	go run ./cmd/covergate -profile coverage.out -floors coverage-floors.txt
 
 # Compile-check every release platform.
 cross:

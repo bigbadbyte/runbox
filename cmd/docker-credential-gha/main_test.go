@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -129,5 +130,85 @@ func TestBadInput(t *testing.T) {
 	}
 	if err := run("frobnicate", nil, io.Discard); err == nil {
 		t.Fatal("unknown command accepted")
+	}
+}
+
+// The helper as Docker invokes it: command in argv, payload on stdin,
+// output on stdout, exit 1 on errors (and on "not found", silently).
+func TestMainProtocol(t *testing.T) {
+	if os.Getenv("CRED_MAIN") == "1" {
+		os.Args = append([]string{"docker-credential-gha"}, strings.Fields(os.Getenv("CRED_ARGS"))...)
+		main()
+		return
+	}
+	store := filepath.Join(t.TempDir(), "sub", "creds.json")
+	call := func(stdin string, args ...string) (string, string, int) {
+		cmd := exec.Command(os.Args[0], "-test.run=TestMainProtocol")
+		cmd.Env = append(os.Environ(), "CRED_MAIN=1", "CRED_ARGS="+strings.Join(args, " "), "GHA_CREDSTORE="+store,
+			"GHA_REGISTRY_CACHE_URL=", "GHA_REGISTRY_CACHE_TOKEN=", "HOME="+t.TempDir())
+		cmd.Stdin = strings.NewReader(stdin)
+		var out, errb strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &errb
+		err := cmd.Run()
+		code := 0
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		}
+		return out.String(), errb.String(), code
+	}
+	if _, e, code := call(""); code != 1 || !strings.Contains(e, "usage") {
+		t.Fatalf("no command: %d %q", code, e)
+	}
+	if _, _, code := call(`{"ServerURL":"https://ghcr.io","Username":"u","Secret":"s"}`, "store"); code != 0 {
+		t.Fatalf("store exit %d", code)
+	}
+	if out, _, code := call("https://ghcr.io", "get"); code != 0 || !strings.Contains(out, `"Secret":"s"`) {
+		t.Fatalf("get: %d %q", code, out)
+	}
+	if out, e, code := call("https://nope", "get"); code != 1 || e != "" || !strings.Contains(out, "credentials not found") {
+		t.Fatalf("get missing: exit %d stderr %q stdout %q (must be silent on stderr)", code, e, out)
+	}
+	if out, _, code := call("", "list"); code != 0 || !strings.Contains(out, `"https://ghcr.io":"u"`) {
+		t.Fatalf("list: %d %q", code, out)
+	}
+	if out, _, _ := call("", "version"); !strings.Contains(out, "gha-scaleset") {
+		t.Fatalf("version %q", out)
+	}
+	if _, e, code := call("", "bogus"); code != 1 || !strings.Contains(e, "unknown command") {
+		t.Fatalf("bogus: %d %q", code, e)
+	}
+	if st, err := os.Stat(store); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("store file must be 0600: %v", err)
+	}
+}
+
+func TestStoreErrors(t *testing.T) {
+	setup(t, "", "")
+	dir := t.TempDir()
+	t.Setenv("GHA_CREDSTORE", filepath.Join(dir, "c.json"))
+	_ = os.WriteFile(filepath.Join(dir, "c.json"), []byte("{not json"), 0o600)
+	var out strings.Builder
+	for _, cmd := range []string{"get", "list", "erase"} {
+		if err := run(cmd, []byte("x"), &out); err == nil {
+			t.Errorf("%s on a corrupt store must fail", cmd)
+		}
+	}
+	if err := run("store", []byte(`{"ServerURL":"r","Username":"u","Secret":"s"}`), &out); err == nil {
+		t.Error("store on a corrupt store must fail (not silently overwrite)")
+	}
+	_ = os.WriteFile(filepath.Join(dir, "c.json"), []byte("  \n"), 0o600)
+	if err := run("list", nil, &out); err != nil {
+		t.Errorf("empty store file is an empty store: %v", err)
+	}
+	// store dir not creatable
+	blocker := filepath.Join(dir, "file")
+	_ = os.WriteFile(blocker, nil, 0o600)
+	t.Setenv("GHA_CREDSTORE", filepath.Join(blocker, "c.json"))
+	if err := run("store", []byte(`{"ServerURL":"r","Username":"u","Secret":"s"}`), &out); err == nil {
+		t.Error("unwritable store must fail")
+	}
+	t.Setenv("GHA_CREDSTORE", "")
+	if p := storePath(); !strings.HasSuffix(p, filepath.Join(".docker", "gha-credstore.json")) {
+		t.Errorf("default store path %q", p)
 	}
 }

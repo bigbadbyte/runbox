@@ -70,6 +70,12 @@ jobs:
       - name: vet + unit tests (race)
         run: make test
 
+      - name: size caps (DEVELOPMENT.md §2.6)
+        run: make sizecaps
+
+      - name: coverage floor (DEVELOPMENT.md §3.2)
+        run: make cover
+
       - name: config.schema.json is up to date
         run: |
           make schema

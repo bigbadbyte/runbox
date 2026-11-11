@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -91,5 +92,52 @@ func TestSkipsTestsAndExceptions(t *testing.T) {
 	}
 	if ok, _ := evaluate(fs, "", false, out); ok {
 		t.Fatal("a finding without an exception must fail")
+	}
+}
+
+// The binary as CI runs it: exit 0 clean, 1 on findings, 2 on bad input.
+func TestMainExitCodes(t *testing.T) {
+	if os.Getenv("SIZECAPS_MAIN") == "1" {
+		os.Args = append([]string{"sizecaps"}, strings.Fields(os.Getenv("SIZECAPS_ARGS"))...)
+		main()
+		return
+	}
+	clean := write(t, "ok.go", "package p\n\nfunc f() {}\n")
+	bad := write(t, "bad.go", "package p\n\nfunc f(a, b, c, d, e, f int) {}\n\ntype G[T any] struct{}\n\nfunc (g *G[T]) m() {}\n")
+	broken := write(t, "x.go", "package p\nfunc {\n")
+	for args, want := range map[string]int{
+		clean:                               0,
+		bad:                                 1,
+		broken:                              2,
+		"-exceptions /nonexistent " + clean: 2,
+		"-report " + bad:                    1,
+	} {
+		cmd := exec.Command(os.Args[0], "-test.run=TestMainExitCodes")
+		cmd.Env = append(os.Environ(), "SIZECAPS_MAIN=1", "SIZECAPS_ARGS="+args)
+		err := cmd.Run()
+		code := 0
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		}
+		if code != want {
+			t.Errorf("sizecaps %s: exit %d, want %d", args, code, want)
+		}
+	}
+}
+
+func TestEdgeShapes(t *testing.T) {
+	src := "package p\n\n" +
+		"type E struct {\n\tio.Reader\n\tA int\n}\n\n" + // embedded field counts 1
+		"type I interface {\n\tio.Reader\n\tM()\n}\n\n" + // embedded interface not a method
+		"func decl()\n\n" + // no body (assembly)
+		"func sel(c chan int) {\n\tselect {\n\tcase <-c:\n\tdefault:\n\t}\n\tif x := 1; x > 0 {\n\t} else {\n\t}\n}\n" +
+		"type T struct{}\n\nfunc (T) v() {}\n"
+	d := write(t, "e.go", src)
+	fs, err := scanDir(d)
+	if err != nil || len(fs) != 0 {
+		t.Fatalf("all under caps: %+v %v", fs, err)
+	}
+	if countFields(nil) != 0 {
+		t.Fatal("nil field list")
 	}
 }
