@@ -6,7 +6,9 @@
 # tools-gha-scaleset-runtimes.yaml (one job per runtime), collects the
 # PROBE lines from the runners' _diag logs, scrapes runtime_info and the
 # runner metrics. Prints "CHECK <name> ok|FAIL <detail>". Cleans up.
-# Run as root. Env: BIN, APPKEY, OUT, WAIT (seconds, default 900).
+# Run as root. Env: BIN, APPKEY, OUT, WAIT (seconds, default 900),
+# DAEMON_USER (rfc GHA-026: run the daemon with user: <it>; host runners
+# then go through the root parent's privilege helper).
 set -u
 BIN=${BIN:?}; APPKEY=${APPKEY:?}; OUT=${OUT:?}; WAIT=${WAIT:-900}
 W=/tmp/gha-rtprobe; V=/srv/gha-rtprobe; M=127.0.0.1:19467
@@ -47,6 +49,7 @@ volumes: {repo: {hostPath: ""}, workflow: {hostPath: ""}}
 registryCache: {enabled: true, listen: auto, dir: /srv/gha/registry-cache, storage: {limit: 50GiB}}
 metrics: {listen: "$M", runLabels: true}
 logLevel: info
+${DAEMON_USER:+user: $DAEMON_USER}
 aux:
   sb:
     url: https://github.com/bigbadbyte
@@ -73,6 +76,8 @@ EOF
 chmod 600 "$W/c.yaml"
 # aux only: the root has no url, so it is only the template
 sed -i '/^url: /d; /^name: gha-rt-unused/d' "$W/c.yaml"
+# with user:, the dropped daemon reads its state dir and the app key via handoff
+[ -n "${DAEMON_USER:-}" ] && { mkdir -p "$W/state"; chown "$DAEMON_USER" "$W/state"; chmod 755 "$W"; }
 echo "check: $("$BIN" -config "$W/c.yaml" -check 2>&1 | grep -E 'preflight ok|WARN|ERROR|error' | sed -E 's/^time=[^ ]+ //' | cut -c1-220)"
 STATE_DIRECTORY=$W/state "$BIN" -config "$W/c.yaml" >"$W/daemon.log" 2>&1 &
 DPID=$!
@@ -130,5 +135,12 @@ ls /var/lib/gha-host-runners/rootfs/*/usr/bin/perl >/dev/null 2>&1 && check host
 docker run --rm --entrypoint /bin/sh "${IMAGE:-ghcr.io/bigbadbyte/lib-devops/gha-runner:0.15.1}" -c 'test -x /usr/bin/perl' && check runc:image-intact ok || check runc:image-intact FAIL
 echo "host units left: $(systemctl list-units 'gha-host-runner-*' --no-legend | wc -l); runner dirs: $(ls /var/lib/gha-host-runners/runners 2>/dev/null | wc -l)"
 [ -n "$KILLED" ] && { grep -q 'adopting running leftover runner.*gha-rtprobe-ho-\|profile=ho.*adopting running leftover' "$W/daemon.log" && check host:adopted-after-kill9 ok || check host:adopted-after-kill9 FAIL; }
+if [ -n "${DAEMON_USER:-}" ]; then
+  grep -q 'privilege helper: root parent serves' "$W/daemon.log" && check privsep:helper-on ok || check privsep:helper-on FAIL
+  child=$(pgrep -u "$DAEMON_USER" -f "gs-g26 -config $W/c.yaml" | head -1)
+  [ -n "$child" ] && check privsep:daemon-user ok "pid $child uid $(stat -c %u /proc/$child) caps $(grep CapEff /proc/$child/status | cut -f2) nnp $(grep NoNewPrivs /proc/$child/status | cut -f2)" || check privsep:daemon-user FAIL
+  [ -n "$child" ] && ls -l /proc/$child/fd 2>/dev/null | grep -c socket | sed 's/^/privsep: sockets held by the daemon: /'
+  find / -xdev -type s -newer "$W/c.yaml" 2>/dev/null | grep -v -E '^/(proc|run/user|tmp/\.X)' | head -3 | sed 's/^/new socket file: /'
+fi
 grep -q 'level=ERROR' "$W/daemon.log" && check log:no-errors FAIL "$(grep -m3 level=ERROR "$W/daemon.log" | cut -c1-200)" || check log:no-errors ok
 echo DONE
