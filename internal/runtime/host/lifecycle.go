@@ -42,8 +42,12 @@ func (b *Backend) Start(ctx context.Context, s runtime.RunnerSpec) (runtime.Hand
 		return runtime.Handle{}, err
 	}
 	l := layout{runnerDir(s.Name)}
+	if err := b.root.MakeDirs(s.Name); err != nil {
+		return runtime.Handle{}, err
+	}
 	id, err := eng.StartHolder(ctx, Name, s, l.docker())
 	if err != nil {
+		_ = b.root.CleanupRoot(s.Name)
 		return runtime.Handle{}, err
 	}
 	h := runtime.Handle{Backend: Name, ID: id}

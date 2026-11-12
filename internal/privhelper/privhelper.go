@@ -33,6 +33,7 @@ const (
 	// plus /etc/resolv.conf, /etc/hostname and the sandbox spec inside it
 	// (all given as data, written by the helper to paths it builds).
 	OpPrepareRoot Op = "host.prepareRoot"
+	OpMakeDirs    Op = "host.makeDirs"    // the runner's directory tree (before its holder)
 	OpCleanupRoot Op = "host.cleanupRoot" // unmount and delete the runner's directory
 	OpStartUnit   Op = "host.startUnit"   // the runner's systemd service
 	OpStopUnit    Op = "host.stopUnit"
@@ -82,7 +83,7 @@ type Policy struct {
 // Validate checks a request against the policy; it never touches the system.
 func (p Policy) Validate(r Request) error {
 	check, ok := map[Op]func(Policy, Request) error{
-		OpUnpackImage: validUnpack, OpPrepareRoot: validPrepare, OpCleanupRoot: validRunner,
+		OpUnpackImage: validUnpack, OpPrepareRoot: validPrepare, OpCleanupRoot: validRunner, OpMakeDirs: validRunner,
 		OpReadFile: validRead, OpStartUnit: validStart, OpStopUnit: validUnit, OpUnitActive: validUnit,
 	}[r.Op]
 	if !ok {

@@ -30,6 +30,9 @@ type RootFS interface {
 	HasImage(id string) bool
 	// UnpackImage reads a docker export tar from r into rootfs/<id>.
 	UnpackImage(id string, r io.Reader) error
+	// MakeDirs creates the runner's directory tree (before its holder
+	// container, which binds the runner's Docker data dir).
+	MakeDirs(runner string) error
 	PrepareRoot(p Prepare) error
 	CleanupRoot(runner string) error
 }
@@ -90,8 +93,11 @@ func (l *Local) UnpackImage(id string, r io.Reader) error {
 	return nil
 }
 
-// PrepareRoot creates the runner's directory and overlay and writes the
-// files the sandbox needs.
+// MakeDirs creates the runner's directory tree.
+func (l *Local) MakeDirs(runner string) error { return prepareDirs(l.runner(runner)) }
+
+// PrepareRoot mounts the runner's overlay root (dirs from MakeDirs) and
+// writes the files the sandbox needs.
 func (l *Local) PrepareRoot(p Prepare) error {
 	ly := l.runner(p.Runner)
 	lower := filepath.Join(Dir, "rootfs", p.ImageID)

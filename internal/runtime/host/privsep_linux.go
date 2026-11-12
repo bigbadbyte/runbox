@@ -55,27 +55,15 @@ func handle(b []byte, fd int, pol privhelper.Policy, local *Local) privhelper.Re
 	return resp
 }
 
-func run(req privhelper.Request, fd int, pol privhelper.Policy, local *Local) (privhelper.Response, error) {
+func run(req privhelper.Request, fd int, _ privhelper.Policy, local *Local) (privhelper.Response, error) {
 	var resp privhelper.Response
 	switch req.Op {
 	case privhelper.OpUnpackImage:
-		if fd < 0 {
-			return resp, errors.New("unpack: no image stream")
-		}
-		dup, err := unix.Dup(fd)
-		if err != nil {
-			return resp, err
-		}
-		f := os.NewFile(uintptr(dup), "image")
-		defer f.Close()
-		return resp, local.UnpackImage(req.ImageID, f)
+		return resp, unpackFD(local, req.ImageID, fd)
 	case privhelper.OpPrepareRoot:
-		var sp sandbox.Spec
-		if err := json.Unmarshal(req.Spec, &sp); err != nil {
-			return resp, err
-		}
-		return resp, local.PrepareRoot(Prepare{Runner: req.Runner, ImageID: req.ImageID, Holder: req.Unit,
-			ResolvConf: req.ResolvConf, Hostname: req.Runner, Spec: sp})
+		return resp, prepare(local, req)
+	case privhelper.OpMakeDirs:
+		return resp, local.MakeDirs(req.Runner)
 	case privhelper.OpCleanupRoot:
 		return resp, local.CleanupRoot(req.Runner)
 	case privhelper.OpStartUnit:
@@ -88,13 +76,34 @@ func run(req privhelper.Request, fd int, pol privhelper.Policy, local *Local) (p
 		return resp, nil
 	case privhelper.OpReadFile:
 		data, err := local.ReadFile(req.Runner, req.Path)
-		if len(data) > 64<<10 {
-			data = data[:64<<10]
-		}
-		resp.Data = data
+		resp.Data = data[:min(len(data), 64<<10)]
 		return resp, err
 	}
 	return resp, fmt.Errorf("unhandled op %s", req.Op)
+}
+
+// unpackFD unpacks the image tar arriving on the passed fd.
+func unpackFD(local *Local, id string, fd int) error {
+	if fd < 0 {
+		return errors.New("unpack: no image stream")
+	}
+	dup, err := unix.Dup(fd)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(dup), "image")
+	defer f.Close()
+	return local.UnpackImage(id, f)
+}
+
+// prepare decodes the sandbox spec (checked by Local) and prepares the root.
+func prepare(local *Local, req privhelper.Request) error {
+	var sp sandbox.Spec
+	if err := json.Unmarshal(req.Spec, &sp); err != nil {
+		return err
+	}
+	return local.PrepareRoot(Prepare{Runner: req.Runner, ImageID: req.ImageID, Holder: req.Unit,
+		ResolvConf: req.ResolvConf, Hostname: req.Runner, Spec: sp})
 }
 
 // Client is Root over the privilege helper (the dropped daemon's side).
@@ -135,6 +144,12 @@ func (c Client) PrepareRoot(p Prepare) error {
 	}
 	_, err = c.C.Call(privhelper.Request{Op: privhelper.OpPrepareRoot, Runner: p.Runner, ImageID: p.ImageID,
 		Unit: p.Holder, ResolvConf: p.ResolvConf, Spec: b}, -1)
+	return err
+}
+
+// MakeDirs asks the helper.
+func (c Client) MakeDirs(runner string) error {
+	_, err := c.C.Call(privhelper.Request{Op: privhelper.OpMakeDirs, Runner: runner}, -1)
 	return err
 }
 

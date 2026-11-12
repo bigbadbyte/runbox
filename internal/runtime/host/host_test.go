@@ -41,6 +41,9 @@ func (e *fakeEngine) StartHolder(_ context.Context, backend string, s runtime.Ru
 	if e.startErr != nil {
 		return "", e.startErr
 	}
+	if _, err := os.Stat(dockerDir); err != nil { // Docker: "invalid mount config" for a missing bind source
+		return "", errors.New("invalid mount config: bind source " + dockerDir + " does not exist")
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	id := fmt.Sprintf("%064x", len(e.holders)+1) // hex like Docker's ids
