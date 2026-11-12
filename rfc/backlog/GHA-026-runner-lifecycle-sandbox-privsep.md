@@ -1,0 +1,239 @@
+---
+id: GHA-026
+title: Runner timeouts, sticky runners, a shared sandbox block, and a root helper over an inherited socket (privilege separation)
+state: TODO
+owner: ""
+priority: high
+depends: [GHA-017]
+created: 2026-11-12
+found-in: GHA-017 review with the owner (2026-11-12) - host sandbox not configurable, `user:` excludes `runtime: host`, every runner ephemeral
+---
+
+# GHA-026 — Runner timeouts, sticky runners, sandbox block, privilege separation
+
+## Context
+
+GHA-017 shipped three runtimes (`sysbox-runc`, confined `runc`, `host`).
+Review found four gaps:
+
+1. **Timeouts are scattered and incomplete.** `runner.maxLifetime`,
+   `runner.idleTimeout` and `runner.resources.maxWait` exist; nothing
+   bounds "runner created -> job started" or "job started -> done", and
+   removal has a fixed 30 s timeout.
+2. **Every runner is ephemeral.** Persistent state exists only as
+   `volumes:`. Jobs that want a warm toolchain, a filled Docker image store
+   or build caches spread over the filesystem rebuild them every run.
+3. **The `host` sandbox is not configurable.** Location
+   (`/var/lib/gha-host-runners`), mount options (`/tmp`, `/run`,
+   `/dev/shm`) and the starting user are fixed in code.
+4. **`user:` excludes `runtime: host`.** With `user:` the daemon runs
+   unprivileged after setup, but a host runner needs root at every start
+   (overlay mount, systemd unit). And a job escaping a `runc`/`host` runner
+   is root on the host (no user namespace; GHA-017 states it, GHA-024 was
+   to address it).
+
+## Goal
+
+1. One `runner.timeouts` block covering a runner's whole life, the same for
+   every runtime.
+2. `runner.sticky`: a runner's complete state (root filesystem, its own
+   Docker data) survives between jobs of the same key, for every runtime.
+3. One `runner.sandbox` block for what all runtimes can honour, plus a
+   `runner.sandbox.host` part for the jail-only settings.
+4. Privilege separation without new surface: the root parent keeps root
+   and serves a fixed set of operations to the unprivileged daemon over a
+   socket pair it created before the fork. No socket file, no service, no
+   extra user. `user:` then works with every runtime.
+5. Containing an escape: a user namespace for `host` (and `runc` if
+   Docker allows it), so root in the runner is not root on the host.
+
+## Design
+
+### 1. `runner.timeouts` (all runtimes)
+
+```yaml
+runner:
+  timeouts:
+    start: 5m       # runner created -> its job started (new). Covers a stuck
+                    # registration, image pull or dockerd that never comes up.
+    job: 6h         # job started -> done (new). The runner is removed; GitHub
+                    # marks the job failed (runner lost).
+    idle: 30m       # was runner.idleTimeout: never got a job
+    lifetime: 6h    # was runner.maxLifetime: hard cap from creation
+    stop: 30s       # removal: SIGTERM, then this long, then kill (was fixed 30s)
+    admission: 0s   # was runner.resources.maxWait
+```
+
+- Ceilings (`boundCeiling`) per profile like today's; `0` = off where it
+  is today.
+- Old keys accepted for one release with a deprecation warning naming the
+  new key (the mechanism of 0.6.0's `gateway:` rename), then errors.
+- `dns.timeout`, `registryCache.upstreamTimeout` stay where they are: they
+  belong to other services.
+- Metric `gha_scaleset_runners_removed_total{reason}` gains
+  `start_timeout`, `job_timeout`.
+
+### 2. `runner.sticky` (all runtimes)
+
+```yaml
+runner:
+  sticky:
+    key: workflow        # none (default) | repo | workflow | job
+    maxEntries: 20       # kept states per profile; least recently used evicted
+    maxAge: 7d           # evicted when unused this long
+    maxSizeMB: 0         # per state; 0 = unbounded (or the disk cap)
+```
+
+- **What is kept:** the runner's complete writable state. `host`: the
+  overlay upper and the runner's Docker data dir. `runc`/`sysbox-runc`:
+  the container's writable layer and its `/var/lib/docker` (Sysbox:
+  `/var/lib/sysbox/docker/<id>`; runc: its volume), by **committing to a
+  per-key image + keeping the Docker data dir** instead of removing them.
+- **Where the job lands:** GitHub chooses the runner, not us, and a runner
+  doesn't know its job until JobStarted. So a sticky profile starts
+  runners **without** state, and at JobStarted the job's key selects the
+  state:
+  - `host`: an overlay can't be swapped under a running process tree, so
+    the runner's sandbox is assembled at JobStarted: the runner process
+    starts in a minimal stage-1 root, and at JobStarted the helper builds
+    the root from the key's kept upper and the job continues there. Open
+    point: whether this is feasible with the GitHub runner process already
+    running; fallback: the same per-key binds as option A below.
+  - containers: same constraint; option A: the runner's own dockerd data
+    and work dir (the expensive state) are per-key bind mounts attached at
+    JobStarted like per-job volumes, the container's root stays ephemeral.
+    Option B: a sticky key per scale set (one scale set per workflow,
+    labels route the job), so the state is known at start. Decide in the
+    implementation; A covers most of the value (images, build cache).
+- **One runner per key at a time:** a second job with a busy key gets a
+  fresh, not-kept state (`sticky.concurrent: fresh`, default) or waits
+  until the key is free (`wait`).
+- **Reset:** `gha-scaleset sticky -profile p -key k -drop` (all keys:
+  `-all`), and a state is never reused after its runner failed to start or
+  was removed by a timeout.
+- **Security:** state persists across jobs of the same key. Same caveat as
+  `volumes.shared` (PROJECT.md invariant 12): trusted workloads; documented.
+- Metrics: `gha_scaleset_sticky_states`, `..._bytes`, `..._hits_total`,
+  `..._misses_total`, `..._evictions_total`.
+
+### 3. `runner.sandbox` (common) and `runner.sandbox.host`
+
+```yaml
+runner:
+  sandbox:                     # every runtime translates what it can
+    tmp: {size: 4GiB, noexec: false}
+    devShm: {size: 1GiB}
+    readOnly: [/etc/ssl]       # extra read-only paths inside the runner
+    host:                      # runtime host only
+      dir: /var/lib/gha-host-runners   # root only (a profile can't point it elsewhere)
+      run: {size: 512MiB}
+```
+
+- Containers: `tmp` -> `--tmpfs /tmp:size=..`, `devShm` -> `--shm-size`,
+  `readOnly` -> read-only binds; `host`: the sandbox plan's mounts.
+- Not configurable (the host protection): read-only `/sys`, kernel sysctls,
+  no block devices.
+- Capabilities: a runtime that can't honour a key rejects it at load
+  (GHA-022 mechanism).
+
+### 4. Privilege separation over an inherited socket pair
+
+Today (`internal/privdrop.Exec`) the root parent drops its own bounding set
+and sets `no_new_privs`, then starts the child as `user:` and only waits.
+
+New:
+
+- The root parent creates a `socketpair(AF_UNIX, SOCK_SEQPACKET)` and
+  starts the child with one end as fd 3 (`ExtraFiles`). The parent keeps
+  root and its capabilities; the **child** drops (bounding set,
+  `no_new_privs`, then `user:`) before running any daemon code.
+- No path, no listener, no unit, no user: the only way to the helper is
+  the inherited descriptor. SEQPACKET keeps message boundaries; no peer
+  check is needed since only the child holds the other end (`CLOEXEC` on
+  it in the child, so nothing the daemon executes inherits it).
+- **Closed command set**, each a fixed struct (JSON per message), no
+  free-form paths or argv:
+  - `host.prepare{runner}` / `host.cleanup{runner}`: dirs + overlay under
+    `sandbox.host.dir`, paths built by the helper from a validated runner
+    name (`^[a-z0-9-]{1,63}$`)
+  - `host.start{runner, holderPid, slice, limits}` / `host.stop{runner}`:
+    the systemd unit (argv fixed: this binary's helper mode + the spec it
+    wrote itself)
+  - (later, if wanted) per-job volume attach, disk images: today's
+    capabilities for them could move here too, leaving the daemon with
+    none.
+- The helper never reads the config, never talks to GitHub or Docker, and
+  validates every field (runner name pattern, slice must be one of the
+  profile slices it created at setup, limits numeric).
+- **Lifetimes:** child dies -> parent reads EOF -> parent exits (systemd
+  restarts both, as today). Parent dies -> child gets `PDEATHSIG` and the
+  socket closes -> exits.
+- Result: `user:` works with `runtime: host`; the daemon process that
+  talks to the network holds no root.
+- Caveat stated in the docs: while the daemon is in the `docker` group,
+  the Docker socket is root-equivalent anyway. Privilege separation pays
+  off fully only with the Docker operations behind the helper too (out of
+  scope; noted).
+
+### 5. Containing an escape: user namespace (supersedes GHA-024's userns part)
+
+- `host`: the sandbox helper creates a user namespace mapping root in the
+  runner to an unprivileged subordinate uid range (`/etc/subuid` entry for
+  a dedicated `gha-runners` user, 65536 ids per concurrent runner); the
+  runner's dockerd runs rootless-compatible inside it (native overlay in
+  userns, kernel >= 5.11; bbb-invoices: 6.8). Ubuntu's
+  `kernel.apparmor_restrict_unprivileged_userns=1` needs an AppArmor
+  profile for the helper allowing `userns` (installed by
+  `deploy/install.sh`), not a global sysctl change.
+- `runc`: Docker's per-container user namespaces (`--userns` modes,
+  Docker 28+) if they allow the runner's own dockerd; otherwise `runc`
+  stays "trusted only".
+- Measure: dockerd, nested containers, bwrap (as root and as a normal user,
+  GHA-017 §4), `apt-get`, builds, per-job volumes (ID-mapped, like Sysbox).
+- Then, on top: seccomp allowlist and `NoNewPrivileges`/`ProtectKernel*`
+  where compatible (GHA-024's remaining scope).
+
+## Acceptance criteria
+
+- [ ] `runner.timeouts` (start, job, idle, lifetime, stop, admission) for
+      every runtime; old keys deprecated with a named replacement; metrics
+      reasons; live: a stuck start and an overlong job are removed on time.
+- [ ] `runner.sticky` with `key`, eviction limits, concurrency policy, reset;
+      for `host` and the container runtimes; live: second run of a workflow
+      finds the first run's installed packages and Docker images.
+- [ ] `runner.sandbox` common keys honoured or rejected per runtime;
+      `runner.sandbox.host.dir` root only.
+- [ ] Root helper over the inherited socket pair, closed command set,
+      fuzz/unit tests of the validator; `user:` + `runtime: host` works
+      live; the unprivileged daemon has no capabilities beyond what the
+      remaining non-helper operations need.
+- [ ] User namespace for `host` (and `runc` if possible); live: an escape
+      attempt (e.g. writing `/proc/sysrq-trigger`, `nsenter -t 1`,
+      mounting the host's root) from root in the runner fails; all GHA-017
+      probe checks still pass.
+- [ ] Docs: README (Runtimes, Security model, Upgrading), `-h`, schema,
+      examples, PROJECT.md invariants 3 and 7.
+
+## Validation
+
+Unit tests for config (deprecation, ceilings, capability rejections),
+sticky key derivation and eviction, the helper's command validator.
+Live on bbb-invoices with scratch scale sets (as in GHA-017):
+`docs/spikes/runtime-runc-2026-11/probe.sh` extended per phase.
+
+## Order
+
+1 (timeouts) -> 4 (privilege separation) -> 3 (sandbox block) -> 2 (sticky)
+-> 5 (user namespace). 4 before 5: the user namespace setup needs root at
+runner start, which 4 provides with `user:`.
+
+## Relation to other tickets
+
+- GHA-024 (confinement): its user-namespace part moves here (§5); seccomp
+  and `NoNewPrivileges` remain there.
+- GHA-025 (host volumes/disk/IO): independent; per-job volumes on `host`
+  become ID-mapped once §5 gives runners a user namespace.
+
+## Completion
+- Commit/PR:
+- Date:

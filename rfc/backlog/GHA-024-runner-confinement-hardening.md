@@ -17,6 +17,10 @@ GHA-017 ships `runc` (confined container) and `host` (sandboxed process
 tree) runners for trusted jobs. Both protect the host from accidents but
 not from a job that deliberately uses `SYS_ADMIN` (no user namespace).
 
+> **2026-11-12:** the user-namespace part moved to GHA-026 §5 (it needs
+> GHA-026's root helper with `user:`). This ticket keeps seccomp,
+> `noNewPrivileges` and systemd's `Protect*` hardening.
+
 ## Goal
 
 Opt-in, per profile, root sets the minimum (profiles may only tighten):
