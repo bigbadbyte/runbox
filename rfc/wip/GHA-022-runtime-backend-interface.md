@@ -219,25 +219,25 @@ the later RFCs fill.
       within the size caps.
 - [ ] Today's Docker code is the `sysbox-runc` backend in its own package,
       registered via `runtime.Register`; `Pid` used only inside it.
-- [ ] Scaler, metrics, DNS and per-job volumes use the backend and optional
+- [x] Scaler, metrics, DNS and per-job volumes use the backend and optional
       interfaces only; no type switches on concrete backends, no Docker
       imports outside the backend package (enforced by a test listing
       imports).
-- [ ] `runner.runtime` validated against the registered backends (enum in
+- [x] `runner.runtime` validated against the registered backends (enum in
       schema/help/README generated); unknown name = config error listing
       valid ones.
-- [ ] OS × backend capability check replaces `platform.go`'s OS-only one;
+- [x] OS × backend capability check replaces `platform.go`'s OS-only one;
       tests per capability with a fake backend lacking it (rejected at
       load, key named).
-- [ ] No behaviour change, verified by before/after comparison: `-h`,
+- [x] No behaviour change, verified by before/after comparison: `-h`,
       `-print-schema` (apart from the new enum), `-print-config` for every
       example, the Docker Engine API requests of `Start` (create body,
       mounts order, labels), `/metrics` exposition, and a live run on
       bbb-invoices (prod config `-check`, one job end to end on a scratch
       scale set).
-- [ ] GHA-017 and GHA-003 updated to build on this (depends, capability
+- [x] GHA-017 and GHA-003 updated to build on this (depends, capability
       rows, `runner.runtime` semantics).
-- [ ] Gates: `make gate` (size caps, coverage floors) green.
+- [x] Gates: `make gate` (size caps, coverage floors) green.
 
 ## Validation
 
@@ -258,6 +258,52 @@ the later RFCs fill.
 - Whether `Preflight` should also probe capabilities it can verify
   (e.g. start a throwaway runner for `NestedNamespaces`) behind `-check
   --deep` (GHA-003 proposed it).
+
+## Implementation status (2026-11-12)
+
+Commits: 68523a5 (golden guards), 3faa687 (Backend + registry, Docker code
+in `internal/runtime/docker`, `internal/hostnet`), dfd6bb3, b57af2b (config
+validation, generated enum/help/README table, import guard, tests).
+
+Done and verified:
+- `runtime.Backend` (Name, Capabilities, Preflight, Lifecycle, Inventory),
+  `Capabilities`, `Isolation`, registry (`Register`, `Get`, `Names`,
+  `CapabilitiesOf`); `sysbox-runc` registered from `internal/runtime/docker`;
+  Docker client opened lazily.
+- Optional abilities by interface, callers type-assert with fallbacks:
+  `VolumeAttacher`, `FileReader`, `PidSource`, `Addresser`. Test fakes:
+  `testutil.Fake` (all) and `testutil.Minimal` (none).
+- Config: unknown `runner.runtime` rejected listing valid names; per-profile
+  backend capability check after the OS check (`internal/config/runtimecaps.go`),
+  key named, e.g. `aux.x.volumes.repo: per-job volumes are not supported by
+  runtime <name>`. Config imports only the registry.
+- Enum in schema/`-h` and the README runtime table generated from the
+  registry (README test fails when stale); `-h` gets a "Runtimes" section.
+- Docker SDK imported only by `internal/runtime/docker` (test).
+- Before/after: `-print-config` identical for every example; `-h` and schema
+  differ only by the enum and the Runtimes section; Docker create request
+  golden unchanged; prod config `-check` output identical (old vs new binary);
+  `/metrics` series shapes identical (101, idle scratch daemon); live run on a
+  scratch scale set (`docs/spikes/runtime-backend-2026-11/`): 7 jobs
+  succeeded, repo/workflow volumes attached 8/8, prep phases read 8/8,
+  runner resource series present, no ERROR. The single probe FAIL
+  (`nested:docker-run:volume`, `alpine:3.20` pull race) is pre-existing:
+  identical in the 2026-11-09 container-jobs baseline.
+
+Deviations from the design above (open: accept and amend, or implement):
+1. No `Handle`: runners are still identified by a string id (container id).
+   Fine while every backend is Docker; needed before GHA-017 `host`
+   (see Open points: job store keyed by runner name).
+2. No `RunnerSpec` rename/cleanup: `runtime.Spec` is neutral in package but
+   still carries Docker-shaped fields (`CgroupParent`, `IODev`, `Runtime`,
+   overwritten by the backend with its OCI name).
+3. `StatsSource` not built; `PidSource` (public) feeds resource metrics as
+   before. VM backends (GHA-003) need `StatsSource`.
+4. `VolumeAttacher` is `Attacher(ctx, id) -> attach(v, runner, key)` (pid
+   resolved once per runner) instead of `AttachVolume`/`DetachVolume`; no
+   detach (today's slots are removed with the runner).
+5. The backend check is added next to `platform.go`'s OS check (OS messages
+   unchanged), not a replacement of it.
 
 ## Completion
 - Commit/PR:
