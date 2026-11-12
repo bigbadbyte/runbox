@@ -314,6 +314,25 @@ mechanisms; the sandbox helper remains for the copy-on-write root (and for
 `io.bbb.gha-scaleset.runtimes` (e.g. `sysbox-runc,runc`); preflight rejects
 `runtime: runc` with an image that doesn't list it.
 
+### `host` prototype (2026-11-12, `docs/spikes/runtime-host-2026-11/prototype.sh`)
+
+Shell prototype of the primitives the `host` backend implements, run as
+root on bbb-invoices with the runner image (prod untouched; host `/` and
+the cgroup tree identical before and after):
+
+| Step | Result / lesson |
+|---|---|
+| rootfs: `docker create` + `export` of the runner image | 60–100 s, 1.7 GB: once per image digest, cached |
+| overlay root (lower = rootfs, upper/work per runner) | ok; nested `/var/lib/docker` must be a separate dir (overlay on overlay: `invalid argument`) |
+| netns + veth on `gha-ci`, IP from the bridge subnet, `resolv.conf` → gateway (forwarder) | nested `docker run` reaches the internet |
+| `systemd-run --scope --slice <profile slice> -p DevicePolicy=closed -p DeviceAllow=…` | systemd's device eBPF filter: `mknod` + read of `/dev/sda` denied |
+| new mount/pid/uts/ipc **+ cgroup** namespaces, `pivot_root`, old root detached | without the cgroup ns, the runner's dockerd wrote `/sys/fs/cgroup/{init,docker}` in the **host's** root cgroup and escaped the device filter (removed by hand); with it, the scope is the runner's cgroup root |
+| bounding set minus `SYS_MODULE`, `SYS_RAWIO`, `SYS_BOOT` (not `MKNOD`: nested runc needs it; the device cgroup covers it) | dockerd, nested containers, bwrap in a fixture all ok |
+| `rm -rf --no-preserve-root /`, `apt-get remove perl-base` inside | lower intact, 42 whiteouts in the upper, host unchanged |
+
+Never create paths on the host's `/`: the prototype's first version did
+(`/newroot`), so the helper only creates under the runner's own dirs.
+
 ## Acceptance criteria
 
 - [ ] `runner.runtime` enum (`sysbox-runc` default, `runc`, `host`), per
