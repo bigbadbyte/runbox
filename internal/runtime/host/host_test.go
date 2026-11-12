@@ -317,7 +317,7 @@ func TestPreflightAndCapabilities(t *testing.T) {
 	}
 	err := b.Preflight(context.Background(), runtime.PreflightSpec{Image: "runner:1"})
 	if os.Geteuid() != 0 {
-		if err == nil || !strings.Contains(err.Error(), "must run as root") {
+		if err == nil || !strings.Contains(err.Error(), "runner starts need root") {
 			t.Fatalf("non-root preflight: %v", err)
 		}
 		return

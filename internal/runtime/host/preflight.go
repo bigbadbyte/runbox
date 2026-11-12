@@ -17,8 +17,8 @@ const labelRuntimes = "io.bbb.gha-scaleset.runtimes"
 // host, the image can be unpacked (done now, so the first job doesn't wait
 // for it).
 func (b *Backend) Preflight(ctx context.Context, p runtime.PreflightSpec) error {
-	if os.Geteuid() != 0 {
-		return errors.New("runtime host: the daemon must run as root (it mounts runner roots and starts their systemd units)")
+	if _, local := b.root.(*Local); local && os.Geteuid() != 0 {
+		return errors.New("runtime host: runner starts need root: run the daemon as root (with user: its root parent serves them)")
 	}
 	if err := b.sys.Check(); err != nil {
 		return fmt.Errorf("runtime host: %w", err)
