@@ -36,6 +36,12 @@ func (b *Backend) rootfs(ctx context.Context, im Images, img string) (string, im
 	if err := os.RemoveAll(tmp); err != nil {
 		return "", meta, err
 	}
+	for _, d := range []string{Dir, filepath.Dir(dir)} {
+		if err := os.MkdirAll(d, 0o711); err != nil {
+			return "", meta, err
+		}
+		_ = os.Chmod(d, 0o711)
+	}
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return "", meta, err
 	}

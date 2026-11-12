@@ -66,8 +66,18 @@ func (b *Backend) Start(ctx context.Context, s runtime.RunnerSpec) (runtime.Hand
 
 // prepareRoot creates the runner's dirs and mounts its overlay root.
 func (b *Backend) prepareRoot(l layout, lower string) error {
-	for _, d := range []string{l.upper(), l.work(), l.merged(), l.docker()} {
-		if err := os.MkdirAll(d, 0o710); err != nil {
+	for _, d := range []string{Dir, filepath.Dir(l.dir), l.dir} {
+		if err := os.MkdirAll(d, 0o711); err != nil { // traversable, not listable
+			return err
+		}
+		_ = os.Chmod(d, 0o711)
+	}
+	// the overlay root takes the upper's mode: / must be listable (0755)
+	for d, mode := range map[string]os.FileMode{l.upper(): 0o755, l.work(): 0o700, l.merged(): 0o755, l.docker(): 0o710} {
+		if err := os.MkdirAll(d, mode); err != nil {
+			return err
+		}
+		if err := os.Chmod(d, mode); err != nil {
 			return err
 		}
 	}
@@ -143,6 +153,7 @@ func env(image []string, s runtime.RunnerSpec) []string {
 		set(kv)
 	}
 	set("HOSTNAME=" + s.Name)
+	set(envConfined + "=1") // the image delegates cgroups and re-protects /proc (as for runc)
 	out := make([]string, 0, len(order))
 	for _, k := range order {
 		out = append(out, m[k])

@@ -207,6 +207,11 @@ func TestStartRemoveLifecycle(t *testing.T) {
 	if len(sp.Binds) != 3 || sp.Binds[0].Target != "/var/lib/docker" || !sp.Binds[2].Slave {
 		t.Fatalf("binds %+v", sp.Binds)
 	}
+	for d, want := range map[string]os.FileMode{"upper": 0o755, "merged": 0o755, "work": 0o700} {
+		if st, err := os.Stat(filepath.Join(runnerDir("r1"), d)); err != nil || st.Mode().Perm() != want {
+			t.Fatalf("%s mode %v %v (the runner's / must be listable)", d, st.Mode().Perm(), err)
+		}
+	}
 	if rc, _ := os.ReadFile(filepath.Join(runnerDir("r1"), "merged", "etc", "resolv.conf")); string(rc) != "nameserver 10.213.0.1\n" {
 		t.Fatalf("resolv.conf %q", rc)
 	}
@@ -385,7 +390,7 @@ func TestUntarStaysInside(t *testing.T) {
 
 func TestEnvOrder(t *testing.T) {
 	got := env([]string{"PATH=/bin", "A=1"}, spec("n"))
-	if got[0] != "PATH=/bin" || got[1] != "A=runner" || got[len(got)-1] != "HOSTNAME=n" {
+	if got[0] != "PATH=/bin" || got[1] != "A=runner" || got[len(got)-2] != "HOSTNAME=n" || got[len(got)-1] != envConfined+"=1" {
 		t.Fatalf("env %v", got)
 	}
 }

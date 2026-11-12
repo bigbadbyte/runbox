@@ -48,6 +48,15 @@ func TestHelperArgs(t *testing.T) {
 	}
 }
 
+func TestControllers(t *testing.T) {
+	if got := controllers("cpuset cpu io memory\n"); got != "+cpuset +cpu +io +memory" {
+		t.Fatal(got)
+	}
+	if controllers("") != "" {
+		t.Fatal("empty")
+	}
+}
+
 func TestHostSysUnprivileged(t *testing.T) {
 	var s HostSys
 	if err := s.Unmount(t.TempDir() + "/not-mounted"); err != nil {

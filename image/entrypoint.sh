@@ -17,17 +17,26 @@ if [[ -z "${ACTIONS_RUNNER_INPUT_JITCONFIG:-}" ]]; then
 fi
 
 # --- confined runc runner (rfc GHA-017) ---------------------------------------
-# gha-scaleset starts runc runners with every capability but SYS_MODULE,
+# gha-scaleset starts runc runners (and host runners, whose sandbox gives
+# them their own cgroup namespace and a fresh /proc) with every capability but SYS_MODULE,
 # SYS_RAWIO and SYS_BOOT, seccomp/AppArmor/the /proc+/sys masks lifted and the
 # default device cgroup (no host block devices). Before dockerd: delegate the
 # cgroup v2 controllers to it, and re-protect /proc (Docker's masks were lifted
 # only so dockerd can write this network namespace's /proc/sys/net).
 confine() {
-  mount -o remount,rw /sys/fs/cgroup
+  mount -o remount,rw /sys/fs/cgroup 2>/dev/null || true   # host runners: already rw
   mkdir -p /sys/fs/cgroup/init
-  local p
-  for p in $(cat /sys/fs/cgroup/cgroup.procs); do echo "$p" >/sys/fs/cgroup/init/cgroup.procs 2>/dev/null || true; done
-  sed -e 's/ / +/g' -e 's/^/+/' /sys/fs/cgroup/cgroup.controllers >/sys/fs/cgroup/cgroup.subtree_control
+  # cgroup v2: a cgroup with processes can't delegate controllers. Move
+  # everything (this shell first) to a leaf; repeat, since the command
+  # substitution's own process is still in the root while it runs.
+  echo $$ >/sys/fs/cgroup/init/cgroup.procs
+  local p ctl
+  for _ in 1 2 3 4 5; do
+    for p in $(cat /sys/fs/cgroup/cgroup.procs); do echo "$p" >/sys/fs/cgroup/init/cgroup.procs 2>/dev/null || true; done
+    [[ -s /sys/fs/cgroup/cgroup.procs ]] || break
+  done
+  ctl=$(sed -e 's/ / +/g' -e 's/^/+/' /sys/fs/cgroup/cgroup.controllers)
+  echo "$ctl" >/sys/fs/cgroup/cgroup.subtree_control
   mount --bind /proc/sys /proc/sys
   mount --bind /proc/sys/net /proc/sys/net
   mount -o remount,bind,ro /proc/sys

@@ -28,11 +28,16 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
 )
 
+// envConfined: see docker.EnvConfined (the image's confine step).
+const envConfined = "GHA_RUNNER_CONFINED"
+
 // Name is the runner.runtime value.
 const Name = "host"
 
-// Dir is where host runners live: rootfs/<image id>, runners/<name>.
-var Dir = "/var/lib/gha-scaleset/host"
+// Dir is where host runners live: rootfs/<image id>, runners/<name>. Not
+// under the daemon's state dir (0700 for its user): the overlay's lower
+// and upper are resolved for the runner's own users (uid 1001) too.
+var Dir = "/var/lib/gha-host-runners"
 
 // Engine is what the backend needs from Docker (holders, image export);
 // a fake in tests.

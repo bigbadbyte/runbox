@@ -9,8 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	goruntime "runtime"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -64,12 +66,18 @@ func stage1(spec string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	runnerCg, err := leafCgroups()
+	if err != nil {
+		return 0, err
+	}
+	defer runnerCg.Close()
 	cmd := exec.Command(self, HelperArg, spec)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = append(os.Environ(), envStage+"=2")
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Cloneflags: syscall.CLONE_NEWNS | syscall.CLONE_NEWPID | syscall.CLONE_NEWUTS | syscall.CLONE_NEWIPC | syscall.CLONE_NEWCGROUP,
-		Pdeathsig:  syscall.SIGKILL,
+		Cloneflags:  syscall.CLONE_NEWNS | syscall.CLONE_NEWPID | syscall.CLONE_NEWUTS | syscall.CLONE_NEWIPC | syscall.CLONE_NEWCGROUP,
+		Pdeathsig:   syscall.SIGKILL,
+		UseCgroupFD: true, CgroupFD: int(runnerCg.Fd()), // born in the runner leaf: its cgroup ns root
 	}
 	if err := cmd.Start(); err != nil {
 		return 0, fmt.Errorf("enter namespaces: %w", err)
@@ -90,6 +98,43 @@ func stage1(spec string) (int, error) {
 		return 0, err
 	}
 	return 0, nil
+}
+
+// leafCgroups splits the unit's cgroup (delegated to it) into two leaves:
+// "supervisor" for this process and "runner" for the runner's namespaces,
+// so no process stays in the unit's own cgroup. Only then can the runner's
+// dockerd enable controllers below its cgroup namespace root (cgroup v2:
+// no processes in a cgroup that delegates controllers). Returns the open
+// runner leaf (for CLONE_INTO_CGROUP).
+func leafCgroups() (*os.File, error) {
+	b, err := os.ReadFile("/proc/self/cgroup")
+	if err != nil {
+		return nil, err
+	}
+	rel := strings.TrimSpace(strings.TrimPrefix(string(b), "0::"))
+	unit := filepath.Join("/sys/fs/cgroup", rel)
+	for _, leaf := range []string{"supervisor", "runner"} {
+		if err := os.Mkdir(filepath.Join(unit, leaf), 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+			return nil, fmt.Errorf("cgroup leaf %s: %w", leaf, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(unit, "supervisor", "cgroup.procs"), []byte("0"), 0o644); err != nil {
+		return nil, fmt.Errorf("move the helper into its cgroup leaf: %w", err)
+	}
+	ctl, err := os.ReadFile(filepath.Join(unit, "cgroup.controllers"))
+	if err == nil {
+		_ = os.WriteFile(filepath.Join(unit, "cgroup.subtree_control"), []byte(controllers(string(ctl))), 0o644)
+	}
+	return os.Open(filepath.Join(unit, "runner"))
+}
+
+// controllers turns "cpu io memory" into "+cpu +io +memory".
+func controllers(list string) string {
+	f := strings.Fields(list)
+	for i := range f {
+		f[i] = "+" + f[i]
+	}
+	return strings.Join(f, " ")
 }
 
 func stage2(spec string) error {

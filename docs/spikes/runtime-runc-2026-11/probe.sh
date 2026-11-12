@@ -22,8 +22,8 @@ cleanup() {
   for m in $(findmnt -rn -o TARGET | grep -E "^/run/gha-scaleset/stage/(sb|rc)-shared" | sort -r); do umount -l "$m"; done
   rm -rf "$W" "$V"
   for u in $(systemctl list-units 'gha-host-runner-*' --no-legend --plain | awk '{print $1}'); do systemctl stop "$u"; done
-  for m in $(findmnt -rn -o TARGET | grep '^/var/lib/gha-scaleset/host/runners' | sort -r); do umount -l "$m"; done
-  rm -rf /var/lib/gha-scaleset/host/runners
+  for m in $(findmnt -rn -o TARGET | grep '^/var/lib/gha-host-runners/runners' | sort -r); do umount -l "$m"; done
+  rm -rf /var/lib/gha-host-runners/runners
   echo "cleanup: containers=$(docker ps -aq --filter name=gha-rtprobe- | wc -l) volumes-dangling=$(docker volume ls -qf dangling=true | wc -l) host-units=$(systemctl list-units 'gha-host-runner-*' --no-legend | wc -l) host-/=$(ls / | wc -l)"
 }
 trap cleanup EXIT
@@ -109,6 +109,6 @@ for c in bwrap:fixture docker:run dev:block dev:mknod-read sys:write kmod cgroup
   grep -q "PROBE host:$c ok" "$W/probes" && check host:$c ok || check host:$c FAIL "$(grep "PROBE host:$c " "$W/probes" | head -1)"
 done
 grep -q 'runner="gha-rtprobe-ho-' "$W/runner-metrics" && check metrics:host-runner-series ok || check metrics:host-runner-series FAIL
-echo "host units left: $(systemctl list-units 'gha-host-runner-*' --no-legend | wc -l); runner dirs: $(ls /var/lib/gha-scaleset/host/runners 2>/dev/null | wc -l)"
+echo "host units left: $(systemctl list-units 'gha-host-runner-*' --no-legend | wc -l); runner dirs: $(ls /var/lib/gha-host-runners/runners 2>/dev/null | wc -l)"
 grep -q 'level=ERROR' "$W/daemon.log" && check log:no-errors FAIL "$(grep -m3 level=ERROR "$W/daemon.log" | cut -c1-200)" || check log:no-errors ok
 echo DONE
