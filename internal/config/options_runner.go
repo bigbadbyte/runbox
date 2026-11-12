@@ -33,7 +33,7 @@ func runnerOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Image })
 			}),
-		mk("runner.runtime", kString, "sysbox-runc", "Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd and a user namespace. runc: confined container without a user namespace (nested namespaces such as bwrap work; no host devices, read-only /sys). host: process tree on the host in a copy-on-write sandbox, as a systemd service (the daemon must stay root: no user:). runc and host protect the host from accidents, not from a job escaping on purpose: trusted jobs only. Per profile; must be listed in the root runner.allowedRuntimes. See -h \"Runtimes\".",
+		mk("runner.runtime", kString, "sysbox-runc", "Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd and a user namespace. runc: confined container without a user namespace (nested namespaces such as bwrap work; no host devices, read-only /sys). host: process tree on the host in a copy-on-write sandbox, as a systemd service (with user:, the root parent starts and stops them for the daemon). runc and host protect the host from accidents, not from a job escaping on purpose: trusted jobs only. Per profile; must be listed in the root runner.allowedRuntimes. See -h \"Runtimes\".",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Runtime })
 			}).choicesFrom(runtime.Names),

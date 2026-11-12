@@ -2,11 +2,8 @@ package host
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -34,90 +31,60 @@ func (l layout) merged() string { return filepath.Join(l.dir, "merged") }
 func (l layout) docker() string { return filepath.Join(l.dir, "docker") } // the runner's own Docker data
 func (l layout) spec() string   { return filepath.Join(l.dir, "sandbox.json") }
 
-// Start implements runtime.Lifecycle: holder, root, unit.
+// Start implements runtime.Lifecycle: image, holder, root, unit.
 func (b *Backend) Start(ctx context.Context, s runtime.RunnerSpec) (runtime.Handle, error) {
 	eng, im, err := b.eng()
 	if err != nil {
 		return runtime.Handle{}, err
 	}
-	lower, meta, err := b.rootfs(ctx, im, s.Image)
+	imageID, meta, err := b.rootfs(ctx, im, s.Image)
 	if err != nil {
 		return runtime.Handle{}, err
 	}
 	l := layout{runnerDir(s.Name)}
-	if err := b.prepareRoot(l, lower); err != nil {
-		b.cleanRoot(l)
-		return runtime.Handle{}, err
-	}
 	id, err := eng.StartHolder(ctx, Name, s, l.docker())
 	if err != nil {
-		b.cleanRoot(l)
 		return runtime.Handle{}, err
 	}
 	h := runtime.Handle{Backend: Name, ID: id}
-	_ = os.WriteFile(filepath.Join(l.dir, "holder"), []byte(id+"\n"), 0o600)
-	_ = os.WriteFile(filepath.Join(l.dir, "lower"), []byte(lower+"\n"), 0o600) // rootfs pruning
-	if err := b.startUnit(ctx, start{eng: eng, im: im, h: h, s: s, l: l, meta: meta}); err != nil {
+	b.remember(id, s.Name)
+	if err := b.startRunner(ctx, start{eng: eng, im: im, h: h, s: s, l: l, meta: meta, imageID: imageID}); err != nil {
+		_ = b.root.CleanupRoot(s.Name)
 		_ = eng.Remove(context.WithoutCancel(ctx), id, s.Owner)
-		b.cleanRoot(l)
 		return runtime.Handle{}, err
 	}
 	return h, nil
 }
 
-// prepareRoot creates the runner's dirs and mounts its overlay root.
-func (b *Backend) prepareRoot(l layout, lower string) error {
-	for _, d := range []string{Dir, filepath.Dir(l.dir), l.dir} {
-		if err := os.MkdirAll(d, 0o711); err != nil { // traversable, not listable
-			return err
-		}
-		_ = os.Chmod(d, 0o711)
-	}
-	// the overlay root takes the upper's mode: / must be listable (0755)
-	for d, mode := range map[string]os.FileMode{l.upper(): 0o755, l.work(): 0o700, l.merged(): 0o755, l.docker(): 0o710} {
-		if err := os.MkdirAll(d, mode); err != nil {
-			return err
-		}
-		if err := os.Chmod(d, mode); err != nil {
-			return err
-		}
-	}
-	return b.sys.MountOverlay(lower, l.upper(), l.work(), l.merged())
-}
-
 // start is one runner start in progress.
 type start struct {
-	eng  Engine
-	im   Images
-	h    runtime.Handle
-	s    runtime.RunnerSpec
-	l    layout
-	meta imageMeta
+	eng     Engine
+	im      Images
+	h       runtime.Handle
+	s       runtime.RunnerSpec
+	l       layout
+	meta    imageMeta
+	imageID string
 }
 
-// startUnit writes the sandbox spec and starts the runner's unit in the
+// startRunner prepares the runner's root and starts its unit in the
 // holder's network namespace.
-func (b *Backend) startUnit(ctx context.Context, st start) error {
-	eng, im, h, s, l, meta := st.eng, st.im, st.h, st.s, st.l, st.meta
-	pid, err := eng.Pid(ctx, h.ID)
+func (b *Backend) startRunner(ctx context.Context, st start) error {
+	pid, err := st.eng.Pid(ctx, st.h.ID)
 	if err != nil {
 		return err
 	}
-	if rc, err := im.ResolvConf(ctx, h.ID); err == nil {
-		_ = os.WriteFile(filepath.Join(l.merged(), "etc", "resolv.conf"), rc, 0o644)
-	}
-	_ = os.WriteFile(filepath.Join(l.merged(), "etc", "hostname"), []byte(s.Name+"\n"), 0o644)
-	sp := sandbox.Spec{Root: l.merged(), Hostname: s.Name, Binds: binds(s, l), Env: env(meta.Env, s), Argv: meta.Entrypoint}
+	rc, _ := st.im.ResolvConf(ctx, st.h.ID)
+	sp := sandbox.Spec{Root: st.l.merged(), Hostname: st.s.Name, Binds: binds(st.s, st.l), Env: env(st.meta.Env, st.s), Argv: st.meta.Entrypoint}
 	if _, err := sandbox.Plan(sp); err != nil {
 		return err
 	}
-	b2, _ := json.Marshal(sp)
-	if err := os.WriteFile(l.spec(), b2, 0o600); err != nil {
+	if err := b.root.PrepareRoot(Prepare{Runner: st.s.Name, ImageID: st.imageID, Holder: st.h.ID,
+		ResolvConf: string(rc), Hostname: st.s.Name, Spec: sp}); err != nil {
 		return err
 	}
-	_, err = b.sys.StartUnit(Unit{Name: resources.HostUnit(h.ID), Slice: s.Slice, NetPid: pid,
-		Argv: []string{b.self, HelperArg, l.spec()}, Limits: s.ResourceLimits})
-	return err
+	return b.root.StartUnit(UnitRequest{Runner: st.s.Name, Unit: resources.HostUnit(st.h.ID), Slice: st.s.Slice,
+		NetPid: pid, Limits: st.s.ResourceLimits})
 }
 
 // HelperArg is the first argument of this binary in sandbox-helper mode.
@@ -167,7 +134,7 @@ func (b *Backend) Wait(ctx context.Context, h runtime.Handle) error {
 	unit := resources.HostUnit(h.ID)
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
-	for b.sys.UnitActive(unit) {
+	for b.root.UnitActive(unit) {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -189,24 +156,16 @@ func (b *Backend) Remove(ctx context.Context, h runtime.Handle, owner string) er
 	if err != nil || !exists {
 		return err
 	}
-	if err := b.sys.StopUnit(resources.HostUnit(h.ID)); err != nil {
+	if err := b.root.StopUnit(resources.HostUnit(h.ID)); err != nil {
 		return err
 	}
-	if err := b.cleanRoot(layout{runnerDir(name)}); err != nil {
+	if err := b.root.CleanupRoot(name); err != nil {
 		return err
 	}
+	b.mu.Lock()
+	delete(b.names, h.ID)
+	b.mu.Unlock()
 	return eng.Remove(ctx, h.ID, owner)
-}
-
-// cleanRoot unmounts and deletes a runner's directory.
-func (b *Backend) cleanRoot(l layout) error {
-	if err := b.sys.Unmount(l.merged()); err != nil {
-		return fmt.Errorf("unmount %s: %w", l.merged(), err)
-	}
-	if !strings.HasPrefix(l.dir, filepath.Join(Dir, "runners")+"/") {
-		return errors.New("refusing to delete " + l.dir)
-	}
-	return os.RemoveAll(l.dir)
 }
 
 // List implements runtime.Inventory: this owner's holders.
@@ -219,7 +178,8 @@ func (b *Backend) List(ctx context.Context, owner string) ([]runtime.Container, 
 	out := cs[:0]
 	for _, c := range cs {
 		if c.Backend == Name {
-			c.Running = c.Running && b.sys.UnitActive(resources.HostUnit(c.ID))
+			b.remember(c.ID, c.Name)
+			c.Running = c.Running && b.root.UnitActive(resources.HostUnit(c.ID))
 			out = append(out, c)
 		}
 	}
@@ -261,28 +221,40 @@ func (b *Backend) Addr(ctx context.Context, h runtime.Handle, network string) (n
 	return eng.ContainerIP(ctx, h.ID, network)
 }
 
-// ReadFile implements runtime.FileReader: from the runner's root.
-func (b *Backend) ReadFile(_ context.Context, h runtime.Handle, path string) ([]byte, error) {
-	name, err := b.nameOf(h)
+// ReadFile implements runtime.FileReader: from the runner's root. The
+// runner's name is its holder's (the holder carries the runner label).
+func (b *Backend) ReadFile(ctx context.Context, h runtime.Handle, path string) ([]byte, error) {
+	name, err := b.nameOf(ctx, h)
 	if err != nil {
 		return nil, err
 	}
-	l := layout{runnerDir(name)}
-	return os.ReadFile(filepath.Join(l.merged(), filepath.Clean("/"+path)))
+	return b.root.ReadFile(name, path)
 }
 
-// nameOf: the runner whose directory records holder h (written at Start).
-func (b *Backend) nameOf(h runtime.Handle) (string, error) {
-	es, err := os.ReadDir(filepath.Join(Dir, "runners"))
+// nameOf: the runner of holder h (cached; from Docker otherwise).
+func (b *Backend) nameOf(ctx context.Context, h runtime.Handle) (string, error) {
+	b.mu.Lock()
+	n, ok := b.names[h.ID]
+	b.mu.Unlock()
+	if ok {
+		return n, nil
+	}
+	eng, _, err := b.eng()
 	if err != nil {
 		return "", err
 	}
-	for _, e := range es {
-		if b2, err := os.ReadFile(filepath.Join(Dir, "runners", e.Name(), "holder")); err == nil && strings.TrimSpace(string(b2)) == h.ID {
-			return e.Name(), nil
-		}
+	n, err = eng.RunnerName(ctx, h.ID)
+	if err != nil || n == "" {
+		return "", fmt.Errorf("host runner %s: %w", h.ID, runtime.ErrNotFound)
 	}
-	return "", fmt.Errorf("host runner %s: %w", h.ID, runtime.ErrNotFound)
+	b.remember(h.ID, n)
+	return n, nil
+}
+
+func (b *Backend) remember(id, name string) {
+	b.mu.Lock()
+	b.names[id] = name
+	b.mu.Unlock()
 }
 
 // Compile-time checks.

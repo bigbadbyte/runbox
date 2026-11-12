@@ -24,6 +24,7 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/diskimg"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
+	hostrt "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/slices"
 )
@@ -316,12 +317,31 @@ func dropPrivileges(res *config.Resolved, log *slog.Logger, cfgPath string) (int
 		log.Error("read files for the unprivileged daemon", "err", err)
 		return 1, true
 	}
-	code, err := privdrop.Exec(res.User, caps, env...)
+	var code int
+	if usesHostRuntime(res) {
+		// rfc GHA-026 §4: the parent stays root and serves the host
+		// runtime's root operations to the dropped daemon over fd 3.
+		log.Info("privilege helper: root parent serves the host runtime over an inherited socket")
+		code, err = privdrop.ExecServe(res.User, caps, hostHelper(res), env...)
+	} else {
+		code, err = privdrop.Exec(res.User, caps, env...)
+	}
 	if err != nil {
 		log.Error("privilege drop failed", "err", err)
 		return 1, true
 	}
 	return code, true
+}
+
+// usesHostRuntime: some profile runs runtime host (its runners need root
+// at every start: the privilege helper with user:).
+func usesHostRuntime(res *config.Resolved) bool {
+	for _, p := range res.Profiles {
+		if p.Run.Runtime == hostrt.Name {
+			return true
+		}
+	}
+	return false
 }
 
 // needsVolumeCaps: per-job volumes (attach into running runners), shared

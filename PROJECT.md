@@ -58,9 +58,11 @@ A change that breaks one of these is a bug even if every test passes.
    overwrite each other's rules (GHA-015; the DNS rule is drift-checked).
 7. **Least privilege.** Root only for setup; then the daemon runs as `user:`
    with exactly the capabilities per-job volumes need, `no_new_privs`, reduced
-   bounding set (GHA-009). Exception: runtime `host` keeps the daemon root
-   (it mounts runner roots and starts their units); config rejects `user:`
-   with it (GHA-017).
+   bounding set (GHA-009). With runtime `host` the root parent stays and
+   serves only a closed set of runner-start operations (mount the runner's
+   root, start/stop its unit, by runner name; paths built by the parent)
+   over a socket pair the child inherited; nothing else can reach it
+   (GHA-026).
 8. **Profiles may only tighten the root.** Ceilings only go down, floors only
    up; `0 = unlimited` ceilings can't be escaped; global keys are root-only
    (GHA-002, GHA-011).
@@ -87,6 +89,7 @@ A change that breaks one of these is a bug even if every test passes.
 |---|---|
 | Core policy | `internal/scaler` (scaling, budget, admission ledger, job lifecycle), `internal/ci` (driver port + registry) |
 | Config | `internal/config` (option table: single source for defaults, flags, env, schema, help) |
+| Privilege separation | `internal/privhelper` (closed command set, validation, socket-pair transport; served by `internal/runtime/host.Serve` in the root parent, rfc GHA-026) |
 | Adapters | `internal/driver/github`, `internal/runtime` (`Backend` port, registry, capabilities, `RunnerSpec`, optional abilities, rfc GHA-022) with backends `internal/runtime/docker` (`sysbox-runc`, confined `runc`) and `internal/runtime/host` (`host`: overlay root, holder netns, systemd unit, `sandbox` helper; rfc GHA-017), `internal/regcache`, `internal/dnsfwd` (runner DNS forwarder; `Exchanger` and `AAAAPolicy` strategies), `internal/rebind` (services bind where the daemon announces, rfc GHA-020), `internal/netfw`, `internal/slices`, `internal/diskimg`, `internal/privdrop`, `internal/resources`, `internal/metrics` |
 | Wiring | `cmd/gha-scaleset` (`daemon` struct: profiles, shared budget/ledger/cache link) |
 | Test fakes | `internal/testutil` (never imported by production code) |

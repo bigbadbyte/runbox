@@ -3,7 +3,10 @@
 // Package privdrop: privilege drop is Linux only (rfc GHA-009).
 package privdrop
 
-import "errors"
+import (
+	"errors"
+	"os"
+)
 
 // EnvChild marks the re-executed, unprivileged child.
 const EnvChild = "GHA_SCALESET_DROPPED"
@@ -32,3 +35,11 @@ func Target(string) (uint32, uint32, []uint32, error) {
 
 // Bounding is unsupported off Linux.
 func Bounding() (uint64, error) { return 0, errors.New("unsupported") }
+
+// ExecServe is unsupported off Linux.
+func ExecServe(string, []uintptr, func(*os.File) error, ...string) (int, error) {
+	return 0, errors.New("user: is only supported on Linux")
+}
+
+// LockDownChild is a no-op off Linux.
+func LockDownChild() error { return nil }

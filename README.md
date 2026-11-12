@@ -23,7 +23,8 @@ runtime on their own scale set ([Runtimes](#runtimes-runnerruntime)).
   public **and private** images for all runners, access still decided by the
   registry per runner; on a size-capped disk image.
 - The daemon starts as root for setup, then runs as an **unprivileged user**
-  with only the capabilities it needs (except with `runtime: host`). Per-runner and total CPU/memory/disk/IO
+  with only the capabilities it needs (with `runtime: host` its root parent
+  stays to start and stop host runners for it, nothing else). Per-runner and total CPU/memory/disk/IO
   limits; Prometheus metrics down to per-job resource use.
 
 ```
@@ -182,7 +183,7 @@ loader by the tests; `99-advanced.yaml` must set every option (also enforced).
 | [`14-dns-forwarder.yaml`](examples/14-dns-forwarder.yaml) | runner DNS forwarder: upstreams, IPv6 policy, a client keeping Docker's DNS |
 | [`13-heavy-and-normal-on-one-host.yaml`](examples/13-heavy-and-normal-on-one-host.yaml) | rare heavy and everyday jobs on one server: min/max, admission, priority |
 | [`15-trusted-nested-runner.yaml`](examples/15-trusted-nested-runner.yaml) | Sysbox for everything plus a trusted `runc` scale set for bubblewrap-style jobs (`runner.allowedRuntimes`) |
-| [`16-host-runtime.yaml`](examples/16-host-runtime.yaml) | trusted jobs as sandboxed processes on the host (`runtime: host`, root daemon) |
+| [`16-host-runtime.yaml`](examples/16-host-runtime.yaml) | trusted jobs as sandboxed processes on the host (`runtime: host`) |
 | [`99-advanced.yaml`](examples/99-advanced.yaml) | every option with reasoning: limits, unprivileged `user:`, a trusted `runc` profile, `network.allow`, per-runner disk/IO, registry cache, a full and a minimal client |
 
 ## Profiles: one server, several GitHub orgs/repos/clients
@@ -997,7 +998,7 @@ from the backend registry (a test fails if it is stale); `-h` prints it too.
 | `runner.resources.min` floors | yes | yes | yes |
 | `runner.resources.max.io*` | **no** | yes | yes |
 | Per-runner resource metrics | yes | yes | yes |
-| Works with `user:` (daemon drops root) | **no** | yes | yes |
+| With `user:` | yes (root parent serves runner starts) | yes | yes |
 <!-- runtimes:end -->
 
 Choosing one (rfc GHA-017). Use `sysbox-runc` unless a workload can't run
@@ -1014,7 +1015,7 @@ under it; known case: anything using bubblewrap-style nested namespaces
 | `/sys`, kernel sysctls | read-only | read-only (the image's entrypoint re-protects `/proc`) | read-only |
 | `rm -rf /` or `apt-get remove` in a job | runner only | runner only | runner only (its overlay upper) |
 | A job deliberately escaping (it is root with `SYS_ADMIN` in the runner) | stopped (user namespace) | **not stopped** | **not stopped** |
-| Daemon | may drop root (`user:`) | may drop root | stays root |
+| Daemon with `user:` | drops root | drops root | drops root; the root parent only starts/stops runners for it (closed command set over an inherited socket) |
 
 Measured on bbb-invoices: `docs/spikes/runtime-runc-2026-11/`,
 `docs/spikes/runtime-host-2026-11/`.
@@ -1170,7 +1171,18 @@ The daemon starts as root and does all privileged setup itself:
 
    Root-only files (config, App key) are read by the root parent and handed
    over; the unprivileged daemon can't read them from disk. The root parent
-   only waits and forwards signals. The binary itself must be reachable by
+   only waits and forwards signals - unless a profile uses `runtime: host`
+   (rfc GHA-026): then the parent keeps root and serves the daemon over a
+   socket pair it created before starting it (fd 3 in the daemon; no socket
+   file, no listener, nothing else can reach it). It accepts exactly:
+   unpack a runner image, prepare/clean up a runner's root, start/stop/query
+   a runner's unit, read a small file inside a runner. Each by runner name
+   (`[a-z0-9-]`) or image id; the parent builds every path itself, binds
+   only the configured volumes and job slots, starts units only in the
+   slices it created, and refuses anything else. The daemon then locks
+   itself down (same capabilities as above, `no_new_privs`) before running
+   any of its own code. If either side dies, the other exits; systemd
+   restarts both. The binary itself must be reachable by
    that user (e.g. `/usr/local/bin/gha-scaleset`, as `deploy/install.sh`
    does); otherwise the daemon stops with "privilege drop impossible ...
    blocked at <dir>".

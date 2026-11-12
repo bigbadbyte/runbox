@@ -21,6 +21,7 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/dnsfwd"
 	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/driver/github" // registers driver "github"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/regcache"
 )
 
@@ -28,9 +29,15 @@ var version = "dev"
 
 // helperMode: this binary is also every host runner's sandbox helper (rfc
 // GHA-017; started by systemd as `gha-scaleset host-runner-sandbox <spec>`).
+// Also the first thing a dropped child of a serving root parent does: lock
+// itself down (rfc GHA-026), before any other code runs.
 func helperMode() {
 	if len(os.Args) > 1 && os.Args[1] == hostrt.HelperArg {
 		os.Exit(hostrt.Helper(os.Args[2:]))
+	}
+	if err := privdrop.LockDownChild(); err != nil {
+		fmt.Fprintln(os.Stderr, "lock down:", err)
+		os.Exit(1)
 	}
 }
 
@@ -132,6 +139,9 @@ func runDaemon(res *config.Resolved, f *cliFlags) int {
 		if code, done := d.setup(ctx, *f.cfgPath); done {
 			return code
 		}
+	}
+	if privdrop.IsChild() && usesHostRuntime(res) {
+		useHelper()
 	}
 	if res.MetricsListen != "" && !d.checkOnly && !d.deleteSet {
 		if err := d.serveMetrics(ctx); err != nil {

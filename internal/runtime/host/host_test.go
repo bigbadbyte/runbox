@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/netip"
 	"os"
@@ -42,7 +43,7 @@ func (e *fakeEngine) StartHolder(_ context.Context, backend string, s runtime.Ru
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	id := "holder" + s.Name + "-0123456789abcdef"
+	id := fmt.Sprintf("%064x", len(e.holders)+1) // hex like Docker's ids
 	e.holders[id] = runtime.Container{Handle: runtime.Handle{Backend: backend, ID: id}, Name: s.Name, Running: true}
 	e.owners[id] = s.Owner
 	return id, nil
@@ -59,6 +60,15 @@ func (e *fakeEngine) Owned(_ context.Context, id, owner string) (string, bool, e
 		return "", true, errors.New("refusing to remove: not a runner of " + owner)
 	}
 	return c.Name, true, nil
+}
+
+func (e *fakeEngine) RunnerName(_ context.Context, id string) (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if c, ok := e.holders[id]; ok {
+		return c.Name, nil
+	}
+	return "", errors.New("no such container")
 }
 
 func (e *fakeEngine) Remove(_ context.Context, id, _ string) error {
@@ -96,7 +106,7 @@ func (e *fakeEngine) InspectImage(_ context.Context, img string) (docker.ImageIn
 	if img == "missing" {
 		return docker.ImageInfo{}, errors.New("no such image")
 	}
-	return docker.ImageInfo{ID: "sha256:abc", Env: []string{"PATH=/usr/bin", "A=image"}, Entrypoint: []string{"/usr/bin/tini", "--", "/e"}, Labels: e.labels}, nil
+	return docker.ImageInfo{ID: "sha256:" + testImageID, Env: []string{"PATH=/usr/bin", "A=image"}, Entrypoint: []string{"/usr/bin/tini", "--", "/e"}, Labels: e.labels}, nil
 }
 
 func (e *fakeEngine) ExportImage(_ context.Context, _ string, w io.Writer) error {
@@ -112,6 +122,8 @@ func (e *fakeEngine) ResolvConf(context.Context, string) ([]byte, error) {
 }
 
 var t0 *testing.T
+
+const testImageID = "abc0000000000000000000000000000000000000000000000000000000000000"
 
 // fakeSys records mounts and units.
 type fakeSys struct {
@@ -163,6 +175,14 @@ func (s *fakeSys) UnitActive(name string) bool {
 
 func (s *fakeSys) Check() error { return nil }
 
+// counts reads the fake's state under its lock (the helper serves from
+// another goroutine).
+func (s *fakeSys) counts() (units, mounts int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.units), len(s.mounts)
+}
+
 func setup(t *testing.T) (*Backend, *fakeEngine, *fakeSys) {
 	t.Helper()
 	t0 = t
@@ -170,7 +190,7 @@ func setup(t *testing.T) (*Backend, *fakeEngine, *fakeSys) {
 	Dir = t.TempDir()
 	t.Cleanup(func() { Dir = old })
 	e, s := newEngine(), newSys()
-	b := New(func() (Engine, Images, error) { return e, e, nil }, s, "/usr/local/bin/gha-scaleset")
+	b := New(func() (Engine, Images, error) { return e, e, nil }, s, &Local{Sys: s, Self: "/usr/local/bin/gha-scaleset"})
 	return b, e, s
 }
 
@@ -263,7 +283,7 @@ func TestRootfsUnpackedOnce(t *testing.T) {
 	if e.exports != 1 {
 		t.Fatalf("exports %d, want 1 (cached per image id)", e.exports)
 	}
-	st, err := os.Stat(filepath.Join(Dir, "rootfs", "abc", "usr", "bin", "tini"))
+	st, err := os.Stat(filepath.Join(Dir, "rootfs", testImageID, "usr", "bin", "tini"))
 	if err != nil || st.Mode().Perm() != 0o755 {
 		t.Fatalf("unpacked rootfs: %v %v", st, err)
 	}

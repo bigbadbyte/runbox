@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-// rootfs returns the unpacked, read-only root filesystem of img (once per
-// image id: runners of the same image share it as their lower layer).
+// rootfs makes sure img is unpacked (once per image id: runners of the
+// same image share it as their lower layer) and returns its id.
 func (b *Backend) rootfs(ctx context.Context, im Images, img string) (string, imageMeta, error) {
 	info, err := im.InspectImage(ctx, img)
 	if err != nil {
@@ -24,24 +24,27 @@ func (b *Backend) rootfs(ctx context.Context, im Images, img string) (string, im
 		return "", meta, fmt.Errorf("runner image %s has no entrypoint", img)
 	}
 	id := strings.TrimPrefix(info.ID, "sha256:")
-	if id == "" || strings.ContainsAny(id, "/.") {
+	if len(id) != 64 || strings.Trim(id, "0123456789abcdef") != "" {
 		return "", meta, fmt.Errorf("runner image %s: bad id %q", img, info.ID)
 	}
-	dir := filepath.Join(Dir, "rootfs", id)
 	b.mu.Lock()
 	defer b.mu.Unlock() // one unpack at a time; later runners find it done
-	if _, err := os.Stat(filepath.Join(dir, ".complete")); err == nil {
-		return dir, meta, nil
+	if b.root.HasImage(id) {
+		return id, meta, nil
 	}
-	if err := unpack(ctx, im, img, dir); err != nil {
-		return "", meta, err
+	pr, pw := io.Pipe()
+	go func() { pw.CloseWithError(im.ExportImage(ctx, img, pw)) }()
+	err = b.root.UnpackImage(id, pr)
+	pr.CloseWithError(err)
+	if err != nil {
+		return "", meta, fmt.Errorf("unpack %s: %w", img, err)
 	}
-	pruneRootfs(dir, keepRootfs)
-	return dir, meta, nil
+	return id, meta, nil
 }
 
-// unpack exports img into dir (via dir.tmp, renamed when complete).
-func unpack(ctx context.Context, im Images, img, dir string) error {
+// unpackFrom extracts a docker export from r into dir (via dir.tmp,
+// renamed when complete).
+func unpackFrom(r io.Reader, dir string) error {
 	tmp := dir + ".tmp"
 	if err := os.RemoveAll(tmp); err != nil {
 		return err
@@ -55,12 +58,9 @@ func unpack(ctx context.Context, im Images, img, dir string) error {
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return err
 	}
-	pr, pw := io.Pipe()
-	go func() { pw.CloseWithError(im.ExportImage(ctx, img, pw)) }()
-	if err := untar(pr, tmp); err != nil {
-		pr.CloseWithError(err)
+	if err := untar(r, tmp); err != nil {
 		_ = os.RemoveAll(tmp)
-		return fmt.Errorf("unpack %s: %w", img, err)
+		return err
 	}
 	if err := os.WriteFile(filepath.Join(tmp, ".complete"), nil, 0o644); err != nil {
 		return err

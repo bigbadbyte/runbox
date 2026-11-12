@@ -497,3 +497,84 @@ func TestExecForwardsSignals(t *testing.T) {
 		}
 	}
 }
+
+// rfc GHA-026: the child of a serving (root) parent locks itself down: the
+// same bounding-set drops as lockDown, setpcap out of ambient, capset to
+// the kept set, then no_new_privs. Not for Exec's children.
+func TestLockDownChild(t *testing.T) {
+	calls := fakeSyscalls(t, nil)
+	t.Setenv(EnvChild, "")
+	t.Setenv(EnvKeepCaps, "21,0")
+	if err := LockDownChild(); err != nil || len(*calls) != 0 {
+		t.Fatalf("not a child: must do nothing: %v %v", err, *calls)
+	}
+	t.Setenv(EnvChild, "1")
+	if err := LockDownChild(); err != nil {
+		t.Fatal(err)
+	}
+	c := *calls
+	if _, still := os.LookupEnv(EnvKeepCaps); still {
+		t.Fatal("marker left in the environment (would reach runners)")
+	}
+	drops := 0
+	for _, x := range c {
+		if x.trap == syscall.SYS_PRCTL && x.a1 == unix.PR_CAPBSET_DROP {
+			if x.a2 == unix.CAP_SYS_ADMIN || x.a2 == unix.CAP_CHOWN {
+				t.Fatalf("kept cap %d dropped", x.a2)
+			}
+			drops++
+		}
+	}
+	if drops != int(unix.CAP_LAST_CAP)+1-2 {
+		t.Fatalf("%d drops", drops)
+	}
+	n := len(c)
+	if c[n-3] != (prctlCall{syscall.SYS_PRCTL, unix.PR_CAP_AMBIENT, unix.PR_CAP_AMBIENT_LOWER, unix.CAP_SETPCAP}) ||
+		c[n-2].trap != unix.SYS_CAPSET || c[n-1] != (prctlCall{syscall.SYS_PRCTL, unix.PR_SET_NO_NEW_PRIVS, 1, 0}) {
+		t.Fatalf("tail %+v", c[n-3:])
+	}
+	// Exec's child (no marker): nothing
+	*calls = nil
+	if err := LockDownChild(); err != nil || len(*calls) != 0 {
+		t.Fatalf("second call: %v %v", err, *calls)
+	}
+	if capList([]uintptr{21, 0}) != "21,0" {
+		t.Fatal("capList")
+	}
+}
+
+// ExecServe: the parent does NOT lock itself down (it stays root to serve),
+// the child gets the keep-caps marker, setpcap for its own lock-down,
+// Pdeathsig and the socket as fd 3. Plain Exec has none of that (above).
+func TestExecServeBuildsServingChild(t *testing.T) {
+	name, _, _, _ := nonRootUser(t)
+	asRoot(t)
+	calls := fakeSyscalls(t, nil)
+	var extraFiles int
+	starts := fakeStart(t, nil, runShell(t, "exit 0", func(c *exec.Cmd) { extraFiles = len(c.ExtraFiles) }))
+	served := make(chan bool, 1)
+	code, err := ExecServe(name, []uintptr{unix.CAP_CHOWN}, func(f *os.File) error {
+		served <- f != nil
+		_, _ = f.Read(make([]byte, 1)) // until the child's end closes (it exits)
+		return nil
+	})
+	if err != nil || code != 0 {
+		t.Fatalf("ExecServe = %d, %v", code, err)
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("parent locked itself down: %v", *calls)
+	}
+	got := (*starts)[0]
+	if got.attr.Pdeathsig != syscall.SIGKILL || extraFiles != 1 {
+		t.Fatalf("pdeathsig %v, extra files %d", got.attr.Pdeathsig, extraFiles)
+	}
+	if !reflect.DeepEqual(got.attr.AmbientCaps, []uintptr{unix.CAP_CHOWN, unix.CAP_SETPCAP}) {
+		t.Fatalf("ambient %v", got.attr.AmbientCaps)
+	}
+	if !strings.Contains(strings.Join(got.env, " "), EnvKeepCaps+"=0") {
+		t.Fatalf("no keep-caps marker in %v", got.env)
+	}
+	if !<-served {
+		t.Fatal("serve not called with the parent's end")
+	}
+}

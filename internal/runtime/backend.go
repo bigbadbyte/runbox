@@ -58,7 +58,7 @@ type Capabilities struct {
 	Floors           bool // rfc GHA-011 cpu.weight / memory.low
 	IOLimits         bool // bandwidth/IOPS limits
 	Stats            bool // per-runner resource metrics (PidSource + host cgroups)
-	DaemonRoot       bool // the daemon must keep root (no user:): it mounts and starts units for runners
+	DaemonRoot       bool // runner starts need root (mounts, units): with user:, the root parent serves them (rfc GHA-026)
 }
 
 // VolumeAttacher attaches per-job volumes into a running runner (repo,

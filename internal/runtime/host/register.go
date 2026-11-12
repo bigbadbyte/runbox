@@ -8,7 +8,9 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
 )
 
-func init() { runtime.Register(New(dockerEngine(), HostSys{}, selfPath())) }
+func init() {
+	runtime.Register(New(dockerEngine(), HostSys{}, &Local{Sys: HostSys{}, Self: selfPath()}))
+}
 
 // dockerEngine opens the Docker client on first use (registration needs
 // no daemon).

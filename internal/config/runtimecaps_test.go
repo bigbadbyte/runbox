@@ -179,7 +179,7 @@ func TestHostRuntimeConfig(t *testing.T) {
 	if err := resolveBody(t, linux, base); err != nil {
 		t.Fatalf("host: %v", err)
 	}
-	if err := resolveBody(t, linux, base+"user: gha\n"); err == nil || !strings.Contains(err.Error(), "runtime host needs the daemon to stay root") {
+	if err := resolveBody(t, linux, base+"user: gha\n"); err != nil { // rfc GHA-026: privilege helper
 		t.Fatalf("host + user: %v", err)
 	}
 	err := resolveBody(t, linux, "runner: {runtime: host, allowedRuntimes: [host], resources: {max: {memoryMB: 1024, diskMB: 2048}}}\nvolumes: {repo: {hostPath: \"\"}, workflow: {hostPath: \"\"}}\n")

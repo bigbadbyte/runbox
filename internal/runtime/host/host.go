@@ -42,12 +42,18 @@ var Dir = "/var/lib/gha-host-runners"
 // Engine is what the backend needs from Docker (holders, image export);
 // a fake in tests.
 type Engine interface {
-	StartHolder(ctx context.Context, backend string, s runtime.RunnerSpec, dockerDir string) (string, error)
-	Owned(ctx context.Context, id, owner string) (name string, exists bool, err error)
-	Remove(ctx context.Context, id, owner string) error
-	List(ctx context.Context, owner string) ([]runtime.Container, error)
+	Holders
 	Pid(ctx context.Context, id string) (int, error)
 	ContainerIP(ctx context.Context, id, network string) (netip.Addr, error)
+}
+
+// Holders: the holder containers' lifecycle and ownership.
+type Holders interface {
+	StartHolder(ctx context.Context, backend string, s runtime.RunnerSpec, dockerDir string) (string, error)
+	Owned(ctx context.Context, id, owner string) (name string, exists bool, err error)
+	RunnerName(ctx context.Context, id string) (string, error)
+	Remove(ctx context.Context, id, owner string) error
+	List(ctx context.Context, owner string) ([]runtime.Container, error)
 }
 
 // Images is the image side of the engine.
@@ -74,18 +80,22 @@ type Sys interface {
 
 // Backend runs host runners.
 type Backend struct {
-	eng  func() (Engine, Images, error)
-	sys  Sys
-	self string // this binary (the sandbox helper)
-	mu   sync.Mutex
-	img  map[string]string // image ref -> unpacked rootfs (cache)
+	eng   func() (Engine, Images, error)
+	sys   Sys  // checks only (Preflight); root operations go through root
+	root  Root // Local, or the privilege helper's client after `user:`
+	mu    sync.Mutex
+	names map[string]string // holder id -> runner name
 }
 
 // New returns a host backend using the Docker engine from eng (opened
-// lazily), host operations sys and helper binary self.
-func New(eng func() (Engine, Images, error), sys Sys, self string) *Backend {
-	return &Backend{eng: eng, sys: sys, self: self, img: map[string]string{}}
+// lazily) and root operations root (Local when the daemon is root).
+func New(eng func() (Engine, Images, error), sys Sys, root Root) *Backend {
+	return &Backend{eng: eng, sys: sys, root: root, names: map[string]string{}}
 }
+
+// UseRoot switches the root operations (the dropped daemon: the privilege
+// helper's client).
+func (b *Backend) UseRoot(r Root) { b.root = r }
 
 // Name implements runtime.Backend.
 func (b *Backend) Name() string { return Name }

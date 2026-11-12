@@ -18,9 +18,11 @@
 # NOT stopped: a job escaping on purpose (it is root with SYS_ADMIN, no user
 # namespace). Hence runner.allowedRuntimes: the admin lists host explicitly.
 #
-# Needs: the daemon stays root (no `user:` line; config rejects it with
-# host), systemd, cgroup v2, a runner image declaring host in its
-# io.bbb.gha-scaleset.runtimes label (the released image does).
+# Needs: systemd, cgroup v2, a runner image declaring host in its
+# io.bbb.gha-scaleset.runtimes label (the released image does). Works with
+# `user:` (rfc GHA-026): the daemon drops to that user and its root parent
+# only mounts runner roots and starts/stops their units for it, over a
+# socket pair it inherited (no socket file, nothing else can reach it).
 # Not available on host yet (rejected at load): volumes.repo/workflow,
 # runner.resources.max.diskMB and max.io* (rfc GHA-025).
 url: https://github.com/bigbadbyte

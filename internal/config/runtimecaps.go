@@ -77,10 +77,6 @@ func (caps Capabilities) checkBackend(profile string, c *Config) []error {
 	for _, m := range append(caps.backendVolumeGaps(rc, c.Volumes), resourceGaps(rc, c.Run.Resources)...) {
 		errs = append(errs, fmt.Errorf("%s%s not supported by runtime %s", pfx, m, c.Run.Runtime))
 	}
-	if rc.DaemonRoot && c.User != "" {
-		errs = append(errs, fmt.Errorf("%srunner.runtime: runtime %s needs the daemon to stay root (it mounts runner roots and starts their systemd units); "+
-			"remove the root user: %q", pfx, c.Run.Runtime, c.User))
-	}
 	return errs
 }
 
@@ -160,7 +156,7 @@ func RuntimesHelp() string {
 		fmt.Fprintf(&b, "    per-job volumes %s, host volumes %s (noexec %s), disk cap %s, floors %s, IO limits %s, stats %s\n",
 			yes(c.LiveVolumes), yes(c.StartVolumes), yes(c.NoexecVolumes), yes(c.DiskCap), yes(c.Floors), yes(c.IOLimits), yes(c.Stats))
 		if c.DaemonRoot {
-			b.WriteString("    the daemon must stay root (no user:)\n")
+			b.WriteString("    needs root at every runner start: with user:, the root parent serves those operations (privilege helper)\n")
 		}
 	}
 	b.WriteString(`  sysbox-runc: root in the runner is not root on the host (user namespace).
@@ -201,7 +197,12 @@ func RuntimesMarkdown() string {
 		{"`runner.resources.min` floors", func(c runtime.Capabilities) string { return yes(c.Floors) }},
 		{"`runner.resources.max.io*`", func(c runtime.Capabilities) string { return yes(c.IOLimits) }},
 		{"Per-runner resource metrics", func(c runtime.Capabilities) string { return yes(c.Stats) }},
-		{"Works with `user:` (daemon drops root)", func(c runtime.Capabilities) string { return yes(!c.DaemonRoot) }},
+		{"With `user:`", func(c runtime.Capabilities) string {
+			if c.DaemonRoot {
+				return "yes (root parent serves runner starts)"
+			}
+			return "yes"
+		}},
 	}
 	for _, r := range rows {
 		b.WriteString("| " + r.label + " |")

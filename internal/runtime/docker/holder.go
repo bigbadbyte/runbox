@@ -55,6 +55,18 @@ func (d *Docker) StartHolder(ctx context.Context, backend string, s runtime.Runn
 	return created.ID, nil
 }
 
+// RunnerName returns a managed container's runner name ("" if it isn't one).
+func (d *Docker) RunnerName(ctx context.Context, id string) (string, error) {
+	insp, err := d.c.ContainerInspect(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if insp.Config == nil || insp.Config.Labels[LabelManaged] != "true" {
+		return "", nil
+	}
+	return insp.Config.Labels[LabelRunner], nil
+}
+
 // ResolvConf returns the resolv.conf Docker wrote for container id (the
 // host runner uses its holder's: same DNS as a runner container).
 func (d *Docker) ResolvConf(ctx context.Context, id string) ([]byte, error) {
