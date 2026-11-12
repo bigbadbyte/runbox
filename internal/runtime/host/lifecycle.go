@@ -79,7 +79,9 @@ func (b *Backend) startRunner(ctx context.Context, st start) error {
 		return err
 	}
 	rc, _ := st.im.ResolvConf(ctx, st.h.ID)
-	sp := sandbox.Spec{Root: st.l.merged(), Hostname: st.s.Name, Binds: binds(st.s, st.l), Env: env(st.meta.Env, st.s), Argv: st.meta.Entrypoint}
+	sb := st.s.Sandbox
+	sp := sandbox.Spec{Root: st.l.merged(), Hostname: st.s.Name, Binds: binds(st.s, st.l), Env: env(st.meta.Env, st.s), Argv: st.meta.Entrypoint,
+		TmpMB: sb.TmpMB, TmpNoexec: sb.TmpNoexec, ShmMB: sb.ShmMB, RunMB: b.runMB, ReadOnly: sb.ReadOnly}
 	if _, err := sandbox.Plan(sp); err != nil {
 		return err
 	}

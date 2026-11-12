@@ -14,6 +14,7 @@ import (
 	"errors"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -24,6 +25,13 @@ type Spec struct {
 	Binds    []Bind   // host dirs mounted into the root, in order
 	Env      []string // the entrypoint's environment
 	Argv     []string // the entrypoint (the runner image's)
+	// rfc GHA-026 runner.sandbox: sizes in MiB (0 = unbounded), noexec /tmp,
+	// paths made read-only inside the runner.
+	TmpMB     int64    `json:",omitempty"`
+	TmpNoexec bool     `json:",omitempty"`
+	ShmMB     int64    `json:",omitempty"`
+	RunMB     int64    `json:",omitempty"`
+	ReadOnly  []string `json:",omitempty"`
 }
 
 // Bind is one host directory inside the runner.
@@ -92,13 +100,29 @@ func Plan(s Spec) ([]Step, error) {
 		Step{Kind: Mount, Source: "sysfs", Target: at("/sys"), FSType: "sysfs", Flags: kernelFSBase | FlagRdonly},
 		Step{Kind: Mount, Source: "cgroup2", Target: at("/sys/fs/cgroup"), FSType: "cgroup2", Flags: kernelFSBase},
 	)
-	steps = append(steps, devSteps(at)...)
+	steps = append(steps, devSteps(at, s.ShmMB)...)
+	tmpFlags := uintptr(FlagNosuid | FlagNodev)
+	if s.TmpNoexec {
+		tmpFlags |= FlagNoexec
+	}
 	steps = append(steps,
-		Step{Kind: Mount, Source: "tmpfs", Target: at("/run"), FSType: "tmpfs", Flags: FlagNosuid | FlagNodev, Data: "mode=755"},
-		Step{Kind: Mount, Source: "tmpfs", Target: at("/tmp"), FSType: "tmpfs", Flags: FlagNosuid | FlagNodev, Data: "mode=1777"},
-		Step{Kind: Pivot, Target: r},
+		Step{Kind: Mount, Source: "tmpfs", Target: at("/run"), FSType: "tmpfs", Flags: FlagNosuid | FlagNodev, Data: "mode=755" + size(s.RunMB)},
+		Step{Kind: Mount, Source: "tmpfs", Target: at("/tmp"), FSType: "tmpfs", Flags: tmpFlags, Data: "mode=1777" + size(s.TmpMB)},
 	)
-	return steps, nil
+	for _, p := range s.ReadOnly { // the image's own paths, after everything is mounted
+		t := at(p)
+		steps = append(steps, Step{Kind: Optional, Source: t}, Step{Kind: Mount, Source: t, Target: t, Flags: FlagBind | FlagRec},
+			Step{Kind: Optional, Source: t}, Step{Kind: Remount, Target: t})
+	}
+	return append(steps, Step{Kind: Pivot, Target: r}), nil
+}
+
+// size renders a tmpfs size option ("" = unbounded).
+func size(mb int64) string {
+	if mb <= 0 {
+		return ""
+	}
+	return ",size=" + strconv.FormatInt(mb, 10) + "m"
 }
 
 // binds mounts the host dirs (volumes, disk dirs, job slots).
@@ -118,7 +142,7 @@ func binds(bs []Bind, at func(string) string) []Step {
 }
 
 // devSteps builds a minimal /dev: no block devices, own devpts and shm.
-func devSteps(at func(string) string) []Step {
+func devSteps(at func(string) string, shmMB int64) []Step {
 	out := []Step{{Kind: Mount, Source: "tmpfs", Target: at("/dev"), FSType: "tmpfs", Flags: FlagNosuid | FlagNoexec, Data: "mode=755"}}
 	for _, d := range Devices {
 		t := at("/dev/" + d)
@@ -134,7 +158,7 @@ func devSteps(at func(string) string) []Step {
 		Step{Kind: Mount, Source: "devpts", Target: at("/dev/pts"), FSType: "devpts", Flags: FlagNosuid | FlagNoexec, Data: "newinstance,ptmxmode=0666,mode=0620,gid=5"},
 		Step{Kind: Symlink, Source: "pts/ptmx", Target: at("/dev/ptmx")},
 		Step{Kind: Mkdir, Target: at("/dev/shm")},
-		Step{Kind: Mount, Source: "shm", Target: at("/dev/shm"), FSType: "tmpfs", Flags: FlagNosuid | FlagNodev | FlagNoexec, Data: "mode=1777"},
+		Step{Kind: Mount, Source: "shm", Target: at("/dev/shm"), FSType: "tmpfs", Flags: FlagNosuid | FlagNodev | FlagNoexec, Data: "mode=1777" + size(shmMB)},
 		Step{Kind: Symlink, Source: "/proc/self/fd", Target: at("/dev/fd")},
 		Step{Kind: Symlink, Source: "/proc/self/fd/0", Target: at("/dev/stdin")},
 		Step{Kind: Symlink, Source: "/proc/self/fd/1", Target: at("/dev/stdout")},
@@ -155,6 +179,11 @@ func (s Spec) validate() error {
 	for _, b := range s.Binds {
 		if err := b.validate(); err != nil {
 			return err
+		}
+	}
+	for _, p := range s.ReadOnly {
+		if !path.IsAbs(p) || path.Clean(p) != p || p == "/" || strings.Contains(p, ",") {
+			return errors.New("sandbox read-only path " + p + ": absolute, clean, not /")
 		}
 	}
 	return nil

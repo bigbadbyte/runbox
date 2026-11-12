@@ -191,3 +191,26 @@ func TestListLegacyRuntime(t *testing.T) {
 		t.Fatalf("list %+v %v", cs, err)
 	}
 }
+
+// rfc GHA-026 runner.sandbox: unset leaves the host config as before;
+// set maps to tmpfs /tmp, shm size, read-only paths (Docker's defaults kept).
+func TestSandboxHostConfig(t *testing.T) {
+	v := Variant{OCIRuntime: "sysbox-runc"}
+	plain := hostConfig(v, runtime.RunnerSpec{Network: "n"})
+	if plain.Tmpfs != nil || plain.ShmSize != 0 || plain.ReadonlyPaths != nil {
+		t.Fatalf("unset sandbox changed the host config: %+v %d %v", plain.Tmpfs, plain.ShmSize, plain.ReadonlyPaths)
+	}
+	s := runtime.RunnerSpec{Network: "n", Sandbox: runtime.SandboxSpec{TmpMB: 512, TmpNoexec: true, ShmMB: 256, ReadOnly: []string{"/etc/ssl"}}}
+	hc := hostConfig(v, s)
+	if hc.Tmpfs["/tmp"] != "rw,nosuid,nodev,size=512m,mode=1777,noexec" || hc.ShmSize != 256<<20 {
+		t.Fatalf("tmpfs %v shm %d", hc.Tmpfs, hc.ShmSize)
+	}
+	if strings.Join(hc.ReadonlyPaths, ",") != "/proc/bus,/proc/fs,/proc/irq,/proc/sys,/proc/sysrq-trigger,/etc/ssl" {
+		t.Fatalf("readonly %v", hc.ReadonlyPaths)
+	}
+	// confined runc: masks lifted (empty), the configured read-only paths added
+	rc := hostConfig(Variant{OCIRuntime: "runc", Confined: true}, s)
+	if strings.Join(rc.ReadonlyPaths, ",") != "/etc/ssl" || len(rc.MaskedPaths) != 0 {
+		t.Fatalf("confined readonly %v masked %v", rc.ReadonlyPaths, rc.MaskedPaths)
+	}
+}

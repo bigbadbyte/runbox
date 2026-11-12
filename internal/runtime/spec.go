@@ -41,6 +41,23 @@ type RunnerSpec struct {
 	// DNS: servers the runner (and, via GHA_RUNNER_DNS, its own dockerd's
 	// containers) resolve through, in order; empty = Docker's default (rfc GHA-018).
 	DNS []string
+	// Sandbox: the runner's filesystem settings (rfc GHA-026 runner.sandbox).
+	Sandbox SandboxSpec
+}
+
+// SandboxSpec: what every runtime honours or rejects (Capabilities).
+type SandboxSpec struct {
+	// TmpMB > 0: /tmp is a tmpfs of this size (0 = the runtime's default:
+	// containers keep /tmp on their root, host uses an unbounded tmpfs).
+	TmpMB int64
+	// TmpNoexec: /tmp is mounted noexec (with TmpMB > 0 or on host).
+	TmpNoexec bool
+	// ShmMB > 0: size of /dev/shm (0 = the runtime's default: Docker 64 MiB,
+	// host unbounded).
+	ShmMB int64
+	// ReadOnly: paths inside the runner made read-only (bind remount);
+	// absolute, existing in the image.
+	ReadOnly []string
 }
 
 // SpecIdentity names a runner container and its owning profile / scale set.

@@ -134,6 +134,7 @@ func runDaemon(res *config.Resolved, f *cliFlags) int {
 	warnDeprecations(log)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	configureHostRuntime(res) // before the helper (setup) and the backends start
 	d := &daemon{res: res, log: log, checkOnly: *f.check, killBusy: *f.killBusy, deleteSet: *f.delete}
 	if !d.deleteSet {
 		if code, done := d.setup(ctx, *f.cfgPath); done {

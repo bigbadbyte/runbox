@@ -403,6 +403,54 @@
                 "null"
               ]
             },
+            "sandbox": {
+              "additionalProperties": false,
+              "description": "",
+              "properties": {
+                "readOnly": {
+                  "description": "Paths inside the runner made read-only (absolute, e.g. /etc/ssl,/usr/local/share/ca-certificates): jobs can't change them, even as root in the runner. {profile: free override}",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true
+                },
+                "shmMB": {
+                  "default": 0,
+                  "description": "Size of the runner's /dev/shm in MiB. 0 = the runtime's default (Docker: 64 MiB; host: unbounded). {profile: free override}",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "tmpMB": {
+                  "default": 0,
+                  "description": "Size of the runner's /tmp (a tmpfs) in MiB; it counts against the runner's memory. 0 = the runtime's default (containers: /tmp on their disk; host: unbounded tmpfs). {profile: free override}",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "tmpNoexec": {
+                  "default": false,
+                  "description": "Mount /tmp noexec (needs tmpMB > 0 on container runtimes). Some build tools run binaries from /tmp. {profile: free override}",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
             "timeouts": {
               "additionalProperties": false,
               "description": "",
@@ -1387,6 +1435,57 @@
             "sysbox-runc"
           ],
           "type": "string"
+        },
+        "sandbox": {
+          "additionalProperties": false,
+          "description": "",
+          "properties": {
+            "host": {
+              "additionalProperties": false,
+              "description": "",
+              "properties": {
+                "dir": {
+                  "default": "/var/lib/gha-host-runners",
+                  "description": "runtime host: where runner roots and the unpacked runner images live (an image takes ~2 GiB, one dir per runner). Must be an absolute path the daemon owns; not under /tmp, /proc, /sys, /dev, /run. {global: root only}",
+                  "type": "string"
+                },
+                "runMB": {
+                  "default": 0,
+                  "description": "runtime host: size of the runner's /run (tmpfs) in MiB; 0 = unbounded. {global: root only}",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "readOnly": {
+              "description": "Paths inside the runner made read-only (absolute, e.g. /etc/ssl,/usr/local/share/ca-certificates): jobs can't change them, even as root in the runner. {profile: free override}",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "shmMB": {
+              "default": 0,
+              "description": "Size of the runner's /dev/shm in MiB. 0 = the runtime's default (Docker: 64 MiB; host: unbounded). {profile: free override}",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tmpMB": {
+              "default": 0,
+              "description": "Size of the runner's /tmp (a tmpfs) in MiB; it counts against the runner's memory. 0 = the runtime's default (containers: /tmp on their disk; host: unbounded tmpfs). {profile: free override}",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tmpNoexec": {
+              "default": false,
+              "description": "Mount /tmp noexec (needs tmpMB > 0 on container runtimes). Some build tools run binaries from /tmp. {profile: free override}",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
         },
         "timeouts": {
           "additionalProperties": false,

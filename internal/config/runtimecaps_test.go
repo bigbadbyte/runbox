@@ -187,3 +187,43 @@ func TestHostRuntimeConfig(t *testing.T) {
 		t.Fatalf("host + diskMB: %v", err)
 	}
 }
+
+func TestSandboxConfig(t *testing.T) {
+	linux := CapabilitiesFor("linux")
+	r, err := resolveFileWith(t, linux, "runner: {sandbox: {tmpMB: 512, tmpNoexec: true, shmMB: 256, readOnly: [/etc/ssl]}}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb := r.Profiles[0].Run.Sandbox
+	if sb.TmpMB != 512 || !sb.TmpNoexec || sb.ShmMB != 256 || sb.ReadOnly[0] != "/etc/ssl" || sb.Host.Dir != "/var/lib/gha-host-runners" {
+		t.Fatalf("%+v", sb)
+	}
+	for body, want := range map[string]string{
+		"runner: {sandbox: {tmpNoexec: true}}\n":       "runner.sandbox.tmpNoexec: needs runner.sandbox.tmpMB > 0 with runtime sysbox-runc",
+		"runner: {sandbox: {readOnly: [etc]}}\n":       "runner.sandbox.readOnly: \"etc\"",
+		"runner: {sandbox: {host: {dir: /tmp/x}}}\n":   "runner.sandbox.host.dir: \"/tmp/x\" is under /tmp",
+		"runner: {sandbox: {host: {dir: relative}}}\n": "runner.sandbox.host.dir: \"relative\"",
+		"runner: {sandbox: {tmpMB: -1}}\n":             "runner.sandbox: tmpMB, shmMB, host.runMB >= 0",
+	} {
+		if err := resolveBody(t, linux, body); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: want %q, got %v", body, want, err)
+		}
+	}
+	// host may use noexec /tmp without a size (its /tmp is always a tmpfs)
+	if err := resolveBody(t, linux, "runner: {runtime: host, allowedRuntimes: [host], sandbox: {tmpNoexec: true}}\nvolumes: {repo: {hostPath: \"\"}, workflow: {hostPath: \"\"}}\n"); err != nil {
+		t.Fatalf("host tmpNoexec: %v", err)
+	}
+	// host.dir is root only
+	if err := resolveBody(t, linux, "aux:\n  p:\n    url: https://github.com/x\n    name: p\n    runner: {sandbox: {host: {dir: /srv/x}}}\n"); err == nil || !strings.Contains(err.Error(), "global") {
+		t.Fatalf("host.dir per profile: %v", err)
+	}
+}
+
+func resolveFileWith(t *testing.T, caps Capabilities, body string) (*Resolved, error) {
+	t.Helper()
+	c := Default()
+	if err := LoadFile(c, write(t, volBase+body)); err != nil {
+		return nil, err
+	}
+	return ResolveFor(caps, c, nil, nil)
+}

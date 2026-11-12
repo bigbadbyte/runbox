@@ -14,6 +14,7 @@ import (
 	"time"
 
 	dockerbackend "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
+	hostrt "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
@@ -102,6 +103,24 @@ func (d *daemon) runAll(ctx context.Context) error {
 		errs = append(errs, e)
 	}
 	return errors.Join(errs...)
+}
+
+// configureHostRuntime applies the root's runner.sandbox.host settings to
+// the host backend (rfc GHA-026): in the daemon and, before it serves, in
+// the privilege helper (same config, read by each process itself).
+func configureHostRuntime(res *config.Resolved) {
+	if len(res.Profiles) == 0 {
+		return
+	}
+	h := res.Profiles[0].Run.Sandbox.Host // root only: the same in every profile
+	if h.Dir != "" {
+		hostrt.Dir = h.Dir
+	}
+	if b, err := runtime.Get(hostrt.Name); err == nil {
+		if hb, ok := b.(*hostrt.Backend); ok {
+			hb.SetRunMB(h.RunMB)
+		}
+	}
 }
 
 // confinement names how a runtime's jobs are kept off the host (metric
@@ -477,6 +496,8 @@ func (d *daemon) runnerSpec(p config.Profile, log *slog.Logger) (runtime.RunnerS
 		IOReadIOPS:     uint64(mx.IOReadIOPS),
 		IOWriteIOPS:    uint64(mx.IOWriteIOPS),
 	}
+	sb := cfg.Run.Sandbox
+	tmpl.Sandbox = runtime.SandboxSpec{TmpMB: sb.TmpMB, TmpNoexec: sb.TmpNoexec, ShmMB: sb.ShmMB, ReadOnly: sb.ReadOnly}
 	if d.res != nil {
 		tmpl.DNS = runnerDNS(p, d.res.DNS, d.hostDNS)
 	}

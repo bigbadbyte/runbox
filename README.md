@@ -1029,6 +1029,23 @@ profile its own labels so only the jobs meant for it land there, e.g.
 (`runc` next to Sysbox) and [`examples/16-host-runtime.yaml`](examples/16-host-runtime.yaml)
 (`host`).
 
+**The runner's filesystem** (`runner.sandbox`, rfc GHA-026, every runtime;
+free per profile except `host.*`):
+
+```yaml
+runner:
+  sandbox:
+    tmpMB: 4096          # /tmp as a tmpfs of this size (counts against the runner's memory)
+    tmpNoexec: true      # nothing runs from /tmp (container runtimes: needs tmpMB)
+    shmMB: 1024          # /dev/shm (Docker's default: 64 MiB)
+    readOnly: [/etc/ssl/certs]   # read-only inside the runner, even for root there
+    host: {dir: /var/lib/gha-host-runners, runMB: 512}   # runtime host; root only
+```
+
+Unset keys leave the runner exactly as before. What can't be configured, on
+purpose: read-only `/sys` and kernel sysctls, no host block devices (the
+host protection).
+
 The runner image declares the runtimes it supports in the label
 `io.bbb.gha-scaleset.runtimes`; preflight refuses a runtime the image
 doesn't list (images before it: `sysbox-runc` only). `host` runners live in
@@ -1308,7 +1325,10 @@ Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
 
-**Next release (unreleased; rfc GHA-026)**: `runner.maxLifetime`,
+**Next release (unreleased; rfc GHA-026)**: new `runner.sandbox`
+(`tmpMB`, `tmpNoexec`, `shmMB`, `readOnly`, root-only `host.dir`,
+`host.runMB`); unset = unchanged runners. `user:` now works with `runtime:
+host` (privilege helper, see Privileges). Also: `runner.maxLifetime`,
 `runner.idleTimeout` and `runner.resources.maxWait` moved to
 `runner.timeouts.lifetime`, `.idle` and `.admission`. The old keys (YAML,
 `--flags`, `GHA_SCALESET_*` env, also per aux profile) still work and log a

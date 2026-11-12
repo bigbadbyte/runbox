@@ -87,3 +87,37 @@ func TestOptionalTun(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanSandboxOptions(t *testing.T) {
+	s := spec()
+	s.TmpMB, s.TmpNoexec, s.ShmMB, s.RunMB, s.ReadOnly = 1024, true, 128, 64, []string{"/etc/ssl"}
+	steps, err := Plan(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := "/var/lib/gha/r1/merged"
+	var tmp, shm, run Step
+	ro := false
+	for i, st := range steps {
+		switch {
+		case st.Kind == Mount && st.Target == r+"/tmp":
+			tmp = st
+		case st.Kind == Mount && st.Target == r+"/dev/shm":
+			shm = st
+		case st.Kind == Mount && st.Target == r+"/run":
+			run = st
+		case st.Kind == Remount && st.Target == r+"/etc/ssl":
+			ro = steps[i-1].Kind == Optional // missing path in the image: skipped, not fatal
+		}
+	}
+	if tmp.Data != "mode=1777,size=1024m" || tmp.Flags&FlagNoexec == 0 || shm.Data != "mode=1777,size=128m" || run.Data != "mode=755,size=64m" || !ro {
+		t.Fatalf("tmp %+v shm %+v run %+v ro %v", tmp, shm, run, ro)
+	}
+	if last := steps[len(steps)-1]; last.Kind != Pivot {
+		t.Fatal("pivot must stay last")
+	}
+	s.ReadOnly = []string{"etc"}
+	if _, err := Plan(s); err == nil {
+		t.Fatal("relative read-only path accepted")
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/netip"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -267,11 +268,41 @@ func hostConfig(v Variant, s runtime.RunnerSpec) *container.HostConfig {
 		// the CLI's --security-opt systempaths=unconfined: no /proc, /sys masks
 		hc.MaskedPaths, hc.ReadonlyPaths = []string{}, []string{}
 	}
+	applySandbox(hc, s.Sandbox)
 	if v.DockerVolume && s.DiskDocker == "" {
 		hc.Mounts = append([]mount.Mount{{Type: mount.TypeVolume, Target: "/var/lib/docker"}}, hc.Mounts...)
 	}
 	return hc
 }
+
+// applySandbox: runner.sandbox (rfc GHA-026) for a container. Unset keys
+// leave the host config exactly as before.
+func applySandbox(hc *container.HostConfig, sb runtime.SandboxSpec) {
+	if sb.TmpMB > 0 {
+		opt := "rw,nosuid,nodev,size=" + strconv.FormatInt(sb.TmpMB, 10) + "m,mode=1777"
+		if sb.TmpNoexec {
+			opt += ",noexec"
+		}
+		hc.Tmpfs = map[string]string{"/tmp": opt}
+	}
+	if sb.ShmMB > 0 {
+		hc.ShmSize = sb.ShmMB << 20
+	}
+	// read-only paths: appended to Docker's own list (setting the field
+	// replaces Docker's defaults: /proc/sys etc. are then read-only only if
+	// listed, so keep them listed). Confined runc lifts the masks on purpose
+	// and its image re-protects /proc; its read-only paths are added after.
+	if len(sb.ReadOnly) > 0 {
+		if hc.ReadonlyPaths == nil {
+			hc.ReadonlyPaths = append([]string{}, dockerReadonlyPaths...)
+		}
+		hc.ReadonlyPaths = append(hc.ReadonlyPaths, sb.ReadOnly...)
+	}
+}
+
+// dockerReadonlyPaths: Docker's default read-only paths (moby
+// oci.DefaultSpec, 2026): kept when runner.sandbox.readOnly adds paths.
+var dockerReadonlyPaths = []string{"/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"}
 
 // applyIOLimits sets the blkio throttles (only with a device) and weight;
 // zero values leave Docker's defaults.

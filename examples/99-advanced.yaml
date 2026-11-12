@@ -84,6 +84,17 @@ runner:
     stop: 30s        # one removal attempt (failed attempts are retried)
     admission: 30m   # waiting longer for room (resources.min): warning + metric, keeps waiting
 
+  # The runner's filesystem (rfc GHA-026; every runtime, rejected where one
+  # can't do it). /tmp and /dev/shm count against the runner's memory.
+  sandbox:
+    tmpMB: 4096          # /tmp as a 4 GiB tmpfs (0: on the runner's disk)
+    tmpNoexec: false     # true: nothing runs from /tmp (some build tools do)
+    shmMB: 1024          # /dev/shm (Docker's default is 64 MiB: too small for browsers)
+    readOnly: [/etc/ssl/certs]   # jobs can't change the trusted CAs, even as root in the runner
+    host:                # runtime host only; root only
+      dir: /var/lib/gha-host-runners   # runner roots + unpacked images (~2 GiB per image)
+      runMB: 512         # /run
+
   # Container/runner name prefix; leftovers with this scale set's labels are
   # adopted (running) or removed (exited) when the daemon starts.
   namePrefix: adv-
@@ -305,6 +316,7 @@ aux:
       # own Docker Hub mirror instead (legacy, Docker Hub only).
       registries: []
       registryMirror: http://10.213.0.1:5000
+      sandbox: {tmpMB: 1024, tmpNoexec: true, shmMB: 256, readOnly: [/etc/ssl/certs, /usr/local/share/ca-certificates]}  # free per profile
       timeouts:              # all ceilings: may only be shortened
         start: 5m            # root 10m
         job: 50m             # root 3h

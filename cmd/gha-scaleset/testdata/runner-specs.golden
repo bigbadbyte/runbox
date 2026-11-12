@@ -31,7 +31,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -74,7 +80,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -117,7 +129,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -167,7 +185,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -217,7 +241,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -260,7 +290,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -303,7 +339,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -353,7 +395,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -403,7 +451,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -446,7 +500,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -489,7 +549,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -532,7 +598,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -600,7 +672,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -656,7 +734,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -712,7 +796,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -755,7 +845,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -798,7 +894,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 2,
@@ -841,7 +943,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 24,
@@ -884,7 +992,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -927,7 +1041,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -977,7 +1097,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -1027,7 +1153,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -1077,7 +1209,13 @@
     },
     "Env": null,
     "Entrypoint": null,
-    "DNS": null
+    "DNS": null,
+    "Sandbox": {
+      "TmpMB": 0,
+      "TmpNoexec": false,
+      "ShmMB": 0,
+      "ReadOnly": null
+    }
   },
   "Need": {
     "CPUs": 0,
@@ -1135,7 +1273,15 @@
     "Entrypoint": null,
     "DNS": [
       "auto"
-    ]
+    ],
+    "Sandbox": {
+      "TmpMB": 4096,
+      "TmpNoexec": false,
+      "ShmMB": 1024,
+      "ReadOnly": [
+        "/etc/ssl/certs"
+      ]
+    }
   },
   "Need": {
     "CPUs": 2,
@@ -1199,7 +1345,15 @@
     "Entrypoint": null,
     "DNS": [
       "auto"
-    ]
+    ],
+    "Sandbox": {
+      "TmpMB": 4096,
+      "TmpNoexec": false,
+      "ShmMB": 1024,
+      "ReadOnly": [
+        "/etc/ssl/certs"
+      ]
+    }
   },
   "Need": {
     "CPUs": 2,
@@ -1269,7 +1423,16 @@
     "Entrypoint": null,
     "DNS": [
       "auto"
-    ]
+    ],
+    "Sandbox": {
+      "TmpMB": 1024,
+      "TmpNoexec": true,
+      "ShmMB": 256,
+      "ReadOnly": [
+        "/etc/ssl/certs",
+        "/usr/local/share/ca-certificates"
+      ]
+    }
   },
   "Need": {
     "CPUs": 1,
@@ -1333,7 +1496,15 @@
     "Entrypoint": null,
     "DNS": [
       "auto"
-    ]
+    ],
+    "Sandbox": {
+      "TmpMB": 4096,
+      "TmpNoexec": false,
+      "ShmMB": 1024,
+      "ReadOnly": [
+        "/etc/ssl/certs"
+      ]
+    }
   },
   "Need": {
     "CPUs": 2,

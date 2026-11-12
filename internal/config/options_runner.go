@@ -26,6 +26,36 @@ func timeoutOptions() []option {
 	}
 }
 
+// sandboxOptions: runner.sandbox (rfc GHA-026), the runner's filesystem.
+func sandboxOptions() []option {
+	return []option{
+		mk("runner.sandbox.tmpMB", kInt, "0", "Size of the runner's /tmp (a tmpfs) in MiB; it counts against the runner's memory. 0 = the runtime's default (containers: /tmp on their disk; host: unbounded tmpfs).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Run.Sandbox.TmpMB })
+			}).minimum(0),
+		mk("runner.sandbox.tmpNoexec", kBool, "false", "Mount /tmp noexec (needs tmpMB > 0 on container runtimes). Some build tools run binaries from /tmp.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return boolean(func(c *Config) *bool { return &c.Run.Sandbox.TmpNoexec })
+			}),
+		mk("runner.sandbox.shmMB", kInt, "0", "Size of the runner's /dev/shm in MiB. 0 = the runtime's default (Docker: 64 MiB; host: unbounded).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Run.Sandbox.ShmMB })
+			}).minimum(0),
+		mk("runner.sandbox.readOnly", kStringList, "", "Paths inside the runner made read-only (absolute, e.g. /etc/ssl,/usr/local/share/ca-certificates): jobs can't change them, even as root in the runner.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return list(func(c *Config) *[]string { return &c.Run.Sandbox.ReadOnly })
+			}),
+		mk("runner.sandbox.host.dir", kString, "/var/lib/gha-host-runners", "runtime host: where runner roots and the unpacked runner images live (an image takes ~2 GiB, one dir per runner). Must be an absolute path the daemon owns; not under /tmp, /proc, /sys, /dev, /run.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.Sandbox.Host.Dir })
+			}).root(),
+		mk("runner.sandbox.host.runMB", kInt, "0", "runtime host: size of the runner's /run (tmpfs) in MiB; 0 = unbounded.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return int64v(func(c *Config) *int64 { return &c.Run.Sandbox.Host.RunMB })
+			}).root().minimum(0),
+	}
+}
+
 // runnerOptions: options for the runner container (image, isolation, registries, lifetimes).
 func runnerOptions() []option {
 	return []option{

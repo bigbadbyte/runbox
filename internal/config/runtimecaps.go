@@ -77,6 +77,9 @@ func (caps Capabilities) checkBackend(profile string, c *Config) []error {
 	for _, m := range append(caps.backendVolumeGaps(rc, c.Volumes), resourceGaps(rc, c.Run.Resources)...) {
 		errs = append(errs, fmt.Errorf("%s%s not supported by runtime %s", pfx, m, c.Run.Runtime))
 	}
+	if sb := c.Run.Sandbox; sb.TmpNoexec && sb.TmpMB == 0 && !rc.DaemonRoot {
+		errs = append(errs, fmt.Errorf("%srunner.sandbox.tmpNoexec: needs runner.sandbox.tmpMB > 0 with runtime %s (/tmp is on the container's disk otherwise)", pfx, c.Run.Runtime))
+	}
 	return errs
 }
 

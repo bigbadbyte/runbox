@@ -85,7 +85,11 @@ type Backend struct {
 	root  Root // Local, or the privilege helper's client after `user:`
 	mu    sync.Mutex
 	names map[string]string // holder id -> runner name
+	runMB int64             // runner.sandbox.host.runMB (SetRunMB)
 }
+
+// SetRunMB sets the size of every host runner's /run (0 = unbounded).
+func (b *Backend) SetRunMB(mb int64) { b.runMB = mb }
 
 // New returns a host backend using the Docker engine from eng (opened
 // lazily) and root operations root (Local when the daemon is root).

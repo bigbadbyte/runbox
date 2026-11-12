@@ -160,6 +160,7 @@ var optionGroups = []func() []option{
 	credentialsOptions,
 	runnerOptions,
 	timeoutOptions,
+	sandboxOptions,
 	resourcesOptions,
 	globalOptions,
 	metricsOptions,
