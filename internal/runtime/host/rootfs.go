@@ -33,35 +33,40 @@ func (b *Backend) rootfs(ctx context.Context, im Images, img string) (string, im
 	if _, err := os.Stat(filepath.Join(dir, ".complete")); err == nil {
 		return dir, meta, nil
 	}
+	if err := unpack(ctx, im, img, dir); err != nil {
+		return "", meta, err
+	}
+	pruneRootfs(dir, keepRootfs)
+	return dir, meta, nil
+}
+
+// unpack exports img into dir (via dir.tmp, renamed when complete).
+func unpack(ctx context.Context, im Images, img, dir string) error {
 	tmp := dir + ".tmp"
 	if err := os.RemoveAll(tmp); err != nil {
-		return "", meta, err
+		return err
 	}
 	for _, d := range []string{Dir, filepath.Dir(dir)} {
 		if err := os.MkdirAll(d, 0o711); err != nil {
-			return "", meta, err
+			return err
 		}
 		_ = os.Chmod(d, 0o711)
 	}
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
-		return "", meta, err
+		return err
 	}
 	pr, pw := io.Pipe()
 	go func() { pw.CloseWithError(im.ExportImage(ctx, img, pw)) }()
 	if err := untar(pr, tmp); err != nil {
 		pr.CloseWithError(err)
 		_ = os.RemoveAll(tmp)
-		return "", meta, fmt.Errorf("unpack %s: %w", img, err)
+		return fmt.Errorf("unpack %s: %w", img, err)
 	}
 	if err := os.WriteFile(filepath.Join(tmp, ".complete"), nil, 0o644); err != nil {
-		return "", meta, err
+		return err
 	}
 	_ = os.RemoveAll(dir)
-	if err := os.Rename(tmp, dir); err != nil {
-		return "", meta, err
-	}
-	pruneRootfs(dir, keepRootfs)
-	return dir, meta, nil
+	return os.Rename(tmp, dir)
 }
 
 // keepRootfs: unpacked images kept besides those in use (runners of
