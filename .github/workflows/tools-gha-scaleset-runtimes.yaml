@@ -50,7 +50,7 @@ jobs:
           sudo -n modprobe dummy 2>/dev/null && p kmod FAIL "module loaded" || p kmod ok "denied"
           sudo -n test -w /sys/fs/cgroup/cgroup.subtree_control && p cgroup:delegated ok || p cgroup:delegated info "not writable"
           out=$(docker run --rm -m 64m alpine:3.20 cat /sys/fs/cgroup/memory.max 2>&1 | tail -1)
-          [ "$out" = 67108864 ] && p cgroup:nested-limit ok || p cgroup:nested-limit FAIL "$(docker run --rm -m 64m alpine:3.20 true 2>&1 | grep -v '^Run' | head -2 | tr '\n' ' ' | cut -c1-300)"
+          [ "$out" = 67108864 ] && p cgroup:nested-limit ok || p cgroup:nested-limit FAIL "$(docker run --rm -m 64m alpine:3.20 true 2>&1 | grep -o 'container init.*' | head -1 | cut -c1-300)"
           # rm -rf / in a nested throwaway container: the runner survives
           docker run --rm alpine:3.20 sh -c 'rm -rf --no-preserve-root / 2>/dev/null; true'
           [ -x /usr/bin/docker ] && docker info >/dev/null 2>&1 && p rmrf:nested ok "runner intact" || p rmrf:nested FAIL
