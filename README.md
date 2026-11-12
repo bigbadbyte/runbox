@@ -1286,7 +1286,7 @@ Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
 
-**Next release (unreleased; rfc GHA-022, GHA-017)**: no config change
+**0.16.0** (rfc GHA-022, GHA-017): no config change
 needed; Sysbox runners behave as before. New: `runner.runtime` is per
 profile and may be `runc` or `host` when the root lists it in
 `runner.allowedRuntimes` (see [Runtimes](#runtimes-runnerruntime),
