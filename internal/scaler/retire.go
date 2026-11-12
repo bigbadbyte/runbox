@@ -39,8 +39,8 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 	if r.why == "" {
 		r.why = why // first reason wins (metrics label)
 	}
-	id, regID, neverBusy, cacheToken := r.id, r.regID, !r.busy, r.cacheToken
-	info := RunnerInfo{Name: r.name, Container: r.id, Busy: r.busy, Started: r.started, Job: r.job}
+	h, regID, neverBusy, cacheToken := r.h, r.regID, !r.busy, r.cacheToken
+	info := RunnerInfo{Name: r.name, Container: r.h.ID, Busy: r.busy, Started: r.started, Job: r.job}
 	first := r.attempts == 0
 	s.mu.Unlock()
 	if first && s.o.BeforeRemove != nil {
@@ -48,7 +48,7 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 	}
 
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.o.RemoveTimeout)
-	err := s.rt.Remove(rctx, id, s.owner())
+	err := s.rt.Remove(rctx, h, s.owner())
 	cancel()
 
 	s.mu.Lock()
@@ -70,7 +70,7 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 	s.mu.Unlock()
 	s.released(ctx, name, regID, cacheToken, neverBusy)
 	if s.o.Lifecycle != nil {
-		s.o.Lifecycle.Gone(name, id)
+		s.o.Lifecycle.Gone(name, h.ID)
 	}
 	s.o.Metrics.RunnerRemoved(reasonLabel(why))
 	s.log.Info("runner removed", "name", name, "reason", why)

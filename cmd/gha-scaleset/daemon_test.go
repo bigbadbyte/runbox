@@ -155,7 +155,7 @@ func startOne(t *testing.T, d *daemon, rt *testutil.Fake, p config.Profile, pm *
 	return sc
 }
 
-// The runner container template: config -> spec, slices -> CgroupParent,
+// The runner container template: config -> spec, slices -> Slice,
 // floors only with a min (or admission), IODev only with I/O limits.
 func TestRunnerSpecFromConfig(t *testing.T) {
 	var ioAt []string
@@ -170,16 +170,16 @@ func TestRunnerSpecFromConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Image != "img:1" || s.Runtime != "sysbox-runc" || s.Network != "gha-ci" || s.CPUs != 2 || s.MemoryMB != 4096 ||
-		s.PidsLimit != 500 || s.RegistryMirror != "https://mirror.example.com" || s.CgroupParent != "gha-runners-acme.slice" {
+	if s.Image != "img:1" || s.Network != "gha-ci" || s.CPUs != 2 || s.MemoryMB != 4096 ||
+		s.PidsLimit != 500 || s.RegistryMirror != "https://mirror.example.com" || s.Slice != "gha-runners-acme.slice" {
 		t.Fatalf("spec: %+v", s)
 	}
 	if s.CPUShares != 0 || s.MemoryLowMB != 0 || s.IOWeight != 0 || s.IODev != "" || len(ioAt) != 0 {
 		t.Fatalf("no min, no admission, no I/O limits: runtime defaults expected: %+v ioAt=%v", s, ioAt)
 	}
 	// a profile without a slice stays in Docker's default cgroup
-	if s, _ := d.runnerSpec(testProfile("other", "o"), discard()); s.CgroupParent != "" {
-		t.Fatalf("profile without slice: CgroupParent=%q", s.CgroupParent)
+	if s, _ := d.runnerSpec(testProfile("other", "o"), discard()); s.Slice != "" {
+		t.Fatalf("profile without slice: Slice=%q", s.Slice)
 	}
 	// admission on (ledger set): a runner without min still gets explicit shares
 	d.ledger = scaler.NewLedger(scaler.Capacity{CPUs: 4}, nil)
@@ -233,7 +233,7 @@ func TestNewScalerWiring(t *testing.T) {
 		t.Fatalf("MinRunners=1 must start one runner, started %d", len(rt.Started))
 	}
 	s := rt.Started[0]
-	if !strings.HasPrefix(s.Name, "gha-acme-") || s.CgroupParent != "gha-runners-acme.slice" || s.CPUShares != 1536 ||
+	if !strings.HasPrefix(s.Name, "gha-acme-") || s.Slice != "gha-runners-acme.slice" || s.CPUShares != 1536 ||
 		s.MemoryLowMB != 1024 || s.Owner != "acme/acme-ci" || s.Profile != "acme" || s.ScaleSet != "acme-ci" {
 		t.Fatalf("started spec: %+v", s)
 	}
@@ -423,7 +423,7 @@ func TestPrepare(t *testing.T) {
 	p := testProfile("acme", "acme-ci")
 	p.Config.URL, p.Config.Labels, p.Config.RunnerGroup, p.Config.Token = "https://github.com/acme", []string{"linux", "ACME-CI"}, "g", "tok"
 	dk := newFakeDocker()
-	dk.list = []runtime.Container{{ID: "a"}, {ID: "b"}}
+	dk.list = []runtime.Container{{Handle: testutil.FakeHandle("a")}, {Handle: testutil.FakeHandle("b")}}
 	pool, err := prepare(ctx, dk, p, discard())
 	if err != nil {
 		t.Fatal(err)

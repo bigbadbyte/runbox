@@ -66,23 +66,23 @@ type Capabilities struct {
 // resolves its namespace once); the returned function attaches one volume
 // for the job's key and returns the host directory attached.
 type VolumeAttacher interface {
-	Attacher(ctx context.Context, id string) (func(v *JobVolume, runner string, key []string) (string, error), error)
+	Attacher(ctx context.Context, h Handle) (func(v *JobVolume, runner string, key []string) (string, error), error)
 }
 
 // FileReader reads a small file from inside a runner (running or exited).
 type FileReader interface {
-	ReadFile(ctx context.Context, id, path string) ([]byte, error)
+	ReadFile(ctx context.Context, h Handle, path string) ([]byte, error)
 }
 
 // PidSource gives the host pid of a runner's init (host-kernel backends
 // only): resource metrics read its network counters.
 type PidSource interface {
-	Pid(ctx context.Context, id string) (int, error)
+	Pid(ctx context.Context, h Handle) (int, error)
 }
 
 // Addresser gives a runner's address on a network (DNS forwarder, firewall).
 type Addresser interface {
-	Addr(ctx context.Context, id, network string) (netip.Addr, error)
+	Addr(ctx context.Context, h Handle, network string) (netip.Addr, error)
 }
 
 var (

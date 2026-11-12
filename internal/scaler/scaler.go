@@ -28,6 +28,9 @@ type JobInfo struct {
 	// number in /actions/runs/<id>); Event: what triggered it.
 	WorkflowRunID string `json:",omitempty"`
 	Event         string `json:",omitempty"`
+	// Backend: the runtime backend the runner ran on (job store, rfc
+	// GHA-022); "" in stores written before it = the default backend.
+	Backend string `json:",omitempty"`
 }
 
 // RunnerInfo is a snapshot of one tracked runner (for resource metrics).
@@ -45,7 +48,7 @@ func (s *Scaler) Runners() []RunnerInfo {
 	defer s.mu.Unlock()
 	out := make([]RunnerInfo, 0, len(s.runners))
 	for _, r := range s.runners {
-		out = append(out, RunnerInfo{Name: r.name, Container: r.id, Busy: r.busy, Started: r.started, Job: r.job})
+		out = append(out, RunnerInfo{Name: r.name, Container: r.h.ID, Busy: r.busy, Started: r.started, Job: r.job})
 	}
 	return out
 }
@@ -85,7 +88,7 @@ type Identity struct {
 	Profile      string // config profile ("default" or aux name)
 	ScaleSetName string // pool name (GitHub: scale set); part of the owner key
 	NamePrefix   string
-	Template     runtime.Spec // Name and Env are filled per runner
+	Template     runtime.RunnerSpec // Name and Env are filled per runner
 	Logger       *slog.Logger
 }
 
@@ -170,9 +173,9 @@ type RunnerDisk interface {
 
 type runner struct {
 	name       string
-	id         string // container id
-	regID      string // CI-system runner id from the registration (for Revoke)
-	cacheToken string // registry cache token ("" = none)
+	h          runtime.Handle // backend + backend id
+	regID      string         // CI-system runner id from the registration (for Revoke)
+	cacheToken string         // registry cache token ("" = none)
 	job        JobInfo
 	started    time.Time
 	busy       bool
@@ -259,10 +262,8 @@ func (s *Scaler) Adopt(ctx context.Context) error {
 		if known {
 			continue
 		}
-		r := &runner{name: c.Name, id: c.ID, started: c.Created, busy: true, busySince: s.o.Now(), cacheToken: c.CacheToken}
-		if j, ok := s.o.Jobs.get(c.Name); ok {
-			r.job = j
-		}
+		r := &runner{name: c.Name, h: c.Handle, started: c.Created, busy: true, busySince: s.o.Now(), cacheToken: c.CacheToken}
+		r.job = s.storedJob(c)
 		s.o.Budget.Force(s.slot(c.Name))
 		s.o.Ledger.Force(s.slot(c.Name), s.o.Need)
 		if r.cacheToken != "" && s.o.RegistryCache != nil && c.Running {
@@ -462,15 +463,15 @@ func (s *Scaler) startRunner(ctx context.Context, name string, waitedFrom time.T
 		return fmt.Errorf("start runner container: %w", err)
 	}
 	ph.Started = s.o.Now()
-	r := &runner{name: name, id: id, started: ph.Started, regID: reg.ID, cacheToken: cacheToken, phases: ph}
+	r := &runner{name: name, h: id, started: ph.Started, regID: reg.ID, cacheToken: cacheToken, phases: ph}
 	s.mu.Lock()
 	s.runners[name] = r
 	n := len(s.runners)
 	s.mu.Unlock()
 	if s.o.Lifecycle != nil {
-		s.o.Lifecycle.Started(ctx, name, id)
+		s.o.Lifecycle.Started(ctx, name, id.ID)
 	}
-	s.log.Info("runner started", "name", name, "container", short(id), "runners", n,
+	s.log.Info("runner started", "name", name, "container", short(id.ID), "runners", n,
 		"register", ph.Registered.Sub(ph.Decided).Round(time.Millisecond), "prepare", ph.Prepared.Sub(ph.Registered).Round(time.Millisecond),
 		"container", ph.Started.Sub(ph.Prepared).Round(time.Millisecond))
 	s.watch(r)
@@ -479,7 +480,7 @@ func (s *Scaler) startRunner(ctx context.Context, name string, waitedFrom time.T
 
 // prepareSpec builds the runner's container spec: per-job volume slots, its
 // own disk, registry cache token. Each step registers its cleanup in undo.
-func (s *Scaler) prepareSpec(ctx context.Context, name string, reg ci.Registration, undo *rollback) (runtime.Spec, string, error) {
+func (s *Scaler) prepareSpec(ctx context.Context, name string, reg ci.Registration, undo *rollback) (runtime.RunnerSpec, string, error) {
 	spec := s.o.Template
 	spec.Name, spec.ScaleSet, spec.Profile, spec.Owner = name, s.o.ScaleSetName, s.o.Profile, s.owner()
 	spec.JobSlots, spec.Env = nil, reg.Env
@@ -536,7 +537,7 @@ func (s *Scaler) watch(r *runner) {
 	go func() {
 		defer s.wg.Done()
 		for {
-			err := s.rt.Wait(s.bg, r.id)
+			err := s.rt.Wait(s.bg, r.h)
 			if s.bg.Err() != nil {
 				return // shutting down
 			}

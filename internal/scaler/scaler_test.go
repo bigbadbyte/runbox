@@ -75,7 +75,7 @@ func newTest(t *testing.T, min, max int) (*Scaler, *testutil.Fake, *fakePool, *f
 	s := New(Options{
 		ScaleSetName: "bbb-ci", MinRunners: min, MaxRunners: max,
 		NamePrefix: "gha-bbb-ci-", MaxLifetime: 6 * time.Hour, IdleTimeout: 30 * time.Minute,
-		Template: runtime.Spec{Image: "img", Runtime: "sysbox-runc", Network: "gha-ci", Mounts: []runtime.VolumeMount{{Source: "/srv/gha-shared", Target: "/mnt/shared", Env: "RUNNER_SHARED_DIR"}}},
+		Template: runtime.RunnerSpec{Image: "img", Network: "gha-ci", Mounts: []runtime.VolumeMount{{Source: "/srv/gha-shared", Target: "/mnt/shared", Env: "RUNNER_SHARED_DIR"}}},
 		Now:      clk.Now,
 	}, api, rt)
 	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
@@ -118,7 +118,7 @@ func TestScaleUpToAssignedCappedAtMax(t *testing.T) {
 	}
 	// Spec checks: sysbox runtime, network, cache mount, JIT passed through.
 	for _, sp := range rt.Started {
-		if sp.Runtime != "sysbox-runc" || sp.Network != "gha-ci" || len(sp.Mounts) != 1 || sp.Mounts[0].Source != "/srv/gha-shared" || sp.Env[github.EnvJITConfig] != "jit-"+sp.Name || sp.ScaleSet != "bbb-ci" {
+		if sp.Network != "gha-ci" || len(sp.Mounts) != 1 || sp.Mounts[0].Source != "/srv/gha-shared" || sp.Env[github.EnvJITConfig] != "jit-"+sp.Name || sp.ScaleSet != "bbb-ci" {
 			t.Fatalf("bad spec: %+v", sp)
 		}
 	}
@@ -255,9 +255,9 @@ func TestStartFailureDeregistersJitRunner(t *testing.T) {
 
 func TestAdoptLeftovers(t *testing.T) {
 	s, rt, _, _, _ := newTest(t, 0, 4)
-	rt.Add("default/bbb-ci", runtime.Container{ID: "old-run", Name: "gha-bbb-ci-aaaa", Running: true, Created: time.Now()})
-	rt.Add("default/bbb-ci", runtime.Container{ID: "old-dead", Name: "gha-bbb-ci-bbbb", Running: false})
-	rt.Add("other", runtime.Container{ID: "foreign", Name: "x", Running: true})
+	rt.Add("default/bbb-ci", runtime.Container{Handle: testutil.FakeHandle("old-run"), Name: "gha-bbb-ci-aaaa", Running: true, Created: time.Now()})
+	rt.Add("default/bbb-ci", runtime.Container{Handle: testutil.FakeHandle("old-dead"), Name: "gha-bbb-ci-bbbb", Running: false})
+	rt.Add("other", runtime.Container{Handle: testutil.FakeHandle("foreign"), Name: "x", Running: true})
 	if err := s.Adopt(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -280,10 +280,10 @@ func TestAdoptLeftovers(t *testing.T) {
 
 func TestNeverRemovesForeignContainers(t *testing.T) {
 	s, rt, _, _, _ := newTest(t, 0, 4)
-	rt.Add("medo", runtime.Container{ID: "medo-db", Name: "medo-db", Running: true})
+	rt.Add("medo", runtime.Container{Handle: testutil.FakeHandle("medo-db"), Name: "medo-db", Running: true})
 	// Even if a bug made the scaler track a foreign container, removal is refused.
 	s.mu.Lock()
-	s.runners["evil"] = &runner{name: "evil", id: "medo-db"}
+	s.runners["evil"] = &runner{name: "evil", h: testutil.FakeHandle("medo-db")}
 	s.mu.Unlock()
 	s.retire(context.Background(), "evil", "test")
 	found := false
@@ -392,7 +392,7 @@ func TestAdoptLegacyContainersAsDefault(t *testing.T) {
 	// Containers from before profiles existed are listed by the runtime under
 	// "default/<scale set>" (ownerOf fallback); verify the scaler adopts them.
 	rt := testutil.NewFake()
-	rt.Add("default/ci", runtime.Container{ID: "legacy", Name: "gha-bbb-ci-old", Running: true, Created: time.Now()})
+	rt.Add("default/ci", runtime.Container{Handle: testutil.FakeHandle("legacy"), Name: "gha-bbb-ci-old", Running: true, Created: time.Now()})
 	b := NewBudget(4)
 	s := newProfileScaler(t, rt, "default", 4, b)
 	if err := s.Adopt(context.Background()); err != nil {

@@ -32,7 +32,7 @@ type flakyRT struct {
 
 func (f *flakyRT) setFail(v bool) { f.mu.Lock(); f.fail = v; f.mu.Unlock() }
 
-func (f *flakyRT) Remove(ctx context.Context, id, owner string) error {
+func (f *flakyRT) Remove(ctx context.Context, id runtime.Handle, owner string) error {
 	f.calls.Add(1)
 	f.mu.Lock()
 	fail, gate := f.fail, f.gate
@@ -198,7 +198,7 @@ func TestReconnectOfOneProfileLeavesOthersAlone(t *testing.T) {
 func TestAdoptAboveLoweredCap(t *testing.T) {
 	rt := testutil.NewFake()
 	for i, n := range []string{"gha-default-a", "gha-default-b", "gha-default-c"} {
-		rt.Add("default/ci", runtime.Container{ID: "old-" + string(rune('a'+i)), Name: n, Running: true, Created: time.Now()})
+		rt.Add("default/ci", runtime.Container{Handle: testutil.FakeHandle("old-" + string(rune('a'+i))), Name: n, Running: true, Created: time.Now()})
 	}
 	b := NewBudget(2) // cap lowered from 3 to 2 across the restart
 	s := lcScaler(t, rt, b, "default", 2, nil)
@@ -325,7 +325,7 @@ func TestRemovalOfVanishedContainerReleases(t *testing.T) {
 	s := lcScaler(t, rt, b, "default", 1, nil)
 	_ = s.HandleEvent(context.Background(), ev(stats(1)))
 	id := rt.IDs()[0]
-	_ = rt.Remove(context.Background(), id, "default/ci") // vanished behind our back
+	_ = rt.Remove(context.Background(), testutil.FakeHandle(id), "default/ci") // vanished behind our back
 	// watcher sees the exit, retire succeeds; the slot is released right
 	// after the runner leaves the list (released() runs after the lock), so
 	// wait for both rather than read the budget in between (flaky under load)
@@ -391,7 +391,7 @@ func TestPendingRemovalSurvivesRestart(t *testing.T) {
 // An exited leftover whose removal fails at Adopt is tracked and retried.
 func TestAdoptRetriesFailedLeftoverRemoval(t *testing.T) {
 	rt := &flakyRT{Fake: testutil.NewFake(), fail: true}
-	rt.Add("default/ci", runtime.Container{ID: "dead", Name: "gha-default-dead", Running: false})
+	rt.Add("default/ci", runtime.Container{Handle: testutil.FakeHandle("dead"), Name: "gha-default-dead", Running: false})
 	b := NewBudget(1)
 	clk := &clock{t: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
 	s := lcScaler(t, rt, b, "default", 1, clk)

@@ -19,14 +19,14 @@ import (
 // -run TestGoldenCreate -update
 var update = flag.Bool("update", false, "rewrite golden files")
 
-func goldenSpecs() map[string]runtime.Spec {
-	minimal := runtime.Spec{Image: "img:1", Runtime: "sysbox-runc", Network: "gha-ci"}
+func goldenSpecs() map[string]runtime.RunnerSpec {
+	minimal := runtime.RunnerSpec{Image: "img:1", Network: "gha-ci"}
 	minimal.Name, minimal.Owner, minimal.Profile, minimal.ScaleSet = "gha-bbb-ci-1a2b3c4d", "default/bbb-ci", "default", "bbb-ci"
 	minimal.CPUs, minimal.MemoryMB, minimal.PidsLimit = 4, 10240, 16384
 
 	full := minimal
 	full.Name, full.Owner, full.Profile, full.ScaleSet = "gha-acme-9f8e7d6c", "acme/acme-ci", "acme", "acme-ci"
-	full.CgroupParent, full.CPUShares, full.MemoryLowMB = "gha-runners-acme.slice", 12288, 4096
+	full.Slice, full.CPUShares, full.MemoryLowMB = "gha-runners-acme.slice", 12288, 4096
 	full.IODev, full.IOReadBps, full.IOWriteBps, full.IOReadIOPS, full.IOWriteIOPS, full.IOWeight = "8:0", 400<<20, 200<<20, 5000, 2000, 1000
 	full.DiskDocker, full.DiskWork = "/var/lib/gha-scaleset/disks/x/docker", "/var/lib/gha-scaleset/disks/x/work"
 	full.Mounts = []runtime.VolumeMount{
@@ -39,7 +39,7 @@ func goldenSpecs() map[string]runtime.Spec {
 	full.RegistryCache = runtime.CacheSpec{URL: "http://10.213.0.1:5500", Token: "tok", Registries: []string{"docker.io", "ghcr.io"}}
 	full.Env = map[string]string{"ACTIONS_RUNNER_INPUT_JITCONFIG": "jit", "B": "2", "A": "1"}
 	full.DNS = []string{"10.213.0.1"}
-	return map[string]runtime.Spec{"minimal": minimal, "full": full}
+	return map[string]runtime.RunnerSpec{"minimal": minimal, "full": full}
 }
 
 func TestGoldenCreate(t *testing.T) {
@@ -52,7 +52,7 @@ func TestGoldenCreate(t *testing.T) {
 				writeJSON(w, http.StatusCreated, map[string]any{"Id": "cid"})
 			})
 			e.on("POST /containers/cid/start", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-			if _, err := d.Start(t.Context(), spec); err != nil {
+			if _, err := d.Start(t.Context(), "sysbox-runc", spec); err != nil {
 				t.Fatal(err)
 			}
 			var pretty bytes.Buffer

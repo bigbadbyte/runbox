@@ -38,8 +38,8 @@ func (f *Fake) Capabilities() runtime.Capabilities {
 func (f *Fake) Preflight(context.Context, runtime.PreflightSpec) error { return nil }
 
 // Attacher implements runtime.VolumeAttacher with the container's fake pid.
-func (f *Fake) Attacher(ctx context.Context, id string) (func(*runtime.JobVolume, string, []string) (string, error), error) {
-	pid, err := f.Pid(ctx, id)
+func (f *Fake) Attacher(ctx context.Context, h runtime.Handle) (func(*runtime.JobVolume, string, []string) (string, error), error) {
+	pid, err := f.Pid(ctx, h)
 	if err != nil {
 		return nil, err
 	}
@@ -70,14 +70,16 @@ func (m Minimal) Preflight(ctx context.Context, p runtime.PreflightSpec) error {
 }
 
 // Start implements runtime.Lifecycle.
-func (m Minimal) Start(ctx context.Context, s runtime.Spec) (string, error) { return m.F.Start(ctx, s) }
+func (m Minimal) Start(ctx context.Context, s runtime.RunnerSpec) (runtime.Handle, error) {
+	return m.F.Start(ctx, s)
+}
 
 // Wait implements runtime.Lifecycle.
-func (m Minimal) Wait(ctx context.Context, id string) error { return m.F.Wait(ctx, id) }
+func (m Minimal) Wait(ctx context.Context, h runtime.Handle) error { return m.F.Wait(ctx, h) }
 
 // Remove implements runtime.Lifecycle.
-func (m Minimal) Remove(ctx context.Context, id, owner string) error {
-	return m.F.Remove(ctx, id, owner)
+func (m Minimal) Remove(ctx context.Context, h runtime.Handle, owner string) error {
+	return m.F.Remove(ctx, h, owner)
 }
 
 // List implements runtime.Inventory.
@@ -95,7 +97,7 @@ type Fake struct {
 	byID     map[string]*fakeC
 	StartErr error
 	WaitErrs int
-	Started  []runtime.Spec
+	Started  []runtime.RunnerSpec
 	Removed  []string
 	Files    map[string][]byte // "<id>:<path>" -> content (ReadFile)
 }
@@ -110,21 +112,25 @@ type fakeC struct {
 func NewFake() *Fake { return &Fake{byID: map[string]*fakeC{}} }
 
 // Start records the spec and creates a running fake container.
-func (f *Fake) Start(_ context.Context, s runtime.Spec) (string, error) {
+func (f *Fake) Start(_ context.Context, s runtime.RunnerSpec) (runtime.Handle, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.StartErr != nil {
-		return "", f.StartErr
+		return runtime.Handle{}, f.StartErr
 	}
 	f.seq++
 	id := fmt.Sprintf("cid-%d", f.seq)
-	f.byID[id] = &fakeC{c: runtime.Container{ID: id, Name: s.Name, Running: true, Created: time.Now(), CacheToken: s.RegistryCache.Token}, set: s.Owner, done: make(chan struct{})}
+	f.byID[id] = &fakeC{c: runtime.Container{Handle: FakeHandle(id), Name: s.Name, Running: true, Created: time.Now(), CacheToken: s.RegistryCache.Token}, set: s.Owner, done: make(chan struct{})}
 	f.Started = append(f.Started, s)
-	return id, nil
+	return FakeHandle(id), nil
 }
 
+// FakeHandle is the handle of fake container id.
+func FakeHandle(id string) runtime.Handle { return runtime.Handle{Backend: FakeName, ID: id} }
+
 // Remove deletes the container, refusing ones that belong to another owner.
-func (f *Fake) Remove(_ context.Context, id, set string) error {
+func (f *Fake) Remove(_ context.Context, h runtime.Handle, set string) error {
+	id := h.ID
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if c, ok := f.byID[id]; ok {
@@ -155,7 +161,8 @@ func (f *Fake) List(_ context.Context, set string) ([]runtime.Container, error) 
 
 // Wait blocks until Exit or Remove is called for the container. If WaitErrs > 0,
 // that many calls fail immediately (simulating a broken wait stream).
-func (f *Fake) Wait(ctx context.Context, id string) error {
+func (f *Fake) Wait(ctx context.Context, h runtime.Handle) error {
+	id := h.ID
 	f.mu.Lock()
 	if f.WaitErrs > 0 {
 		f.WaitErrs--
@@ -176,7 +183,8 @@ func (f *Fake) Wait(ctx context.Context, id string) error {
 }
 
 // Pid returns a fake pid for running containers.
-func (f *Fake) Pid(_ context.Context, id string) (int, error) {
+func (f *Fake) Pid(_ context.Context, h runtime.Handle) (int, error) {
+	id := h.ID
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if c, ok := f.byID[id]; ok && c.c.Running {
@@ -280,7 +288,8 @@ func (f *Fake) IDs() []string {
 }
 
 // ReadFile returns Files[id+":"+path] (set by tests).
-func (f *Fake) ReadFile(_ context.Context, id, path string) ([]byte, error) {
+func (f *Fake) ReadFile(_ context.Context, h runtime.Handle, path string) ([]byte, error) {
+	id := h.ID
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if b, ok := f.Files[id+":"+path]; ok {

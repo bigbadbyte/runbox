@@ -139,7 +139,7 @@ func TestLookupPidCaches(t *testing.T) {
 		t.Fatal(p, err)
 	}
 	id, _ := rt.Start(context.Background(), testSpec())
-	if p, err := look(context.Background(), id); p != 4242 || err != nil || m.pid[id] != 4242 {
+	if p, err := look(context.Background(), id.ID); p != 4242 || err != nil || m.pid[id.ID] != 4242 {
 		t.Fatalf("runtime pid not cached: %d %v %v", p, err, m.pid)
 	}
 }
@@ -451,13 +451,13 @@ func TestRunCacheModeErrors(t *testing.T) {
 	}
 }
 
-func testSpec() runtime.Spec { return runtime.Spec{Name: "x", Owner: "o/s"} }
+func testSpec() runtime.RunnerSpec { return runtime.RunnerSpec{Name: "x", Owner: "o/s"} }
 
 func TestLookupPidWithoutPidSource(t *testing.T) {
 	m := &resMetrics{pid: map[string]int{}}
 	f := testutil.NewFake()
 	id, _ := f.Start(context.Background(), testSpec())
-	if _, err := m.lookupPid(testutil.Minimal{F: f})(context.Background(), id); err == nil || !strings.Contains(err.Error(), "has no host pids") {
+	if _, err := m.lookupPid(testutil.Minimal{F: f})(context.Background(), id.ID); err == nil || !strings.Contains(err.Error(), "has no host pids") {
 		t.Fatalf("minimal backend: %v", err)
 	}
 }

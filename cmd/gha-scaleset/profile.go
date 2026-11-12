@@ -406,23 +406,22 @@ func (d *daemon) newScaler(r readyProfile, dk runtime.Backend, pm *metrics.Profi
 
 // runnerSpec is the container template of a profile's runners: image,
 // limits, floors (rfc GHA-011), mounts, I/O device.
-func (d *daemon) runnerSpec(p config.Profile, log *slog.Logger) (runtime.Spec, error) {
+func (d *daemon) runnerSpec(p config.Profile, log *slog.Logger) (runtime.RunnerSpec, error) {
 	cfg := p.Config
 	mounts, err := startMounts(p, volumeStager)
 	if err != nil {
-		return runtime.Spec{}, err
+		return runtime.RunnerSpec{}, err
 	}
 	mx := cfg.Run.Resources.Max
-	tmpl := runtime.Spec{
+	tmpl := runtime.RunnerSpec{
 		Image:          cfg.Run.Image,
-		Runtime:        cfg.Run.Runtime,
 		Network:        cfg.Run.Network,
 		CPUs:           mx.CPUs,
 		MemoryMB:       mx.MemoryMB,
 		PidsLimit:      mx.Pids,
 		Mounts:         mounts,
 		RegistryMirror: cfg.Run.RegistryMirror,
-		CgroupParent:   d.slices[p.ID],
+		Slice:          d.slices[p.ID],
 		IOReadBps:      uint64(mx.IOReadMBps) << 20,
 		IOWriteBps:     uint64(mx.IOWriteMBps) << 20,
 		IOReadIOPS:     uint64(mx.IOReadIOPS),
@@ -449,7 +448,7 @@ func (d *daemon) runnerSpec(p config.Profile, log *slog.Logger) (runtime.Spec, e
 			at = filepath.Dir(diskRoot)
 		}
 		if tmpl.IODev, err = ioDeviceOf(at); err != nil {
-			return runtime.Spec{}, fmt.Errorf("runner I/O limits: find the disk of %s: %w", at, err)
+			return runtime.RunnerSpec{}, fmt.Errorf("runner I/O limits: find the disk of %s: %w", at, err)
 		}
 	}
 	return tmpl, nil

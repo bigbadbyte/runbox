@@ -84,25 +84,30 @@ func (b *Backend) Preflight(ctx context.Context, p runtime.PreflightSpec) error 
 	return d.CheckContract(ctx, p.Image, p.Contract)
 }
 
-// Start implements runtime.Lifecycle; the spec's Runtime is this backend's
-// OCI runtime.
-func (b *Backend) Start(ctx context.Context, s runtime.Spec) (string, error) {
+// Start implements runtime.Lifecycle under this backend's OCI runtime.
+func (b *Backend) Start(ctx context.Context, s runtime.RunnerSpec) (runtime.Handle, error) {
 	d, err := b.Client()
 	if err != nil {
-		return "", err
+		return runtime.Handle{}, err
 	}
-	s.Runtime = b.ociName
-	return d.Start(ctx, s)
+	id, err := d.Start(ctx, b.ociName, s)
+	if err != nil {
+		return runtime.Handle{}, err
+	}
+	return b.handle(id), nil
 }
 
+// handle wraps a container id of this backend.
+func (b *Backend) handle(id string) runtime.Handle { return runtime.Handle{Backend: b.name, ID: id} }
+
 // Wait implements runtime.Lifecycle.
-func (b *Backend) Wait(ctx context.Context, id string) error {
-	return b.with(func(d *Docker) error { return d.Wait(ctx, id) })
+func (b *Backend) Wait(ctx context.Context, h runtime.Handle) error {
+	return b.with(func(d *Docker) error { return d.Wait(ctx, h.ID) })
 }
 
 // Remove implements runtime.Lifecycle.
-func (b *Backend) Remove(ctx context.Context, id, owner string) error {
-	return b.with(func(d *Docker) error { return d.Remove(ctx, id, owner) })
+func (b *Backend) Remove(ctx context.Context, h runtime.Handle, owner string) error {
+	return b.with(func(d *Docker) error { return d.Remove(ctx, h.ID, owner) })
 }
 
 // List implements runtime.Inventory.
@@ -111,7 +116,11 @@ func (b *Backend) List(ctx context.Context, owner string) ([]runtime.Container, 
 	if err != nil {
 		return nil, err
 	}
-	return d.List(ctx, owner)
+	cs, err := d.List(ctx, owner)
+	for i := range cs {
+		cs[i].Backend = b.name
+	}
+	return cs, err
 }
 
 // CountManaged implements runtime.Inventory.
@@ -124,36 +133,36 @@ func (b *Backend) CountManaged(ctx context.Context) (int, error) {
 }
 
 // ReadFile implements runtime.FileReader.
-func (b *Backend) ReadFile(ctx context.Context, id, path string) ([]byte, error) {
+func (b *Backend) ReadFile(ctx context.Context, h runtime.Handle, path string) ([]byte, error) {
 	d, err := b.Client()
 	if err != nil {
 		return nil, err
 	}
-	return d.ReadFile(ctx, id, path)
+	return d.ReadFile(ctx, h.ID, path)
 }
 
 // Pid implements runtime.PidSource (host-kernel containers).
-func (b *Backend) Pid(ctx context.Context, id string) (int, error) {
+func (b *Backend) Pid(ctx context.Context, h runtime.Handle) (int, error) {
 	d, err := b.Client()
 	if err != nil {
 		return 0, err
 	}
-	return d.Pid(ctx, id)
+	return d.Pid(ctx, h.ID)
 }
 
 // Addr implements runtime.Addresser.
-func (b *Backend) Addr(ctx context.Context, id, network string) (netip.Addr, error) {
+func (b *Backend) Addr(ctx context.Context, h runtime.Handle, network string) (netip.Addr, error) {
 	d, err := b.Client()
 	if err != nil {
 		return netip.Addr{}, err
 	}
-	return d.ContainerIP(ctx, id, network)
+	return d.ContainerIP(ctx, h.ID, network)
 }
 
 // Attacher implements runtime.VolumeAttacher: ID-mapped mounts into the
 // container's user namespace (host kernel, Linux), resolved by its init pid.
-func (b *Backend) Attacher(ctx context.Context, id string) (func(*runtime.JobVolume, string, []string) (string, error), error) {
-	pid, err := b.Pid(ctx, id)
+func (b *Backend) Attacher(ctx context.Context, h runtime.Handle) (func(*runtime.JobVolume, string, []string) (string, error), error) {
+	pid, err := b.Pid(ctx, h)
 	if err != nil {
 		return nil, err
 	}

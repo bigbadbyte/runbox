@@ -79,7 +79,7 @@ func (m *resMetrics) lookupPid(rt runtime.Backend) func(context.Context, string)
 		if ok {
 			return p, nil
 		}
-		p, err := ps.Pid(ctx, id)
+		p, err := ps.Pid(ctx, runtime.Handle{Backend: rt.Name(), ID: id})
 		if err == nil && p > 0 {
 			m.mu.Lock()
 			m.pid[id] = p

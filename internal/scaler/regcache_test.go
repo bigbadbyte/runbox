@@ -121,8 +121,8 @@ func TestNoCacheNoToken(t *testing.T) {
 
 func TestAdoptReRegistersCacheToken(t *testing.T) {
 	rt := testutil.NewFake()
-	rt.Add("default/ci", runtime.Container{ID: "old", Name: "gha-default-old", Running: true, Created: time.Now(), CacheToken: "tokTOKtokTOKtokTOKtok"})
-	rt.Add("default/ci", runtime.Container{ID: "dead", Name: "gha-default-dead", Running: false, CacheToken: "deadDEADdeadDEADdead"})
+	rt.Add("default/ci", runtime.Container{Handle: testutil.FakeHandle("old"), Name: "gha-default-old", Running: true, Created: time.Now(), CacheToken: "tokTOKtokTOKtokTOKtok"})
+	rt.Add("default/ci", runtime.Container{Handle: testutil.FakeHandle("dead"), Name: "gha-default-dead", Running: false, CacheToken: "deadDEADdeadDEADdead"})
 	gw := newFakeCache()
 	s := gwScaler(t, rt, gw)
 	if err := s.Adopt(context.Background()); err != nil {

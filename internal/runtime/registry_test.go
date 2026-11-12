@@ -13,10 +13,10 @@ func (b regBackend) Name() string { return b.name }
 func (b regBackend) Capabilities() Capabilities {
 	return Capabilities{Isolation: IsolationVM, Stats: true}
 }
-func (b regBackend) Preflight(context.Context, PreflightSpec) error { return nil }
-func (b regBackend) Start(context.Context, Spec) (string, error)    { return "", nil }
-func (b regBackend) Wait(context.Context, string) error             { return nil }
-func (b regBackend) Remove(context.Context, string, string) error   { return nil }
+func (b regBackend) Preflight(context.Context, PreflightSpec) error    { return nil }
+func (b regBackend) Start(context.Context, RunnerSpec) (Handle, error) { return Handle{}, nil }
+func (b regBackend) Wait(context.Context, Handle) error                { return nil }
+func (b regBackend) Remove(context.Context, Handle, string) error      { return nil }
 func (b regBackend) List(context.Context, string) ([]Container, error) {
 	return nil, nil
 }

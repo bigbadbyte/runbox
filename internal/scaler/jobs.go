@@ -62,7 +62,7 @@ func (s *Scaler) setJob(j ci.RunnerJob) {
 	defer s.mu.Unlock()
 	if r, ok := s.runners[j.Runner]; ok {
 		r.job = JobInfo{Repo: j.Job.Owner + "/" + j.Job.Repository, Workflow: workflowFile(j.Job.WorkflowRef), Job: j.Job.Name, RunID: j.Job.ID,
-			WorkflowRunID: j.Job.RunID, Event: j.Job.Event}
+			WorkflowRunID: j.Job.RunID, Event: j.Job.Event, Backend: r.h.Backend}
 		s.o.Jobs.put(j.Runner, r.job)
 	}
 }
@@ -89,7 +89,7 @@ func (s *Scaler) notePrep(j ci.RunnerJob) {
 	}
 	r.phases.JobStarted = s.o.Now()
 	r.phases.Queued, r.phases.PoolAssigned, r.phases.RunnerAssigned = j.Job.QueuedAt, j.Job.PoolAssignedAt, j.Job.AssignedAt
-	id := r.id
+	h := r.h
 	s.mu.Unlock()
 	delay := s.o.PrepReadDelay
 	if delay == 0 {
@@ -112,7 +112,7 @@ func (s *Scaler) notePrep(j ci.RunnerJob) {
 				return
 			}
 			ctx, cancel := context.WithTimeout(s.bg, 5*time.Second)
-			b, err := s.readFile(ctx, id, "/run/gha-phases")
+			b, err := s.readFile(ctx, h, "/run/gha-phases")
 			cancel()
 			if err == nil {
 				ParseContainerPhases(strings.NewReader(string(b)), &ph)
@@ -162,7 +162,7 @@ func (s *Scaler) attachJobVolumes(ctx context.Context, rj ci.RunnerJob) {
 	if !ok {
 		return
 	}
-	attach, err := s.volumeAttacher(ctx, r.id)
+	attach, err := s.volumeAttacher(ctx, r.h)
 	for _, v := range s.o.JobVolumes {
 		if err != nil {
 			s.log.Error(v.Kind+" volume NOT attached; the job will fail its volume check", "runner", j.RunnerName, "err", err)
@@ -224,19 +224,19 @@ func (s *Scaler) CleanupStaleSlots() {
 // volumeAttacher: the backend's per-job volume attach for one runner
 // (rfc GHA-022). Config load rejects per-job volumes on backends without
 // it, so missing it here is an error.
-func (s *Scaler) volumeAttacher(ctx context.Context, id string) (func(*runtime.JobVolume, string, []string) (string, error), error) {
+func (s *Scaler) volumeAttacher(ctx context.Context, h runtime.Handle) (func(*runtime.JobVolume, string, []string) (string, error), error) {
 	va, ok := s.rt.(runtime.VolumeAttacher)
 	if !ok {
 		return nil, errors.New("runtime " + s.rt.Name() + " can't attach per-job volumes")
 	}
-	return va.Attacher(ctx, id)
+	return va.Attacher(ctx, h)
 }
 
 // readFile reads a file from inside a runner, if the backend can.
-func (s *Scaler) readFile(ctx context.Context, id, path string) ([]byte, error) {
+func (s *Scaler) readFile(ctx context.Context, h runtime.Handle, path string) ([]byte, error) {
 	fr, ok := s.rt.(runtime.FileReader)
 	if !ok {
 		return nil, errors.New("runtime " + s.rt.Name() + " can't read runner files")
 	}
-	return fr.ReadFile(ctx, id, path)
+	return fr.ReadFile(ctx, h, path)
 }

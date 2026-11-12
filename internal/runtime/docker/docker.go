@@ -124,10 +124,10 @@ func (d *Docker) CheckContract(ctx context.Context, img, want string) error {
 	return nil
 }
 
-// Start creates and starts a runner container. The container is NOT auto-removed by
+// Start creates and starts a runner container under OCI runtime ociRuntime. The container is NOT auto-removed by
 // Docker, so its exit can be observed; the scaler removes it.
-func (d *Docker) Start(ctx context.Context, s runtime.Spec) (string, error) {
-	created, err := d.c.ContainerCreate(ctx, containerConfig(s), hostConfig(s), nil, nil, s.Name)
+func (d *Docker) Start(ctx context.Context, ociRuntime string, s runtime.RunnerSpec) (string, error) {
+	created, err := d.c.ContainerCreate(ctx, containerConfig(s), hostConfig(ociRuntime, s), nil, nil, s.Name)
 	if err != nil {
 		return "", fmt.Errorf("create %s: %w", s.Name, err)
 	}
@@ -140,7 +140,7 @@ func (d *Docker) Start(ctx context.Context, s runtime.Spec) (string, error) {
 
 // containerConfig builds the container config: image, hostname, env and the
 // ownership labels.
-func containerConfig(s runtime.Spec) *container.Config {
+func containerConfig(s runtime.RunnerSpec) *container.Config {
 	cfg := &container.Config{
 		Entrypoint: s.Entrypoint,
 		Image:      s.Image,
@@ -162,7 +162,7 @@ func containerConfig(s runtime.Spec) *container.Config {
 
 // containerEnv builds the runner env in a fixed order: driver env (sorted by
 // key), registry mirror, registry cache, volume env, job slot env.
-func containerEnv(s runtime.Spec) []string {
+func containerEnv(s runtime.RunnerSpec) []string {
 	var env []string
 	keys := make([]string, 0, len(s.Env))
 	for k := range s.Env {
@@ -219,9 +219,9 @@ func jobSlotEnv(slots []runtime.JobSlot) []string {
 
 // hostConfig builds the unprivileged host config: runtime, network, resource
 // and IO limits, logging and bind mounts.
-func hostConfig(s runtime.Spec) *container.HostConfig {
+func hostConfig(ociRuntime string, s runtime.RunnerSpec) *container.HostConfig {
 	hc := &container.HostConfig{
-		Runtime:     s.Runtime,
+		Runtime:     ociRuntime,
 		NetworkMode: container.NetworkMode(s.Network),
 		// Never privileged, never the host docker socket, no host namespaces.
 		Privileged: false,
@@ -230,7 +230,7 @@ func hostConfig(s runtime.Spec) *container.HostConfig {
 			Memory:       s.MemoryMB * 1024 * 1024,
 			MemorySwap:   s.MemoryMB * 1024 * 1024, // no swap beyond the limit
 			PidsLimit:    &s.PidsLimit,
-			CgroupParent: s.CgroupParent,
+			CgroupParent: s.Slice,
 			CPUShares:    s.CPUShares,
 			// memory.low: protected from reclaim up to this
 			MemoryReservation: s.MemoryLowMB * 1024 * 1024,
@@ -271,7 +271,7 @@ func throttle(dev string, rate uint64) []*blkiodev.ThrottleDevice {
 
 // bindMounts returns the container's bind mounts in order: capped disk dirs,
 // volumes, then job slots (rslave).
-func bindMounts(s runtime.Spec) []mount.Mount {
+func bindMounts(s runtime.RunnerSpec) []mount.Mount {
 	var ms []mount.Mount
 	if s.DiskDocker != "" {
 		ms = append(ms, mount.Mount{Type: mount.TypeBind, Source: s.DiskDocker, Target: "/var/lib/docker"})
@@ -329,7 +329,7 @@ func (d *Docker) List(ctx context.Context, owner string) ([]runtime.Container, e
 			name = strings.TrimPrefix(c.Names[0], "/")
 		}
 		out = append(out, runtime.Container{
-			ID:         c.ID,
+			Handle:     runtime.Handle{ID: c.ID},
 			Name:       name,
 			Running:    c.State == "running",
 			Created:    time.Unix(c.Created, 0),

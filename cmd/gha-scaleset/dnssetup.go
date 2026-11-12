@@ -23,7 +23,9 @@ func (d *daemon) setupDNS(ctx context.Context, rt runtime.Backend) {
 		return netip.Addr{}, errors.New("runtime has no container addresses")
 	}
 	if a, ok := rt.(runtime.Addresser); ok {
-		lookup = a.Addr
+		lookup = func(ctx context.Context, id, network string) (netip.Addr, error) {
+			return a.Addr(ctx, runtime.Handle{Backend: rt.Name(), ID: id}, network)
+		}
 	}
 	d.dns = newDNSLink(d.res, dnsfwd.NewControlClient(d.res.DNS.Control), lookup, d.log)
 	if d.dns == nil {

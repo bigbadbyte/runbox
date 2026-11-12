@@ -74,8 +74,8 @@ func main() {
 		fmt.Println("slots released")
 	}()
 	owner := runtime.OwnerKey("volprobe", "probe")
-	id, err := dk.Start(ctx, runtime.Spec{
-		Name: name, Owner: owner, Profile: "volprobe", ScaleSet: "probe", Image: *img, Runtime: "sysbox-runc", Network: "gha-ci",
+	id, err := dk.Start(ctx, "sysbox-runc", runtime.RunnerSpec{
+		Name: name, Owner: owner, Profile: "volprobe", ScaleSet: "probe", Image: *img, Network: "gha-ci",
 		CPUs: 1, MemoryMB: 1024, PidsLimit: 1024, Env: map[string]string{"ACTIONS_RUNNER_INPUT_JITCONFIG": "unused"}, Mounts: mounts, JobSlots: slots,
 		Entrypoint: []string{"sleep", "300"}, // keep alive; the real entrypoint would exit on the fake JIT config
 	})

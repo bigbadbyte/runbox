@@ -34,18 +34,19 @@ func TestBackendClientError(t *testing.T) {
 	b := NewBackend("x", "x", runtime.Capabilities{})
 	b.dialOpts = func() (*Docker, error) { return nil, errors.New("no socket") }
 	ctx := context.Background()
-	errs := []error{b.Preflight(ctx, runtime.PreflightSpec{}), b.Wait(ctx, "c"), b.Remove(ctx, "c", "o")}
-	_, e := b.Start(ctx, runtime.Spec{})
+	c := runtime.Handle{Backend: "x", ID: "c"}
+	errs := []error{b.Preflight(ctx, runtime.PreflightSpec{}), b.Wait(ctx, c), b.Remove(ctx, c, "o")}
+	_, e := b.Start(ctx, runtime.RunnerSpec{})
 	errs = append(errs, e)
 	_, e = b.List(ctx, "o")
 	errs = append(errs, e)
 	_, e = b.CountManaged(ctx)
 	errs = append(errs, e)
-	_, e = b.ReadFile(ctx, "c", "/f")
+	_, e = b.ReadFile(ctx, c, "/f")
 	errs = append(errs, e)
-	_, e = b.Addr(ctx, "c", "n")
+	_, e = b.Addr(ctx, c, "n")
 	errs = append(errs, e)
-	_, e = b.Attacher(ctx, "c")
+	_, e = b.Attacher(ctx, c)
 	errs = append(errs, e)
 	for i, err := range errs {
 		if err == nil || !strings.Contains(err.Error(), "docker client: no socket") {
@@ -70,28 +71,29 @@ func TestBackendDelegates(t *testing.T) {
 	e.on("POST /containers/cid1/start", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	ctx := context.Background()
 	s := fullSpec()
-	s.Runtime = "ignored"
-	if id, err := b.Start(ctx, s); err != nil || id != "cid1" || req.HostConfig == nil || req.HostConfig.Runtime != "oci-x" {
-		t.Fatalf("start %q %v runtime %+v", id, err, req.HostConfig)
+	if h, err := b.Start(ctx, s); err != nil || h != (runtime.Handle{Backend: "rt-x", ID: "cid1"}) || req.HostConfig == nil || req.HostConfig.Runtime != "oci-x" {
+		t.Fatalf("start %v %v runtime %+v", h, err, req.HostConfig)
 	}
+	cid1 := runtime.Handle{Backend: "rt-x", ID: "cid1"}
 	e.onJSON("GET /containers/cid1/json", container.InspectResponse{
 		ContainerJSONBase: &container.ContainerJSONBase{Name: "/r", State: &container.State{Running: true, Pid: 99}},
 		NetworkSettings:   &container.NetworkSettings{Networks: map[string]*network.EndpointSettings{"gha": {IPAddress: "10.213.0.5"}}},
 	})
-	if p, err := b.Pid(ctx, "cid1"); err != nil || p != 99 {
+	if p, err := b.Pid(ctx, cid1); err != nil || p != 99 {
 		t.Fatalf("pid %d %v", p, err)
 	}
-	if a, err := b.Addr(ctx, "cid1", "gha"); err != nil || a.String() != "10.213.0.5" {
+	if a, err := b.Addr(ctx, cid1, "gha"); err != nil || a.String() != "10.213.0.5" {
 		t.Fatalf("addr %v %v", a, err)
 	}
-	if f, err := b.Attacher(ctx, "cid1"); err != nil || f == nil {
+	if f, err := b.Attacher(ctx, cid1); err != nil || f == nil {
 		t.Fatalf("attacher %v", err)
 	}
 	e.onJSON("GET /containers/json", []container.Summary{})
 	if n, err := b.CountManaged(ctx); err != nil || n != 0 {
 		t.Fatalf("count %d %v", n, err)
 	}
-	if l, err := b.List(ctx, "o/ci"); err != nil || len(l) != 0 {
+	e.onJSON("GET /containers/json", []container.Summary{{ID: "cid1", Names: []string{"/r"}, State: "running", Labels: map[string]string{LabelOwner: "o/ci", LabelManaged: "true"}}})
+	if l, err := b.List(ctx, "o/ci"); err != nil || len(l) != 1 || l[0].Handle != cid1 {
 		t.Fatalf("list %v %v", l, err)
 	}
 	if err := b.Preflight(ctx, runtime.PreflightSpec{Network: "gha", Image: "img"}); err == nil {
@@ -100,8 +102,8 @@ func TestBackendDelegates(t *testing.T) {
 	if !e.called("GET /info") {
 		t.Fatalf("preflight did not reach the engine: %v", e.requests())
 	}
-	_ = b.Wait(ctx, "cid1")
-	_, _ = b.ReadFile(ctx, "cid1", "/run/x")
+	_ = b.Wait(ctx, cid1)
+	_, _ = b.ReadFile(ctx, cid1, "/run/x")
 	if !e.called("POST /containers/cid1/wait") || !e.called("GET /containers/cid1/archive") {
 		t.Fatalf("wait/readfile not delegated: %v", e.requests())
 	}

@@ -162,14 +162,13 @@ func TestCheckContractInspectError(t *testing.T) {
 
 // --- Start -------------------------------------------------------------------
 
-func fullSpec() runtime.Spec {
-	return runtime.Spec{
+func fullSpec() runtime.RunnerSpec {
+	return runtime.RunnerSpec{
 		SpecIdentity: runtime.SpecIdentity{Name: "gha-gloss-ci-abc", Owner: "gloss/ci", Profile: "gloss", ScaleSet: "ci"},
 		Image:        "runner:1",
-		Runtime:      "sysbox-runc",
 		Network:      "gha",
 		ResourceLimits: runtime.ResourceLimits{CPUs: 1.5, MemoryMB: 2048, PidsLimit: 4096,
-			CgroupParent: "gha-runners-gloss.slice", CPUShares: 1536, MemoryLowMB: 512},
+			Slice: "gha-runners-gloss.slice", CPUShares: 1536, MemoryLowMB: 512},
 		IOLimits:   runtime.IOLimits{IODev: "8:0", IOReadBps: 100, IOWriteBps: 200, IOReadIOPS: 0, IOWriteIOPS: 40, IOWeight: 300},
 		DiskDocker: "/srv/disk/docker", DiskWork: "/srv/disk/work",
 		Mounts: []runtime.VolumeMount{
@@ -202,7 +201,7 @@ func TestStartSendsConfigAndStarts(t *testing.T) {
 	e.on("POST /containers/cid123/start", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 
 	s := fullSpec()
-	id, err := d.Start(context.Background(), s)
+	id, err := d.Start(context.Background(), "sysbox-runc", s)
 	if err != nil || id != "cid123" {
 		t.Fatalf("Start = %q, %v", id, err)
 	}
@@ -290,7 +289,7 @@ func TestStartRemovesContainerWhenStartFails(t *testing.T) {
 	s := fullSpec()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	id, err := d.Start(ctx, s)
+	id, err := d.Start(ctx, "sysbox-runc", s)
 	if err == nil || id != "" || !strings.Contains(err.Error(), "start "+s.Name) {
 		t.Fatalf("Start = %q, %v", id, err)
 	}
@@ -305,7 +304,7 @@ func TestStartRemovesContainerWhenStartFails(t *testing.T) {
 func TestStartCreateFails(t *testing.T) {
 	e, d := newFakeEngine(t)
 	e.onErr("POST /containers/create", 409)
-	if _, err := d.Start(context.Background(), fullSpec()); err == nil || !strings.Contains(err.Error(), "create gha-gloss-ci-abc") {
+	if _, err := d.Start(context.Background(), "sysbox-runc", fullSpec()); err == nil || !strings.Contains(err.Error(), "create gha-gloss-ci-abc") {
 		t.Fatalf("err = %v", err)
 	}
 	if e.called("POST /containers//start") || len(e.requests()) != 1 {
@@ -329,7 +328,7 @@ func TestContainerEnvOrder(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("env\n got %v\nwant %v", got, want)
 	}
-	if env := containerEnv(runtime.Spec{}); len(env) != 0 {
+	if env := containerEnv(runtime.RunnerSpec{}); len(env) != 0 {
 		t.Fatalf("empty spec env %v", env)
 	}
 }
@@ -355,7 +354,7 @@ func TestContainerConfigWithoutTokenHasNoTokenLabel(t *testing.T) {
 }
 
 func TestHostConfigMinimal(t *testing.T) {
-	hc := hostConfig(runtime.Spec{Runtime: "runc", Network: "n"})
+	hc := hostConfig("runc", runtime.RunnerSpec{Network: "n"})
 	r := hc.Resources
 	if r.BlkioDeviceReadBps != nil || r.BlkioDeviceWriteBps != nil || r.BlkioDeviceReadIOps != nil || r.BlkioDeviceWriteIOps != nil || r.BlkioWeight != 0 {
 		t.Fatalf("blkio set without limits: %+v", r)
@@ -391,7 +390,7 @@ func TestThrottle(t *testing.T) {
 }
 
 func TestBindMountsOnlyJobSlots(t *testing.T) {
-	ms := bindMounts(runtime.Spec{JobSlots: []runtime.JobSlot{{Kind: "repo", Slot: "/s", Mount: "/m"}}})
+	ms := bindMounts(runtime.RunnerSpec{JobSlots: []runtime.JobSlot{{Kind: "repo", Slot: "/s", Mount: "/m"}}})
 	if len(ms) != 1 || ms[0].Type != mount.TypeBind || ms[0].BindOptions.Propagation != mount.PropagationRSlave {
 		t.Fatalf("%+v", ms)
 	}

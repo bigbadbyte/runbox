@@ -10,23 +10,26 @@ import (
 // OwnerKey builds the ownership key for a profile's scale set.
 func OwnerKey(profile, scaleSet string) string { return profile + "/" + scaleSet }
 
-// Spec describes one runner container. Its fields are grouped into embedded
-// sub-structs (SpecIdentity, ResourceLimits, IOLimits); the promoted field
-// names (spec.Name, spec.CPUs, Spec{IODev: ...}) work as if declared here.
-type Spec struct {
+// RunnerSpec describes what one runner needs, not how a runtime provides
+// it (rfc GHA-022): each backend translates it (Docker: container + host
+// config; host: overlay + namespaces + scope; VMs: rootfs, vCPUs, virtiofs).
+// Which runtime runs it is the backend's choice, never a spec field. Fields
+// are grouped into embedded sub-structs (SpecIdentity, ResourceLimits,
+// IOLimits); the promoted names (spec.Name, spec.CPUs) work as if declared
+// here.
+type RunnerSpec struct {
 	SpecIdentity
 	Image   string
-	Runtime string
 	Network string
 	ResourceLimits
 	IOLimits
 	// Disk: host dirs on a capped disk image for the runner's own
-	// /var/lib/docker and work dir ("" = not capped).
+	// docker data and work dir ("" = not capped).
 	DiskDocker, DiskWork string
-	// Mounts: volumes bind-mounted at container start (shared + extra volumes).
+	// Mounts: volumes mounted at start (shared + extra volumes).
 	Mounts []VolumeMount
-	// JobSlots: per-runner slots of per-job volumes (repo, workflow), mounted
-	// rslave so the directory attached on JobStarted propagates in.
+	// JobSlots: per-runner slots of per-job volumes (repo, workflow); the
+	// backend makes the directory attached on JobStarted visible inside.
 	JobSlots       []JobSlot
 	RegistryMirror string
 	// RegistryCache: registry cache client config for this runner (empty URL = none).
@@ -53,17 +56,17 @@ type ResourceLimits struct {
 	CPUs      float64
 	MemoryMB  int64
 	PidsLimit int64
-	// CgroupParent: systemd slice the runner runs in (rfc GHA-009 limits),
-	// e.g. gha-runners-default.slice. "" = Docker's default.
-	CgroupParent string
+	// Slice: systemd slice the runner runs in (rfc GHA-009 limits), e.g.
+	// gha-runners-default.slice. "" = the backend's default.
+	Slice string
 	// Floors (rfc GHA-011): CPUShares -> cpu.weight (1024 per guaranteed
 	// CPU, 0 = Docker default), MemoryLowMB -> memory.low (0 = none).
 	CPUShares   int64
 	MemoryLowMB int64
 }
 
-// IOLimits are block IO limits on device IODev ("major:minor"); 0 =
-// unlimited/default.
+// IOLimits are block IO limits on the host block device IODev
+// ("major:minor") that holds the runner's data; 0 = unlimited/default.
 type IOLimits struct {
 	IODev                   string
 	IOReadBps, IOWriteBps   uint64
@@ -94,9 +97,20 @@ type JobSlot struct {
 	Mount string // mount point inside the runner
 }
 
-// Container is a managed runner container as seen by List.
-type Container struct {
+// Handle identifies one runner across backends and daemon restarts
+// (rfc GHA-022): the backend that runs it and that backend's own id
+// (container id, process-tree key, VM id).
+type Handle struct {
+	Backend string
 	ID      string
+}
+
+// String is the backend id (logs, metrics: Docker container ids as before).
+func (h Handle) String() string { return h.ID }
+
+// Container is a managed runner as seen by List.
+type Container struct {
+	Handle
 	Name    string
 	Running bool
 	Created time.Time
@@ -104,13 +118,13 @@ type Container struct {
 	CacheToken string
 }
 
-// Lifecycle starts, removes and waits for runner containers.
+// Lifecycle starts, removes and waits for runners.
 type Lifecycle interface {
-	Start(ctx context.Context, s Spec) (id string, err error)
-	// Remove must refuse containers not owned by owner (see OwnerKey).
-	Remove(ctx context.Context, id, owner string) error
-	// Wait returns when the container exits (or ctx ends).
-	Wait(ctx context.Context, id string) error
+	Start(ctx context.Context, s RunnerSpec) (Handle, error)
+	// Remove must refuse runners not owned by owner (see OwnerKey).
+	Remove(ctx context.Context, h Handle, owner string) error
+	// Wait returns when the runner exits (or ctx ends).
+	Wait(ctx context.Context, h Handle) error
 }
 
 // Inventory enumerates managed runner containers.

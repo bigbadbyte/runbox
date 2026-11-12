@@ -72,7 +72,7 @@ func TestAdmissionReleasedOnStartFailureAndAdoptionBooks(t *testing.T) {
 	}
 	rt.StartErr = nil
 	// adoption after a restart books at the profile's current min
-	rt.Add("p/ci", runtime.Container{ID: "old", Name: "gha-p-old", Running: true, Created: time.Now()})
+	rt.Add("p/ci", runtime.Container{Handle: testutil.FakeHandle("old"), Name: "gha-p-old", Running: true, Created: time.Now()})
 	s2 := admScaler(t, rt, "p", 2, l, Capacity{CPUs: 4}, 0)
 	if err := s2.Adopt(context.Background()); err != nil {
 		t.Fatal(err)

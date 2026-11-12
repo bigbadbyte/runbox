@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 )
 
 // JobStore persists which job each runner is running, so runners adopted
@@ -102,4 +104,26 @@ func (js *JobStore) saveLocked() {
 	if os.WriteFile(tmp, b, 0o600) == nil {
 		_ = os.Rename(tmp, js.path)
 	}
+}
+
+// legacyBackend is the backend of job store entries written before rfc
+// GHA-022 recorded one (only sysbox-runc existed).
+const legacyBackend = "sysbox-runc"
+
+// sameBackend: a stored job belongs to the adopted runner only if both ran
+// on the same backend (runner names are unique per backend, not across).
+func sameBackend(stored, runner string) bool {
+	if stored == "" {
+		stored = legacyBackend
+	}
+	return runner == "" || stored == runner
+}
+
+// storedJob: the persisted job of an adopted runner, if it ran on the same
+// backend (rfc GHA-022).
+func (s *Scaler) storedJob(c runtime.Container) JobInfo {
+	if j, ok := s.o.Jobs.get(c.Name); ok && sameBackend(j.Backend, c.Backend) {
+		return j
+	}
+	return JobInfo{}
 }
