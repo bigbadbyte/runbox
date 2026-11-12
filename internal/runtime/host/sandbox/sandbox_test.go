@@ -76,3 +76,14 @@ func TestPlanRejects(t *testing.T) {
 		}
 	}
 }
+
+func TestOptionalTun(t *testing.T) {
+	steps, _ := Plan(spec())
+	for i, s := range steps {
+		if s.Source == "/dev/net/tun" && s.Kind == Mount {
+			if i < 1 || steps[i-1].Kind != Optional {
+				t.Fatal("tun bind must be optional (absent under Sysbox)")
+			}
+		}
+	}
+}

@@ -48,6 +48,7 @@ const (
 	Touch                 // empty file Target (bind target for a device node)
 	Symlink               // symlink Target -> Source
 	Pivot                 // pivot_root into Target, detach and remove the old root
+	Optional              // the next step is skipped if Source doesn't exist
 )
 
 // Mount flags (the Linux values; the plan stays portable and testable).
@@ -125,7 +126,9 @@ func devSteps(at func(string) string) []Step {
 	}
 	out = append(out,
 		Step{Kind: Mkdir, Target: at("/dev/net")},
+		Step{Kind: Optional, Source: "/dev/net/tun"}, // absent in some containers (Sysbox)
 		Step{Kind: Touch, Target: at("/dev/net/tun")},
+		Step{Kind: Optional, Source: "/dev/net/tun"},
 		Step{Kind: Mount, Source: "/dev/net/tun", Target: at("/dev/net/tun"), Flags: FlagBind},
 		Step{Kind: Mkdir, Target: at("/dev/pts")},
 		Step{Kind: Mount, Source: "devpts", Target: at("/dev/pts"), FSType: "devpts", Flags: FlagNosuid | FlagNoexec, Data: "newinstance,ptmxmode=0666,mode=0620,gid=5"},

@@ -26,7 +26,17 @@ func Enter(s Spec) error {
 	if err != nil {
 		return err
 	}
+	skip := false
 	for _, st := range steps {
+		if st.Kind == Optional {
+			_, err := os.Stat(st.Source)
+			skip = err != nil
+			continue
+		}
+		if skip {
+			skip = false
+			continue
+		}
 		if err := run(st); err != nil {
 			return err
 		}
