@@ -31,7 +31,7 @@ sizecaps:
 # Coverage floor: total >= 80%, every package >= 80% unless coverage-floors.txt
 # gives a lower floor with a reason.
 cover:
-	go test -count=1 -coverprofile=coverage.out $(PKGS) >/dev/null
+	@go test -count=1 -coverprofile=coverage.out $(PKGS) >coverage.log 2>&1 || { grep -E -B5 -A30 '^(--- FAIL|panic|FAIL)' coverage.log | head -200; exit 1; }
 	go run ./cmd/covergate -profile coverage.out -floors coverage-floors.txt
 
 # Compile-check every release platform.

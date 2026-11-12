@@ -1,3 +1,4 @@
 bin/
 coverage.out
 /gha-scaleset
+coverage.log
