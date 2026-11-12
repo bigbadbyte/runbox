@@ -1,5 +1,6 @@
 # Ephemeral GitHub Actions runner with its own Docker daemon.
-# Designed to run under Sysbox (docker run --runtime=sysbox-runc), NOT --privileged.
+# Designed to run under Sysbox (docker run --runtime=sysbox-runc), or confined
+# runc (rfc GHA-017; gha-scaleset sets GHA_RUNNER_CONFINED=1). NOT --privileged.
 # Multi-arch: linux/amd64 and linux/arm64 (the base image is published for both).
 ARG RUNNER_VERSION=2.338.1
 ARG GO_VERSION=1.27.3
@@ -46,8 +47,11 @@ RUN chmod 0755 /usr/local/bin/gha-entrypoint /usr/local/bin/gha-job-started.sh /
 # job otherwise ("... is not a valid path to a script").
 ENV ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/gha-job-started.sh
 
-# Runner-image contract: which CI driver this image serves (checked by gha-scaleset).
+# Runner-image contract: which CI driver this image serves, and which runner
+# runtimes it supports (rfc GHA-017: runc needs the confined entrypoint
+# steps); both checked by gha-scaleset at preflight.
 LABEL io.bbb.gha-scaleset.contract="github/v1"
+LABEL io.bbb.gha-scaleset.runtimes="sysbox-runc,runc"
 
 # Entrypoint starts as root (inside the Sysbox user namespace root maps to an
 # unprivileged host UID), starts dockerd, then drops to the 'runner' user.

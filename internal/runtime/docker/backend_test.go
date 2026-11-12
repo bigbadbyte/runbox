@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -122,14 +123,55 @@ func TestRuncVariant(t *testing.T) {
 	}
 	v := b.(*Backend).v
 	hc := hostConfig(v, runtime.RunnerSpec{Network: "n"})
-	if !hc.Privileged || len(hc.Mounts) != 1 || hc.Mounts[0].Type != "volume" || hc.Mounts[0].Target != "/var/lib/docker" {
+	if hc.Privileged || len(hc.Mounts) != 1 || hc.Mounts[0].Type != "volume" || hc.Mounts[0].Target != "/var/lib/docker" {
 		t.Fatalf("runc host config: privileged=%v mounts=%+v", hc.Privileged, hc.Mounts)
+	}
+	// confined: no host devices (default device cgroup), no module/rawio/boot
+	if strings.Join(hc.CapAdd, ",") != "ALL" || strings.Join(hc.CapDrop, ",") != "SYS_MODULE,SYS_RAWIO,SYS_BOOT" ||
+		strings.Join(hc.SecurityOpt, ",") != "seccomp=unconfined,apparmor=unconfined,systempaths=unconfined" || len(hc.Devices) != 0 {
+		t.Fatalf("runc confinement: %+v %+v %+v %+v", hc.CapAdd, hc.CapDrop, hc.SecurityOpt, hc.Devices)
 	}
 	capped := hostConfig(v, runtime.RunnerSpec{Network: "n", DiskDocker: "/d/docker"})
 	if len(capped.Mounts) != 1 || capped.Mounts[0].Type != "bind" || capped.Mounts[0].Source != "/d/docker" {
 		t.Fatalf("capped runc must bind the disk image only: %+v", capped.Mounts)
 	}
-	if sb := hostConfig(Variant{OCIRuntime: "sysbox-runc"}, runtime.RunnerSpec{Network: "n"}); sb.Privileged || len(sb.Mounts) != 0 {
+	if sb := hostConfig(Variant{OCIRuntime: "sysbox-runc"}, runtime.RunnerSpec{Network: "n"}); sb.Privileged || len(sb.Mounts) != 0 || sb.CapAdd != nil || sb.SecurityOpt != nil {
 		t.Fatalf("sysbox host config changed: %+v", sb)
+	}
+}
+
+// The confined env var reaches the runner; the image must declare runc.
+func TestRuncStartAndImageSupport(t *testing.T) {
+	e, d := newFakeEngine(t)
+	var req container.CreateRequest
+	e.on("POST /containers/create", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		writeJSON(w, http.StatusCreated, container.CreateResponse{ID: "c"})
+	})
+	e.on("POST /containers/c/start", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	if _, err := d.Start(context.Background(), Variant{OCIRuntime: "runc", Confined: true}, fullSpec()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(req.Config.Env, EnvConfined+"=1") {
+		t.Fatalf("confined env missing: %v", req.Config.Env)
+	}
+	for _, c := range []struct {
+		labels map[string]string
+		rt     string
+		ok     bool
+	}{
+		{nil, "sysbox-runc", true}, {nil, "runc", false},
+		{map[string]string{LabelRuntimes: "sysbox-runc, runc"}, "runc", true},
+		{map[string]string{LabelRuntimes: "sysbox-runc"}, "runc", false},
+	} {
+		e.onJSON("GET /images/img/json", map[string]any{"Id": "x", "Config": map[string]any{"Labels": c.labels}})
+		err := d.CheckRuntimeSupport(context.Background(), "img", c.rt)
+		if (err == nil) != c.ok {
+			t.Errorf("labels %v runtime %s: %v", c.labels, c.rt, err)
+		}
+	}
+	e.onErr("GET /images/img/json", 500)
+	if err := d.CheckRuntimeSupport(context.Background(), "img", "runc"); err == nil {
+		t.Fatal("inspect error not returned")
 	}
 }

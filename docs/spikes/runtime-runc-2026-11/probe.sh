@@ -34,7 +34,7 @@ maxRunners: 2
 minRunners: 0
 app: {clientID: Iv23liEXAMPLEclient1, installationID: 12345678, privateKeyFile: $APPKEY}
 runner:
-  image: ghcr.io/bigbadbyte/lib-devops/gha-runner:0.15.1
+  image: ${IMAGE:-ghcr.io/bigbadbyte/lib-devops/gha-runner:0.15.1}
   allowedRuntimes: [sysbox-runc, runc]
   network: gha-ci
   registries: [docker.io, ghcr.io]
@@ -92,5 +92,8 @@ echo "$ri"
 echo "$ri" | grep -q 'confinement="none".*runtime="runc"\|runtime="runc".*confinement="none"' && echo "$ri" | grep -q 'confinement="userns"' && check metrics:runtime_info ok || check metrics:runtime_info FAIL
 grep -q 'runner="gha-rtprobe-rc-' "$W/runner-metrics" && check metrics:runc-runner-series ok || check metrics:runc-runner-series FAIL
 grep -q 'gha_scaleset_runner_disk_used_bytes{.*mount="/var/lib/docker".*runner="gha-rtprobe-rc-' "$W/runner-metrics" && check metrics:runc-docker-disk ok || check metrics:runc-docker-disk FAIL "$(grep -o 'gha_scaleset_runner_disk_used_bytes{[^}]*}' "$W/runner-metrics" | sort -u | head -4)"
+for c in dev:block dev:mknod-read proc:sysctl sys:write kmod cgroup:nested-limit rmrf:nested; do
+  grep -q "PROBE runc:$c ok" "$W/probes" && check runc:$c ok || check runc:$c FAIL "$(grep "PROBE runc:$c " "$W/probes" | head -1)"
+done
 grep -q 'level=ERROR' "$W/daemon.log" && check log:no-errors FAIL "$(grep -m3 level=ERROR "$W/daemon.log" | cut -c1-200)" || check log:no-errors ok
 echo DONE

@@ -40,9 +40,19 @@ jobs:
           out=$(docker run --rm --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined debian:bookworm-slim \
             sh -c 'apt-get -qq update >/dev/null && apt-get -qq install -y bubblewrap >/dev/null && bwrap --die-with-parent --unshare-pid --ro-bind / / --tmpfs /tmp --proc /proc --dev /dev -- true && echo bwrap-ok' 2>&1 | tail -1)
           [ "$out" = bwrap-ok ] && p bwrap:fixture ok || p bwrap:fixture FAIL "$out"
-          # host-facing surface (what the sandbox of phase B will shrink)
-          p dev:block info "$(ls /dev | grep -cE '^(sd|nvme|vd|xvd|loop)') block-ish nodes in /dev"
-          touch /sys/kernel/gha-probe 2>/dev/null && p sys:write info writable || p sys:write info read-only
-          p id info "$(id -u):$(id -g) $(sudo -n true 2>/dev/null && echo sudo || echo nosudo)"
+          # host-facing surface: accidents a job (as root via sudo) can do
+          n=$(ls /dev | grep -cE '^(sd|nvme|vd|xvd|loop)'); [ "$n" = 0 ] && p dev:block ok "none" || p dev:block FAIL "$n block-ish nodes in /dev"
+          sudo -n sh -c 'mknod /tmp/sda b 8 0 2>/dev/null; head -c 512 /tmp/sda >/dev/null 2>&1' && p dev:mknod-read FAIL "root can read the host disk" || p dev:mknod-read ok "denied"
+          sudo -n sh -c 'echo 1 > /proc/sys/kernel/sysrq' 2>/dev/null && p proc:sysctl FAIL "kernel sysctl writable" || p proc:sysctl ok "read-only"
+          sudo -n sh -c 'echo h > /proc/sysrq-trigger' 2>/dev/null && p proc:sysrq info "write accepted (masked => /dev/null)" || p proc:sysrq ok "denied"
+          sudo -n sh -c 'echo 1 > /sys/kernel/mm/ksm/run' 2>/dev/null && p sys:write FAIL writable || p sys:write ok read-only
+          sudo -n modprobe dummy 2>/dev/null && p kmod FAIL "module loaded" || p kmod ok "denied"
+          sudo -n test -w /sys/fs/cgroup/cgroup.subtree_control && p cgroup:delegated ok || p cgroup:delegated info "not writable"
+          out=$(docker run --rm -m 64m alpine:3.20 cat /sys/fs/cgroup/memory.max 2>&1 | tail -1)
+          [ "$out" = 67108864 ] && p cgroup:nested-limit ok || p cgroup:nested-limit FAIL "$out"
+          # rm -rf / in a nested throwaway container: the runner survives
+          docker run --rm alpine:3.20 sh -c 'rm -rf --no-preserve-root / 2>/dev/null; true'
+          [ -x /usr/bin/docker ] && docker info >/dev/null 2>&1 && p rmrf:nested ok "runner intact" || p rmrf:nested FAIL
+          p id info "$(id -u):$(id -g) $(sudo -n true 2>/dev/null && echo sudo || echo nosudo) caps=$(grep CapBnd /proc/self/status | cut -f2)"
       - name: stay up for the daemon's 60 s disk refresh (runner metrics)
         run: docker run -d --name keep alpine:3.20 sleep 120 >/dev/null; sleep 75

@@ -16,6 +16,35 @@ if [[ -z "${ACTIONS_RUNNER_INPUT_JITCONFIG:-}" ]]; then
   log "ACTIONS_RUNNER_INPUT_JITCONFIG is not set"; exit 64
 fi
 
+# --- confined runc runner (rfc GHA-017) ---------------------------------------
+# gha-scaleset starts runc runners with every capability but SYS_MODULE,
+# SYS_RAWIO and SYS_BOOT, seccomp/AppArmor/the /proc+/sys masks lifted and the
+# default device cgroup (no host block devices). Before dockerd: delegate the
+# cgroup v2 controllers to it, and re-protect /proc (Docker's masks were lifted
+# only so dockerd can write this network namespace's /proc/sys/net).
+confine() {
+  mount -o remount,rw /sys/fs/cgroup
+  mkdir -p /sys/fs/cgroup/init
+  local p
+  for p in $(cat /sys/fs/cgroup/cgroup.procs); do echo "$p" >/sys/fs/cgroup/init/cgroup.procs 2>/dev/null || true; done
+  sed -e 's/ / +/g' -e 's/^/+/' /sys/fs/cgroup/cgroup.controllers >/sys/fs/cgroup/cgroup.subtree_control
+  mount --bind /proc/sys /proc/sys
+  mount --bind /proc/sys/net /proc/sys/net
+  mount -o remount,bind,ro /proc/sys
+  local f
+  for f in /proc/sysrq-trigger /proc/kcore /proc/keys /proc/timer_list /proc/latency_stats /proc/sched_debug; do
+    [[ -e "$f" ]] && mount --bind /dev/null "$f"
+  done
+  for f in /proc/bus /proc/fs /proc/irq /proc/acpi /proc/scsi; do
+    [[ -d "$f" ]] && mount --bind "$f" "$f" && mount -o remount,bind,ro "$f"
+  done
+  return 0
+}
+if [[ "${GHA_RUNNER_CONFINED:-}" == 1 ]]; then
+  confine || { log "confined runner setup failed"; exit 70; }
+fi
+unset GHA_RUNNER_CONFINED
+
 # --- private Docker daemon ---------------------------------------------------
 # Pick the iptables backend that works on this kernel (nft first, legacy fallback).
 if iptables-nft -t nat -L -n >/dev/null 2>&1; then

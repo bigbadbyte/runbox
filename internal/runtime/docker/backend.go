@@ -36,11 +36,11 @@ func init() {
 		LiveVolumes:      true, StartVolumes: true, NoexecVolumes: true,
 		DiskCap: true, Floors: true, IOLimits: true, Stats: true,
 	}))
-	// Privileged: the only way runc starts the runner's dockerd; no user
-	// namespace, so no ID-mapped per-job volumes. Host protection from
-	// accidents is the sandbox (rfc GHA-017 §3); a deliberate escape is not
-	// stopped, hence root runner.allowedRuntimes.
-	runtime.Register(NewBackend(RuncName, Variant{OCIRuntime: "runc", Privileged: true, DockerVolume: true}, runtime.Capabilities{
+	// Confined (Variant): the runner's dockerd and bwrap work, host devices,
+	// /sys and module loading stay out of reach; no user namespace, so no
+	// ID-mapped per-job volumes, and a deliberate escape with SYS_ADMIN is
+	// not stopped: hence root runner.allowedRuntimes (rfc GHA-017).
+	runtime.Register(NewBackend(RuncName, Variant{OCIRuntime: "runc", Confined: true, DockerVolume: true}, runtime.Capabilities{
 		Isolation: runtime.IsolationContainer, HostKernel: true, NestedDocker: true, NestedNamespaces: true,
 		LiveVolumes: false, StartVolumes: true, NoexecVolumes: true,
 		DiskCap: true, Floors: true, IOLimits: true, Stats: true,
@@ -92,6 +92,11 @@ func (b *Backend) Preflight(ctx context.Context, p runtime.PreflightSpec) error 
 	}
 	if err := d.Preflight(ctx, b.v.OCIRuntime, p.Network, p.Image, p.Pull); err != nil {
 		return err
+	}
+	if b.name != SysboxName {
+		if err := d.CheckRuntimeSupport(ctx, p.Image, b.name); err != nil {
+			return err
+		}
 	}
 	return d.CheckContract(ctx, p.Image, p.Contract)
 }

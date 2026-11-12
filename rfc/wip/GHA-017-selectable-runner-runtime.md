@@ -282,6 +282,38 @@ root fs with bubblewrap 0.8.0, upper: per-run dir), fresh `/proc`, read-only
 Host services (gha-scaleset, sysbox-fs, docker) active throughout; all test
 files and mounts removed afterwards.
 
+## Findings during implementation (2026-11-12, bbb-invoices)
+
+Phase A (4dcc3df, live: `docs/spikes/runtime-runc-2026-11/`): a privileged
+`runc` runner runs nested Docker and the bwrap command from Context; the
+same job on `sysbox-runc` still fails (`Can't mount proc on /newroot/proc`).
+But the privileged runner sees **14 host block devices** and reads `/dev/sda`
+as root (`mknod` + read works too): exactly the `dd of=/dev/sda` accident.
+
+Measured alternatives (same image, same host):
+
+| `runc` container | nested `docker run` | bwrap in fixture | portmap, `-m/--cpus`, build | host block devices | `/sys`, `/proc/sys/kernel` | `/proc/sysrq-trigger` |
+|---|---|---|---|---|---|---|
+| `--privileged` | ok | ok | ok | **visible, readable** | writable | reachable |
+| `--cap-add ALL` minus `SYS_MODULE`, `SYS_RAWIO`, `SYS_BOOT`; seccomp, AppArmor, systempaths unconfined; default device cgroup | ok | ok | ok (after cgroup delegation, below) | **none** (`mknod`+read denied by the device cgroup) | read-only | masked (re-protected) |
+
+The second ("confined") needs two steps inside the runner before dockerd,
+which the image's entrypoint does when told (`GHA_RUNNER_CONFINED=1`):
+cgroup v2 delegation (remount `/sys/fs/cgroup` rw, move its processes into
+a leaf `init` cgroup, enable all controllers in `subtree_control`), and
+re-protecting `/proc` (`/proc/sys` read-only except this netns'
+`/proc/sys/net`; `sysrq-trigger`, `kcore`, `keys`, `timer_list` masked;
+`/proc/{bus,fs,irq,acpi,scsi}` read-only), because `systempaths=unconfined`
+lifts Docker's masks to let dockerd write `/proc/sys/net`.
+
+Decision: **`runc` runs confined** (no host devices, read-only `/sys`, no
+module loading, raw I/O or reboot), not privileged. That covers §3's device,
+`/sys` and capability rows at the container level, with Docker's own
+mechanisms; the sandbox helper remains for the copy-on-write root (and for
+`host`). The image declares it via the label
+`io.bbb.gha-scaleset.runtimes` (e.g. `sysbox-runc,runc`); preflight rejects
+`runtime: runc` with an image that doesn't list it.
+
 ## Acceptance criteria
 
 - [ ] `runner.runtime` enum (`sysbox-runc` default, `runc`, `host`), per
@@ -289,7 +321,7 @@ files and mounts removed afterwards.
       `[sysbox-runc]`); other names rejected.
 - [ ] Capability table in code; unsupported features per runtime rejected at
       config load with the key to change.
-- [ ] `runc`: privileged or confined ("nearly privileged") mode; Docker data
+- [ ] `runc`: confined ("nearly privileged") mode (see Findings); Docker data
       path in resource metrics; preflight message.
 - [ ] `host`: second `runtime.Backend` implementation (rootfs from image,
       overlay per runner, namespaces + pivot_root, cgroup scope, veth on

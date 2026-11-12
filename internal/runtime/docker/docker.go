@@ -129,11 +129,48 @@ func (d *Docker) CheckContract(ctx context.Context, img, want string) error {
 	return nil
 }
 
+// CheckRuntimeSupport: the runner image must declare the runtime in
+// LabelRuntimes (missing label = sysbox-runc only, the images before rfc
+// GHA-017).
+func (d *Docker) CheckRuntimeSupport(ctx context.Context, img, runtimeName string) error {
+	insp, err := d.c.ImageInspect(ctx, img)
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", img, err)
+	}
+	have := "sysbox-runc"
+	if insp.Config != nil && insp.Config.Labels[LabelRuntimes] != "" {
+		have = insp.Config.Labels[LabelRuntimes]
+	}
+	for _, r := range strings.Split(have, ",") {
+		if strings.TrimSpace(r) == runtimeName {
+			return nil
+		}
+	}
+	return fmt.Errorf("runner image %s supports runtimes %q (label %s), not %q; use a runner image that supports it (>= the gha-scaleset release that added it)",
+		img, have, LabelRuntimes, runtimeName)
+}
+
+// EnvConfined tells the image's entrypoint it runs in a Confined
+// container: delegate cgroups and re-protect /proc before dockerd.
+const EnvConfined = "GHA_RUNNER_CONFINED"
+
+// LabelRuntimes lists the runtimes a runner image supports
+// ("sysbox-runc,runc"); images without it support sysbox-runc only.
+const LabelRuntimes = "io.bbb.gha-scaleset.runtimes"
+
 // Variant is how a Docker backend runs its containers (rfc GHA-017).
 type Variant struct {
 	OCIRuntime string // Docker runtime name (sysbox-runc, runc)
-	// Privileged: runc can only start the runner's own dockerd privileged.
+	// Privileged: every capability, device and host path (not used by the
+	// shipped backends; runc runs Confined).
 	Privileged bool
+	// Confined (rfc GHA-017): what the runner's own dockerd and nested
+	// namespaces (bwrap) need, without host devices: all capabilities but
+	// SYS_MODULE, SYS_RAWIO, SYS_BOOT; seccomp, AppArmor and the /proc, /sys
+	// masks lifted (the image's entrypoint re-protects /proc and delegates
+	// cgroups, told by GHA_RUNNER_CONFINED=1); Docker's default device
+	// cgroup kept, so no block device is visible or creatable.
+	Confined bool
 	// DockerVolume: give /var/lib/docker its own volume (removed with the
 	// container) unless a disk cap provides one; nested overlay2 can't run
 	// on the container's overlay root. Sysbox provides it itself.
@@ -143,7 +180,11 @@ type Variant struct {
 // Start creates and starts a runner container in variant v. The container is NOT auto-removed by
 // Docker, so its exit can be observed; the scaler removes it.
 func (d *Docker) Start(ctx context.Context, v Variant, s runtime.RunnerSpec) (string, error) {
-	created, err := d.c.ContainerCreate(ctx, containerConfig(s), hostConfig(v, s), nil, nil, s.Name)
+	cfg := containerConfig(s)
+	if v.Confined {
+		cfg.Env = append(cfg.Env, EnvConfined+"=1")
+	}
+	created, err := d.c.ContainerCreate(ctx, cfg, hostConfig(v, s), nil, nil, s.Name)
 	if err != nil {
 		return "", fmt.Errorf("create %s: %w", s.Name, err)
 	}
@@ -261,6 +302,11 @@ func hostConfig(v Variant, s runtime.RunnerSpec) *container.HostConfig {
 	}
 	applyIOLimits(&hc.Resources, s.IOLimits)
 	hc.Mounts = bindMounts(s)
+	if v.Confined {
+		hc.CapAdd = []string{"ALL"}
+		hc.CapDrop = []string{"SYS_MODULE", "SYS_RAWIO", "SYS_BOOT"}
+		hc.SecurityOpt = []string{"seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined"}
+	}
 	if v.DockerVolume && s.DiskDocker == "" {
 		hc.Mounts = append([]mount.Mount{{Type: mount.TypeVolume, Target: "/var/lib/docker"}}, hc.Mounts...)
 	}
