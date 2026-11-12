@@ -4,6 +4,7 @@ package dnsfwd
 
 import (
 	"context"
+	"errors"
 	"net"
 	"runtime"
 	"syscall"
@@ -20,6 +21,18 @@ const udpReadBuffer = 4 << 20
 // with IP_FREEBIND: the forwarder can bind the runner bridge IP before the
 // bridge exists (start order vs Docker and the daemon doesn't matter).
 func Listen(ctx context.Context, addr string) ([]net.PacketConn, net.Listener, error) {
+	// Port 0 (tests): the kernel picks a free UDP port, whose TCP twin may
+	// be taken by someone else; pick again a few times.
+	_, port, _ := net.SplitHostPort(addr)
+	for try := 0; ; try++ {
+		pcs, ln, err := listenOnce(ctx, addr)
+		if err == nil || port != "0" || try == 9 || !errors.Is(err, syscall.EADDRINUSE) {
+			return pcs, ln, err
+		}
+	}
+}
+
+func listenOnce(ctx context.Context, addr string) ([]net.PacketConn, net.Listener, error) {
 	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
 		var serr error
 		err := c.Control(func(fd uintptr) {
