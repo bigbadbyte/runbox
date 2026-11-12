@@ -29,11 +29,28 @@ func (HostSys) MountOverlay(lower, upper, work, target string) error {
 // Unmount detaches target and everything under it (no error if nothing is
 // mounted).
 func (HostSys) Unmount(target string) error {
+	if !mounted(target) {
+		return nil
+	}
 	err := unix.Unmount(target, unix.MNT_DETACH)
 	if err == nil || errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOENT) {
 		return nil
 	}
 	return err
+}
+
+// mounted reports whether target is a mount point (/proc/self/mountinfo).
+func mounted(target string) bool {
+	b, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return true // can't tell: try to unmount
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(line); len(f) > 4 && f[4] == target {
+			return true
+		}
+	}
+	return false
 }
 
 // devicesAllowed: what a runner may open (the sandbox's /dev); systemd's

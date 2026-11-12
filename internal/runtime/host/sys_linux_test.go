@@ -59,8 +59,11 @@ func TestControllers(t *testing.T) {
 
 func TestHostSysUnprivileged(t *testing.T) {
 	var s HostSys
-	if err := s.Unmount(t.TempDir() + "/not-mounted"); err != nil {
+	if err := s.Unmount(t.TempDir() + "/not-mounted"); err != nil { // root or not (CI: uid 1001)
 		t.Fatalf("unmount of nothing: %v", err)
+	}
+	if !mounted("/") || mounted(t.TempDir()) {
+		t.Fatal("mounted()")
 	}
 	if s.UnitActive("gha-host-runner-surely-not-a-unit") {
 		t.Fatal("unknown unit active")
