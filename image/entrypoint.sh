@@ -7,7 +7,7 @@ log() { echo "[gha-entrypoint] $*" >&2; }
 # /proc/<pid>/root): "<phase> <unix seconds with ns>". World-readable, no secrets.
 PHASES=/run/gha-phases
 mark() { printf '%s %s\n' "$1" "$(date +%s.%N)" >>"$PHASES"; }
-: >"$PHASES"; chown root:runner "$PHASES"; chmod 0664 "$PHASES"   # the job hook (uid runner) appends
+: >"$PHASES"; chown root:runner "$PHASES"; chmod 0664 "$PHASES"   # the job hook (uid runner) appends (truncated: a kept root has the last run's)
 mark entrypoint
 # Drop to the runner user (uid 1001, groups runner/docker/sudo) keeping the environment.
 as_runner() { setpriv --reuid=runner --regid=runner --init-groups -- env HOME=/home/runner USER=runner LOGNAME=runner "$@"; }
@@ -99,6 +99,10 @@ if [[ -s /home/runner/.config/gha/registry-cache.env ]]; then
 fi
 
 mark dockerd_start
+# A kept root (runner.sticky, rfc GHA-026) carries the previous runner's pid
+# files and sockets; their pids may belong to another process here.
+rm -f /var/run/docker.pid /var/run/docker.sock /run/docker/containerd/containerd.pid \
+  /var/run/docker/containerd/containerd.pid /run/containerd/containerd.pid
 dockerd --group docker >/var/log/dockerd.log 2>&1 &
 dockerd_pid=$!
 # 0.2 s polls: the readiness wait is part of every job's startup.
