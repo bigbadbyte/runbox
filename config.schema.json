@@ -1337,6 +1337,9 @@
         "runtime": {
           "default": "sysbox-runc",
           "description": "Docker runtime for runner containers. sysbox-runc gives each runner its own unprivileged dockerd. {global: root only}",
+          "enum": [
+            "sysbox-runc"
+          ],
           "type": "string"
         }
       },

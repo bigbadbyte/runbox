@@ -12,6 +12,7 @@ import (
 
 	"github.com/actions/scaleset"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker" // runner.runtime backends
 )
 
 func main() {

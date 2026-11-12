@@ -54,6 +54,7 @@ type option struct {
 	def      string // default in flag syntax ("" = none)
 	desc     string
 	enum     []string
+	enumFn   func() []string // enum computed on use (registries filled at init)
 	min      *float64
 	max      *float64
 	secret   bool  // never printed by -print-config
@@ -187,6 +188,18 @@ func (o option) floor() option              { o.bound = boundFloor; return o }
 func (o option) minimum(v float64) option   { o.min = fptr(v); return o }
 func (o option) choices(v ...string) option { o.enum = v; return o }
 
+// choicesFrom: an enum read when help/schema are built, not at package init
+// (backends register in their own init, after this package's vars).
+func (o option) choicesFrom(f func() []string) option { o.enumFn = f; return o }
+
+// choiceList: the option's enum (static or computed).
+func (o option) choiceList() []string {
+	if o.enumFn != nil {
+		return o.enumFn()
+	}
+	return o.enum
+}
+
 // unlimitedCeiling: a ceiling where 0 means unlimited (root 0 caps
 // nothing; under a capped root a profile can't go back to 0).
 func (o option) unlimitedCeiling() option {
@@ -224,8 +237,8 @@ func Flags(fs *flag.FlagSet) func(c *Config) error {
 		if o.def != "" {
 			usage += fmt.Sprintf(" (default %q)", o.def)
 		}
-		if len(o.enum) > 0 {
-			usage += " [" + strings.Join(o.enum, "|") + "]"
+		if e := o.choiceList(); len(e) > 0 {
+			usage += " [" + strings.Join(e, "|") + "]"
 		}
 		usage += " " + o.profileRule()
 		fs.Var(flagValue{o: o, raw: &r.raw, hit: &r.hit}, o.key, usage)

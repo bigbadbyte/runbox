@@ -452,3 +452,12 @@ func TestRunCacheModeErrors(t *testing.T) {
 }
 
 func testSpec() runtime.Spec { return runtime.Spec{Name: "x", Owner: "o/s"} }
+
+func TestLookupPidWithoutPidSource(t *testing.T) {
+	m := &resMetrics{pid: map[string]int{}}
+	f := testutil.NewFake()
+	id, _ := f.Start(context.Background(), testSpec())
+	if _, err := m.lookupPid(testutil.Minimal{F: f})(context.Background(), id); err == nil || !strings.Contains(err.Error(), "has no host pids") {
+		t.Fatalf("minimal backend: %v", err)
+	}
+}

@@ -111,6 +111,18 @@ func Get(name string) (Backend, error) {
 	return nil, fmt.Errorf("runtime %q is not available (have: %s)", name, strings.Join(namesLocked(), ", "))
 }
 
+// CapabilitiesOf returns the capabilities of the backend registered under
+// name (config validation: no backend package imports needed).
+func CapabilitiesOf(name string) (Capabilities, bool) {
+	regMu.RLock()
+	defer regMu.RUnlock()
+	b, ok := backends[name]
+	if !ok {
+		return Capabilities{}, false
+	}
+	return b.Capabilities(), true
+}
+
 // Names lists the registered backends, sorted (config enum, help, schema).
 func Names() []string {
 	regMu.RLock()

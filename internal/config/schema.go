@@ -181,8 +181,8 @@ func (o option) schema() map[string]any {
 	if o.def != "" {
 		s["default"] = o.jsonDefault()
 	}
-	if len(o.enum) > 0 {
-		s["enum"] = o.enum
+	if e := o.choiceList(); len(e) > 0 {
+		s["enum"] = e
 	}
 	if o.max != nil {
 		s["maximum"] = *o.max

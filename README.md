@@ -965,6 +965,28 @@ If you need the features above on a Mac, run the `linux-arm64` binary inside
 the VM instead of `darwin-arm64` on the host. Native macOS jobs (Xcode, signing)
 would need a different runtime (one macOS VM per job); see `rfc/backlog`.
 
+### Runtimes (`runner.runtime`)
+
+`runner.runtime` names a registered runtime backend (rfc GHA-022); config load
+rejects an unknown name and every configured feature the backend lacks
+(naming the key), on top of the platform checks above. The table is generated
+from the backend registry (a test fails if it is stale); `-h` prints it too.
+
+<!-- runtimes:begin -->
+| Capability | `sysbox-runc` |
+|---|---|
+| Isolation | container+userns |
+| Nested Docker (own `dockerd`) | yes |
+| Nested namespaces in jobs (bwrap) | **no** |
+| `volumes.repo`, `volumes.workflow` (per-job) | yes |
+| `volumes.shared`, extra volumes | yes |
+| noexec/nosuid/nodev volumes | yes |
+| `runner.resources.max.diskMB` | yes |
+| `runner.resources.min` floors | yes |
+| `runner.resources.max.io*` | yes |
+| Per-runner resource metrics | yes |
+<!-- runtimes:end -->
+
 ## CI/CD and versioning
 
 Same conventions as the rest of `lib-devops` (charts, `tools/j2`):

@@ -51,6 +51,7 @@ func usage(fs *flag.FlagSet) {
 	fmt.Fprint(out, config.ProfileRulesHelp())
 	fmt.Fprint(out, "\n"+config.VolumesHelp())
 	fmt.Fprint(out, "\n"+config.PlatformHelp())
+	fmt.Fprint(out, "\n"+config.RuntimesHelp())
 	fmt.Fprint(out, "\nOptions:\n")
 	fs.PrintDefaults()
 }

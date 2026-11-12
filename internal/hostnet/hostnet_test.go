@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -58,5 +59,17 @@ func TestRoutesFormat(t *testing.T) {
 		if !strings.Contains(p, "/") || strings.Count(p, ".") != 3 {
 			t.Errorf("route %q", p)
 		}
+	}
+}
+
+func TestIPv4AddrsHasLoopback(t *testing.T) {
+	got := IPv4Addrs()
+	for _, a := range got {
+		if strings.Contains(a, ":") {
+			t.Fatalf("IPv6 address listed: %v", got)
+		}
+	}
+	if !slices.Contains(got, "127.0.0.1") {
+		t.Skipf("no IPv4 loopback in this environment: %v", got)
 	}
 }

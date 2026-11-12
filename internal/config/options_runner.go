@@ -1,5 +1,7 @@
 package config
 
+import "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+
 // runnerOptions: options for the runner container (image, isolation, registries, lifetimes).
 func runnerOptions() []option {
 	return []option{
@@ -10,7 +12,7 @@ func runnerOptions() []option {
 		mk("runner.runtime", kString, "sysbox-runc", "Docker runtime for runner containers. sysbox-runc gives each runner its own unprivileged dockerd.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Runtime })
-			}).root(),
+			}).root().choicesFrom(runtime.Names),
 		mk("runner.network", kString, "gha-ci", "Docker network runners attach to. Adopted if it exists, else created (first free /24 in 10.213.0.0/16); the daemon firewalls it at start (internet + DNS only; exceptions: network.allow).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Network })
