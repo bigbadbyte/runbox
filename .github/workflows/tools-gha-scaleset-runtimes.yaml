@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rt: [runc, sysbox]
+        rt: [runc, sysbox, host]
     runs-on: gha-rt-${{ matrix.rt }}
     steps:
       - name: runtime probe
