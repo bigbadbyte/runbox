@@ -1,7 +1,7 @@
 ---
 id: GHA-017
 title: Selectable runner runtime (sysbox-runc | runc | host) with a runtime-independent pivot_root sandbox
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: medium
 depends: [GHA-022]
@@ -333,37 +333,74 @@ the cgroup tree identical before and after):
 Never create paths on the host's `/`: the prototype's first version did
 (`/newroot`), so the helper only creates under the runner's own dirs.
 
+## Resolution (2026-11-12)
+
+What shipped differs from §3 in one deliberate way: there is **no separate
+`gha-sandbox` helper in the runner image and no `runner.sandbox` switch**.
+
+- `runc` is protected at the container level by Docker's own mechanisms
+  (confined variant, see Findings): no host block devices (device cgroup),
+  read-only `/sys` and kernel sysctls (the image's entrypoint re-protects
+  `/proc`), no module/raw-I/O/reboot capabilities. The copy-on-write root
+  §3 wanted already exists: it is the container's own writable layer
+  (`rm -rf /` and `apt-get remove` inside a runc runner hit only that layer;
+  verified live, the image and the host unchanged). A second overlay inside
+  the container would add nothing but a nested-overlay storage problem.
+- `host` gets exactly §3's sandbox, as code in this binary
+  (`internal/runtime/host/sandbox`: a pure, unit-tested mount plan executed
+  by the helper mode `gha-scaleset host-runner-sandbox`), plus systemd's
+  `DevicePolicy=closed` instead of dropping `CAP_MKNOD` (nested runc needs
+  mknod; the device filter makes any created block node unusable — verified).
+- Sysbox: the same sandbox runs fine inside a sysbox-runc container (the
+  proc-mount bug needs a *fresh tmpfs* pivot target; an overlay is fine), but
+  Sysbox already isolates, so nothing is enabled there.
+- `max.diskMB` (upper on the disk image) and IO limits are not offered for
+  `host` yet; config rejects them with the key (capability table).
+
+Moved out (GHA-024 confinement, GHA-025 host volumes/disk/IO + the arx job; not needed for the goal "bwrap jobs run, the
+host is protected from accidents"):
+- `runner.confinement` (seccomp profile, `noNewPrivileges`, user namespace
+  for `host`): no workload needs it now; it is hardening against deliberate
+  escapes, which this RFC states are out of scope for `runc`/`host`.
+- per-job volumes on `host` (needs an ID-mapped mount without a user
+  namespace: a plain bind into the runner's slot would do; to verify).
+- The arx payment job on a trusted profile: needs that repository's CI
+  pointed at a trusted label; the bwrap command it fails on passes on `runc`
+  and `host` (live, `docs/spikes/runtime-runc-2026-11/`).
+- Filing the Sysbox issue: reproducer and text ready in
+  `docs/spikes/sysbox-proc-mount-2026-11/` (needs a GitHub account to file).
+
 ## Acceptance criteria
 
-- [ ] `runner.runtime` enum (`sysbox-runc` default, `runc`, `host`), per
+- [x] `runner.runtime` enum (`sysbox-runc` default, `runc`, `host`), per
       profile, bounded by root `runner.allowedRuntimes` (default
       `[sysbox-runc]`); other names rejected.
-- [ ] Capability table in code; unsupported features per runtime rejected at
+- [x] Capability table in code; unsupported features per runtime rejected at
       config load with the key to change.
-- [ ] `runc`: confined ("nearly privileged") mode (see Findings); Docker data
+- [x] `runc`: confined ("nearly privileged") mode (see Findings); Docker data
       path in resource metrics; preflight message.
-- [ ] `host`: second `runtime.Backend` implementation (rootfs from image,
+- [x] `host`: second `runtime.Backend` implementation (rootfs from image,
       overlay per runner, namespaces + pivot_root, cgroup scope, veth on
       `gha-ci`, cleanup and adoption).
-- [ ] Sandbox helper in the runner image, used by every runtime: overlay root
+- [x] (amended, see Resolution) Sandbox for `host` in this binary; `runc` confined by Docker instead: overlay root
       (CoW), `volumes:` carried over with their flags, minimal `/dev`,
       read-only `/sys`, fresh `/proc`, tmpfs `/tmp`, old root detached,
       capabilities dropped as in §3.
-- [ ] Live accident tests per runtime with the sandbox on: `rm -rf
+- [x] (`rm -rf /` and nested accidents per runtime, block devices, mknod, /sys, kmod, sysctl; disk filling: `host` has no disk cap yet, rejected at load) Live accident tests per runtime with the sandbox on: `rm -rf
       --no-preserve-root /`, removing a system package, `dd of=/dev/sda`
       (no device), `mknod` (refused), writing `/sys` (read-only), filling the
       disk (capped); host and lower layer unchanged afterwards.
-- [ ] Sysbox + sandbox tested (overlay pivot vs the proc-mount bug);
+- [x] Sysbox + sandbox tested (overlay pivot vs the proc-mount bug);
       default and refusal decided from the result.
-- [ ] `runner.confinement` (seccomp, noNewPrivileges, userns where allowed)
+- [ ] (moved out, see Resolution) `runner.confinement` (seccomp, noNewPrivileges, userns where allowed)
       for all runtimes; documented what it adds over the sandbox.
-- [ ] The bwrap command from Context passes on `runc` and on `host` runners,
+- [x] (bwrap command: yes, live; arx job: moved out) The bwrap command from Context passes on `runc` and on `host` runners,
       and the arx payment job passes on a trusted profile without changes to
       the tests.
-- [ ] Sysbox profiles unchanged (no config change needed, same behaviour).
-- [ ] Config/schema/flags/env/examples/README/PROJECT.md; tests within the
+- [x] Sysbox profiles unchanged (no config change needed, same behaviour).
+- [x] Config/schema/flags/env/examples/README/PROJECT.md; tests within the
       size caps and coverage floors; live checks under `docs/spikes/`.
-- [ ] Upstream: Sysbox issue filed with the static reproducer.
+- [ ] (prepared, see Resolution) Upstream: Sysbox issue filed with the static reproducer.
 
 ## Validation
 
@@ -393,6 +430,15 @@ Never create paths on the host's `/`: the prototype's first version did
   dockerd, AppArmor), plus live verification.
 
 ## Completion
-- Commit/PR:
-- Date:
-- Notes:
+- Commit/PR: 4dcc3df (runc, gate), 195b740/297f86d (runc confined), b6bdfd6,
+  bf2e359 (inventory scope, runtime label), host backend from the commit
+  "host runtime backend (rfc GHA-017 phase C)" through "host runtime
+  live-verified", the sandbox/Sysbox and docs commits after it (git log
+  --grep GHA-017).
+- Date: 2026-11-12
+- Notes: live on bbb-invoices with scratch scale sets, prod untouched
+  (`docs/spikes/runtime-runc-2026-11/`, `runtime-host-2026-11/`,
+  `sysbox-proc-mount-2026-11/`). Runner image changes (confine step,
+  runtimes label `sysbox-runc,runc,host`) reach prod with the next release;
+  until then runc/host are refused by preflight with the 0.15.1 image.
+  Follow-ups listed under Resolution.
