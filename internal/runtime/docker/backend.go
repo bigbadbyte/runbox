@@ -140,6 +140,10 @@ func (b *Backend) List(ctx context.Context, owner string) ([]runtime.Container, 
 	return cs, err
 }
 
+// InventoryScope implements runtime.Inventory: every Docker backend counts
+// the same engine's managed containers.
+func (b *Backend) InventoryScope() string { return "docker" }
+
 // CountManaged implements runtime.Inventory.
 func (b *Backend) CountManaged(ctx context.Context) (int, error) {
 	d, err := b.Client()

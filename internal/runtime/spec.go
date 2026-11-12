@@ -131,8 +131,13 @@ type Lifecycle interface {
 type Inventory interface {
 	// List returns all containers owned by owner.
 	List(ctx context.Context, owner string) ([]Container, error)
-	// CountManaged returns all running managed runner containers (all profiles).
+	// CountManaged returns all running managed runners (all profiles) in
+	// this backend's InventoryScope.
 	CountManaged(ctx context.Context) (int, error)
+	// InventoryScope names what CountManaged counts: backends sharing one
+	// (e.g. sysbox-runc and runc on the same Docker engine) count the same
+	// runners, so a caller counts each scope once.
+	InventoryScope() string
 }
 
 // ErrNotFound is returned by fakes for missing containers.

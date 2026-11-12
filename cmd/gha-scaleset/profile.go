@@ -162,15 +162,15 @@ func sharedBackend(res *config.Resolved) (runtime.Backend, error) {
 	return multiBackend(bs), nil
 }
 
-// countManaged sums the running runners of every backend in use (each
-// backend once).
+// countManaged sums the running runners of every inventory scope in use
+// (each scope once: sysbox-runc and runc count the same Docker engine).
 func countManaged(ctx context.Context, ready []readyProfile) int {
 	seen, total := map[string]bool{}, 0
 	for _, r := range ready {
-		if seen[r.rt.Name()] {
+		if seen[r.rt.InventoryScope()] {
 			continue
 		}
-		seen[r.rt.Name()] = true
+		seen[r.rt.InventoryScope()] = true
 		n, _ := r.rt.CountManaged(ctx)
 		total += n
 	}

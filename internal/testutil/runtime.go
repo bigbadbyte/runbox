@@ -26,6 +26,9 @@ const FakeName = "fake"
 // Name implements runtime.Backend.
 func (f *Fake) Name() string { return FakeName }
 
+// InventoryScope implements runtime.Inventory: each fake counts its own.
+func (f *Fake) InventoryScope() string { return fmt.Sprintf("fake-%p", f) }
+
 // Capabilities implements runtime.Backend: everything (tests that need a
 // missing ability use Minimal).
 func (f *Fake) Capabilities() runtime.Capabilities {
@@ -89,6 +92,9 @@ func (m Minimal) List(ctx context.Context, owner string) ([]runtime.Container, e
 
 // CountManaged implements runtime.Inventory.
 func (m Minimal) CountManaged(ctx context.Context) (int, error) { return m.F.CountManaged(ctx) }
+
+// InventoryScope implements runtime.Inventory.
+func (m Minimal) InventoryScope() string { return m.F.InventoryScope() }
 
 // Fake is an in-memory runtime.Backend for tests.
 type Fake struct {

@@ -60,3 +60,22 @@ func TestConfinementLabels(t *testing.T) {
 		}
 	}
 }
+
+// sysbox-runc and runc share one Docker engine: its runners count once.
+func TestCountManagedPerInventoryScope(t *testing.T) {
+	f := testutil.NewFake()
+	_, _ = f.Start(context.Background(), testSpec())
+	_, _ = f.Start(context.Background(), testSpec())
+	other := testutil.NewFake()
+	_, _ = other.Start(context.Background(), testSpec())
+	ready := []readyProfile{{rt: f}, {rt: testutil.Minimal{F: f}}, {rt: other}}
+	if n := countManaged(context.Background(), ready); n != 3 {
+		t.Fatalf("countManaged = %d, want 3 (2 in the shared scope + 1)", n)
+	}
+	if sb, _ := runtime.Get("sysbox-runc"); sb != nil {
+		rc, _ := runtime.Get("runc")
+		if sb.InventoryScope() != rc.InventoryScope() {
+			t.Fatal("Docker backends must share the inventory scope")
+		}
+	}
+}

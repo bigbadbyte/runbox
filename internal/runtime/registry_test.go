@@ -21,6 +21,7 @@ func (b regBackend) List(context.Context, string) ([]Container, error) {
 	return nil, nil
 }
 func (b regBackend) CountManaged(context.Context) (int, error) { return 0, nil }
+func (b regBackend) InventoryScope() string                    { return b.name }
 
 // isolated swaps in an empty registry for one test.
 func isolated(t *testing.T) {
