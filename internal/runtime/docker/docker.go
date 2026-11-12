@@ -186,7 +186,18 @@ type Variant struct {
 // Start creates and starts a runner container in variant v. The container is NOT auto-removed by
 // Docker, so its exit can be observed; the scaler removes it.
 func (d *Docker) Start(ctx context.Context, v Variant, s runtime.RunnerSpec) (string, error) {
+	baseImage := s.Image
+	if err := d.stickyStart(ctx, &s); err != nil {
+		return "", err
+	}
 	cfg := containerConfig(s)
+	if s.Sticky != "" {
+		base, err := d.c.ImageInspect(ctx, baseImage)
+		if err != nil {
+			return "", fmt.Errorf("inspect %s: %w", baseImage, err)
+		}
+		cfg.Labels[LabelSticky], cfg.Labels[LabelStickyBase] = s.Sticky, base.ID
+	}
 	if v.Backend != "" {
 		cfg.Labels[LabelRuntime] = v.Backend
 	}
@@ -269,7 +280,9 @@ func hostConfig(v Variant, s runtime.RunnerSpec) *container.HostConfig {
 		hc.MaskedPaths, hc.ReadonlyPaths = []string{}, []string{}
 	}
 	applySandbox(hc, s.Sandbox)
-	if v.DockerVolume && s.DiskDocker == "" {
+	if sm := stickyMounts(s); len(sm) > 0 {
+		hc.Mounts = append(sm, hc.Mounts...)
+	} else if v.DockerVolume && s.DiskDocker == "" {
 		hc.Mounts = append([]mount.Mount{{Type: mount.TypeVolume, Target: "/var/lib/docker"}}, hc.Mounts...)
 	}
 	return hc
@@ -355,7 +368,12 @@ func (d *Docker) Remove(ctx context.Context, id, owner string) error {
 	if _, exists, err := d.Owned(ctx, id, owner); err != nil || !exists {
 		return err
 	}
-	err := d.c.ContainerRemove(ctx, id, container.RemoveOptions{Force: true, RemoveVolumes: true})
+	if insp, err := d.c.ContainerInspect(ctx, id); err == nil && insp.Config != nil && insp.Config.Labels[LabelSticky] != "" {
+		if err := d.stickyKeep(ctx, id, insp); err != nil {
+			return err // retried like any failed removal: the state isn't lost
+		}
+	}
+	err := d.c.ContainerRemove(ctx, id, container.RemoveOptions{Force: true, RemoveVolumes: true}) // named sticky volumes stay
 	if err != nil && !errdefs.IsNotFound(err) {
 		return err
 	}

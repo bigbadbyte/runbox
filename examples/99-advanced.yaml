@@ -29,11 +29,11 @@ labels: [self-hosted, linux, x64, docker, sysbox]
 runnerGroup: trusted-ci
 
 # --- capacity ----------------------------------------------------------------
-# One warm runner per profile; at most 4 at a time over all profiles (the
-# sum of the profiles' minRunners, 4 here, must fit). Busy runners survive
+# One warm runner per profile; at most 5 at a time over all profiles (the
+# sum of the profiles' minRunners, 5 here, must fit). Busy runners survive
 # daemon restarts.
 minRunners: 1
-maxRunners: 4
+maxRunners: 5
 
 # --- credentials -------------------------------------------------------------
 # GitHub App with Organization > Self-hosted runners: Read & write.
@@ -94,6 +94,10 @@ runner:
     host:                # runtime host only; root only
       dir: /var/lib/gha-host-runners   # runner roots + unpacked images (~2 GiB per image)
       runMB: 512         # /run
+
+  # Keep the runner's whole state between jobs: see aux.warm (needs a
+  # dedicated scale set with maxRunners 1, so it's off at the root).
+  sticky: {enabled: false}
 
   # Container/runner name prefix; leftovers with this scale set's labels are
   # adopted (running) or removed (exited) when the daemon starts.
@@ -299,7 +303,7 @@ aux:
     labels: [self-hosted, gloss]
     runnerGroup: default
     minRunners: 1            # floor: root 1 -> may only raise
-    maxRunners: 2            # ceiling: root 4 -> may only lower
+    maxRunners: 2            # ceiling: root 5 -> may only lower
     app:                     # their own App installation
       clientID: Iv23liGLOSSxxxxxxxxx
       installationID: 501
@@ -317,6 +321,7 @@ aux:
       registries: []
       registryMirror: http://10.213.0.1:5000
       sandbox: {tmpMB: 1024, tmpNoexec: true, shmMB: 256, readOnly: [/etc/ssl/certs, /usr/local/share/ca-certificates]}  # free per profile
+      sticky: {enabled: false}   # free per profile (see aux.warm)
       timeouts:              # all ceilings: may only be shortened
         start: 5m            # root 10m
         job: 50m             # root 3h
@@ -384,6 +389,24 @@ aux:
     volumes:
       shared:
         hostPath: ""                      # the root's shared dir belongs to another owner
+
+  # A sticky scale set (rfc GHA-026): one runner whose whole state (installed
+  # packages, its Docker images and volumes, the work dir) is kept from job
+  # to job, for one repo with heavy toolchains. Own labels route only that
+  # repo's jobs here (runs-on: [self-hosted, sticky-invoices]); maxRunners 1
+  # (one state). Reset: gha-scaleset -sticky-reset -profile warm (also
+  # automatic on a new runner image or after a start/job timeout).
+  warm:
+    url: https://github.com/bigbadbyte
+    name: bbb-ci-warm-invoices
+    labels: [self-hosted, sticky-invoices]
+    maxRunners: 1
+    runner:
+      sticky: {enabled: true}
+    volumes:
+      shared: {hostPath: /srv/gha/shared-warm}
+      repo: {hostPath: ""}       # the kept work dir already holds the checkout
+      workflow: {hostPath: ""}
 
   # Trusted jobs that need nested namespaces (bubblewrap: fails under Sysbox).
   # runc: no host block devices, read-only /sys, but no user namespace, so a

@@ -62,6 +62,8 @@ func run(req privhelper.Request, fd int, _ privhelper.Policy, local *Local) (pri
 		return resp, unpackFD(local, req.ImageID, fd)
 	case privhelper.OpPrepareRoot:
 		return resp, prepare(local, req)
+	case privhelper.OpStickyReset:
+		return resp, local.StickyReset(req.Sticky)
 	case privhelper.OpMakeDirs:
 		return resp, local.MakeDirs(req.Runner)
 	case privhelper.OpCleanupRoot:
@@ -103,7 +105,7 @@ func prepare(local *Local, req privhelper.Request) error {
 		return err
 	}
 	return local.PrepareRoot(Prepare{Runner: req.Runner, ImageID: req.ImageID, Holder: req.Unit,
-		ResolvConf: req.ResolvConf, Hostname: req.Runner, Spec: sp})
+		ResolvConf: req.ResolvConf, Hostname: req.Runner, Spec: sp, Sticky: req.Sticky})
 }
 
 // Client is Root over the privilege helper (the dropped daemon's side).
@@ -143,7 +145,13 @@ func (c Client) PrepareRoot(p Prepare) error {
 		return err
 	}
 	_, err = c.C.Call(privhelper.Request{Op: privhelper.OpPrepareRoot, Runner: p.Runner, ImageID: p.ImageID,
-		Unit: p.Holder, ResolvConf: p.ResolvConf, Spec: b}, -1)
+		Unit: p.Holder, ResolvConf: p.ResolvConf, Spec: b, Sticky: p.Sticky}, -1)
+	return err
+}
+
+// StickyReset asks the helper.
+func (c Client) StickyReset(key string) error {
+	_, err := c.C.Call(privhelper.Request{Op: privhelper.OpStickyReset, Sticky: key}, -1)
 	return err
 }
 

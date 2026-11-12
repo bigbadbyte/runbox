@@ -68,6 +68,9 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 	delete(s.runners, name)
 	why = r.why
 	s.mu.Unlock()
+	if why == "start timeout" || why == "job timeout" {
+		s.resetSticky(ctx, why) // the kept state may be what broke it
+	}
 	s.released(ctx, name, regID, cacheToken, neverBusy)
 	if s.o.Lifecycle != nil {
 		s.o.Lifecycle.Gone(name, h.ID)

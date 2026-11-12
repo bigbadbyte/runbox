@@ -227,3 +227,18 @@ func resolveFileWith(t *testing.T, caps Capabilities, body string) (*Resolved, e
 	}
 	return ResolveFor(caps, c, nil, nil)
 }
+
+func TestStickyConfig(t *testing.T) {
+	linux := CapabilitiesFor("linux")
+	if err := resolveBody(t, linux, "maxRunners: 1\nrunner: {sticky: {enabled: true}}\n"); err != nil {
+		t.Fatalf("sticky: %v", err)
+	}
+	if err := resolveBody(t, linux, "maxRunners: 2\nrunner: {sticky: {enabled: true}}\n"); err == nil || !strings.Contains(err.Error(), "runner.sticky.enabled: needs maxRunners: 1") {
+		t.Fatalf("sticky + maxRunners 2: %v", err)
+	}
+	withBackend(t, runtime.Capabilities{StartVolumes: true})
+	if err := resolveBody(t, linux, "maxRunners: 1\nrunner: {runtime: bare, allowedRuntimes: [bare], sticky: {enabled: true}}\n"); err == nil ||
+		!strings.Contains(err.Error(), "runner.sticky.enabled: not supported by runtime bare") {
+		t.Fatalf("sticky on a runtime without it: %v", err)
+	}
+}

@@ -38,7 +38,7 @@ func init() {
 		// a fresh tmpfs (bwrap); see rfc GHA-017.
 		NestedNamespaces: false,
 		LiveVolumes:      true, StartVolumes: true, NoexecVolumes: true,
-		DiskCap: true, Floors: true, IOLimits: true, Stats: true,
+		DiskCap: true, Floors: true, IOLimits: true, Stats: true, Sticky: true,
 	}))
 	// Confined (Variant): the runner's dockerd and bwrap work, host devices,
 	// /sys and module loading stay out of reach; no user namespace, so no
@@ -47,7 +47,7 @@ func init() {
 	runtime.Register(NewBackend(RuncName, Variant{OCIRuntime: "runc", Confined: true, DockerVolume: true}, runtime.Capabilities{
 		Isolation: runtime.IsolationContainer, HostKernel: true, NestedDocker: true, NestedNamespaces: true,
 		LiveVolumes: false, StartVolumes: true, NoexecVolumes: true,
-		DiskCap: true, Floors: true, IOLimits: true, Stats: true,
+		DiskCap: true, Floors: true, IOLimits: true, Stats: true, Sticky: true,
 	}))
 }
 
@@ -181,6 +181,11 @@ func (b *Backend) Pid(ctx context.Context, h runtime.Handle) (int, error) {
 		return 0, err
 	}
 	return d.Pid(ctx, h.ID)
+}
+
+// StickyReset implements runtime.StickyResetter.
+func (b *Backend) StickyReset(ctx context.Context, key string) error {
+	return b.with(func(d *Docker) error { return d.StickyReset(ctx, key) })
 }
 
 // Addr implements runtime.Addresser.

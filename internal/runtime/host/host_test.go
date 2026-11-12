@@ -461,3 +461,59 @@ func TestEntrypointOverride(t *testing.T) {
 		t.Fatalf("argv %v", sp.Argv)
 	}
 }
+
+// rfc GHA-026 runner.sticky on host: the second runner of a key starts
+// from the first one's upper and docker dirs; another image drops them;
+// reset drops them.
+func TestStickyHost(t *testing.T) {
+	b, _, _ := setup(t)
+	ctx := context.Background()
+	s := spec("st1")
+	s.Sticky = "p/ci"
+	h, err := b.Start(ctx, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(runnerDir("st1"), "upper", "kept"), []byte("1"), 0o644)
+	_ = os.WriteFile(filepath.Join(runnerDir("st1"), "docker", "img"), []byte("1"), 0o644)
+	if err := b.Remove(ctx, h, "p/ci"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(Dir, "sticky", "p_ci", "upper", "kept")); err != nil {
+		t.Fatalf("state not kept: %v", err)
+	}
+	s2 := spec("st2")
+	s2.Sticky = "p/ci"
+	if _, err := b.Start(ctx, s2); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"upper/kept", "docker/img"} {
+		if _, err := os.Stat(filepath.Join(runnerDir("st2"), f)); err != nil {
+			t.Fatalf("%s not restored: %v", f, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(Dir, "sticky", "p_ci", "upper")); err == nil {
+		t.Fatal("state still in sticky/: two runners could use it")
+	}
+	if err := b.StickyReset(ctx, "p/ci"); err != nil {
+		t.Fatal(err)
+	}
+	// built on another image: dropped at the next start
+	_ = os.MkdirAll(filepath.Join(Dir, "sticky", "p_ci", "upper"), 0o755)
+	_ = os.WriteFile(filepath.Join(Dir, "sticky", "p_ci", "upper", "old"), nil, 0o644)
+	_ = os.WriteFile(filepath.Join(Dir, "sticky", "p_ci", "base"), []byte("other\n"), 0o600)
+	s3 := spec("st3")
+	s3.Sticky = "p/ci"
+	if _, err := b.Start(ctx, s3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(runnerDir("st3"), "upper", "old")); err == nil {
+		t.Fatal("state of another image restored")
+	}
+	if StickyKey("p/CI") != "p_ci" {
+		t.Fatal("key")
+	}
+	if err := (&Local{}).StickyReset("../x"); err == nil {
+		t.Fatal("bad key accepted")
+	}
+}

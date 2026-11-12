@@ -19,6 +19,12 @@ type RunnerSandbox struct {
 	Host      HostSandboxConf `yaml:"host"`
 }
 
+// RunnerSticky (rfc GHA-026 phase 4): the profile's runner keeps its whole
+// state (root filesystem, Docker data, work dir) from job to job.
+type RunnerSticky struct {
+	Enabled bool `yaml:"enabled"`
+}
+
 // HostSandboxConf: runtime host only.
 type HostSandboxConf struct {
 	Dir   string `yaml:"dir"`   // root only

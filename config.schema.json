@@ -451,6 +451,24 @@
                 "null"
               ]
             },
+            "sticky": {
+              "additionalProperties": false,
+              "description": "",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "description": "Keep this profile's runner state from job to job: root filesystem (installed packages), its Docker images/volumes and work dir (rfc GHA-026). Give the profile its own labels so only the repo/workflow it is meant for lands on it, and maxRunners: 1 (one state). Jobs then share state like volumes.shared: trusted workloads only. Reset: gha-scaleset sticky-reset -profile <p>; also automatic when the runner image changes or a runner hit a timeout or failed to start. {profile: free override}",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
             "timeouts": {
               "additionalProperties": false,
               "description": "",
@@ -1482,6 +1500,18 @@
             "tmpNoexec": {
               "default": false,
               "description": "Mount /tmp noexec (needs tmpMB > 0 on container runtimes). Some build tools run binaries from /tmp. {profile: free override}",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "sticky": {
+          "additionalProperties": false,
+          "description": "",
+          "properties": {
+            "enabled": {
+              "default": false,
+              "description": "Keep this profile's runner state from job to job: root filesystem (installed packages), its Docker images/volumes and work dir (rfc GHA-026). Give the profile its own labels so only the repo/workflow it is meant for lands on it, and maxRunners: 1 (one state). Jobs then share state like volumes.shared: trusted workloads only. Reset: gha-scaleset sticky-reset -profile <p>; also automatic when the runner image changes or a runner hit a timeout or failed to start. {profile: free override}",
               "type": "boolean"
             }
           },

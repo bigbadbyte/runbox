@@ -58,6 +58,7 @@ type Capabilities struct {
 	Floors           bool // rfc GHA-011 cpu.weight / memory.low
 	IOLimits         bool // bandwidth/IOPS limits
 	Stats            bool // per-runner resource metrics (PidSource + host cgroups)
+	Sticky           bool // runner.sticky: a runner's state kept for the next (rfc GHA-026)
 	DaemonRoot       bool // runner starts need root (mounts, units): with user:, the root parent serves them (rfc GHA-026)
 }
 
@@ -79,6 +80,13 @@ type FileReader interface {
 // only): resource metrics read its network counters.
 type PidSource interface {
 	Pid(ctx context.Context, h Handle) (int, error)
+}
+
+// StickyResetter drops a sticky key's kept state (rfc GHA-026): when a
+// runner of it failed to start or was removed by a timeout (the state may
+// be the cause), and on request (gha-scaleset sticky-reset).
+type StickyResetter interface {
+	StickyReset(ctx context.Context, key string) error
 }
 
 // Addresser gives a runner's address on a network (DNS forwarder, firewall).

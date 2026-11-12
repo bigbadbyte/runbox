@@ -111,7 +111,7 @@ func (b *Backend) Capabilities() runtime.Capabilities {
 	return runtime.Capabilities{
 		Isolation: runtime.IsolationProcess, HostKernel: true, NestedDocker: true, NestedNamespaces: true,
 		LiveVolumes: false, StartVolumes: true, NoexecVolumes: true,
-		DiskCap: false, Floors: true, IOLimits: false, Stats: true, DaemonRoot: true,
+		DiskCap: false, Floors: true, IOLimits: false, Stats: true, DaemonRoot: true, Sticky: true,
 	}
 }
 

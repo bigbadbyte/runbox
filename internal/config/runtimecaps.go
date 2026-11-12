@@ -77,6 +77,12 @@ func (caps Capabilities) checkBackend(profile string, c *Config) []error {
 	for _, m := range append(caps.backendVolumeGaps(rc, c.Volumes), resourceGaps(rc, c.Run.Resources)...) {
 		errs = append(errs, fmt.Errorf("%s%s not supported by runtime %s", pfx, m, c.Run.Runtime))
 	}
+	if c.Run.Sticky.Enabled && !rc.Sticky {
+		errs = append(errs, fmt.Errorf("%srunner.sticky.enabled: not supported by runtime %s", pfx, c.Run.Runtime))
+	}
+	if c.Run.Sticky.Enabled && c.MaxRunners != 1 {
+		errs = append(errs, fmt.Errorf("%srunner.sticky.enabled: needs maxRunners: 1 (one kept state, used by one runner at a time), have %d", pfx, c.MaxRunners))
+	}
 	if sb := c.Run.Sandbox; sb.TmpNoexec && sb.TmpMB == 0 && !rc.DaemonRoot {
 		errs = append(errs, fmt.Errorf("%srunner.sandbox.tmpNoexec: needs runner.sandbox.tmpMB > 0 with runtime %s (/tmp is on the container's disk otherwise)", pfx, c.Run.Runtime))
 	}
@@ -200,6 +206,7 @@ func RuntimesMarkdown() string {
 		{"`runner.resources.min` floors", func(c runtime.Capabilities) string { return yes(c.Floors) }},
 		{"`runner.resources.max.io*`", func(c runtime.Capabilities) string { return yes(c.IOLimits) }},
 		{"Per-runner resource metrics", func(c runtime.Capabilities) string { return yes(c.Stats) }},
+		{"`runner.sticky` (state kept between jobs)", func(c runtime.Capabilities) string { return yes(c.Sticky) }},
 		{"With `user:`", func(c runtime.Capabilities) string {
 			if c.DaemonRoot {
 				return "yes (root parent serves runner starts)"

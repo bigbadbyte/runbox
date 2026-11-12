@@ -498,6 +498,9 @@ func (d *daemon) runnerSpec(p config.Profile, log *slog.Logger) (runtime.RunnerS
 	}
 	sb := cfg.Run.Sandbox
 	tmpl.Sandbox = runtime.SandboxSpec{TmpMB: sb.TmpMB, TmpNoexec: sb.TmpNoexec, ShmMB: sb.ShmMB, ReadOnly: sb.ReadOnly}
+	if cfg.Run.Sticky.Enabled {
+		tmpl.Sticky = runtime.OwnerKey(p.ID, cfg.Name) // one state per profile's scale set
+	}
 	if d.res != nil {
 		tmpl.DNS = runnerDNS(p, d.res.DNS, d.hostDNS)
 	}

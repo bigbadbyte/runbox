@@ -998,6 +998,7 @@ from the backend registry (a test fails if it is stale); `-h` prints it too.
 | `runner.resources.min` floors | yes | yes | yes |
 | `runner.resources.max.io*` | **no** | yes | yes |
 | Per-runner resource metrics | yes | yes | yes |
+| `runner.sticky` (state kept between jobs) | yes | yes | yes |
 | With `user:` | yes (root parent serves runner starts) | yes | yes |
 <!-- runtimes:end -->
 
@@ -1045,6 +1046,20 @@ runner:
 Unset keys leave the runner exactly as before. What can't be configured, on
 purpose: read-only `/sys` and kernel sysctls, no host block devices (the
 host protection).
+
+**Sticky runners** (`runner.sticky.enabled`, rfc GHA-026, every runtime):
+the profile's runner keeps its whole state from job to job - installed
+packages, its own Docker images and volumes, the work dir. The profile is
+dedicated to one repo or workflow (own labels; GitHub decides which runner
+gets a job only after the runner is up, so the state can't be chosen per
+job) and has `maxRunners: 1` (one state). Each job still gets a fresh,
+single-use GitHub registration. Containers: the runner is committed to
+`gha-sticky/<profile>_<scale set>` on removal, Docker data and work dir are
+named volumes; host: the overlay upper is kept under
+`<runner.sandbox.host.dir>/sticky/`. Dropped automatically when the runner
+image changes, a runner fails to start or hits a `start`/`job` timeout;
+by hand: `gha-scaleset -config ... -profile <p> -sticky-reset`. Like
+`volumes.shared`, state passes between jobs: trusted workloads only.
 
 The runner image declares the runtimes it supports in the label
 `io.bbb.gha-scaleset.runtimes`; preflight refuses a runtime the image
@@ -1325,7 +1340,8 @@ Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
 
-**Next release (unreleased; rfc GHA-026)**: new `runner.sandbox`
+**Next release (unreleased; rfc GHA-026)**: new `runner.sticky`
+(state kept between jobs, `-sticky-reset`) and `runner.sandbox`
 (`tmpMB`, `tmpNoexec`, `shmMB`, `readOnly`, root-only `host.dir`,
 `host.runMB`); unset = unchanged runners. `user:` now works with `runtime:
 host` (privilege helper, see Privileges). Also: `runner.maxLifetime`,

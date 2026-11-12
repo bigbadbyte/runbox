@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -35,6 +36,7 @@ type RootFS interface {
 	MakeDirs(runner string) error
 	PrepareRoot(p Prepare) error
 	CleanupRoot(runner string) error
+	StickyReset(key string) error
 }
 
 // RootUnits: runner units.
@@ -47,6 +49,7 @@ type RootUnits interface {
 // Prepare is one runner's root: overlay on rootfs/<ImageID>, files inside.
 type Prepare struct {
 	Runner, ImageID, Holder string
+	Sticky                  string // key: start from / keep into sticky/<key> (rfc GHA-026)
 	ResolvConf, Hostname    string
 	Spec                    sandbox.Spec // Root and bind sources are checked by Local
 }
@@ -110,6 +113,11 @@ func (l *Local) PrepareRoot(p Prepare) error {
 	if err := prepareDirs(ly); err != nil {
 		return err
 	}
+	if p.Sticky != "" {
+		if err := l.restoreSticky(ly, p.Sticky, p.ImageID); err != nil {
+			return err
+		}
+	}
 	if err := l.Sys.MountOverlay(lower, ly.upper(), ly.work(), ly.merged()); err != nil {
 		return err
 	}
@@ -169,6 +177,9 @@ func (l *Local) CleanupRoot(runner string) error {
 	if err := l.Sys.Unmount(ly.merged()); err != nil {
 		return fmt.Errorf("unmount %s: %w", ly.merged(), err)
 	}
+	if err := l.keepSticky(ly); err != nil {
+		return err
+	}
 	if !strings.HasPrefix(ly.dir, filepath.Join(Dir, "runners")+"/") {
 		return errors.New("refusing to delete " + ly.dir)
 	}
@@ -195,3 +206,79 @@ func (l *Local) ReadFile(runner, path string) ([]byte, error) {
 }
 
 var _ Root = (*Local)(nil)
+
+// Sticky host runners (rfc GHA-026): the state of key k lives in
+// sticky/<k>/{upper,docker} with the image id it was built on in
+// sticky/<k>/base; a runner started for k takes them over (rename, so a
+// state is never used by two runners) and gives them back on cleanup.
+
+func stickyDir(key string) string { return filepath.Join(Dir, "sticky", key) }
+
+// restoreSticky moves key's kept state into the runner (same image only;
+// a state built on another image is dropped). Records the key.
+func (l *Local) restoreSticky(ly layout, key, imageID string) error {
+	if !stickyKeyRE.MatchString(key) {
+		return fmt.Errorf("sticky key %q", key)
+	}
+	sd := stickyDir(key)
+	if err := os.WriteFile(filepath.Join(ly.dir, "sticky"), []byte(key+"\n"+imageID+"\n"), 0o600); err != nil {
+		return err
+	}
+	base, err := os.ReadFile(filepath.Join(sd, "base"))
+	if err != nil {
+		return nil // nothing kept yet
+	}
+	if strings.TrimSpace(string(base)) != imageID {
+		return os.RemoveAll(sd) // built on another runner image: start over
+	}
+	for _, d := range []struct{ from, to string }{{filepath.Join(sd, "upper"), ly.upper()}, {filepath.Join(sd, "docker"), ly.docker()}} {
+		if _, err := os.Stat(d.from); err != nil {
+			continue
+		}
+		if err := os.RemoveAll(d.to); err != nil {
+			return err
+		}
+		if err := os.Rename(d.from, d.to); err != nil {
+			return fmt.Errorf("restore sticky state: %w", err)
+		}
+	}
+	return nil
+}
+
+// keepSticky moves a sticky runner's upper and docker dirs back to its key
+// (after the overlay is unmounted).
+func (l *Local) keepSticky(ly layout) error {
+	b, err := os.ReadFile(filepath.Join(ly.dir, "sticky"))
+	if err != nil {
+		return nil // not sticky
+	}
+	f := strings.Fields(string(b))
+	if len(f) != 2 || !stickyKeyRE.MatchString(f[0]) {
+		return nil
+	}
+	sd := stickyDir(f[0])
+	if err := os.MkdirAll(sd, 0o700); err != nil {
+		return err
+	}
+	for _, d := range []struct{ from, to string }{{ly.upper(), filepath.Join(sd, "upper")}, {ly.docker(), filepath.Join(sd, "docker")}} {
+		_ = os.RemoveAll(d.to)
+		if err := os.Rename(d.from, d.to); err != nil {
+			return fmt.Errorf("keep sticky state: %w", err)
+		}
+	}
+	return os.WriteFile(filepath.Join(sd, "base"), []byte(f[1]+"\n"), 0o600)
+}
+
+// StickyReset drops key's kept state.
+func (l *Local) StickyReset(key string) error {
+	if !stickyKeyRE.MatchString(key) {
+		return fmt.Errorf("sticky key %q", key)
+	}
+	return os.RemoveAll(stickyDir(key))
+}
+
+// stickyKeyRE: a key as stored (owner key with "/" -> "_").
+var stickyKeyRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,99}$`)
+
+// StickyKey maps an owner key ("p/ci") to a directory name.
+func StickyKey(key string) string { return strings.ToLower(strings.ReplaceAll(key, "/", "_")) }

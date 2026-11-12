@@ -13,6 +13,7 @@ type cliFlags struct {
 	cfgPath                 *string
 	check, killBusy, delete *bool
 	printSchema, printCfg   *bool
+	stickyReset             *bool
 	showVersion             *bool
 	only                    *string
 	apply                   func(*config.Config) error // config keys given as flags
@@ -26,6 +27,7 @@ func newFlagSet() (*flag.FlagSet, *cliFlags) {
 		killBusy:    fs.Bool("kill-busy-on-exit", false, "on shutdown also remove runners that are running a job"),
 		delete:      fs.Bool("delete-scaleset", false, "delete the selected profiles' scale sets from GitHub and exit (requires -profile)"),
 		printSchema: fs.Bool("print-schema", false, "print the config JSON Schema and exit"),
+		stickyReset: fs.Bool("sticky-reset", false, "drop the kept runner state (runner.sticky) of the selected profiles and exit (requires -profile; a runner that is up keeps its state until removed)"),
 		printCfg:    fs.Bool("print-config", false, "print the effective per-profile config and exit"),
 		showVersion: fs.Bool("version", false, "print version and exit"),
 		only:        fs.String("profile", "", "comma-separated profiles to act on (default: all active). Profiles: \"default\" (root) and aux.<name>"),

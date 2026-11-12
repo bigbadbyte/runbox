@@ -266,6 +266,7 @@ type RunnerConfig struct {
 	Registries []string       `yaml:"registries"`
 	Timeouts   RunnerTimeouts `yaml:"timeouts"` // rfc GHA-026
 	Sandbox    RunnerSandbox  `yaml:"sandbox"`  // rfc GHA-026
+	Sticky     RunnerSticky   `yaml:"sticky"`   // rfc GHA-026
 	NamePrefix string         `yaml:"namePrefix"`
 	DNS        RunnerDNS      `yaml:"dns"` // rfc GHA-018
 }

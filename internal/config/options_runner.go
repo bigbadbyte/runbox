@@ -45,6 +45,10 @@ func sandboxOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return list(func(c *Config) *[]string { return &c.Run.Sandbox.ReadOnly })
 			}),
+		mk("runner.sticky.enabled", kBool, "false", "Keep this profile's runner state from job to job: root filesystem (installed packages), its Docker images/volumes and work dir (rfc GHA-026). Give the profile its own labels so only the repo/workflow it is meant for lands on it, and maxRunners: 1 (one state). Jobs then share state like volumes.shared: trusted workloads only. Reset: gha-scaleset sticky-reset -profile <p>; also automatic when the runner image changes or a runner hit a timeout or failed to start.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return boolean(func(c *Config) *bool { return &c.Run.Sticky.Enabled })
+			}),
 		mk("runner.sandbox.host.dir", kString, "/var/lib/gha-host-runners", "runtime host: where runner roots and the unpacked runner images live (an image takes ~2 GiB, one dir per runner). Must be an absolute path the daemon owns; not under /tmp, /proc, /sys, /dev, /run.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Sandbox.Host.Dir })

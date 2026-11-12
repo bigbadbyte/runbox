@@ -4,6 +4,8 @@ package scaler
 
 import (
 	"context"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"strings"
 	"time"
 )
@@ -116,4 +118,22 @@ func (s *Scaler) checkBooted(ctx context.Context) {
 			s.mu.Unlock()
 		}
 	}
+}
+
+// resetSticky drops the profile's kept runner state (runner.sticky) after a
+// failure it may have caused; the next runner starts fresh.
+func (s *Scaler) resetSticky(ctx context.Context, why string) {
+	key := s.o.Template.Sticky
+	if key == "" {
+		return
+	}
+	sr, ok := s.rt.(runtime.StickyResetter)
+	if !ok {
+		return
+	}
+	if err := sr.StickyReset(context.WithoutCancel(ctx), key); err != nil {
+		s.log.Warn("sticky state reset failed", "key", key, "reason", why, "err", err)
+		return
+	}
+	s.log.Warn("sticky state reset: the next runner starts fresh", "key", key, "reason", why)
 }

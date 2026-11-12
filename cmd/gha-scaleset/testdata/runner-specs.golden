@@ -37,7 +37,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -86,7 +87,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -135,7 +137,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -191,7 +194,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -247,7 +251,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -296,7 +301,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -345,7 +351,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -401,7 +408,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -457,7 +465,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -506,7 +515,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -555,7 +565,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -604,7 +615,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -678,7 +690,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -740,7 +753,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -802,7 +816,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -851,7 +866,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -900,7 +916,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 2,
@@ -949,7 +966,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 24,
@@ -998,7 +1016,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -1047,7 +1066,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -1103,7 +1123,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -1159,7 +1180,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -1215,7 +1237,8 @@
       "TmpNoexec": false,
       "ShmMB": 0,
       "ReadOnly": null
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 0,
@@ -1281,7 +1304,8 @@
       "ReadOnly": [
         "/etc/ssl/certs"
       ]
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 2,
@@ -1353,7 +1377,8 @@
       "ReadOnly": [
         "/etc/ssl/certs"
       ]
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 2,
@@ -1432,7 +1457,8 @@
         "/etc/ssl/certs",
         "/usr/local/share/ca-certificates"
       ]
-    }
+    },
+    "Sticky": ""
   },
   "Need": {
     "CPUs": 1,
@@ -1504,7 +1530,81 @@
       "ReadOnly": [
         "/etc/ssl/certs"
       ]
-    }
+    },
+    "Sticky": ""
+  },
+  "Need": {
+    "CPUs": 2,
+    "MemoryMB": 8192,
+    "DiskMB": 20480
+  },
+  "Priority": 0
+}
+
+## 99-advanced.yaml [warm]
+{
+  "Template": {
+    "Name": "",
+    "Owner": "",
+    "Profile": "",
+    "ScaleSet": "",
+    "Image": "ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0",
+    "Network": "gha-ci",
+    "CPUs": 6,
+    "MemoryMB": 16384,
+    "PidsLimit": 32768,
+    "Slice": "gha-runners-warm.slice",
+    "CPUShares": 2048,
+    "MemoryLowMB": 8192,
+    "IODev": "8:0",
+    "IOReadBps": 419430400,
+    "IOWriteBps": 209715200,
+    "IOReadIOPS": 5000,
+    "IOWriteIOPS": 2000,
+    "IOWeight": 0,
+    "DiskDocker": "",
+    "DiskWork": "",
+    "Mounts": [
+      {
+        "Source": "/stage/warm-shared",
+        "Target": "/var/cache/ci",
+        "ReadOnly": false,
+        "Env": "RUNNER_SHARED_DIR"
+      },
+      {
+        "Source": "/opt/ci-tools",
+        "Target": "/opt/ci-tools",
+        "ReadOnly": true,
+        "Env": ""
+      },
+      {
+        "Source": "/stage/warm-models",
+        "Target": "/etc/ci/tokenizer.json",
+        "ReadOnly": true,
+        "Env": ""
+      }
+    ],
+    "JobSlots": null,
+    "RegistryMirror": "",
+    "RegistryCache": {
+      "URL": "",
+      "Token": "",
+      "Registries": null
+    },
+    "Env": null,
+    "Entrypoint": null,
+    "DNS": [
+      "auto"
+    ],
+    "Sandbox": {
+      "TmpMB": 4096,
+      "TmpNoexec": false,
+      "ShmMB": 1024,
+      "ReadOnly": [
+        "/etc/ssl/certs"
+      ]
+    },
+    "Sticky": "warm/bbb-ci-warm-invoices"
   },
   "Need": {
     "CPUs": 2,

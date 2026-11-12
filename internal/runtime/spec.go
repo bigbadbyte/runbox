@@ -40,9 +40,18 @@ type RunnerSpec struct {
 	Entrypoint []string
 	// DNS: servers the runner (and, via GHA_RUNNER_DNS, its own dockerd's
 	// containers) resolve through, in order; empty = Docker's default (rfc GHA-018).
-	DNS []string
-	// Sandbox: the runner's filesystem settings (rfc GHA-026 runner.sandbox).
+	DNS         []string
+	RunnerState // rfc GHA-026: sandbox and sticky (promoted: s.Sandbox, s.Sticky)
+}
+
+// RunnerState groups the rfc GHA-026 runner settings.
+type RunnerState struct {
+	// Sandbox: the runner's filesystem settings (runner.sandbox).
 	Sandbox SandboxSpec
+	// Sticky (runner.sticky): "" = ephemeral; else the key whose kept state
+	// (root filesystem, Docker data, work dir) this runner starts from and
+	// leaves behind for the next one.
+	Sticky string
 }
 
 // SandboxSpec: what every runtime honours or rejects (Capabilities).

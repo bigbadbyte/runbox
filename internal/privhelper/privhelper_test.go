@@ -83,3 +83,23 @@ func FuzzValidate(f *testing.F) {
 		}
 	})
 }
+
+func TestValidateSticky(t *testing.T) {
+	if err := pol.Validate(Request{Op: OpStickyReset, Sticky: "p_ci"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pol.Validate(Request{Op: OpPrepareRoot, Runner: "r", ImageID: img, Sticky: "p_ci"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"", "../x", "a/b", "A"} {
+		if pol.Validate(Request{Op: OpStickyReset, Sticky: k}) == nil {
+			t.Errorf("reset key %q accepted", k)
+		}
+	}
+	if pol.Validate(Request{Op: OpPrepareRoot, Runner: "r", ImageID: img, Sticky: "../x"}) == nil {
+		t.Error("prepare with bad sticky key accepted")
+	}
+	if pol.Validate(Request{Op: OpMakeDirs, Runner: "r"}) != nil {
+		t.Error("makeDirs")
+	}
+}

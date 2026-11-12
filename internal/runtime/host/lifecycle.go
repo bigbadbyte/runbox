@@ -89,8 +89,12 @@ func (b *Backend) startRunner(ctx context.Context, st start) error {
 	if _, err := sandbox.Plan(sp); err != nil {
 		return err
 	}
+	sticky := ""
+	if st.s.Sticky != "" {
+		sticky = StickyKey(st.s.Sticky)
+	}
 	if err := b.root.PrepareRoot(Prepare{Runner: st.s.Name, ImageID: st.imageID, Holder: st.h.ID,
-		ResolvConf: string(rc), Hostname: st.s.Name, Spec: sp}); err != nil {
+		ResolvConf: string(rc), Hostname: st.s.Name, Spec: sp, Sticky: sticky}); err != nil {
 		return err
 	}
 	return b.root.StartUnit(UnitRequest{Runner: st.s.Name, Unit: resources.HostUnit(st.h.ID), Slice: st.s.Slice,
@@ -267,10 +271,16 @@ func (b *Backend) remember(id, name string) {
 	b.mu.Unlock()
 }
 
+// StickyReset implements runtime.StickyResetter.
+func (b *Backend) StickyReset(_ context.Context, key string) error {
+	return b.root.StickyReset(StickyKey(key))
+}
+
 // Compile-time checks.
 var (
-	_ runtime.Backend    = (*Backend)(nil)
-	_ runtime.PidSource  = (*Backend)(nil)
-	_ runtime.Addresser  = (*Backend)(nil)
-	_ runtime.FileReader = (*Backend)(nil)
+	_ runtime.Backend        = (*Backend)(nil)
+	_ runtime.PidSource      = (*Backend)(nil)
+	_ runtime.Addresser      = (*Backend)(nil)
+	_ runtime.FileReader     = (*Backend)(nil)
+	_ runtime.StickyResetter = (*Backend)(nil)
 )

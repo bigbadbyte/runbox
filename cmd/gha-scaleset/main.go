@@ -23,6 +23,7 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/regcache"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 )
 
 var version = "dev"
@@ -72,9 +73,7 @@ func main() {
 		fmt.Print(config.Dump(res))
 		return
 	}
-	if *f.delete && *f.only == "" {
-		fatalConfig(errors.New("-delete-scaleset needs an explicit -profile list"))
-	}
+	oneShot(res, f)
 	os.Exit(runDaemon(res, f))
 }
 
@@ -246,4 +245,42 @@ func newLogger(level, format string) *slog.Logger {
 		return slog.New(slog.NewJSONHandler(os.Stdout, opts))
 	}
 	return slog.New(slog.NewTextHandler(os.Stdout, opts))
+}
+
+// oneShot handles the flags that act on profiles and exit
+// (-delete-scaleset runs through the daemon; -sticky-reset here).
+func oneShot(res *config.Resolved, f *cliFlags) {
+	if (*f.delete || *f.stickyReset) && *f.only == "" {
+		fatalConfig(errors.New("-delete-scaleset and -sticky-reset need an explicit -profile list"))
+	}
+	if *f.stickyReset {
+		os.Exit(stickyReset(res))
+	}
+}
+
+// stickyReset drops the kept state of every selected sticky profile.
+func stickyReset(res *config.Resolved) int {
+	code := 0
+	for _, p := range res.Profiles {
+		if !p.Run.Sticky.Enabled {
+			fmt.Fprintf(os.Stderr, "profile %s: runner.sticky is off, nothing to reset\n", p.ID)
+			continue
+		}
+		key := runtime.OwnerKey(p.ID, p.Config.Name)
+		b, err := backendOf(p.Run.Runtime)
+		if err == nil {
+			if sr, ok := b.(runtime.StickyResetter); ok {
+				err = sr.StickyReset(context.Background(), key)
+			} else {
+				err = fmt.Errorf("runtime %s keeps no state", p.Run.Runtime)
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "profile %s: %v\n", p.ID, err)
+			code = 1
+			continue
+		}
+		fmt.Printf("profile %s: sticky state %s dropped\n", p.ID, key)
+	}
+	return code
 }

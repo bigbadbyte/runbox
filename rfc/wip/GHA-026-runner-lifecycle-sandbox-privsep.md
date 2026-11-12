@@ -193,6 +193,32 @@ New:
 - Then, on top: seccomp allowlist and `NoNewPrivileges`/`ProtectKernel*`
   where compatible (GHA-024's remaining scope).
 
+## Decision (2026-11-12): sticky = per-key scale sets (design B)
+
+The owner chose B: GitHub reports the job only once the runner runs, so
+the state can't be swapped under an already-booted runner. A sticky
+profile is dedicated to one key (one repo or workflow, routed by its own
+labels), so the key is known when the runner is created and the **whole**
+state is restored and kept:
+
+- `runner.sticky: {enabled: true, maxSizeMB, maxAge}` per profile; the key
+  is the profile itself (its scale set); `maxRunners` of a sticky profile
+  is 1 (one state, used by one runner at a time).
+- containers: on removal the runner container is committed to a per-profile
+  image (`gha-sticky/<profile>:latest`) instead of being thrown away; its
+  `/var/lib/docker` (Sysbox: its own data dir; runc: a named volume
+  `gha-sticky-<profile>-docker`) and work dir persist; the next runner
+  starts from that image and those volumes. Measured on bbb-invoices:
+  `docker commit` of a Sysbox container keeps installed packages and files;
+  a named volume on /var/lib/docker under Sysbox keeps its data.
+- host: the overlay upper of the profile is kept (`runners/<sticky key>/upper`)
+  and reused as the next runner's upper.
+- reset: `gha-scaleset sticky-reset -profile p`; also when a runner failed
+  to start or hit a timeout (state may be broken), and when the runner
+  image changes (the kept state was built on the old one).
+- the registration and runner-local config are reset per run (JIT config
+  is single-use; `.runner`, `.credentials` removed before reuse).
+
 ## Acceptance criteria
 
 - [ ] `runner.timeouts` (start, job, idle, lifetime, stop, admission) for

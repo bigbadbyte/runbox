@@ -34,7 +34,8 @@ const (
 	// (all given as data, written by the helper to paths it builds).
 	OpPrepareRoot Op = "host.prepareRoot"
 	OpMakeDirs    Op = "host.makeDirs"    // the runner's directory tree (before its holder)
-	OpCleanupRoot Op = "host.cleanupRoot" // unmount and delete the runner's directory
+	OpCleanupRoot Op = "host.cleanupRoot" // unmount and delete the runner's directory (sticky: keep its state)
+	OpStickyReset Op = "host.stickyReset" // drop a sticky key's kept state
 	OpStartUnit   Op = "host.startUnit"   // the runner's systemd service
 	OpStopUnit    Op = "host.stopUnit"
 	OpUnitActive  Op = "host.unitActive"
@@ -47,6 +48,7 @@ type Request struct {
 	Runner     string  `json:"runner"`               // runner name
 	ImageID    string  `json:"imageID,omitempty"`    // Unpack/PrepareRoot: rootfs/<id>
 	ResolvConf string  `json:"resolvConf,omitempty"` // PrepareRoot
+	Sticky     string  `json:"sticky,omitempty"`     // PrepareRoot, StickyReset: the key
 	Spec       []byte  `json:"spec,omitempty"`       // PrepareRoot: the sandbox spec (JSON), validated by the helper
 	Path       string  `json:"path,omitempty"`       // ReadFile: absolute path inside the runner
 	Unit       string  `json:"unit,omitempty"`       // unit ops: gha-host-runner-<12 hex>
@@ -71,6 +73,7 @@ var (
 	runnerName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 	unitName   = regexp.MustCompile(`^gha-host-runner-[0-9a-f]{12}$`)
 	imageID    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	stickyKey  = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,99}$`)
 )
 
 // Policy is what the root parent knows independently of the child: where
@@ -83,7 +86,7 @@ type Policy struct {
 // Validate checks a request against the policy; it never touches the system.
 func (p Policy) Validate(r Request) error {
 	check, ok := map[Op]func(Policy, Request) error{
-		OpUnpackImage: validUnpack, OpPrepareRoot: validPrepare, OpCleanupRoot: validRunner, OpMakeDirs: validRunner,
+		OpUnpackImage: validUnpack, OpPrepareRoot: validPrepare, OpCleanupRoot: validRunner, OpMakeDirs: validRunner, OpStickyReset: validSticky,
 		OpReadFile: validRead, OpStartUnit: validStart, OpStopUnit: validUnit, OpUnitActive: validUnit,
 	}[r.Op]
 	if !ok {
@@ -99,6 +102,13 @@ func validUnpack(_ Policy, r Request) error {
 	return nil
 }
 
+func validSticky(_ Policy, r Request) error {
+	if !stickyKey.MatchString(r.Sticky) {
+		return fmt.Errorf("sticky key %q", r.Sticky)
+	}
+	return nil
+}
+
 func validRunner(_ Policy, r Request) error {
 	if !runnerName.MatchString(r.Runner) {
 		return fmt.Errorf("runner %q: not a runner name", r.Runner)
@@ -110,8 +120,8 @@ func validPrepare(p Policy, r Request) error {
 	if err := validRunner(p, r); err != nil {
 		return err
 	}
-	if !imageID.MatchString(r.ImageID) || len(r.ResolvConf) > 4096 || len(r.Spec) > 1<<20 {
-		return errors.New("prepare: bad image id, resolv.conf or spec")
+	if !imageID.MatchString(r.ImageID) || len(r.ResolvConf) > 4096 || len(r.Spec) > 1<<20 || (r.Sticky != "" && !stickyKey.MatchString(r.Sticky)) {
+		return errors.New("prepare: bad image id, resolv.conf, spec or sticky key")
 	}
 	return nil
 }

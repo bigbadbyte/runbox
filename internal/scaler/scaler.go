@@ -442,6 +442,7 @@ func (s *Scaler) startRunner(ctx context.Context, name string, waitedFrom time.T
 	id, err := s.rt.Start(ctx, spec)
 	if err != nil {
 		undo.run()
+		s.resetSticky(ctx, "start failed")
 		return fmt.Errorf("start runner container: %w", err)
 	}
 	ph.Started = s.o.Now()
