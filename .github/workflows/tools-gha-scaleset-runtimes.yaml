@@ -7,8 +7,9 @@ name: tools/gha-scaleset — runtime probe
 # tools/gha-scaleset/docs/spikes/runtime-runc-2026-11/probe.sh on the server
 # while the test runs), triggered by pushing bench/gha-scaleset-rt-* branches.
 #
-# Each check prints "PROBE <runtime>:<check> <ok|FAIL|info> <detail>"; the
-# probe script collects them from the runner logs. Jobs never fail on a probe.
+# Each check prints "PROBE <runtime>:<check> <ok|FAIL|info> <detail>" and
+# appends it to $RUNNER_SHARED_DIR/probe-results (the scratch shared volume),
+# where the probe script collects it. Jobs never fail on a probe.
 
 on:
   push:
@@ -29,7 +30,7 @@ jobs:
       - name: runtime probe
         run: |
           rt=${{ matrix.rt }}
-          p() { echo "PROBE $rt:$1 $2 ${3:-}"; }
+          p() { echo "PROBE $rt:$1 $2 ${3:-}" | tee -a "$RUNNER_SHARED_DIR/probe-results"; }
           p kernel info "$(uname -r)"
           docker info --format '{{.ServerVersion}} {{.Driver}}' >/tmp/di 2>&1 && p docker:info ok "$(cat /tmp/di)" || p docker:info FAIL "$(tail -1 /tmp/di)"
           out=$(docker run --rm alpine:3.20 echo nested-ok 2>&1 | tail -1)
@@ -43,3 +44,5 @@ jobs:
           p dev:block info "$(ls /dev | grep -cE '^(sd|nvme|vd|xvd|loop)') block-ish nodes in /dev"
           touch /sys/kernel/gha-probe 2>/dev/null && p sys:write info writable || p sys:write info read-only
           p id info "$(id -u):$(id -g) $(sudo -n true 2>/dev/null && echo sudo || echo nosudo)"
+      - name: stay up for the daemon's 60 s disk refresh (runner metrics)
+        run: docker run -d --name keep alpine:3.20 sleep 120 >/dev/null; sleep 75

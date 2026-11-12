@@ -9,7 +9,7 @@
 # Run as root. Env: BIN, APPKEY, OUT, WAIT (seconds, default 900).
 set -u
 BIN=${BIN:?}; APPKEY=${APPKEY:?}; OUT=${OUT:?}; WAIT=${WAIT:-900}
-W=/tmp/gha-rtprobe; M=127.0.0.1:19467
+W=/tmp/gha-rtprobe; V=/srv/gha-rtprobe; M=127.0.0.1:19467
 exec >>"$OUT" 2>&1
 DPID=
 check() { echo "CHECK $1 $2 ${3:-}"; }
@@ -19,11 +19,12 @@ cleanup() {
   k=$!; sleep 8; kill $k 2>/dev/null; wait $k 2>/dev/null
   for p in sb rc; do "$BIN" -config "$W/c.yaml" -profile $p -delete-scaleset >/dev/null 2>&1 && echo "scale set of $p deleted"; done
   for c in $(docker ps -aq --filter name=gha-rtprobe-); do docker rm -fv "$c" >/dev/null; done
-  rm -rf "$W"
+  for m in $(findmnt -rn -o TARGET | grep -E "^/run/gha-scaleset/stage/(sb|rc)-shared" | sort -r); do umount -l "$m"; done
+  rm -rf "$W" "$V"
   echo "cleanup: containers=$(docker ps -aq --filter name=gha-rtprobe- | wc -l) volumes-dangling=$(docker volume ls -qf dangling=true | wc -l)"
 }
 trap cleanup EXIT
-mkdir -p "$W"; chmod 700 "$W"
+mkdir -p "$W" "$V/sb" "$V/rc"; chmod 700 "$W"; chown 1001:1001 "$V/sb" "$V/rc"; chmod 0750 "$V/sb" "$V/rc"
 echo "dangling volumes before: $(docker volume ls -qf dangling=true | wc -l)"
 cat >"$W/c.yaml" <<EOF
 url: https://github.com/bigbadbyte
@@ -49,12 +50,14 @@ aux:
     labels: []
     maxRunners: 1
     runner: {runtime: sysbox-runc, namePrefix: gha-rtprobe-sb-}
+    volumes: {shared: {hostPath: $V/sb}}
   rc:
     url: https://github.com/bigbadbyte
     name: gha-rt-runc
     labels: []
     maxRunners: 1
     runner: {runtime: runc, namePrefix: gha-rtprobe-rc-}
+    volumes: {shared: {hostPath: $V/rc}}
 EOF
 chmod 600 "$W/c.yaml"
 # aux only: the root has no url, so it is only the template
@@ -67,8 +70,6 @@ grep -E 'msg=listening|NOT isolated|ERROR' "$W/daemon.log" | sed -E 's/^time=[^ 
 echo "READY $(date -u +%T)"
 end=$(( $(date +%s) + WAIT ))
 while [ "$(date +%s)" -lt "$end" ]; do
-  # grab PROBE lines while the runners still exist
-  for c in $(docker ps -aq --filter name=gha-rtprobe-); do docker exec "$c" sh -c "grep -h 'PROBE ' /home/runner/_diag/pages/*.log 2>/dev/null" ; done | sed -E 's/^.*(PROBE )/\1/' >> "$W/probes"
   curl -s "http://$M/metrics?segments=runners" | grep -E '^gha_scaleset_runner_(cpu_seconds_total|disk_used_bytes)' >> "$W/runner-metrics"
   [ "$(grep -c 'msg="job completed"' "$W/daemon.log")" -ge 2 ] && break
   sleep 4
@@ -77,13 +78,14 @@ sleep 5
 echo "--- daemon"
 grep -E 'job (started|completed)|runner (started|removed)|NOT isolated|ERROR|WARN' "$W/daemon.log" | sed -E 's/^time=[^ ]+T([0-9:]+)\.[0-9]+\+[0-9:]+ /\1 /; s/ driver=github component=scaler//; s/workflowRef=[^ ]*//' | cut -c1-220
 echo "--- probes"
-sort -u "$W/probes"
+cat "$V/sb/probe-results" "$V/rc/probe-results" 2>/dev/null | sort -u > "$W/probes"
+cat "$W/probes"
 n=$(grep -c 'msg="job completed".*result=succeeded' "$W/daemon.log"); [ "$n" -ge 2 ] && check jobs:succeeded ok "$n" || check jobs:succeeded FAIL "$n"
 grep -q 'PROBE runc:bwrap:fixture ok' "$W/probes" && check runc:bwrap ok || check runc:bwrap FAIL "$(grep 'runc:bwrap' "$W/probes" | head -1)"
 grep -q 'PROBE runc:docker:run ok' "$W/probes" && check runc:nested-docker ok || check runc:nested-docker FAIL
 grep -q 'PROBE sysbox:bwrap:fixture FAIL' "$W/probes" && check sysbox:bwrap-still-fails info "(expected: Sysbox bug)" || check sysbox:bwrap info "$(grep 'sysbox:bwrap' "$W/probes" | head -1)"
 grep -q 'PROBE sysbox:docker:run ok' "$W/probes" && check sysbox:nested-docker ok || check sysbox:nested-docker FAIL
-grep -q 'profile=rc .*NOT isolated' "$W/daemon.log" && check log:runc-warn ok || check log:runc-warn FAIL
+grep -q 'NOT isolated.*profile=rc' "$W/daemon.log" && check log:runc-warn ok || check log:runc-warn FAIL
 grep -q 'NOT isolated.*profile=sb\|profile=sb .*NOT isolated' "$W/daemon.log" && check log:sysbox-no-warn FAIL || check log:sysbox-no-warn ok
 ri=$(curl -s "http://$M/metrics" | grep '^gha_scaleset_runtime_info')
 echo "$ri"
