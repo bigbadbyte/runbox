@@ -4,7 +4,7 @@
 #      need nested namespaces (bubblewrap), on one host (rfc GHA-017).
 #
 # Sysbox can't run `bwrap ... --proc /proc` (a Sysbox bug: procfs mount after
-# pivot_root into a fresh tmpfs). Tests that sandbox their services with
+# pivot_root into a fresh tmpfs; nestybox/sysbox#1058). Tests that sandbox their services with
 # bubblewrap fail there. Instead of weakening every runner, one extra profile
 # runs those jobs under runc:
 #

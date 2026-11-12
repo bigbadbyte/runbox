@@ -1,7 +1,6 @@
 # Upstream issue draft: nestybox/sysbox
 
-Ready to file at https://github.com/nestybox/sysbox/issues/new (rfc GHA-017
-acceptance: "Sysbox issue filed with the static reproducer").
+Filed 2026-11-12 as https://github.com/nestybox/sysbox/issues/1058 (rfc GHA-017).
 
 ---
 

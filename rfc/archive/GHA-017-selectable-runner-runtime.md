@@ -367,8 +367,8 @@ host is protected from accidents"):
 - The arx payment job on a trusted profile: needs that repository's CI
   pointed at a trusted label; the bwrap command it fails on passes on `runc`
   and `host` (live, `docs/spikes/runtime-runc-2026-11/`).
-- Filing the Sysbox issue: reproducer and text ready in
-  `docs/spikes/sysbox-proc-mount-2026-11/` (needs a GitHub account to file).
+- Sysbox issue: filed as https://github.com/nestybox/sysbox/issues/1058
+  (reproducer in `docs/spikes/sysbox-proc-mount-2026-11/`).
 
 ## Acceptance criteria
 
@@ -400,7 +400,7 @@ host is protected from accidents"):
 - [x] Sysbox profiles unchanged (no config change needed, same behaviour).
 - [x] Config/schema/flags/env/examples/README/PROJECT.md; tests within the
       size caps and coverage floors; live checks under `docs/spikes/`.
-- [ ] (prepared, see Resolution) Upstream: Sysbox issue filed with the static reproducer.
+- [x] Upstream: Sysbox issue filed with the static reproducer (nestybox/sysbox#1058).
 
 ## Validation
 

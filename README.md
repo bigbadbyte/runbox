@@ -996,7 +996,8 @@ from the backend registry (a test fails if it is stale); `-h` prints it too.
 Choosing one (rfc GHA-017). Use `sysbox-runc` unless a workload can't run
 under it; known case: anything using bubblewrap-style nested namespaces
 (`bwrap --proc /proc` fails under Sysbox, see
-`docs/spikes/sysbox-proc-mount-2026-11`).
+`docs/spikes/sysbox-proc-mount-2026-11`, upstream
+[nestybox/sysbox#1058](https://github.com/nestybox/sysbox/issues/1058)).
 
 | | `sysbox-runc` (default) | `runc` | `host` |
 |---|---|---|---|
