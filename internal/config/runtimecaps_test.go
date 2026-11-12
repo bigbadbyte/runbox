@@ -32,11 +32,11 @@ func resolveBody(t *testing.T, caps Capabilities, body string) error {
 }
 
 func TestRuntimeEnumAndUnknownName(t *testing.T) {
-	if got := runtime.Names(); len(got) != 1 || got[0] != "sysbox-runc" {
-		t.Fatalf("registered backends %v, want [sysbox-runc]", got)
+	if got := strings.Join(runtime.Names(), ","); got != "runc,sysbox-runc" {
+		t.Fatalf("registered backends %v", got)
 	}
 	err := resolveBody(t, CapabilitiesFor("linux"), "runner: {runtime: kata}\n")
-	if err == nil || !strings.Contains(err.Error(), `runner.runtime: "kata" is not one of sysbox-runc`) {
+	if err == nil || !strings.Contains(err.Error(), `runner.runtime: "kata" is not one of runc|sysbox-runc`) {
 		t.Fatalf("unknown runtime: %v", err)
 	}
 	if err := resolveBody(t, CapabilitiesFor("linux"), "runner: {runtime: sysbox-runc}\n"); err != nil {
@@ -48,7 +48,7 @@ func TestRuntimeEnumAndUnknownName(t *testing.T) {
 			o = x
 		}
 	}
-	if e := o.choiceList(); len(e) != 1 || e[0] != "sysbox-runc" || o.schema()["enum"] == nil {
+	if e := o.choiceList(); strings.Join(e, ",") != "runc,sysbox-runc" || o.schema()["enum"] == nil {
 		t.Fatalf("runner.runtime enum %v", e)
 	}
 }
@@ -68,11 +68,11 @@ func TestBackendCapabilityRejections(t *testing.T) {
 			"volumes.shared: host volumes are not supported by runtime bare"},
 		{"noexec", func(c *runtime.Capabilities) { c.NoexecVolumes = false }, "volumes: {data: {hostPath: /opt/d, mountPath: /mnt/d, mode: rw}}\n",
 			"volumes.data.mode: noexec/nosuid/nodev volumes are not supported by runtime bare"},
-		{"disk", func(c *runtime.Capabilities) { c.DiskCap = false }, "runner: {runtime: bare, resources: {max: {diskMB: 2048}}}\n",
+		{"disk", func(c *runtime.Capabilities) { c.DiskCap = false }, "runner: {runtime: bare, allowedRuntimes: [bare], resources: {max: {diskMB: 2048}}}\n",
 			"runner.resources.max.diskMB: a runner disk cap is not supported by runtime bare"},
-		{"floors", func(c *runtime.Capabilities) { c.Floors = false }, "runner: {runtime: bare, resources: {min: {cpus: 1}}}\n",
+		{"floors", func(c *runtime.Capabilities) { c.Floors = false }, "runner: {runtime: bare, allowedRuntimes: [bare], resources: {min: {cpus: 1}}}\n",
 			"runner.resources.min: resource floors are not supported by runtime bare"},
-		{"io", func(c *runtime.Capabilities) { c.IOLimits = false }, "runner: {runtime: bare, resources: {max: {ioReadMBps: 10}}}\n",
+		{"io", func(c *runtime.Capabilities) { c.IOLimits = false }, "runner: {runtime: bare, allowedRuntimes: [bare], resources: {max: {ioReadMBps: 10}}}\n",
 			"runner.resources.max.io*: IO limits are not supported by runtime bare"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -80,7 +80,7 @@ func TestBackendCapabilityRejections(t *testing.T) {
 			withBackend(t, caps)
 			body := tc.body
 			if !strings.HasPrefix(body, "runner:") {
-				body = "runner: {runtime: bare}\n" + body
+				body = "runner: {runtime: bare, allowedRuntimes: [bare]}\n" + body
 			}
 			if err := resolveBody(t, linux, body); err != nil {
 				t.Fatalf("full caps rejected: %v", err)
@@ -98,7 +98,7 @@ func TestBackendCapabilityRejections(t *testing.T) {
 func TestBackendChecksDeferToOS(t *testing.T) {
 	// macOS lacks per-job volumes and staging itself: only the OS message.
 	withBackend(t, runtime.Capabilities{StartVolumes: true})
-	err := resolveBody(t, CapabilitiesFor("darwin"), "runner: {runtime: bare}\nvolumes: {repo: {hostPath: /srv/r}}\n")
+	err := resolveBody(t, CapabilitiesFor("darwin"), "runner: {runtime: bare, allowedRuntimes: [bare]}\nvolumes: {repo: {hostPath: /srv/r}}\n")
 	if err == nil || strings.Contains(err.Error(), "runtime bare") || !strings.Contains(err.Error(), "not supported on darwin") {
 		t.Fatalf("got %v", err)
 	}
@@ -142,5 +142,32 @@ func TestReadmeRuntimesTableUpToDate(t *testing.T) {
 			return
 		}
 		t.Fatalf("README.md runtimes table is stale (UPDATE_README=1 go test ./internal/config -run Readme):\n%s", want)
+	}
+}
+
+// rfc GHA-017: the root runner.allowedRuntimes gate.
+func TestAllowedRuntimesGate(t *testing.T) {
+	linux := CapabilitiesFor("linux")
+	const aux = "aux:\n  trusted:\n    url: https://github.com/bigbadbyte\n    name: trusted\n    labels: [trusted-nested]\n    runner: {runtime: runc}\n    volumes: {repo: {hostPath: \"\"}, workflow: {hostPath: \"\"}}\n"
+	err := resolveBody(t, linux, aux)
+	if err == nil || !strings.Contains(err.Error(), `aux.trusted.runner.runtime: "runc" is not in the root runner.allowedRuntimes [sysbox-runc]`) {
+		t.Fatalf("runc without ack: %v", err)
+	}
+	if err := resolveBody(t, linux, "runner: {allowedRuntimes: [sysbox-runc, runc]}\n"+aux); err != nil {
+		t.Fatalf("runc with ack: %v", err)
+	}
+	err = resolveBody(t, linux, "runner: {allowedRuntimes: [sysbox-runc, kata]}\n")
+	if err == nil || !strings.Contains(err.Error(), `runner.allowedRuntimes: "kata" is not one of`) {
+		t.Fatalf("unknown allowed runtime: %v", err)
+	}
+	// root on runc too, then the default profile is the one named
+	err = resolveBody(t, linux, "runner: {runtime: runc}\nvolumes: {repo: {hostPath: \"\"}, workflow: {hostPath: \"\"}}\n")
+	if err == nil || !strings.Contains(err.Error(), "runner.runtime: \"runc\" is not in the root") || strings.Contains(err.Error(), "aux.default") {
+		t.Fatalf("root runc without ack: %v", err)
+	}
+	// runc has no per-job volumes: rejected naming the key
+	err = resolveBody(t, linux, "runner: {runtime: runc, allowedRuntimes: [runc]}\nvolumes: {repo: {hostPath: /srv/r}}\n")
+	if err == nil || !strings.Contains(err.Error(), "volumes.repo: per-job volumes are not supported by runtime runc") {
+		t.Fatalf("runc per-job volumes: %v", err)
 	}
 }

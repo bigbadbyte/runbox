@@ -416,6 +416,18 @@
                 "object",
                 "null"
               ]
+            },
+            "runtime": {
+              "default": "sysbox-runc",
+              "description": "Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd, user namespace. runc: privileged container (nested namespaces such as bwrap work; a job can reach the host, so trusted jobs only). Per profile; must be listed in the root runner.allowedRuntimes. {profile: free override}",
+              "enum": [
+                "runc",
+                "sysbox-runc"
+              ],
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "type": [
@@ -1164,6 +1176,18 @@
       "additionalProperties": false,
       "description": "How each per-job runner container is created.",
       "properties": {
+        "allowedRuntimes": {
+          "default": [
+            "sysbox-runc"
+          ],
+          "description": "Runtimes any profile may use (runner.runtime). Listing one other than sysbox-runc acknowledges that its runners are not isolated from the host like Sysbox runners (rfc GHA-017). {global: root only}",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
         "dns": {
           "additionalProperties": false,
           "description": "",
@@ -1336,8 +1360,9 @@
         },
         "runtime": {
           "default": "sysbox-runc",
-          "description": "Docker runtime for runner containers. sysbox-runc gives each runner its own unprivileged dockerd. {global: root only}",
+          "description": "Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd, user namespace. runc: privileged container (nested namespaces such as bwrap work; a job can reach the host, so trusted jobs only). Per profile; must be listed in the root runner.allowedRuntimes. {profile: free override}",
           "enum": [
+            "runc",
             "sysbox-runc"
           ],
           "type": "string"

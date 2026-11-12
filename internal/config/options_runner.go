@@ -9,10 +9,14 @@ func runnerOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Image })
 			}),
-		mk("runner.runtime", kString, "sysbox-runc", "Docker runtime for runner containers. sysbox-runc gives each runner its own unprivileged dockerd.",
+		mk("runner.runtime", kString, "sysbox-runc", "Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd, user namespace. runc: privileged container (nested namespaces such as bwrap work; a job can reach the host, so trusted jobs only). Per profile; must be listed in the root runner.allowedRuntimes.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Runtime })
-			}).root().choicesFrom(runtime.Names),
+			}).choicesFrom(runtime.Names),
+		mk("runner.allowedRuntimes", kStringList, "sysbox-runc", "Runtimes any profile may use (runner.runtime). Listing one other than sysbox-runc acknowledges that its runners are not isolated from the host like Sysbox runners (rfc GHA-017).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return list(func(c *Config) *[]string { return &c.Run.AllowedRuntimes })
+			}).root(),
 		mk("runner.network", kString, "gha-ci", "Docker network runners attach to. Adopted if it exists, else created (first free /24 in 10.213.0.0/16); the daemon firewalls it at start (internet + DNS only; exceptions: network.allow).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Network })

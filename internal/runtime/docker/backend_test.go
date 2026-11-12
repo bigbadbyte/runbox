@@ -31,7 +31,7 @@ func TestSysboxRegistered(t *testing.T) {
 // A backend whose client can't be opened fails every call with that error
 // (no panic, no partial work).
 func TestBackendClientError(t *testing.T) {
-	b := NewBackend("x", "x", runtime.Capabilities{})
+	b := NewBackend("x", Variant{OCIRuntime: "x"}, runtime.Capabilities{})
 	b.dialOpts = func() (*Docker, error) { return nil, errors.New("no socket") }
 	ctx := context.Background()
 	c := runtime.Handle{Backend: "x", ID: "c"}
@@ -58,7 +58,7 @@ func TestBackendClientError(t *testing.T) {
 // The backend delegates to the Docker adapter and sets its OCI runtime.
 func TestBackendDelegates(t *testing.T) {
 	e, d := newFakeEngine(t)
-	b := NewBackend("rt-x", "oci-x", runtime.Capabilities{})
+	b := NewBackend("rt-x", Variant{OCIRuntime: "oci-x"}, runtime.Capabilities{})
 	b.UseClient(d)
 	if got, _ := b.Client(); got != d {
 		t.Fatal("UseClient not used")
@@ -106,5 +106,30 @@ func TestBackendDelegates(t *testing.T) {
 	_, _ = b.ReadFile(ctx, cid1, "/run/x")
 	if !e.called("POST /containers/cid1/wait") || !e.called("GET /containers/cid1/archive") {
 		t.Fatalf("wait/readfile not delegated: %v", e.requests())
+	}
+}
+
+// runc (rfc GHA-017): privileged, own anonymous volume for the nested
+// /var/lib/docker unless the disk cap binds one; no per-job volumes.
+func TestRuncVariant(t *testing.T) {
+	b, err := runtime.Get(RuncName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := b.Capabilities()
+	if c.Isolation != runtime.IsolationContainer || c.LiveVolumes || !c.NestedNamespaces || b.(*Backend).OCIRuntime() != "runc" {
+		t.Fatalf("runc caps %+v", c)
+	}
+	v := b.(*Backend).v
+	hc := hostConfig(v, runtime.RunnerSpec{Network: "n"})
+	if !hc.Privileged || len(hc.Mounts) != 1 || hc.Mounts[0].Type != "volume" || hc.Mounts[0].Target != "/var/lib/docker" {
+		t.Fatalf("runc host config: privileged=%v mounts=%+v", hc.Privileged, hc.Mounts)
+	}
+	capped := hostConfig(v, runtime.RunnerSpec{Network: "n", DiskDocker: "/d/docker"})
+	if len(capped.Mounts) != 1 || capped.Mounts[0].Type != "bind" || capped.Mounts[0].Source != "/d/docker" {
+		t.Fatalf("capped runc must bind the disk image only: %+v", capped.Mounts)
+	}
+	if sb := hostConfig(Variant{OCIRuntime: "sysbox-runc"}, runtime.RunnerSpec{Network: "n"}); sb.Privileged || len(sb.Mounts) != 0 {
+		t.Fatalf("sysbox host config changed: %+v", sb)
 	}
 }

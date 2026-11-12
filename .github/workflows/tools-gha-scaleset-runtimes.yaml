@@ -1,0 +1,45 @@
+name: tools/gha-scaleset — runtime probe
+
+# Live check for rfc GHA-017 (selectable runner runtime): what a job sees on
+# a runc runner vs a sysbox-runc runner (nested Docker, bwrap from the
+# arx payment tests, devices, /sys). Runs only on SCRATCH scale sets
+# (`runs-on: gha-rt-runc` / `gha-rt-sysbox`, created by
+# tools/gha-scaleset/docs/spikes/runtime-runc-2026-11/probe.sh on the server
+# while the test runs), triggered by pushing bench/gha-scaleset-rt-* branches.
+#
+# Each check prints "PROBE <runtime>:<check> <ok|FAIL|info> <detail>"; the
+# probe script collects them from the runner logs. Jobs never fail on a probe.
+
+on:
+  push:
+    branches: ['bench/gha-scaleset-rt-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        rt: [runc, sysbox]
+    runs-on: gha-rt-${{ matrix.rt }}
+    steps:
+      - name: runtime probe
+        run: |
+          rt=${{ matrix.rt }}
+          p() { echo "PROBE $rt:$1 $2 ${3:-}"; }
+          p kernel info "$(uname -r)"
+          docker info --format '{{.ServerVersion}} {{.Driver}}' >/tmp/di 2>&1 && p docker:info ok "$(cat /tmp/di)" || p docker:info FAIL "$(tail -1 /tmp/di)"
+          out=$(docker run --rm alpine:3.20 echo nested-ok 2>&1 | tail -1)
+          [ "$out" = nested-ok ] && p docker:run ok || p docker:run FAIL "$out"
+          # the failing command from rfc GHA-017 Context, in a fixture
+          # container like the arx payment tests (SYS_ADMIN, unconfined)
+          out=$(docker run --rm --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined debian:bookworm-slim \
+            sh -c 'apt-get -qq update >/dev/null && apt-get -qq install -y bubblewrap >/dev/null && bwrap --die-with-parent --unshare-pid --ro-bind / / --tmpfs /tmp --proc /proc --dev /dev -- true && echo bwrap-ok' 2>&1 | tail -1)
+          [ "$out" = bwrap-ok ] && p bwrap:fixture ok || p bwrap:fixture FAIL "$out"
+          # host-facing surface (what the sandbox of phase B will shrink)
+          p dev:block info "$(ls /dev | grep -cE '^(sd|nvme|vd|xvd|loop)') block-ish nodes in /dev"
+          touch /sys/kernel/gha-probe 2>/dev/null && p sys:write info writable || p sys:write info read-only
+          p id info "$(id -u):$(id -g) $(sudo -n true 2>/dev/null && echo sudo || echo nosudo)"

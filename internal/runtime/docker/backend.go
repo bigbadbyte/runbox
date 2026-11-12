@@ -14,18 +14,21 @@ import (
 // backend at init needs no Docker daemon.
 type Backend struct {
 	name     string // runner.runtime value
-	ociName  string // Docker runtime name passed to the engine
+	v        Variant
 	caps     runtime.Capabilities
 	mu       sync.Mutex
 	docker   *Docker
 	dialOpts func() (*Docker, error)
 }
 
-// SysboxName is the default runtime: Docker + Sysbox.
-const SysboxName = "sysbox-runc"
+// Backend names.
+const (
+	SysboxName = "sysbox-runc" // default: Docker + Sysbox
+	RuncName   = "runc"        // Docker + runc, privileged (rfc GHA-017)
+)
 
 func init() {
-	runtime.Register(NewBackend(SysboxName, "sysbox-runc", runtime.Capabilities{
+	runtime.Register(NewBackend(SysboxName, Variant{OCIRuntime: "sysbox-runc"}, runtime.Capabilities{
 		Isolation: runtime.IsolationContainerUserns, HostKernel: true, NestedDocker: true,
 		// Sysbox's mount interception breaks a proc mount after pivot_root into
 		// a fresh tmpfs (bwrap); see rfc GHA-017.
@@ -33,11 +36,20 @@ func init() {
 		LiveVolumes:      true, StartVolumes: true, NoexecVolumes: true,
 		DiskCap: true, Floors: true, IOLimits: true, Stats: true,
 	}))
+	// Privileged: the only way runc starts the runner's dockerd; no user
+	// namespace, so no ID-mapped per-job volumes. Host protection from
+	// accidents is the sandbox (rfc GHA-017 §3); a deliberate escape is not
+	// stopped, hence root runner.allowedRuntimes.
+	runtime.Register(NewBackend(RuncName, Variant{OCIRuntime: "runc", Privileged: true, DockerVolume: true}, runtime.Capabilities{
+		Isolation: runtime.IsolationContainer, HostKernel: true, NestedDocker: true, NestedNamespaces: true,
+		LiveVolumes: false, StartVolumes: true, NoexecVolumes: true,
+		DiskCap: true, Floors: true, IOLimits: true, Stats: true,
+	}))
 }
 
-// NewBackend returns a Docker backend for one OCI runtime.
-func NewBackend(name, ociName string, caps runtime.Capabilities) *Backend {
-	return &Backend{name: name, ociName: ociName, caps: caps, dialOpts: func() (*Docker, error) { return NewDocker() }}
+// NewBackend returns a Docker backend running containers in variant v.
+func NewBackend(name string, v Variant, caps runtime.Capabilities) *Backend {
+	return &Backend{name: name, v: v, caps: caps, dialOpts: func() (*Docker, error) { return NewDocker() }}
 }
 
 // Name implements runtime.Backend.
@@ -47,7 +59,7 @@ func (b *Backend) Name() string { return b.name }
 func (b *Backend) Capabilities() runtime.Capabilities { return b.caps }
 
 // OCIRuntime is the Docker runtime name this backend starts containers with.
-func (b *Backend) OCIRuntime() string { return b.ociName }
+func (b *Backend) OCIRuntime() string { return b.v.OCIRuntime }
 
 // Client returns the shared Docker client (opened on first use).
 func (b *Backend) Client() (*Docker, error) {
@@ -78,7 +90,7 @@ func (b *Backend) Preflight(ctx context.Context, p runtime.PreflightSpec) error 
 	if err != nil {
 		return err
 	}
-	if err := d.Preflight(ctx, b.ociName, p.Network, p.Image, p.Pull); err != nil {
+	if err := d.Preflight(ctx, b.v.OCIRuntime, p.Network, p.Image, p.Pull); err != nil {
 		return err
 	}
 	return d.CheckContract(ctx, p.Image, p.Contract)
@@ -90,7 +102,7 @@ func (b *Backend) Start(ctx context.Context, s runtime.RunnerSpec) (runtime.Hand
 	if err != nil {
 		return runtime.Handle{}, err
 	}
-	id, err := d.Start(ctx, b.ociName, s)
+	id, err := d.Start(ctx, b.v, s)
 	if err != nil {
 		return runtime.Handle{}, err
 	}

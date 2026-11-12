@@ -250,10 +250,14 @@ type AppConfig struct {
 
 // RunnerConfig controls how each per-job runner container is created.
 type RunnerConfig struct {
-	Image     string    `yaml:"image"`
-	Runtime   string    `yaml:"runtime"`
-	Network   string    `yaml:"network"`
-	Resources Resources `yaml:"resources"` // rfc GHA-011
+	Image   string `yaml:"image"`
+	Runtime string `yaml:"runtime"`
+	// AllowedRuntimes (root only, rfc GHA-017): the runtimes any profile may
+	// use. Runtimes other than sysbox-runc let a job reach the host unless
+	// confined; listing them is the admin's acknowledgement.
+	AllowedRuntimes []string  `yaml:"allowedRuntimes"`
+	Network         string    `yaml:"network"`
+	Resources       Resources `yaml:"resources"` // rfc GHA-011
 	// Priority: who gets room first when several profiles wait for it
 	// (higher first; ties FIFO).
 	Priority       int    `yaml:"priority"`

@@ -160,8 +160,9 @@ func snapshot(r scaler.RunnerInfo) metrics.RunnerSnapshot {
 
 var reUpper = regexp.MustCompile(`upperdir=([^,]+)`)
 
-// runnerDockerDir is the runner's private Docker data on the host: its disk
-// image (runner.resources.max.diskMB) if it has one, else Sysbox's per-container dir.
+// runnerDockerDir is the runner's private Docker data on the host: Sysbox's
+// per-container dir, else its disk image (runner.resources.max.diskMB) or
+// its volume (runc).
 func runnerDockerDir(id string) string {
 	for _, d := range runnerDiskDirs(id) {
 		if d.Mount == "/var/lib/docker" {
@@ -220,23 +221,30 @@ func upperDir(id string) string {
 	return ""
 }
 
-// mountSourceOf returns the host source of a bind mount at target inside a
+// mountSourceOf returns the host directory mounted at target inside a
 // runner container, from the container's Docker config on the host
-// (config.v2.json MountPoints), "" if there is none.
+// (config.v2.json MountPoints): a bind's source, or a local volume's data
+// dir (runc runners' /var/lib/docker volume, rfc GHA-017); "" if none.
 func mountSourceOf(id, target string) string {
 	b, err := os.ReadFile(filepath.Join(dockerContainersRoot, id, "config.v2.json"))
 	if err != nil {
 		return ""
 	}
 	var c struct {
-		MountPoints map[string]struct{ Source, Destination string }
+		MountPoints map[string]struct{ Source, Destination, Type, Name, Driver string }
 	}
 	if json.Unmarshal(b, &c) != nil {
 		return ""
 	}
 	for _, m := range c.MountPoints {
-		if m.Destination == target && dirExists(m.Source) {
+		if m.Destination != target {
+			continue
+		}
+		if dirExists(m.Source) {
 			return m.Source
+		}
+		if v := filepath.Join(dockerVolumesRoot, m.Name, "_data"); m.Type == "volume" && m.Name != "" && (m.Driver == "" || m.Driver == "local") && dirExists(v) {
+			return v
 		}
 	}
 	return ""
@@ -256,5 +264,6 @@ var (
 	cgroupV2Probe        = "/sys/fs/cgroup/cgroup.controllers" // exists = cgroup v2
 	sysboxDockerRoot     = "/var/lib/sysbox/docker"            // Sysbox per-container /var/lib/docker
 	dockerContainersRoot = "/var/lib/docker/containers"        // Docker's per-container config.v2.json
+	dockerVolumesRoot    = "/var/lib/docker/volumes"           // local volumes: <name>/_data
 	procRoot             = "/proc"                             // <pid>/mountinfo
 )

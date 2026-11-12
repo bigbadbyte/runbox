@@ -245,6 +245,9 @@ func checkResolved(caps Capabilities, root *Config, res *Resolved) error {
 	for _, p := range res.Profiles {
 		errs = append(errs, caps.check(p.ID, p.Config)...)
 		errs = append(errs, caps.checkBackend(p.ID, p.Config)...)
+		if err := checkRuntimeAllowed(p.ID, p.Config, root.Run.AllowedRuntimes); err != nil {
+			errs = append(errs, err)
+		}
 		for _, e := range checkRegistries(p.Config, root.RegistryCache) {
 			errs = append(errs, prefixErr(profilePath(p.ID), e))
 		}

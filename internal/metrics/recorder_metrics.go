@@ -56,20 +56,23 @@ type runnerGauges struct {
 	minRunners    *prometheus.GaugeVec
 	maxRunners    *prometheus.GaugeVec
 	listenerUp    *prometheus.GaugeVec
+	runtimeInfo   *prometheus.GaugeVec // rfc GHA-017: runtime, confinement
 	pendingRemove *prometheus.GaugeVec
 	dnsFirewallOK *prometheus.GaugeVec // rfc GHA-018 drift check (no labels; absent until checked)
 }
 
 func newRunnerGauges() runnerGauges {
 	return runnerGauges{
-		info:          gaugeVec("build_info", "Build info (value is always 1).", []string{"version"}),
-		globalMax:     prometheus.NewGauge(prometheus.GaugeOpts{Namespace: ns, Name: "global_max_runners", Help: "Server-wide runner cap (root maxRunners)."}),
-		globalUsed:    prometheus.NewGauge(prometheus.GaugeOpts{Namespace: ns, Name: "global_runners", Help: "Runner containers counted against the server-wide cap."}),
-		desired:       gaugeVec("desired_runners", "Target runner count: min(maxRunners, minRunners + assigned jobs).", pl()),
-		runners:       gaugeVec("runners", "Runner containers by state.", pl("state")),
-		minRunners:    gaugeVec("min_runners", "Configured minRunners.", pl()),
-		maxRunners:    gaugeVec("max_runners", "Configured maxRunners.", pl()),
-		listenerUp:    gaugeVec("listener_up", "1 while the profile's GitHub message session is active.", pl()),
+		info:       gaugeVec("build_info", "Build info (value is always 1).", []string{"version"}),
+		globalMax:  prometheus.NewGauge(prometheus.GaugeOpts{Namespace: ns, Name: "global_max_runners", Help: "Server-wide runner cap (root maxRunners)."}),
+		globalUsed: prometheus.NewGauge(prometheus.GaugeOpts{Namespace: ns, Name: "global_runners", Help: "Runner containers counted against the server-wide cap."}),
+		desired:    gaugeVec("desired_runners", "Target runner count: min(maxRunners, minRunners + assigned jobs).", pl()),
+		runners:    gaugeVec("runners", "Runner containers by state.", pl("state")),
+		minRunners: gaugeVec("min_runners", "Configured minRunners.", pl()),
+		maxRunners: gaugeVec("max_runners", "Configured maxRunners.", pl()),
+		listenerUp: gaugeVec("listener_up", "1 while the profile's GitHub message session is active.", pl()),
+		runtimeInfo: gaugeVec("runtime_info", "1 per profile: its runner runtime and how its jobs are confined from the host "+
+			"(userns: user namespace; sandbox: copy-on-write root, no devices; none: a job can reach the host). rfc GHA-017.", pl("runtime", "confinement")),
 		pendingRemove: gaugeVec("runners_pending_removal", "Runners whose container removal failed and is being retried.", pl()),
 		dnsFirewallOK: gaugeVec("dns_firewall_ok", "1 while the runner firewall lets runners reach the DNS forwarder (checked every dns.checkInterval; 0: another daemon on the runner network rewrote it, rfc GHA-015). Absent while unchecked.", nil),
 	}

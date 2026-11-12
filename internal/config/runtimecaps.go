@@ -31,6 +31,37 @@ func checkRuntimeName(name string) error {
 	return fmt.Errorf("runner.runtime: %q is not one of %s", name, have)
 }
 
+// checkAllowedRuntimes: root runner.allowedRuntimes names registered
+// backends only (it's the gate, rfc GHA-017).
+func checkAllowedRuntimes(allowed []string) []error {
+	var errs []error
+	for _, n := range allowed {
+		if _, ok := capabilitiesOf(n); !ok {
+			errs = append(errs, fmt.Errorf("runner.allowedRuntimes: %q is not one of %s", n, strings.Join(runtime.Names(), "|")))
+		}
+	}
+	return errs
+}
+
+// checkRuntimeAllowed: a profile's runner.runtime must be in the root
+// runner.allowedRuntimes (the acknowledgement gate, rfc GHA-017).
+func checkRuntimeAllowed(profile string, c *Config, allowed []string) error {
+	if _, ok := capabilitiesOf(c.Run.Runtime); !ok {
+		return nil // reported by checkRuntimeName
+	}
+	for _, a := range allowed {
+		if a == c.Run.Runtime {
+			return nil
+		}
+	}
+	key := "runner.runtime"
+	if profile != DefaultProfile {
+		key = "aux." + profile + "." + key
+	}
+	return fmt.Errorf("%s: %q is not in the root runner.allowedRuntimes [%s]; add it there to acknowledge that %s runners are not isolated from the host like sysbox-runc runners",
+		key, c.Run.Runtime, strings.Join(allowed, ","), c.Run.Runtime)
+}
+
 // checkBackend rejects a profile's features its runtime backend lacks.
 // Features the OS already lacks are reported by Capabilities.check only.
 func (caps Capabilities) checkBackend(profile string, c *Config) []error {

@@ -30,14 +30,15 @@ func goos() string { return goruntime.GOOS }
 func fixturePaths(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	old := []string{sysboxDockerRoot, dockerContainersRoot, procRoot}
+	old := []string{sysboxDockerRoot, dockerContainersRoot, procRoot, dockerVolumesRoot}
 	oldReader := cgroupReader
 	sysboxDockerRoot = filepath.Join(root, "sysbox")
 	dockerContainersRoot = filepath.Join(root, "containers")
 	procRoot = filepath.Join(root, "proc")
+	dockerVolumesRoot = filepath.Join(root, "volumes")
 	cgroupReader = &resources.Reader{Root: filepath.Join(root, "cgroup"), Proc: procRoot}
 	t.Cleanup(func() {
-		sysboxDockerRoot, dockerContainersRoot, procRoot = old[0], old[1], old[2]
+		sysboxDockerRoot, dockerContainersRoot, procRoot, dockerVolumesRoot = old[0], old[1], old[2], old[3]
 		cgroupReader = oldReader
 	})
 	return root
@@ -182,6 +183,16 @@ func TestRunnerDiskDirs(t *testing.T) {
 	}
 	if mountSourceOf(id, "/nope") != "" || mountSourceOf("other", "/var/lib/docker") != "" {
 		t.Fatal("no such mount / container")
+	}
+	// runc runner (rfc GHA-017): /var/lib/docker is an anonymous local volume
+	vol := filepath.Join(dockerVolumesRoot, "v1", "_data")
+	_ = os.MkdirAll(vol, 0o755)
+	cfg, _ = json.Marshal(map[string]any{"MountPoints": map[string]any{
+		"/var/lib/docker": map[string]string{"Source": "", "Destination": "/var/lib/docker", "Type": "volume", "Name": "v1", "Driver": "local"},
+	}})
+	_ = os.WriteFile(filepath.Join(cfgDir, "config.v2.json"), cfg, 0o600)
+	if got := runnerDockerDir(id); got != vol {
+		t.Fatalf("volume docker dir: %q", got)
 	}
 	_ = os.WriteFile(filepath.Join(cfgDir, "config.v2.json"), []byte("{bad"), 0o600)
 	if mountSourceOf(id, "/var/lib/docker") != "" {

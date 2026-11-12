@@ -80,7 +80,12 @@ func (d *Docker) Preflight(ctx context.Context, runtimeName, network, img string
 		for n := range info.Runtimes {
 			names = append(names, n)
 		}
-		return fmt.Errorf("docker runtime %q not registered (have: %s); install sysbox", runtimeName, strings.Join(names, ", "))
+		sort.Strings(names)
+		hint := ""
+		if runtimeName == "sysbox-runc" {
+			hint = "; install sysbox"
+		}
+		return fmt.Errorf("docker runtime %q not registered (have: %s)%s", runtimeName, strings.Join(names, ", "), hint)
 	}
 	if _, err := d.c.NetworkInspect(ctx, network, networkInspectOptions()); err != nil {
 		return fmt.Errorf("docker network %q: %w (run deploy/setup-network.sh)", network, err)
@@ -124,10 +129,21 @@ func (d *Docker) CheckContract(ctx context.Context, img, want string) error {
 	return nil
 }
 
-// Start creates and starts a runner container under OCI runtime ociRuntime. The container is NOT auto-removed by
+// Variant is how a Docker backend runs its containers (rfc GHA-017).
+type Variant struct {
+	OCIRuntime string // Docker runtime name (sysbox-runc, runc)
+	// Privileged: runc can only start the runner's own dockerd privileged.
+	Privileged bool
+	// DockerVolume: give /var/lib/docker its own volume (removed with the
+	// container) unless a disk cap provides one; nested overlay2 can't run
+	// on the container's overlay root. Sysbox provides it itself.
+	DockerVolume bool
+}
+
+// Start creates and starts a runner container in variant v. The container is NOT auto-removed by
 // Docker, so its exit can be observed; the scaler removes it.
-func (d *Docker) Start(ctx context.Context, ociRuntime string, s runtime.RunnerSpec) (string, error) {
-	created, err := d.c.ContainerCreate(ctx, containerConfig(s), hostConfig(ociRuntime, s), nil, nil, s.Name)
+func (d *Docker) Start(ctx context.Context, v Variant, s runtime.RunnerSpec) (string, error) {
+	created, err := d.c.ContainerCreate(ctx, containerConfig(s), hostConfig(v, s), nil, nil, s.Name)
 	if err != nil {
 		return "", fmt.Errorf("create %s: %w", s.Name, err)
 	}
@@ -217,14 +233,15 @@ func jobSlotEnv(slots []runtime.JobSlot) []string {
 	return env
 }
 
-// hostConfig builds the unprivileged host config: runtime, network, resource
-// and IO limits, logging and bind mounts.
-func hostConfig(ociRuntime string, s runtime.RunnerSpec) *container.HostConfig {
+// hostConfig builds the host config: runtime, network, resource and IO
+// limits, logging and bind mounts. Privileged only for a variant that needs
+// it (runc, behind root runner.allowedRuntimes); never the host docker
+// socket, no host namespaces.
+func hostConfig(v Variant, s runtime.RunnerSpec) *container.HostConfig {
 	hc := &container.HostConfig{
-		Runtime:     ociRuntime,
+		Runtime:     v.OCIRuntime,
 		NetworkMode: container.NetworkMode(s.Network),
-		// Never privileged, never the host docker socket, no host namespaces.
-		Privileged: false,
+		Privileged:  v.Privileged,
 		Resources: container.Resources{
 			NanoCPUs:     int64(s.CPUs * 1e9),
 			Memory:       s.MemoryMB * 1024 * 1024,
@@ -244,6 +261,9 @@ func hostConfig(ociRuntime string, s runtime.RunnerSpec) *container.HostConfig {
 	}
 	applyIOLimits(&hc.Resources, s.IOLimits)
 	hc.Mounts = bindMounts(s)
+	if v.DockerVolume && s.DiskDocker == "" {
+		hc.Mounts = append([]mount.Mount{{Type: mount.TypeVolume, Target: "/var/lib/docker"}}, hc.Mounts...)
+	}
 	return hc
 }
 

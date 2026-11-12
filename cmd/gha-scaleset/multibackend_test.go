@@ -1,0 +1,47 @@
+package main
+
+import (
+	"context"
+	"testing"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
+)
+
+func TestSharedBackendAcrossRuntimes(t *testing.T) {
+	a, b := testutil.NewFake(), testutil.NewFake()
+	old := backendOf
+	backendOf = func(n string) (runtime.Backend, error) {
+		if n == "b" {
+			return testutil.Minimal{F: b}, nil // no PidSource
+		}
+		return a, nil
+	}
+	t.Cleanup(func() { backendOf = old })
+	pa, pb := testProfile("pa", "a"), testProfile("pb", "b")
+	pa.Run.Runtime, pb.Run.Runtime = "a", "b"
+	one, err := sharedBackend(&config.Resolved{Profiles: []config.Profile{pa, pa}})
+	if err != nil || one != runtime.Backend(a) {
+		t.Fatalf("one runtime: %v %v", one, err)
+	}
+	sh, err := sharedBackend(&config.Resolved{Profiles: []config.Profile{pb, pa}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	h, _ := a.Start(ctx, testSpec())
+	if p, err := sh.(runtime.PidSource).Pid(ctx, runtime.Handle{ID: h.ID}); err != nil || p != 4242 {
+		t.Fatalf("pid via the backend that has it: %d %v", p, err)
+	}
+	if _, err := sh.(runtime.PidSource).Pid(ctx, runtime.Handle{ID: "nope"}); err == nil {
+		t.Fatal("unknown runner must fail")
+	}
+	if _, err := sh.(runtime.Addresser).Addr(ctx, runtime.Handle{ID: h.ID}, "n"); err == nil {
+		t.Fatal("no backend has addresses: must fail")
+	}
+	backendOf = func(string) (runtime.Backend, error) { return nil, context.Canceled }
+	if _, err := sharedBackend(&config.Resolved{Profiles: []config.Profile{pa}}); err == nil {
+		t.Fatal("backend error not returned")
+	}
+}

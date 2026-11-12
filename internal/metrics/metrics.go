@@ -80,7 +80,7 @@ func New(version string, opts ...Options) *Recorder {
 func (r *Recorder) coreCollectors() []prometheus.Collector {
 	g, c, j := &r.runnerGauges, &r.runnerCounters, &r.jobMetrics
 	return []prometheus.Collector{g.info, g.globalMax, g.globalUsed, g.desired, g.runners, g.minRunners, g.maxRunners,
-		g.listenerUp, g.dnsFirewallOK, c.started, c.removed, c.removeFails, g.pendingRemove, c.startFailures, j.jobsStarted, j.jobsCompleted, j.acquired, c.capDeferred,
+		g.listenerUp, g.runtimeInfo, g.dnsFirewallOK, c.started, c.removed, c.removeFails, g.pendingRemove, c.startFailures, j.jobsStarted, j.jobsCompleted, j.acquired, c.capDeferred,
 		j.volAttach, c.restarts, j.startup, j.jobDuration, j.queueWait, j.prepPhase, j.prepTotal}
 }
 
@@ -235,6 +235,16 @@ func (p *Profile) Limits(min, max int) {
 	}
 	p.r.minRunners.With(p.l).Set(float64(min))
 	p.r.maxRunners.With(p.l).Set(float64(max))
+}
+
+// Runtime records the profile's runner runtime and confinement.
+func (p *Profile) Runtime(runtime, confinement string) {
+	if p == nil {
+		return
+	}
+	l := p.with("runtime", runtime)
+	l["confinement"] = confinement
+	p.r.runtimeInfo.With(l).Set(1)
 }
 
 // ListenerUp records whether the GitHub session is active.

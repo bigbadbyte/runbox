@@ -85,7 +85,10 @@ func TestPreflightErrors(t *testing.T) {
 		want []string
 	}{
 		{"info fails", func(e *fakeEngine) { e.onErr("GET /info", 500) }, "sysbox-runc", false, []string{"docker info"}},
-		{"runtime missing", func(*fakeEngine) {}, "kata", false, []string{`docker runtime "kata" not registered`, "runc", "sysbox-runc", "install sysbox"}},
+		{"runtime missing", func(*fakeEngine) {}, "kata", false, []string{`docker runtime "kata" not registered (have: runc, sysbox-runc)`}},
+		{"sysbox missing", func(e *fakeEngine) {
+			e.onJSON("GET /info", system.Info{Runtimes: map[string]system.RuntimeWithStatus{"runc": {}}})
+		}, "sysbox-runc", false, []string{"(have: runc); install sysbox"}},
 		{"network missing", func(e *fakeEngine) { e.onErr("GET /networks/gha", 404) }, "sysbox-runc", false, []string{`docker network "gha"`, "setup-network.sh"}},
 		{"pull fails", func(e *fakeEngine) { e.onErr("POST /images/create", 500) }, "sysbox-runc", true, []string{"pull runner:1"}},
 		{"image missing", func(e *fakeEngine) { e.onErr("GET /images/runner:1/json", 404) }, "sysbox-runc", false, []string{"runner image runner:1 not present"}},
@@ -201,7 +204,7 @@ func TestStartSendsConfigAndStarts(t *testing.T) {
 	e.on("POST /containers/cid123/start", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 
 	s := fullSpec()
-	id, err := d.Start(context.Background(), "sysbox-runc", s)
+	id, err := d.Start(context.Background(), Variant{OCIRuntime: "sysbox-runc"}, s)
 	if err != nil || id != "cid123" {
 		t.Fatalf("Start = %q, %v", id, err)
 	}
@@ -289,7 +292,7 @@ func TestStartRemovesContainerWhenStartFails(t *testing.T) {
 	s := fullSpec()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	id, err := d.Start(ctx, "sysbox-runc", s)
+	id, err := d.Start(ctx, Variant{OCIRuntime: "sysbox-runc"}, s)
 	if err == nil || id != "" || !strings.Contains(err.Error(), "start "+s.Name) {
 		t.Fatalf("Start = %q, %v", id, err)
 	}
@@ -304,7 +307,7 @@ func TestStartRemovesContainerWhenStartFails(t *testing.T) {
 func TestStartCreateFails(t *testing.T) {
 	e, d := newFakeEngine(t)
 	e.onErr("POST /containers/create", 409)
-	if _, err := d.Start(context.Background(), "sysbox-runc", fullSpec()); err == nil || !strings.Contains(err.Error(), "create gha-gloss-ci-abc") {
+	if _, err := d.Start(context.Background(), Variant{OCIRuntime: "sysbox-runc"}, fullSpec()); err == nil || !strings.Contains(err.Error(), "create gha-gloss-ci-abc") {
 		t.Fatalf("err = %v", err)
 	}
 	if e.called("POST /containers//start") || len(e.requests()) != 1 {
@@ -354,7 +357,7 @@ func TestContainerConfigWithoutTokenHasNoTokenLabel(t *testing.T) {
 }
 
 func TestHostConfigMinimal(t *testing.T) {
-	hc := hostConfig("runc", runtime.RunnerSpec{Network: "n"})
+	hc := hostConfig(Variant{OCIRuntime: "runc"}, runtime.RunnerSpec{Network: "n"})
 	r := hc.Resources
 	if r.BlkioDeviceReadBps != nil || r.BlkioDeviceWriteBps != nil || r.BlkioDeviceReadIOps != nil || r.BlkioDeviceWriteIOps != nil || r.BlkioWeight != 0 {
 		t.Fatalf("blkio set without limits: %+v", r)

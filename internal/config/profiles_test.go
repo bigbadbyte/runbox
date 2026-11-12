@@ -188,19 +188,19 @@ func TestSumOfMinRunnersMustFitRootMax(t *testing.T) {
 }
 
 func TestGlobalKeysRejectedInProfiles(t *testing.T) {
-	for _, bad := range []string{"logLevel: debug", "logFormat: json", "runner: {runtime: runc}", "runner: {network: bridge}", "aux: {x: {}}"} {
+	for _, bad := range []string{"logLevel: debug", "logFormat: json", "runner: {allowedRuntimes: [runc]}", "runner: {network: bridge}", "aux: {x: {}}"} {
 		_, err := resolveFile(t, twoClients+"    "+bad+"\n", nil, nil)
 		if err == nil || !strings.Contains(err.Error(), "global") {
 			t.Errorf("%q: want 'global' error, got %v", bad, err)
 		}
 	}
-	for _, flag := range []string{"--aux.gloss.logLevel", "--aux.gloss.runner.runtime", "--aux.gloss.runner.network"} {
+	for _, flag := range []string{"--aux.gloss.logLevel", "--aux.gloss.runner.allowedRuntimes", "--aux.gloss.runner.network"} {
 		if _, _, err := ExtractAuxArgs([]string{flag, "x"}); err == nil || !strings.Contains(err.Error(), "global") {
 			t.Errorf("%s: want 'global' error, got %v", flag, err)
 		}
 	}
-	if _, err := AuxEnv([]string{"GHA_SCALESET_AUX_GLOSS_RUNNER_RUNTIME=runc"}); err == nil {
-		t.Error("env runtime override accepted")
+	if _, err := AuxEnv([]string{"GHA_SCALESET_AUX_GLOSS_RUNNER_ALLOWEDRUNTIMES=runc"}); err == nil {
+		t.Error("env allowedRuntimes override accepted")
 	}
 }
 

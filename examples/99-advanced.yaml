@@ -55,8 +55,12 @@ runner:
   # Pin an exact release instead of the binary's built-in default.
   image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
   # sysbox-runc: own unprivileged dockerd per runner, root maps to an
-  # unprivileged host uid. Any other runtime means jobs get no isolated Docker.
+  # unprivileged host uid (default; per profile, rfc GHA-017).
   runtime: sysbox-runc
+  # Runtimes any profile may use. Listing one other than sysbox-runc (runc:
+  # privileged container, bwrap-style nested namespaces work) acknowledges
+  # that its runners can reach the host: trusted jobs only.
+  allowedRuntimes: [sysbox-runc]
   # Bridge network with the "internet only" firewall, created/adopted by the
   # daemon at start (detected subnet/bridge/DNS; exceptions: network.allow).
   network: gha-ci
@@ -267,7 +271,8 @@ logFormat: json        # text | json
 # Each profile = its own scale set + listener. Omitted keys are inherited from the
 # root above. Root values are absolute: maxRunners (server-wide total) and
 # runner.resources.max.*/maxLifetime/idleTimeout may only be lowered,
-# minRunners only raised; runner.runtime/network and logging cannot be set here.
+# minRunners only raised; runner.runtime only within the root
+# runner.allowedRuntimes; runner.network and logging cannot be set here.
 # CLI: --aux.gloss.maxRunners 1    env: GHA_SCALESET_AUX_GLOSS_MAXRUNNERS=1
 aux:
   gloss:
@@ -289,6 +294,7 @@ aux:
         -----END RSA PRIVATE KEY-----
     runner:
       image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
+      runtime: sysbox-runc   # per profile, one of the root runner.allowedRuntimes
       # This client opts out of the registry cache (registries: ~ / []) and uses its
       # own Docker Hub mirror instead (legacy, Docker Hub only).
       registries: []

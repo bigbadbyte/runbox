@@ -89,6 +89,7 @@ func (d *daemon) runAll(ctx context.Context) error {
 			defer wg.Done()
 			pm := d.rec.Profile(metricsID(r.p))
 			pm.Limits(r.p.MinRunners, r.p.MaxRunners)
+			pm.Runtime(r.rt.Name(), confinement(r.rt.Capabilities()))
 			if err := d.runProfile(ctx, r.rt, r, pm); err != nil && !errors.Is(err, context.Canceled) {
 				errc <- fmt.Errorf("profile %s: %w", r.p.ID, err)
 			}
@@ -103,20 +104,52 @@ func (d *daemon) runAll(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// confinement names how a runtime's jobs are kept off the host (metric
+// label, startup warning; rfc GHA-017).
+func confinement(c runtime.Capabilities) string {
+	switch c.Isolation {
+	case runtime.IsolationContainerUserns:
+		return "userns"
+	case runtime.IsolationVM:
+		return "vm"
+	}
+	return "none"
+}
+
 // backendOf resolves a profile's runner.runtime to its backend (rfc
 // GHA-022); a variable so tests can supply fakes.
 var backendOf = runtime.Get
 
-// sharedBackend is the backend the daemon-wide services (resource metrics,
-// DNS forwarder addresses) ask for runner pids and addresses. Every profile
-// uses the same runtime until rfc GHA-017 makes it per profile; those
-// lookups then go per runner through the runner's own backend.
+// sharedBackend is what the daemon-wide services (resource metrics, DNS
+// forwarder addresses) ask for runner pids and addresses: the profiles'
+// backends, deduplicated in profile order (rfc GHA-017). They only get the
+// backend id of a runner, so each lookup goes to the backends that can
+// answer until one does.
 func sharedBackend(res *config.Resolved) (runtime.Backend, error) {
-	name := dockerbackend.SysboxName
+	var bs []runtime.Backend
+	seen := map[string]bool{}
+	names := []string{dockerbackend.SysboxName}
 	if len(res.Profiles) > 0 {
-		name = res.Profiles[0].Run.Runtime
+		names = nil
+		for _, p := range res.Profiles {
+			names = append(names, p.Run.Runtime)
+		}
 	}
-	return backendOf(name)
+	for _, n := range names {
+		if seen[n] {
+			continue
+		}
+		seen[n] = true
+		b, err := backendOf(n)
+		if err != nil {
+			return nil, err
+		}
+		bs = append(bs, b)
+	}
+	if len(bs) == 1 {
+		return bs[0], nil
+	}
+	return multiBackend(bs), nil
 }
 
 // countManaged sums the running runners of every backend in use (each
@@ -152,6 +185,10 @@ func (d *daemon) preflight(ctx context.Context) ([]readyProfile, error) {
 		}
 		plog.Info("preflight ok", "url", p.URL, "pool", p.Config.Name, "runtime", p.Run.Runtime,
 			"network", p.Run.Network, "image", p.Run.Image)
+		if c := confinement(rt.Capabilities()); c == "none" {
+			plog.Warn("runners of this profile are NOT isolated from the host (root runner.allowedRuntimes acknowledges it): trusted jobs only",
+				"runtime", p.Run.Runtime, "confinement", c)
+		}
 		ready = append(ready, readyProfile{p, pool, plog, rt})
 	}
 	if len(errs) > 0 {
