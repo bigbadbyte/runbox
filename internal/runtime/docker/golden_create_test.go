@@ -52,7 +52,7 @@ func TestGoldenCreate(t *testing.T) {
 				writeJSON(w, http.StatusCreated, map[string]any{"Id": "cid"})
 			})
 			e.on("POST /containers/cid/start", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-			if _, err := d.Start(t.Context(), Variant{OCIRuntime: "sysbox-runc"}, spec); err != nil {
+			if _, err := d.Start(t.Context(), Variant{Backend: SysboxName, OCIRuntime: "sysbox-runc"}, spec); err != nil {
 				t.Fatal(err)
 			}
 			var pretty bytes.Buffer

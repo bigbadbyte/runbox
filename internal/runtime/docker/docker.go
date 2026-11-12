@@ -154,12 +154,17 @@ func (d *Docker) CheckRuntimeSupport(ctx context.Context, img, runtimeName strin
 // container: delegate cgroups and re-protect /proc before dockerd.
 const EnvConfined = "GHA_RUNNER_CONFINED"
 
+// LabelRuntime records the backend (runner.runtime) that started a runner,
+// so adoption after a runtime change knows the leftover's backend.
+const LabelRuntime = "io.bbb.gha-scaleset.runtime"
+
 // LabelRuntimes lists the runtimes a runner image supports
 // ("sysbox-runc,runc"); images without it support sysbox-runc only.
 const LabelRuntimes = "io.bbb.gha-scaleset.runtimes"
 
 // Variant is how a Docker backend runs its containers (rfc GHA-017).
 type Variant struct {
+	Backend    string // runner.runtime name, recorded in LabelRuntime
 	OCIRuntime string // Docker runtime name (sysbox-runc, runc)
 	// Privileged: every capability, device and host path (not used by the
 	// shipped backends; runc runs Confined).
@@ -181,6 +186,9 @@ type Variant struct {
 // Docker, so its exit can be observed; the scaler removes it.
 func (d *Docker) Start(ctx context.Context, v Variant, s runtime.RunnerSpec) (string, error) {
 	cfg := containerConfig(s)
+	if v.Backend != "" {
+		cfg.Labels[LabelRuntime] = v.Backend
+	}
 	if v.Confined {
 		cfg.Env = append(cfg.Env, EnvConfined+"=1")
 	}
@@ -397,7 +405,7 @@ func (d *Docker) List(ctx context.Context, owner string) ([]runtime.Container, e
 			name = strings.TrimPrefix(c.Names[0], "/")
 		}
 		out = append(out, runtime.Container{
-			Handle:     runtime.Handle{ID: c.ID},
+			Handle:     runtime.Handle{Backend: c.Labels[LabelRuntime], ID: c.ID},
 			Name:       name,
 			Running:    c.State == "running",
 			Created:    time.Unix(c.Created, 0),

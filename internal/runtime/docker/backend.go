@@ -49,6 +49,7 @@ func init() {
 
 // NewBackend returns a Docker backend running containers in variant v.
 func NewBackend(name string, v Variant, caps runtime.Capabilities) *Backend {
+	v.Backend = name
 	return &Backend{name: name, v: v, caps: caps, dialOpts: func() (*Docker, error) { return NewDocker() }}
 }
 
@@ -135,7 +136,9 @@ func (b *Backend) List(ctx context.Context, owner string) ([]runtime.Container, 
 	}
 	cs, err := d.List(ctx, owner)
 	for i := range cs {
-		cs[i].Backend = b.name
+		if cs[i].Backend == "" { // started before rfc GHA-017 recorded it: sysbox-runc
+			cs[i].Backend = SysboxName
+		}
 	}
 	return cs, err
 }

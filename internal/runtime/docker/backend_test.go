@@ -93,7 +93,7 @@ func TestBackendDelegates(t *testing.T) {
 	if n, err := b.CountManaged(ctx); err != nil || n != 0 {
 		t.Fatalf("count %d %v", n, err)
 	}
-	e.onJSON("GET /containers/json", []container.Summary{{ID: "cid1", Names: []string{"/r"}, State: "running", Labels: map[string]string{LabelOwner: "o/ci", LabelManaged: "true"}}})
+	e.onJSON("GET /containers/json", []container.Summary{{ID: "cid1", Names: []string{"/r"}, State: "running", Labels: map[string]string{LabelOwner: "o/ci", LabelManaged: "true", LabelRuntime: "rt-x"}}})
 	if l, err := b.List(ctx, "o/ci"); err != nil || len(l) != 1 || l[0].Handle != cid1 {
 		t.Fatalf("list %v %v", l, err)
 	}
@@ -174,5 +174,20 @@ func TestRuncStartAndImageSupport(t *testing.T) {
 	e.onErr("GET /images/img/json", 500)
 	if err := d.CheckRuntimeSupport(context.Background(), "img", "runc"); err == nil {
 		t.Fatal("inspect error not returned")
+	}
+}
+
+// Containers started before the runtime label: adopted as sysbox-runc.
+func TestListLegacyRuntime(t *testing.T) {
+	e, d := newFakeEngine(t)
+	b := NewBackend(RuncName, Variant{OCIRuntime: "runc"}, runtime.Capabilities{})
+	b.UseClient(d)
+	e.onJSON("GET /containers/json", []container.Summary{
+		{ID: "old", Names: []string{"/a"}, Labels: map[string]string{LabelOwner: "o/ci", LabelManaged: "true"}},
+		{ID: "new", Names: []string{"/b"}, Labels: map[string]string{LabelOwner: "o/ci", LabelManaged: "true", LabelRuntime: RuncName}},
+	})
+	cs, err := b.List(context.Background(), "o/ci")
+	if err != nil || len(cs) != 2 || cs[0].Backend != SysboxName || cs[1].Backend != RuncName {
+		t.Fatalf("list %+v %v", cs, err)
 	}
 }
