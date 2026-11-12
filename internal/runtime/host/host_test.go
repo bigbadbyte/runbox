@@ -446,3 +446,18 @@ func TestPruneRootfs(t *testing.T) {
 		}
 	}
 }
+
+func TestEntrypointOverride(t *testing.T) {
+	b, _, _ := setup(t)
+	s := spec("ep")
+	s.Entrypoint = []string{"/bin/sleep", "60"}
+	if _, err := b.Start(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(runnerDir("ep"), "sandbox.json"))
+	var sp sandbox.Spec
+	_ = json.Unmarshal(raw, &sp)
+	if strings.Join(sp.Argv, " ") != "/bin/sleep 60" {
+		t.Fatalf("argv %v", sp.Argv)
+	}
+}
