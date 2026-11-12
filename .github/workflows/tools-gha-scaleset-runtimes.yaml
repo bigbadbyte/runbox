@@ -57,3 +57,14 @@ jobs:
           p id info "$(id -u):$(id -g) $(sudo -n true 2>/dev/null && echo sudo || echo nosudo) caps=$(grep CapBnd /proc/self/status | cut -f2)"
       - name: stay up for the daemon's 60 s disk refresh (runner metrics)
         run: docker run -d --name keep alpine:3.20 sleep 120 >/dev/null; sleep 75
+      - name: accident in the runner itself (host and runc only; the sandbox / container is thrown away)
+        if: matrix.rt != 'sysbox'
+        shell: bash {0}
+        run: |
+          rt=${{ matrix.rt }}
+          p() { echo "PROBE $rt:$1 $2 ${3:-}" | tee -a "$RUNNER_SHARED_DIR/probe-results"; }
+          sudo -n apt-get remove -y -qq perl-base >/dev/null 2>&1; dpkg -s perl-base >/dev/null 2>&1 && p apt-remove info "perl-base kept (essential)" || p apt-remove ok "removed in the runner"
+          echo marker > "$RUNNER_SHARED_DIR/.rmrf-marker"
+          cp /usr/bin/sleep /tmp/sleep; cp /usr/bin/echo /tmp/echo   # tools for after
+          sudo -n rm -rf --no-preserve-root --one-file-system / 2>/dev/null
+          /tmp/echo "PROBE $rt:rmrf:runner ok survived rm -rf / ($(/tmp/echo /*))" >> "$RUNNER_SHARED_DIR/probe-results" 2>/dev/null || true

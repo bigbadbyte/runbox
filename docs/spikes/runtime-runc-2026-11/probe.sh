@@ -109,6 +109,12 @@ for c in bwrap:fixture docker:run dev:block dev:mknod-read sys:write kmod cgroup
   grep -q "PROBE host:$c ok" "$W/probes" && check host:$c ok || check host:$c FAIL "$(grep "PROBE host:$c " "$W/probes" | head -1)"
 done
 grep -q 'runner="gha-rtprobe-ho-' "$W/runner-metrics" && check metrics:host-runner-series ok || check metrics:host-runner-series FAIL
+for rt in host runc; do
+  grep -q "PROBE $rt:rmrf:runner ok" "$W/probes" && check $rt:rmrf-runner ok "$(grep -o "PROBE $rt:rmrf:runner.*" "$W/probes" | cut -c1-120)" || check $rt:rmrf-runner FAIL
+done
+for d in ho rc; do [ -s "$V/$d/.rmrf-marker" ] && check volume-kept:$d ok || check volume-kept:$d FAIL "shared volume lost files"; done
+ls /var/lib/gha-host-runners/rootfs/*/usr/bin/perl >/dev/null 2>&1 && check host:lower-intact ok || check host:lower-intact FAIL
+docker run --rm --entrypoint /bin/sh "${IMAGE:-ghcr.io/bigbadbyte/lib-devops/gha-runner:0.15.1}" -c 'test -x /usr/bin/perl' && check runc:image-intact ok || check runc:image-intact FAIL
 echo "host units left: $(systemctl list-units 'gha-host-runner-*' --no-legend | wc -l); runner dirs: $(ls /var/lib/gha-host-runners/runners 2>/dev/null | wc -l)"
 grep -q 'level=ERROR' "$W/daemon.log" && check log:no-errors FAIL "$(grep -m3 level=ERROR "$W/daemon.log" | cut -c1-200)" || check log:no-errors ok
 echo DONE
