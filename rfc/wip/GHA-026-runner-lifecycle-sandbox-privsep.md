@@ -1,8 +1,8 @@
 ---
 id: GHA-026
 title: Runner timeouts, sticky runners, a shared sandbox block, and a root helper over an inherited socket (privilege separation)
-state: TODO
-owner: ""
+state: WIP
+owner: "dit-darius"
 priority: high
 depends: [GHA-017]
 created: 2026-11-12
