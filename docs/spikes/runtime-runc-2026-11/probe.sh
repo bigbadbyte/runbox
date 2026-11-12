@@ -89,7 +89,7 @@ grep -q 'NOT isolated.*profile=rc' "$W/daemon.log" && check log:runc-warn ok || 
 grep -q 'NOT isolated.*profile=sb\|profile=sb .*NOT isolated' "$W/daemon.log" && check log:sysbox-no-warn FAIL || check log:sysbox-no-warn ok
 ri=$(curl -s "http://$M/metrics" | grep '^gha_scaleset_runtime_info')
 echo "$ri"
-echo "$ri" | grep -q 'confinement="none".*runtime="runc"\|runtime="runc".*confinement="none"' && echo "$ri" | grep -q 'confinement="userns"' && check metrics:runtime_info ok || check metrics:runtime_info FAIL
+echo "$ri" | grep -q 'confinement="container".*runtime="runc"' && echo "$ri" | grep -q 'confinement="userns"' && check metrics:runtime_info ok || check metrics:runtime_info FAIL
 grep -q 'runner="gha-rtprobe-rc-' "$W/runner-metrics" && check metrics:runc-runner-series ok || check metrics:runc-runner-series FAIL
 grep -q 'gha_scaleset_runner_disk_used_bytes{.*mount="/var/lib/docker".*runner="gha-rtprobe-rc-' "$W/runner-metrics" && check metrics:runc-docker-disk ok || check metrics:runc-docker-disk FAIL "$(grep -o 'gha_scaleset_runner_disk_used_bytes{[^}]*}' "$W/runner-metrics" | sort -u | head -4)"
 for c in dev:block dev:mknod-read proc:sysctl sys:write kmod cgroup:nested-limit rmrf:nested; do

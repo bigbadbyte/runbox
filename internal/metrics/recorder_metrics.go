@@ -72,7 +72,8 @@ func newRunnerGauges() runnerGauges {
 		maxRunners: gaugeVec("max_runners", "Configured maxRunners.", pl()),
 		listenerUp: gaugeVec("listener_up", "1 while the profile's GitHub message session is active.", pl()),
 		runtimeInfo: gaugeVec("runtime_info", "1 per profile: its runner runtime and how its jobs are confined from the host "+
-			"(userns: user namespace; sandbox: copy-on-write root, no devices; none: a job can reach the host). rfc GHA-017.", pl("runtime", "confinement")),
+			"(userns: user namespace, root inside is not root outside; container: namespaces, no host devices, read-only /sys, "+
+			"a job can deliberately escape; sandbox: host runner in a copy-on-write sandbox; vm: own kernel). rfc GHA-017.", pl("runtime", "confinement")),
 		pendingRemove: gaugeVec("runners_pending_removal", "Runners whose container removal failed and is being retried.", pl()),
 		dnsFirewallOK: gaugeVec("dns_firewall_ok", "1 while the runner firewall lets runners reach the DNS forwarder (checked every dns.checkInterval; 0: another daemon on the runner network rewrote it, rfc GHA-015). Absent while unchecked.", nil),
 	}

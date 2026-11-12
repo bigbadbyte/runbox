@@ -45,3 +45,18 @@ func TestSharedBackendAcrossRuntimes(t *testing.T) {
 		t.Fatal("backend error not returned")
 	}
 }
+
+func TestConfinementLabels(t *testing.T) {
+	for iso, want := range map[runtime.Isolation]string{
+		runtime.IsolationContainerUserns: "userns", runtime.IsolationContainer: "container",
+		runtime.IsolationProcess: "sandbox", runtime.IsolationVM: "vm", "": "none",
+	} {
+		c := confinement(runtime.Capabilities{Isolation: iso})
+		if c != want {
+			t.Errorf("%q -> %q, want %q", iso, c, want)
+		}
+		if escapable(c) != (want != "userns" && want != "vm") {
+			t.Errorf("escapable(%q) wrong", c)
+		}
+	}
+}

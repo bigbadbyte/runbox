@@ -105,16 +105,26 @@ func (d *daemon) runAll(ctx context.Context) error {
 }
 
 // confinement names how a runtime's jobs are kept off the host (metric
-// label, startup warning; rfc GHA-017).
+// label, startup warning; rfc GHA-017): userns (Sysbox: root inside is not
+// root outside), container (namespaces, no host devices, read-only /sys,
+// copy-on-write root; no user namespace), sandbox (host runner), vm.
 func confinement(c runtime.Capabilities) string {
 	switch c.Isolation {
 	case runtime.IsolationContainerUserns:
 		return "userns"
+	case runtime.IsolationContainer:
+		return "container"
+	case runtime.IsolationProcess:
+		return "sandbox"
 	case runtime.IsolationVM:
 		return "vm"
 	}
 	return "none"
 }
+
+// escapable: a job of this confinement can deliberately reach the host
+// (root inside is root outside).
+func escapable(conf string) bool { return conf != "userns" && conf != "vm" }
 
 // backendOf resolves a profile's runner.runtime to its backend (rfc
 // GHA-022); a variable so tests can supply fakes.
@@ -185,8 +195,9 @@ func (d *daemon) preflight(ctx context.Context) ([]readyProfile, error) {
 		}
 		plog.Info("preflight ok", "url", p.URL, "pool", p.Config.Name, "runtime", p.Run.Runtime,
 			"network", p.Run.Network, "image", p.Run.Image)
-		if c := confinement(rt.Capabilities()); c == "none" {
-			plog.Warn("runners of this profile are NOT isolated from the host (root runner.allowedRuntimes acknowledges it): trusted jobs only",
+		if c := confinement(rt.Capabilities()); escapable(c) {
+			plog.Warn("runners of this profile are NOT isolated from the host like sysbox-runc runners: protected from accidents, but a job "+
+				"can deliberately escape (no user namespace). Trusted jobs only (root runner.allowedRuntimes acknowledges it)",
 				"runtime", p.Run.Runtime, "confinement", c)
 		}
 		ready = append(ready, readyProfile{p, pool, plog, rt})

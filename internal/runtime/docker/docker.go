@@ -305,7 +305,9 @@ func hostConfig(v Variant, s runtime.RunnerSpec) *container.HostConfig {
 	if v.Confined {
 		hc.CapAdd = []string{"ALL"}
 		hc.CapDrop = []string{"SYS_MODULE", "SYS_RAWIO", "SYS_BOOT"}
-		hc.SecurityOpt = []string{"seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined"}
+		hc.SecurityOpt = []string{"seccomp=unconfined", "apparmor=unconfined"}
+		// the CLI's --security-opt systempaths=unconfined: no /proc, /sys masks
+		hc.MaskedPaths, hc.ReadonlyPaths = []string{}, []string{}
 	}
 	if v.DockerVolume && s.DiskDocker == "" {
 		hc.Mounts = append([]mount.Mount{{Type: mount.TypeVolume, Target: "/var/lib/docker"}}, hc.Mounts...)

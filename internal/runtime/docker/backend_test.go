@@ -128,8 +128,9 @@ func TestRuncVariant(t *testing.T) {
 	}
 	// confined: no host devices (default device cgroup), no module/rawio/boot
 	if strings.Join(hc.CapAdd, ",") != "ALL" || strings.Join(hc.CapDrop, ",") != "SYS_MODULE,SYS_RAWIO,SYS_BOOT" ||
-		strings.Join(hc.SecurityOpt, ",") != "seccomp=unconfined,apparmor=unconfined,systempaths=unconfined" || len(hc.Devices) != 0 {
-		t.Fatalf("runc confinement: %+v %+v %+v %+v", hc.CapAdd, hc.CapDrop, hc.SecurityOpt, hc.Devices)
+		strings.Join(hc.SecurityOpt, ",") != "seccomp=unconfined,apparmor=unconfined" || len(hc.Devices) != 0 ||
+		hc.MaskedPaths == nil || len(hc.MaskedPaths) != 0 || hc.ReadonlyPaths == nil || len(hc.ReadonlyPaths) != 0 {
+		t.Fatalf("runc confinement: %+v %+v %+v %+v %v %v", hc.CapAdd, hc.CapDrop, hc.SecurityOpt, hc.Devices, hc.MaskedPaths, hc.ReadonlyPaths)
 	}
 	capped := hostConfig(v, runtime.RunnerSpec{Network: "n", DiskDocker: "/d/docker"})
 	if len(capped.Mounts) != 1 || capped.Mounts[0].Type != "bind" || capped.Mounts[0].Source != "/d/docker" {
