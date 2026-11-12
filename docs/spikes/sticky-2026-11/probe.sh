@@ -47,13 +47,18 @@ for _ in $(seq 300); do grep -q 'msg=listening' "$W/daemon.log" && break; sleep 
 grep -E 'msg=listening|ERROR' "$W/daemon.log" | sed -E 's/^time=[^ ]+ //' | cut -c1-200
 echo "READY $(date -u +%T)"
 end=$(( $(date +%s) + WAIT ))
+mkdir -p "$W/logs"
 while [ "$(date +%s)" -lt "$end" ]; do
+  # keep every runner container's log (they are removed after the job)
+  for c in $(docker ps -aq --filter name=gha-stprobe-); do docker logs "$c" > "$W/logs/$c.log" 2>&1; done
   [ "$(grep -c 'msg="job completed"' "$W/daemon.log")" -ge 2 ] && break
-  sleep 5
+  sleep 1
 done
 sleep 10
 echo "--- daemon"
 grep -E 'runner (started|removed)|job (started|completed)|sticky|ERROR|WARN' "$W/daemon.log" | sed -E 's/^time=[^ ]+T([0-9:]+)\.[0-9]+\+[0-9:]+ /\1 /; s/ profile=default driver=github component=scaler//' | cut -c1-190
+echo "--- runner logs (errors)"
+for f in "$W"/logs/*.log; do echo "## $(basename "$f")"; grep -vE 'INFO|^\s*$' "$f" | tail -8 | cut -c1-200; done
 echo "--- probes"
 sort -u "$V/shared/probe-results" 2>/dev/null
 n=$(grep -c 'msg="job completed".*result=succeeded' "$W/daemon.log"); [ "$n" -ge 2 ] && check jobs:succeeded ok "$n" || check jobs:succeeded FAIL "$n"

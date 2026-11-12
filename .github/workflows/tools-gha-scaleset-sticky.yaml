@@ -24,8 +24,8 @@ jobs:
         shell: bash {0}
         run: |
           p() { echo "PROBE sticky:$1 $2 ${3:-}" | tee -a "$RUNNER_SHARED_DIR/probe-results"; }
-          if command -v jq >/dev/null; then p first:clean FAIL "jq already there: state leaked from before"; else p first:clean ok; fi
-          sudo -n apt-get -qq update >/dev/null && sudo -n apt-get -qq install -y jq >/dev/null && p first:apt ok || p first:apt FAIL
+          if command -v cowsay >/dev/null || [ -x /usr/games/cowsay ]; then p first:clean FAIL "cowsay already there: state leaked from before"; else p first:clean ok; fi
+          sudo -n apt-get -qq update >/dev/null && sudo -n apt-get -qq install -y cowsay >/dev/null && p first:apt ok || p first:apt FAIL
           docker pull -q alpine:3.20 >/dev/null && p first:docker-pull ok || p first:docker-pull FAIL
           echo "$GITHUB_RUN_ID" | sudo -n tee /opt/sticky-marker >/dev/null
           echo work > "$GITHUB_WORKSPACE/../sticky-work-marker"
@@ -37,7 +37,7 @@ jobs:
         shell: bash {0}
         run: |
           p() { echo "PROBE sticky:$1 $2 ${3:-}" | tee -a "$RUNNER_SHARED_DIR/probe-results"; }
-          command -v jq >/dev/null && p second:apt-kept ok || p second:apt-kept FAIL
+          [ -x /usr/games/cowsay ] && p second:apt-kept ok || p second:apt-kept FAIL
           [ "$(cat /opt/sticky-marker 2>/dev/null)" = "$GITHUB_RUN_ID" ] && p second:root-file-kept ok || p second:root-file-kept FAIL "$(cat /opt/sticky-marker 2>&1)"
           docker image inspect alpine:3.20 >/dev/null 2>&1 && p second:docker-image-kept ok || p second:docker-image-kept FAIL
           [ -f "$GITHUB_WORKSPACE/../sticky-work-marker" ] && p second:work-kept ok || p second:work-kept FAIL
