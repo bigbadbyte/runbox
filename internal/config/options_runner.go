@@ -3,16 +3,17 @@ package config
 import "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 
 // timeoutOptions: runner.timeouts (rfc GHA-026), one runner's life on
-// every runtime. All ceilings: a profile may only shorten them.
+// every runtime. All ceilings: a profile may only shorten them. Checked
+// every 30s (housekeeping), so a runner may outlive a limit by up to that.
 func timeoutOptions() []option {
 	d := func(key, def, desc string, p func(*Config) *Duration) option {
 		return mk("runner.timeouts."+key, kDuration, def, desc,
 			func() (func(*Config, string) error, func(*Config) string) { return dur(p) })
 	}
 	return []option{
-		d("start", "0s", "A runner whose job hasn't started this long after it was created is removed (registration, image pull, its dockerd or the runner stuck; GitHub then hands the job to another runner). Counts only while a job is assigned to the scale set; 0 = off.",
+		d("start", "0s", "A runner whose image hasn't started its runner process this long after the runner was created (stuck image pull, registration or its dockerd) is replaced; GitHub then hands a waiting job to the replacement. 0 = off. Checked every 30s.",
 			func(c *Config) *Duration { return &c.Run.Timeouts.Start }).unlimitedCeiling(),
-		d("job", "0s", "A job running longer than this is stopped: its runner is removed (GitHub marks the job failed). 0 = off (GitHub's own job timeout applies).",
+		d("job", "0s", "A job running longer than this is stopped: its runner is removed (GitHub marks the job failed). 0 = off (GitHub's own job timeout applies). Checked every 30s.",
 			func(c *Config) *Duration { return &c.Run.Timeouts.Job }).unlimitedCeiling(),
 		d("idle", "30m", "Runners that never get a job are recycled after this long (above minRunners). Was runner.idleTimeout.",
 			func(c *Config) *Duration { return &c.Run.Timeouts.Idle }).ceiling(),
