@@ -1086,10 +1086,12 @@ Prereqs already on the host: Docker 29 with `live-restore`, Sysbox 0.7.1 (`sysbo
    either runner; jobs that use the host Docker (and leave compose networks
    behind) belong on `nt-broker` explicitly, everything else on `bbb-ci`.
 
-As deployed (2026-11-11): config `/home/bbb/gha-scaleset/config.yaml`
-(`user: gha-scaleset`, registry cache for docker.io/ghcr.io/quay.io/public.ecr.aws,
-50 GiB image; DNS forwarder `gha-dns` with defaults; runner image
-`bbb-gha-runner:0.7.0`), binary `/usr/local/bin/gha-scaleset`, metrics
+As deployed (2026-11-12, gha-scaleset 0.16.0): config `/home/bbb/gha-scaleset/config.yaml`
+(`user: gha-scaleset`, runtime `sysbox-runc` only, registry cache for
+docker.io/ghcr.io/quay.io/public.ecr.aws, 50 GiB image; DNS forwarder `gha-dns`
+with defaults; runner image `ghcr.io/bigbadbyte/lib-devops/gha-runner:0.16.0`;
+config backup `config.yaml.bak-pre-0.16.0`, previous binary
+`/usr/local/bin/gha-scaleset.0.15.1`), binary `/usr/local/bin/gha-scaleset`, metrics
 `127.0.0.1:9464`. Copies for `gha-dns` / `gha-registry-cache`:
 `/etc/gha-scaleset/dns.yaml`, `/etc/gha-scaleset/registry-cache.yaml`
 (re-run `install-dns.sh` / `install-registry-cache.sh` after config changes).
