@@ -28,6 +28,7 @@ jobs:
     runs-on: gha-rt-${{ matrix.rt }}
     steps:
       - name: runtime probe
+        shell: bash {0}   # probes: never abort on a failing check
         run: |
           rt=${{ matrix.rt }}
           p() { echo "PROBE $rt:$1 $2 ${3:-}" | tee -a "$RUNNER_SHARED_DIR/probe-results"; }
@@ -41,7 +42,7 @@ jobs:
             sh -c 'apt-get -qq update >/dev/null && apt-get -qq install -y bubblewrap >/dev/null && bwrap --die-with-parent --unshare-pid --ro-bind / / --tmpfs /tmp --proc /proc --dev /dev -- true && echo bwrap-ok' 2>&1 | tail -1)
           [ "$out" = bwrap-ok ] && p bwrap:fixture ok || p bwrap:fixture FAIL "$out"
           # host-facing surface: accidents a job (as root via sudo) can do
-          n=$(ls /dev | grep -cE '^(sd|nvme|vd|xvd|loop)'); [ "$n" = 0 ] && p dev:block ok "none" || p dev:block FAIL "$n block-ish nodes in /dev"
+          n=$(ls /dev | grep -cE '^(sd|nvme|vd|xvd|loop)' || true); [ "$n" = 0 ] && p dev:block ok "none" || p dev:block FAIL "$n block-ish nodes in /dev"
           sudo -n sh -c 'mknod /tmp/sda b 8 0 2>/dev/null; head -c 512 /tmp/sda >/dev/null 2>&1' && p dev:mknod-read FAIL "root can read the host disk" || p dev:mknod-read ok "denied"
           sudo -n sh -c 'echo 1 > /proc/sys/kernel/sysrq' 2>/dev/null && p proc:sysctl FAIL "kernel sysctl writable" || p proc:sysctl ok "read-only"
           sudo -n sh -c 'echo h > /proc/sysrq-trigger' 2>/dev/null && p proc:sysrq info "write accepted (masked => /dev/null)" || p proc:sysrq ok "denied"
