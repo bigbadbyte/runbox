@@ -38,8 +38,14 @@ A change that breaks one of these is a bug even if every test passes.
 2. **Capacity is released only after the container is confirmed gone.** A
    runner keeps its budget slot and admission booking through failed removals
    and CI reconnects (GHA-004, GHA-005, GHA-011).
-3. **Runners are isolated.** Sysbox, never privileged, never the host Docker
-   socket (except an explicitly `unsafe` extra volume) (README "Security model").
+3. **Runners are isolated per their runtime; weaker runtimes need
+   `allowedRuntimes`.** Default `sysbox-runc` (user namespace). `runc` and
+   `host` protect the host from accidents (no host block devices, read-only
+   `/sys` and kernel sysctls, no module loading; `host`: copy-on-write root)
+   but not from a deliberate escape, so a profile may use them only when the
+   root `runner.allowedRuntimes` lists them. Never `--privileged`, never the
+   host Docker socket (except an explicitly `unsafe` extra volume) (GHA-017,
+   README "Runtimes", "Security model").
 4. **Owners never touch each other's runners.** Containers carry an owner key
    (`profile/scale set`); list, adopt and remove filter by it, and removal of a
    foreign container is refused (GHA-002).
@@ -52,7 +58,9 @@ A change that breaks one of these is a bug even if every test passes.
    overwrite each other's rules (GHA-015; the DNS rule is drift-checked).
 7. **Least privilege.** Root only for setup; then the daemon runs as `user:`
    with exactly the capabilities per-job volumes need, `no_new_privs`, reduced
-   bounding set (GHA-009).
+   bounding set (GHA-009). Exception: runtime `host` keeps the daemon root
+   (it mounts runner roots and starts their units); config rejects `user:`
+   with it (GHA-017).
 8. **Profiles may only tighten the root.** Ceilings only go down, floors only
    up; `0 = unlimited` ceilings can't be escaped; global keys are root-only
    (GHA-002, GHA-011).
@@ -79,14 +87,15 @@ A change that breaks one of these is a bug even if every test passes.
 |---|---|
 | Core policy | `internal/scaler` (scaling, budget, admission ledger, job lifecycle), `internal/ci` (driver port + registry) |
 | Config | `internal/config` (option table: single source for defaults, flags, env, schema, help) |
-| Adapters | `internal/driver/github`, `internal/runtime` (Docker; `Runtime` = `Lifecycle`+`Inventory`+`Inspector`), `internal/regcache`, `internal/dnsfwd` (runner DNS forwarder; `Exchanger` and `AAAAPolicy` strategies), `internal/rebind` (services bind where the daemon announces, rfc GHA-020), `internal/netfw`, `internal/slices`, `internal/diskimg`, `internal/privdrop`, `internal/resources`, `internal/metrics` |
+| Adapters | `internal/driver/github`, `internal/runtime` (`Backend` port, registry, capabilities, `RunnerSpec`, optional abilities, rfc GHA-022) with backends `internal/runtime/docker` (`sysbox-runc`, confined `runc`) and `internal/runtime/host` (`host`: overlay root, holder netns, systemd unit, `sandbox` helper; rfc GHA-017), `internal/regcache`, `internal/dnsfwd` (runner DNS forwarder; `Exchanger` and `AAAAPolicy` strategies), `internal/rebind` (services bind where the daemon announces, rfc GHA-020), `internal/netfw`, `internal/slices`, `internal/diskimg`, `internal/privdrop`, `internal/resources`, `internal/metrics` |
 | Wiring | `cmd/gha-scaleset` (`daemon` struct: profiles, shared budget/ledger/cache link) |
 | Test fakes | `internal/testutil` (never imported by production code) |
 | Tools | `cmd/docker-credential-gha` (in the runner image), `cmd/sizecaps`, `cmd/covergate` (CI gates), `cmd/labelprobe`, `cmd/volprobe` (manual diagnostics) |
 | Other | `image/` runner image, `deploy/` install scripts + systemd units, `examples/` (validated by tests), `config.schema.json` (generated), `docs/spikes/` live-check scripts and results |
 
 Extension points: a new CI system is a driver registering with `ci.Register`
-(GHA-002); a new runtime implements `runtime.Runtime` (GHA-003); a new config
+(GHA-002); a new runtime is a `runtime.Backend` package registering with
+`runtime.Register` and declaring its `Capabilities` (GHA-022, GHA-003); a new config
 key is one entry in its `internal/config/options_*.go` group.
 
 ## Commands

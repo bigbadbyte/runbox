@@ -937,6 +937,106 @@
   "Priority": 0
 }
 
+## 15-trusted-nested-runner.yaml [default]
+{
+  "Template": {
+    "Name": "",
+    "Owner": "",
+    "Profile": "",
+    "ScaleSet": "",
+    "Image": "ghcr.io/bigbadbyte/lib-devops/gha-runner:latest",
+    "Network": "gha-ci",
+    "CPUs": 4,
+    "MemoryMB": 10240,
+    "PidsLimit": 16384,
+    "Slice": "",
+    "CPUShares": 0,
+    "MemoryLowMB": 0,
+    "IODev": "",
+    "IOReadBps": 0,
+    "IOWriteBps": 0,
+    "IOReadIOPS": 0,
+    "IOWriteIOPS": 0,
+    "IOWeight": 0,
+    "DiskDocker": "",
+    "DiskWork": "",
+    "Mounts": [
+      {
+        "Source": "/stage/default-shared",
+        "Target": "/mnt/shared",
+        "ReadOnly": false,
+        "Env": "RUNNER_SHARED_DIR"
+      }
+    ],
+    "JobSlots": null,
+    "RegistryMirror": "",
+    "RegistryCache": {
+      "URL": "",
+      "Token": "",
+      "Registries": null
+    },
+    "Env": null,
+    "Entrypoint": null,
+    "DNS": null
+  },
+  "Need": {
+    "CPUs": 0,
+    "MemoryMB": 0,
+    "DiskMB": 0
+  },
+  "Priority": 0
+}
+
+## 15-trusted-nested-runner.yaml [trusted]
+{
+  "Template": {
+    "Name": "",
+    "Owner": "",
+    "Profile": "",
+    "ScaleSet": "",
+    "Image": "ghcr.io/bigbadbyte/lib-devops/gha-runner:latest",
+    "Network": "gha-ci",
+    "CPUs": 4,
+    "MemoryMB": 10240,
+    "PidsLimit": 16384,
+    "Slice": "",
+    "CPUShares": 0,
+    "MemoryLowMB": 0,
+    "IODev": "",
+    "IOReadBps": 0,
+    "IOWriteBps": 0,
+    "IOReadIOPS": 0,
+    "IOWriteIOPS": 0,
+    "IOWeight": 0,
+    "DiskDocker": "",
+    "DiskWork": "",
+    "Mounts": [
+      {
+        "Source": "/stage/trusted-shared",
+        "Target": "/mnt/shared",
+        "ReadOnly": false,
+        "Env": "RUNNER_SHARED_DIR"
+      }
+    ],
+    "JobSlots": null,
+    "RegistryMirror": "",
+    "RegistryCache": {
+      "URL": "",
+      "Token": "",
+      "Registries": null
+    },
+    "Env": null,
+    "Entrypoint": null,
+    "DNS": null
+  },
+  "Need": {
+    "CPUs": 0,
+    "MemoryMB": 0,
+    "DiskMB": 0
+  },
+  "Priority": 0
+}
+
 ## 99-advanced.yaml [acme]
 {
   "Template": {

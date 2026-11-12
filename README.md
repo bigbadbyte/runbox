@@ -172,6 +172,7 @@ loader by the tests; `99-advanced.yaml` must set every option (also enforced).
 | [`12-registry-cache.yaml`](examples/12-registry-cache.yaml) | registry cache for public + private images, disk cap, outages, metrics |
 | [`14-dns-forwarder.yaml`](examples/14-dns-forwarder.yaml) | runner DNS forwarder: upstreams, IPv6 policy, a client keeping Docker's DNS |
 | [`13-heavy-and-normal-on-one-host.yaml`](examples/13-heavy-and-normal-on-one-host.yaml) | rare heavy and everyday jobs on one server: min/max, admission, priority |
+| [`15-trusted-nested-runner.yaml`](examples/15-trusted-nested-runner.yaml) | Sysbox for everything plus a trusted `runc` scale set for bubblewrap-style jobs (`runner.allowedRuntimes`) |
 | [`99-advanced.yaml`](examples/99-advanced.yaml) | every option with reasoning: limits, unprivileged `user:`, `network.allow`, per-runner disk/IO, registry cache, a full and a minimal client |
 
 ## Profiles: one server, several GitHub orgs/repos/clients
@@ -987,6 +988,40 @@ from the backend registry (a test fails if it is stale); `-h` prints it too.
 | Per-runner resource metrics | yes | yes | yes |
 | Works with `user:` (daemon drops root) | **no** | yes | yes |
 <!-- runtimes:end -->
+
+Choosing one (rfc GHA-017). Use `sysbox-runc` unless a workload can't run
+under it; known case: anything using bubblewrap-style nested namespaces
+(`bwrap --proc /proc` fails under Sysbox, see
+`docs/spikes/sysbox-proc-mount-2026-11`).
+
+| | `sysbox-runc` (default) | `runc` | `host` |
+|---|---|---|---|
+| Runner is | unprivileged container, own user namespace | container, all capabilities but `SYS_MODULE`/`SYS_RAWIO`/`SYS_BOOT`, seccomp/AppArmor off, no user namespace | process tree on the host in its own mount/pid/uts/ipc/cgroup namespaces, a systemd service under the profile slice |
+| Root filesystem | the image (container layer) | the image (container layer) | copy-on-write overlay of the image, per runner |
+| Host block devices | none | none (Docker's device cgroup) | none (`DevicePolicy=closed`) |
+| `/sys`, kernel sysctls | read-only | read-only (the image's entrypoint re-protects `/proc`) | read-only |
+| `rm -rf /` or `apt-get remove` in a job | runner only | runner only | runner only (its overlay upper) |
+| A job deliberately escaping (it is root with `SYS_ADMIN` in the runner) | stopped (user namespace) | **not stopped** | **not stopped** |
+| Daemon | may drop root (`user:`) | may drop root | stays root |
+
+Measured on bbb-invoices: `docs/spikes/runtime-runc-2026-11/`,
+`docs/spikes/runtime-host-2026-11/`.
+
+`runc` and `host` are for **trusted jobs only**: a profile may use them only
+when the root lists them in `runner.allowedRuntimes` (the acknowledgement;
+default `[sysbox-runc]`), and the daemon logs a WARN per such profile and
+exports `gha_scaleset_runtime_info{runtime,confinement}`. Give such a
+profile its own labels so only the jobs meant for it land there, e.g.
+[`examples/15-trusted-nested-runner.yaml`](examples/15-trusted-nested-runner.yaml).
+
+The runner image declares the runtimes it supports in the label
+`io.bbb.gha-scaleset.runtimes`; preflight refuses a runtime the image
+doesn't list (images before it: `sysbox-runc` only). `host` runners live in
+`/var/lib/gha-host-runners` (the unpacked image per image id, at most 3
+kept, and one directory per runner); their units are
+`gha-host-runner-<holder id>.service`. Each also has a small "holder"
+container on the runner network: its address, firewall, DNS and labels are
+the runner's.
 
 ## CI/CD and versioning
 
