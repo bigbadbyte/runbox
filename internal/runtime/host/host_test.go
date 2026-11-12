@@ -1,0 +1,391 @@
+package host
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host/sandbox"
+)
+
+// fakeEngine is the Docker side: holders and an image.
+type fakeEngine struct {
+	mu       sync.Mutex
+	holders  map[string]runtime.Container // id -> holder
+	owners   map[string]string
+	exports  int
+	startErr error
+	labels   map[string]string
+}
+
+func newEngine() *fakeEngine {
+	return &fakeEngine{holders: map[string]runtime.Container{}, owners: map[string]string{},
+		labels: map[string]string{labelRuntimes: "sysbox-runc,runc,host"}}
+}
+
+func (e *fakeEngine) StartHolder(_ context.Context, backend string, s runtime.RunnerSpec, dockerDir string) (string, error) {
+	if e.startErr != nil {
+		return "", e.startErr
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	id := "holder" + s.Name + "-0123456789abcdef"
+	e.holders[id] = runtime.Container{Handle: runtime.Handle{Backend: backend, ID: id}, Name: s.Name, Running: true}
+	e.owners[id] = s.Owner
+	return id, nil
+}
+
+func (e *fakeEngine) Owned(_ context.Context, id, owner string) (string, bool, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c, ok := e.holders[id]
+	if !ok {
+		return "", false, nil
+	}
+	if e.owners[id] != owner {
+		return "", true, errors.New("refusing to remove: not a runner of " + owner)
+	}
+	return c.Name, true, nil
+}
+
+func (e *fakeEngine) Remove(_ context.Context, id, _ string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.holders, id)
+	return nil
+}
+
+func (e *fakeEngine) List(_ context.Context, owner string) ([]runtime.Container, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []runtime.Container
+	for id, c := range e.holders {
+		if e.owners[id] == owner {
+			out = append(out, c)
+		}
+	}
+	out = append(out, runtime.Container{Handle: runtime.Handle{Backend: "sysbox-runc", ID: "other"}, Name: "container-runner", Running: true})
+	return out, nil
+}
+
+func (e *fakeEngine) Pid(_ context.Context, id string) (int, error) {
+	if _, ok := e.holders[id]; !ok {
+		return 0, errors.New("no holder")
+	}
+	return 777, nil
+}
+
+func (e *fakeEngine) ContainerIP(context.Context, string, string) (netip.Addr, error) {
+	return netip.MustParseAddr("10.213.0.9"), nil
+}
+
+func (e *fakeEngine) InspectImage(_ context.Context, img string) (docker.ImageInfo, error) {
+	if img == "missing" {
+		return docker.ImageInfo{}, errors.New("no such image")
+	}
+	return docker.ImageInfo{ID: "sha256:abc", Env: []string{"PATH=/usr/bin", "A=image"}, Entrypoint: []string{"/usr/bin/tini", "--", "/e"}, Labels: e.labels}, nil
+}
+
+func (e *fakeEngine) ExportImage(_ context.Context, _ string, w io.Writer) error {
+	e.mu.Lock()
+	e.exports++
+	e.mu.Unlock()
+	_, err := w.Write(tarball(t0, []tarEntry{{name: "etc/", dir: true}, {name: "etc/os-release", body: "x"}, {name: "usr/bin/tini", body: "#!", mode: 0o755}}))
+	return err
+}
+
+func (e *fakeEngine) ResolvConf(context.Context, string) ([]byte, error) {
+	return []byte("nameserver 10.213.0.1\n"), nil
+}
+
+var t0 *testing.T
+
+// fakeSys records mounts and units.
+type fakeSys struct {
+	mu      sync.Mutex
+	mounts  map[string]bool
+	units   map[string]Unit
+	stopErr error
+}
+
+func newSys() *fakeSys { return &fakeSys{mounts: map[string]bool{}, units: map[string]Unit{}} }
+
+func (s *fakeSys) MountOverlay(_, _, _, target string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mounts[target] = true
+	return os.MkdirAll(filepath.Join(target, "etc"), 0o755)
+}
+
+func (s *fakeSys) Unmount(target string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.mounts, target)
+	return nil
+}
+
+func (s *fakeSys) StartUnit(u Unit) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.units[u.Name] = u
+	return 4242, nil
+}
+
+func (s *fakeSys) StopUnit(name string) error {
+	if s.stopErr != nil {
+		return s.stopErr
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.units, name)
+	return nil
+}
+
+func (s *fakeSys) UnitActive(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.units[name]
+	return ok
+}
+
+func (s *fakeSys) Check() error { return nil }
+
+func setup(t *testing.T) (*Backend, *fakeEngine, *fakeSys) {
+	t.Helper()
+	t0 = t
+	old := Dir
+	Dir = t.TempDir()
+	t.Cleanup(func() { Dir = old })
+	e, s := newEngine(), newSys()
+	b := New(func() (Engine, Images, error) { return e, e, nil }, s, "/usr/local/bin/gha-scaleset")
+	return b, e, s
+}
+
+func spec(name string) runtime.RunnerSpec {
+	s := runtime.RunnerSpec{Image: "runner:1", Network: "gha-ci", Env: map[string]string{"A": "runner", "JIT": "x"},
+		Mounts:   []runtime.VolumeMount{{Source: "/srv/s", Target: "/mnt/shared", Env: "RUNNER_SHARED_DIR"}},
+		JobSlots: []runtime.JobSlot{{Kind: "repo", Slot: "/srv/r/.slots/" + name, Mount: "/mnt/repo"}}}
+	s.Name, s.Owner, s.Slice, s.MemoryMB = name, "p/ci", "gha-runners-p.slice", 2048
+	return s
+}
+
+func TestStartRemoveLifecycle(t *testing.T) {
+	b, e, sys := setup(t)
+	ctx := context.Background()
+	h, err := b.Start(ctx, spec("r1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := resources.HostUnit(h.ID)
+	u, ok := sys.units[unit]
+	if !ok || u.Slice != "gha-runners-p.slice" || u.NetPid != 777 || u.Limits.MemoryMB != 2048 ||
+		strings.Join(u.Argv, " ") != "/usr/local/bin/gha-scaleset "+HelperArg+" "+filepath.Join(runnerDir("r1"), "sandbox.json") {
+		t.Fatalf("unit %+v", u)
+	}
+	var sp sandbox.Spec
+	raw, _ := os.ReadFile(filepath.Join(runnerDir("r1"), "sandbox.json"))
+	if err := json.Unmarshal(raw, &sp); err != nil {
+		t.Fatal(err)
+	}
+	envs := strings.Join(sp.Env, " ")
+	if sp.Hostname != "r1" || !strings.Contains(envs, "A=runner") || strings.Contains(envs, "A=image") || !strings.Contains(envs, "PATH=/usr/bin") ||
+		!strings.Contains(envs, "RUNNER_SHARED_DIR=/mnt/shared") || !strings.Contains(envs, "RUNNER_REPO_DIR=/mnt/repo") {
+		t.Fatalf("env %v", sp.Env)
+	}
+	if len(sp.Binds) != 3 || sp.Binds[0].Target != "/var/lib/docker" || !sp.Binds[2].Slave {
+		t.Fatalf("binds %+v", sp.Binds)
+	}
+	if rc, _ := os.ReadFile(filepath.Join(runnerDir("r1"), "merged", "etc", "resolv.conf")); string(rc) != "nameserver 10.213.0.1\n" {
+		t.Fatalf("resolv.conf %q", rc)
+	}
+	// inventory: only host runners, running while the unit is
+	cs, _ := b.List(ctx, "p/ci")
+	if len(cs) != 1 || !cs[0].Running || cs[0].Backend != Name {
+		t.Fatalf("list %+v", cs)
+	}
+	if p, _ := b.Pid(ctx, h); p != 777 {
+		t.Fatal("pid")
+	}
+	if a, _ := b.Addr(ctx, h, "gha-ci"); a.String() != "10.213.0.9" {
+		t.Fatal("addr")
+	}
+	_ = os.WriteFile(filepath.Join(runnerDir("r1"), "merged", "phases"), []byte("x 1"), 0o644)
+	if got, err := b.ReadFile(ctx, h, "/phases"); err != nil || string(got) != "x 1" {
+		t.Fatalf("readfile %q %v", got, err)
+	}
+	// someone else's owner key: refused, nothing touched
+	if err := b.Remove(ctx, h, "q/ci"); err == nil || !sys.UnitActive(unit) {
+		t.Fatalf("foreign remove: %v", err)
+	}
+	if err := b.Remove(ctx, h, "p/ci"); err != nil {
+		t.Fatal(err)
+	}
+	if sys.UnitActive(unit) || len(sys.mounts) != 0 || len(e.holders) != 0 {
+		t.Fatalf("not cleaned: units=%v mounts=%v holders=%v", sys.units, sys.mounts, e.holders)
+	}
+	if _, err := os.Stat(runnerDir("r1")); !os.IsNotExist(err) {
+		t.Fatal("runner dir left")
+	}
+	if err := b.Remove(ctx, h, "p/ci"); err != nil { // gone: no error
+		t.Fatal(err)
+	}
+	if _, err := b.ReadFile(ctx, h, "/x"); !errors.Is(err, runtime.ErrNotFound) {
+		t.Fatalf("readfile of a removed runner: %v", err)
+	}
+}
+
+func TestRootfsUnpackedOnce(t *testing.T) {
+	b, e, _ := setup(t)
+	ctx := context.Background()
+	for _, n := range []string{"a", "b"} {
+		if _, err := b.Start(ctx, spec(n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e.exports != 1 {
+		t.Fatalf("exports %d, want 1 (cached per image id)", e.exports)
+	}
+	st, err := os.Stat(filepath.Join(Dir, "rootfs", "abc", "usr", "bin", "tini"))
+	if err != nil || st.Mode().Perm() != 0o755 {
+		t.Fatalf("unpacked rootfs: %v %v", st, err)
+	}
+}
+
+func TestStartFailuresCleanUp(t *testing.T) {
+	b, e, sys := setup(t)
+	ctx := context.Background()
+	s := spec("r1")
+	s.Image = "missing"
+	if _, err := b.Start(ctx, s); err == nil {
+		t.Fatal("missing image accepted")
+	}
+	e.startErr = errors.New("no ip left")
+	if _, err := b.Start(ctx, spec("r2")); err == nil || len(sys.mounts) != 0 {
+		t.Fatalf("holder failure: %v mounts=%v", err, sys.mounts)
+	}
+	if _, err := os.Stat(runnerDir("r2")); !os.IsNotExist(err) {
+		t.Fatal("runner dir left after a failed start")
+	}
+}
+
+func TestPreflightAndCapabilities(t *testing.T) {
+	b, e, _ := setup(t)
+	c := b.Capabilities()
+	if c.Isolation != runtime.IsolationProcess || c.LiveVolumes || c.DiskCap || !c.DaemonRoot || !c.NestedNamespaces {
+		t.Fatalf("caps %+v", c)
+	}
+	if b.Name() != "host" || b.InventoryScope() != "docker" {
+		t.Fatal("name/scope")
+	}
+	err := b.Preflight(context.Background(), runtime.PreflightSpec{Image: "runner:1"})
+	if os.Geteuid() != 0 {
+		if err == nil || !strings.Contains(err.Error(), "must run as root") {
+			t.Fatalf("non-root preflight: %v", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.labels = map[string]string{labelRuntimes: "sysbox-runc"}
+	if err := b.Preflight(context.Background(), runtime.PreflightSpec{Image: "runner:1"}); err == nil {
+		t.Fatal("image without host accepted")
+	}
+}
+
+func TestWaitEndsWithUnit(t *testing.T) {
+	b, _, sys := setup(t)
+	h, _ := b.Start(context.Background(), spec("w"))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := b.Wait(ctx, h); !errors.Is(err, context.Canceled) {
+		t.Fatalf("wait while active: %v", err)
+	}
+	_ = sys.StopUnit(resources.HostUnit(h.ID))
+	if err := b.Wait(context.Background(), h); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type tarEntry struct {
+	name, body, link string
+	dir, symlink     bool
+	mode             int64
+}
+
+func tarball(t *testing.T, es []tarEntry) []byte {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, e := range es {
+		h := &tar.Header{Name: e.name, Mode: 0o644, Size: int64(len(e.body)), Typeflag: tar.TypeReg}
+		if e.mode != 0 {
+			h.Mode = e.mode
+		}
+		switch {
+		case e.dir:
+			h.Typeflag, h.Mode, h.Size = tar.TypeDir, 0o755, 0
+		case e.symlink:
+			h.Typeflag, h.Linkname, h.Size = tar.TypeSymlink, e.link, 0
+		case e.link != "":
+			h.Typeflag, h.Linkname, h.Size = tar.TypeLink, e.link, 0
+		}
+		if err := tw.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = tw.Write([]byte(e.body))
+	}
+	_ = tw.Close()
+	return buf.Bytes()
+}
+
+func TestUntarStaysInside(t *testing.T) {
+	ok := []tarEntry{{name: "a/", dir: true}, {name: "a/f", body: "1", mode: 0o4755}, {name: "a/l", symlink: true, link: "/etc/passwd"},
+		{name: "a/h", link: "a/f"}}
+	dst := t.TempDir()
+	if err := untar(bytes.NewReader(tarball(t, ok)), dst); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Stat(filepath.Join(dst, "a/f")); st.Mode()&os.ModeSetuid == 0 {
+		t.Fatal("setuid lost")
+	}
+	if l, _ := os.Readlink(filepath.Join(dst, "a/l")); l != "/etc/passwd" {
+		t.Fatal("symlink")
+	}
+	for name, bad := range map[string][]tarEntry{
+		"dotdot":          {{name: "../x", body: "1"}},
+		"through symlink": {{name: "s", symlink: true, link: "/tmp"}, {name: "s/evil", body: "1"}},
+		"hardlink out":    {{name: "h", link: "../../etc/shadow"}},
+	} {
+		d := t.TempDir()
+		err := untar(bytes.NewReader(tarball(t, bad)), d)
+		if name == "dotdot" || name == "hardlink out" {
+			// cleaned into the root: allowed, but must land inside
+			if _, statErr := os.Stat(filepath.Join(filepath.Dir(d), "x")); statErr == nil {
+				t.Fatalf("%s escaped", name)
+			}
+			continue
+		}
+		if err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+}
+
+func TestEnvOrder(t *testing.T) {
+	got := env([]string{"PATH=/bin", "A=1"}, spec("n"))
+	if got[0] != "PATH=/bin" || got[1] != "A=runner" || got[len(got)-1] != "HOSTNAME=n" {
+		t.Fatalf("env %v", got)
+	}
+}

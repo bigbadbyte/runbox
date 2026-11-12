@@ -1,0 +1,35 @@
+package host
+
+import (
+	"os"
+	"sync"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
+)
+
+func init() { runtime.Register(New(dockerEngine(), HostSys{}, selfPath())) }
+
+// dockerEngine opens the Docker client on first use (registration needs
+// no daemon).
+func dockerEngine() func() (Engine, Images, error) {
+	var once sync.Once
+	var d *docker.Docker
+	var err error
+	return func() (Engine, Images, error) {
+		once.Do(func() { d, err = docker.NewDocker() })
+		if err != nil {
+			return nil, nil, err
+		}
+		return d, d, nil
+	}
+}
+
+// selfPath: this binary, the sandbox helper of every host runner.
+func selfPath() string {
+	p, err := os.Executable()
+	if err != nil {
+		return "/usr/local/bin/gha-scaleset"
+	}
+	return p
+}

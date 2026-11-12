@@ -1,0 +1,170 @@
+// Package sandbox describes the root a host runner runs in (rfc GHA-017 §3):
+// what to mount where, in which order, as a pure plan. The host runtime's
+// helper (package hostsys) executes it inside the runner's fresh mount, pid,
+// uts, ipc and cgroup namespaces, then pivots into Root and execs Argv.
+//
+// What it protects from (accidents of trusted jobs, not deliberate escapes):
+// the root is a copy-on-write overlay (rm -rf /, apt-get remove land in the
+// runner's own upper layer), /dev has no block devices (and systemd's device
+// policy denies opening any that get created), /sys is read-only, the old
+// root is detached so no path leads back to the host's.
+package sandbox
+
+import (
+	"errors"
+	"path"
+	"path/filepath"
+	"strings"
+)
+
+// Spec is what the helper gets from the daemon (a 0600 JSON file).
+type Spec struct {
+	Root     string   // overlay mount point of the runner's root (host path)
+	Hostname string   // runner name
+	Binds    []Bind   // host dirs mounted into the root, in order
+	Env      []string // the entrypoint's environment
+	Argv     []string // the entrypoint (the runner image's)
+}
+
+// Bind is one host directory inside the runner.
+type Bind struct {
+	Source   string // host path
+	Target   string // absolute path inside the runner
+	ReadOnly bool
+	// Slave: mounts made on Source later (per-job volumes attached on
+	// JobStarted) propagate in.
+	Slave bool
+}
+
+// Kind of a plan step.
+type Kind int
+
+// Step kinds.
+const (
+	Mount     Kind = iota // mount(Source, Target, FSType, Flags, Data)
+	Remount               // bind remount of Target read-only, keeping its other flags
+	Propagate             // mount("", Target, "", Flags): propagation change
+	Mkdir                 // directory Target (and parents)
+	Touch                 // empty file Target (bind target for a device node)
+	Symlink               // symlink Target -> Source
+	Pivot                 // pivot_root into Target, detach and remove the old root
+)
+
+// Mount flags (the Linux values; the plan stays portable and testable).
+const (
+	FlagRdonly   = 0x1
+	FlagNosuid   = 0x2
+	FlagNodev    = 0x4
+	FlagNoexec   = 0x8
+	FlagBind     = 0x1000
+	FlagRec      = 0x4000
+	FlagPrivate  = 0x40000
+	FlagSlave    = 0x80000
+	kernelFSBase = FlagNosuid | FlagNodev | FlagNoexec
+)
+
+// Step is one operation of the plan.
+type Step struct {
+	Kind           Kind
+	Source, Target string
+	FSType, Data   string
+	Flags          uintptr
+}
+
+// Devices bind-mounted from the host's /dev (character devices every
+// runner needs; the unit's device policy allows exactly these).
+var Devices = []string{"null", "zero", "full", "random", "urandom", "tty"}
+
+// Plan returns the steps that build the runner's root, ending with Pivot.
+func Plan(s Spec) ([]Step, error) {
+	if err := s.validate(); err != nil {
+		return nil, err
+	}
+	r := s.Root
+	at := func(p string) string { return filepath.Join(r, p) }
+	// Slave, not private: per-job volumes attached later on the host must
+	// propagate into the runner's slots.
+	steps := []Step{{Kind: Propagate, Target: "/", Flags: FlagRec | FlagSlave}}
+	steps = append(steps, binds(s.Binds, at)...)
+	steps = append(steps,
+		Step{Kind: Mount, Source: "proc", Target: at("/proc"), FSType: "proc", Flags: kernelFSBase},
+		Step{Kind: Mount, Source: "sysfs", Target: at("/sys"), FSType: "sysfs", Flags: kernelFSBase | FlagRdonly},
+		Step{Kind: Mount, Source: "cgroup2", Target: at("/sys/fs/cgroup"), FSType: "cgroup2", Flags: kernelFSBase},
+	)
+	steps = append(steps, devSteps(at)...)
+	steps = append(steps,
+		Step{Kind: Mount, Source: "tmpfs", Target: at("/run"), FSType: "tmpfs", Flags: FlagNosuid | FlagNodev, Data: "mode=755"},
+		Step{Kind: Mount, Source: "tmpfs", Target: at("/tmp"), FSType: "tmpfs", Flags: FlagNosuid | FlagNodev, Data: "mode=1777"},
+		Step{Kind: Pivot, Target: r},
+	)
+	return steps, nil
+}
+
+// binds mounts the host dirs (volumes, disk dirs, job slots).
+func binds(bs []Bind, at func(string) string) []Step {
+	var out []Step
+	for _, b := range bs {
+		t := at(b.Target)
+		out = append(out, Step{Kind: Mkdir, Target: t}, Step{Kind: Mount, Source: b.Source, Target: t, Flags: FlagBind | FlagRec})
+		if b.ReadOnly {
+			out = append(out, Step{Kind: Remount, Target: t})
+		}
+		if b.Slave {
+			out = append(out, Step{Kind: Propagate, Target: t, Flags: FlagRec | FlagSlave})
+		}
+	}
+	return out
+}
+
+// devSteps builds a minimal /dev: no block devices, own devpts and shm.
+func devSteps(at func(string) string) []Step {
+	out := []Step{{Kind: Mount, Source: "tmpfs", Target: at("/dev"), FSType: "tmpfs", Flags: FlagNosuid | FlagNoexec, Data: "mode=755"}}
+	for _, d := range Devices {
+		t := at("/dev/" + d)
+		out = append(out, Step{Kind: Touch, Target: t}, Step{Kind: Mount, Source: "/dev/" + d, Target: t, Flags: FlagBind})
+	}
+	out = append(out,
+		Step{Kind: Mkdir, Target: at("/dev/net")},
+		Step{Kind: Touch, Target: at("/dev/net/tun")},
+		Step{Kind: Mount, Source: "/dev/net/tun", Target: at("/dev/net/tun"), Flags: FlagBind},
+		Step{Kind: Mkdir, Target: at("/dev/pts")},
+		Step{Kind: Mount, Source: "devpts", Target: at("/dev/pts"), FSType: "devpts", Flags: FlagNosuid | FlagNoexec, Data: "newinstance,ptmxmode=0666,mode=0620,gid=5"},
+		Step{Kind: Symlink, Source: "pts/ptmx", Target: at("/dev/ptmx")},
+		Step{Kind: Mkdir, Target: at("/dev/shm")},
+		Step{Kind: Mount, Source: "shm", Target: at("/dev/shm"), FSType: "tmpfs", Flags: FlagNosuid | FlagNodev | FlagNoexec, Data: "mode=1777"},
+		Step{Kind: Symlink, Source: "/proc/self/fd", Target: at("/dev/fd")},
+		Step{Kind: Symlink, Source: "/proc/self/fd/0", Target: at("/dev/stdin")},
+		Step{Kind: Symlink, Source: "/proc/self/fd/1", Target: at("/dev/stdout")},
+		Step{Kind: Symlink, Source: "/proc/self/fd/2", Target: at("/dev/stderr")},
+	)
+	return out
+}
+
+// validate: absolute, clean paths only; no bind may hide the kernel
+// filesystems or leave the root.
+func (s Spec) validate() error {
+	if !filepath.IsAbs(s.Root) || filepath.Clean(s.Root) != s.Root || s.Root == "/" {
+		return errors.New("sandbox root must be an absolute, clean path other than /")
+	}
+	if len(s.Argv) == 0 {
+		return errors.New("sandbox: no entrypoint")
+	}
+	for _, b := range s.Binds {
+		if err := b.validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (b Bind) validate() error {
+	if !filepath.IsAbs(b.Source) || !path.IsAbs(b.Target) || path.Clean(b.Target) != b.Target || b.Target == "/" {
+		return errors.New("sandbox bind " + b.Source + " -> " + b.Target + ": absolute, clean paths only")
+	}
+	for _, k := range []string{"/proc", "/sys", "/dev", "/run", "/tmp"} {
+		if b.Target == k || strings.HasPrefix(b.Target, k+"/") {
+			return errors.New("sandbox bind target " + b.Target + " is under " + k + " (owned by the sandbox)")
+		}
+	}
+	return nil
+}

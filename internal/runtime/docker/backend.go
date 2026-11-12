@@ -21,6 +21,10 @@ type Backend struct {
 	dialOpts func() (*Docker, error)
 }
 
+// dockerNames: the runner.runtime names whose runners are containers
+// (List skips other kinds' labelled containers, e.g. host runners' holders).
+var dockerNames = map[string]bool{}
+
 // Backend names.
 const (
 	SysboxName = "sysbox-runc" // default: Docker + Sysbox
@@ -50,6 +54,7 @@ func init() {
 // NewBackend returns a Docker backend running containers in variant v.
 func NewBackend(name string, v Variant, caps runtime.Capabilities) *Backend {
 	v.Backend = name
+	dockerNames[name] = true
 	return &Backend{name: name, v: v, caps: caps, dialOpts: func() (*Docker, error) { return NewDocker() }}
 }
 
@@ -135,12 +140,16 @@ func (b *Backend) List(ctx context.Context, owner string) ([]runtime.Container, 
 		return nil, err
 	}
 	cs, err := d.List(ctx, owner)
-	for i := range cs {
-		if cs[i].Backend == "" { // started before rfc GHA-017 recorded it: sysbox-runc
-			cs[i].Backend = SysboxName
+	out := cs[:0]
+	for _, c := range cs {
+		if c.Backend == "" { // started before rfc GHA-017 recorded it: sysbox-runc
+			c.Backend = SysboxName
+		}
+		if dockerNames[c.Backend] { // never another kind's (host runners' holders)
+			out = append(out, c)
 		}
 	}
-	return cs, err
+	return out, err
 }
 
 // InventoryScope implements runtime.Inventory: every Docker backend counts

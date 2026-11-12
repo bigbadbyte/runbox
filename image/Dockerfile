@@ -51,7 +51,7 @@ ENV ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/gha-job-started.sh
 # runtimes it supports (rfc GHA-017: runc needs the confined entrypoint
 # steps); both checked by gha-scaleset at preflight.
 LABEL io.bbb.gha-scaleset.contract="github/v1"
-LABEL io.bbb.gha-scaleset.runtimes="sysbox-runc,runc"
+LABEL io.bbb.gha-scaleset.runtimes="sysbox-runc,runc,host"
 
 # Entrypoint starts as root (inside the Sysbox user namespace root maps to an
 # unprivileged host UID), starts dockerd, then drops to the 'runner' user.

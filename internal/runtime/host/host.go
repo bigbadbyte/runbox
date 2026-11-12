@@ -1,0 +1,104 @@
+// Package host is the `host` runner runtime (rfc GHA-017): the runner is a
+// process tree on the host, not a container. Each runner gets
+//
+//   - a root: an overlay of the runner image's root filesystem (unpacked
+//     once per image id, read-only lower) and a per-runner upper layer, so a
+//     job's rm -rf / or apt-get remove only touch its own copy;
+//   - a network: the namespace of a tiny "holder" container on the runner
+//     network (Docker's IPAM, firewall, DNS and labels; also what the
+//     inventory, budget and adoption see);
+//   - a systemd scope under the profile's slice with the resource limits and
+//     a closed device policy (no block devices), started by systemd-run;
+//   - fresh mount, pid, uts, ipc and cgroup namespaces, built by the
+//     sandbox helper (this binary, mode host-runner) which pivots into the
+//     root and execs the image's entrypoint.
+//
+// Not stopped (documented): a job using SYS_ADMIN deliberately (no user
+// namespace). Hence root runner.allowedRuntimes.
+package host
+
+import (
+	"context"
+	"io"
+	"net/netip"
+	"path/filepath"
+	"sync"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
+)
+
+// Name is the runner.runtime value.
+const Name = "host"
+
+// Dir is where host runners live: rootfs/<image id>, runners/<name>.
+var Dir = "/var/lib/gha-scaleset/host"
+
+// Engine is what the backend needs from Docker (holders, image export);
+// a fake in tests.
+type Engine interface {
+	StartHolder(ctx context.Context, backend string, s runtime.RunnerSpec, dockerDir string) (string, error)
+	Owned(ctx context.Context, id, owner string) (name string, exists bool, err error)
+	Remove(ctx context.Context, id, owner string) error
+	List(ctx context.Context, owner string) ([]runtime.Container, error)
+	Pid(ctx context.Context, id string) (int, error)
+	ContainerIP(ctx context.Context, id, network string) (netip.Addr, error)
+}
+
+// Images is the image side of the engine.
+type Images interface {
+	InspectImage(ctx context.Context, img string) (docker.ImageInfo, error)
+	ExportImage(ctx context.Context, img string, w io.Writer) error
+	ResolvConf(ctx context.Context, id string) ([]byte, error)
+}
+
+// Sys is the host side: mounts and units (root, Linux); a fake in tests.
+type Sys interface {
+	MountOverlay(lower, upper, work, target string) error
+	Unmount(target string) error
+	// StartUnit starts u as a transient systemd service (resource limits,
+	// closed device policy) and returns its main pid.
+	StartUnit(u Unit) (int, error)
+	// StopUnit stops the unit and waits until its processes are gone.
+	StopUnit(name string) error
+	// UnitActive reports whether the unit is still running.
+	UnitActive(name string) bool
+	// Check verifies the host can run host runners (systemd, overlayfs).
+	Check() error
+}
+
+// Backend runs host runners.
+type Backend struct {
+	eng  func() (Engine, Images, error)
+	sys  Sys
+	self string // this binary (the sandbox helper)
+	mu   sync.Mutex
+	img  map[string]string // image ref -> unpacked rootfs (cache)
+}
+
+// New returns a host backend using the Docker engine from eng (opened
+// lazily), host operations sys and helper binary self.
+func New(eng func() (Engine, Images, error), sys Sys, self string) *Backend {
+	return &Backend{eng: eng, sys: sys, self: self, img: map[string]string{}}
+}
+
+// Name implements runtime.Backend.
+func (b *Backend) Name() string { return Name }
+
+// Capabilities implements runtime.Backend. No per-job volumes yet (they
+// attach ID-mapped into a user namespace; host runners have none) and no
+// disk cap (the overlay upper is a plain dir); both rejected at load.
+func (b *Backend) Capabilities() runtime.Capabilities {
+	return runtime.Capabilities{
+		Isolation: runtime.IsolationProcess, HostKernel: true, NestedDocker: true, NestedNamespaces: true,
+		LiveVolumes: false, StartVolumes: true, NoexecVolumes: true,
+		DiskCap: false, Floors: true, IOLimits: false, Stats: true, DaemonRoot: true,
+	}
+}
+
+// InventoryScope implements runtime.Inventory: host runners are counted
+// through their holders, which are Docker containers.
+func (b *Backend) InventoryScope() string { return "docker" }
+
+// runnerDir is a runner's own directory.
+func runnerDir(name string) string { return filepath.Join(Dir, "runners", name) }

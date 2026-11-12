@@ -124,3 +124,30 @@ func TestCgroupDirInRunnerSlice(t *testing.T) {
 		t.Fatalf("stale cache: %s", got)
 	}
 }
+
+// rfc GHA-017: a host runner's processes are in its unit, not in the idle
+// scope of its network holder container.
+func TestCgroupDirHostRunner(t *testing.T) {
+	root := t.TempDir()
+	r := &Reader{Root: root}
+	id := "0123456789abcdef0123"
+	holder := filepath.Join(root, "system.slice", "docker-"+id+".scope")
+	unit := filepath.Join(root, "gha.slice", "gha-runners.slice", "gha-runners-p.slice", HostUnit(id)+".service")
+	for _, d := range []string{holder, unit} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := r.CgroupDir(id); got != unit {
+		t.Fatalf("CgroupDir = %s, want the runner unit", got)
+	}
+	if HostUnit(id) != "gha-host-runner-0123456789ab" {
+		t.Fatal(HostUnit(id))
+	}
+	other := "fedcba9876543210"
+	sc := filepath.Join(root, "system.slice", "docker-"+other+".scope")
+	_ = os.MkdirAll(sc, 0o755)
+	if got := r.CgroupDir(other); got != sc {
+		t.Fatalf("container runner: %s", got)
+	}
+}

@@ -63,7 +63,7 @@ func NewReader() *Reader { return &Reader{Root: "/sys/fs/cgroup", Proc: "/proc"}
 func (r *Reader) CgroupDir(containerID string) string {
 	scope := "docker-" + containerID + ".scope"
 	def := filepath.Join(r.Root, "system.slice", scope)
-	if _, err := os.Stat(def); err == nil {
+	if _, err := os.Stat(def); err == nil && !r.isHostRunner(containerID) {
 		return def
 	}
 	r.mu.Lock()
@@ -76,10 +76,19 @@ func (r *Reader) CgroupDir(containerID string) string {
 		delete(r.dirs, containerID)
 	}
 	r.mu.Unlock()
-	// runner slices (systemd nests by dashes: gha.slice/gha-runners.slice/...)
-	matches, _ := filepath.Glob(filepath.Join(r.Root, "gha.slice", "gha-runners.slice", scope))
-	more, _ := filepath.Glob(filepath.Join(r.Root, "gha.slice", "gha-runners.slice", "gha-runners-*.slice", scope))
-	matches = append(matches, more...)
+	// runner slices (systemd nests by dashes: gha.slice/gha-runners.slice/...);
+	// host runners (rfc GHA-017) are units named after their holder's id
+	var matches []string
+	for _, unit := range []string{HostUnit(containerID) + ".service", scope} { // a host runner's unit before its holder's scope
+		for _, pat := range []string{
+			filepath.Join(r.Root, "system.slice", unit),
+			filepath.Join(r.Root, "gha.slice", "gha-runners.slice", unit),
+			filepath.Join(r.Root, "gha.slice", "gha-runners.slice", "gha-runners-*.slice", unit),
+		} {
+			m, _ := filepath.Glob(pat)
+			matches = append(matches, m...)
+		}
+	}
 	if len(matches) == 0 {
 		return def
 	}
@@ -90,6 +99,28 @@ func (r *Reader) CgroupDir(containerID string) string {
 	r.dirs[containerID] = matches[0]
 	r.mu.Unlock()
 	return matches[0]
+}
+
+// isHostRunner: containerID is a host runner's holder (its unit exists
+// somewhere); its own scope is idle, the runner's processes are the unit's.
+func (r *Reader) isHostRunner(containerID string) bool {
+	unit := HostUnit(containerID) + ".service"
+	for _, pat := range []string{filepath.Join(r.Root, "system.slice", unit), filepath.Join(r.Root, "gha.slice", "gha-runners.slice", "*", unit),
+		filepath.Join(r.Root, "gha.slice", "gha-runners.slice", unit)} {
+		if m, _ := filepath.Glob(pat); len(m) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// HostUnit is the systemd unit (without suffix) of the host runner whose
+// network holder container is containerID (rfc GHA-017).
+func HostUnit(containerID string) string {
+	if len(containerID) > 12 {
+		containerID = containerID[:12]
+	}
+	return "gha-host-runner-" + containerID
 }
 
 // Read samples a container by its cgroup dir and init pid (pid 0 = no net).

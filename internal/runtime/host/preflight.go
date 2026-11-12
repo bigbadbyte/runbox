@@ -1,0 +1,48 @@
+package host
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+)
+
+// labelRuntimes: see docker.LabelRuntimes (not imported: tests fake it).
+const labelRuntimes = "io.bbb.gha-scaleset.runtimes"
+
+// Preflight implements runtime.Backend: root, systemd, the image declares
+// host, the image can be unpacked (done now, so the first job doesn't wait
+// for it).
+func (b *Backend) Preflight(ctx context.Context, p runtime.PreflightSpec) error {
+	if os.Geteuid() != 0 {
+		return errors.New("runtime host: the daemon must run as root (it mounts runner roots and starts their systemd units)")
+	}
+	if err := b.sys.Check(); err != nil {
+		return fmt.Errorf("runtime host: %w", err)
+	}
+	_, im, err := b.eng()
+	if err != nil {
+		return err
+	}
+	info, err := im.InspectImage(ctx, p.Image)
+	if err != nil {
+		return err
+	}
+	if !supports(info.Labels[labelRuntimes], Name) {
+		return fmt.Errorf("runner image %s supports runtimes %q (label %s), not %q", p.Image, info.Labels[labelRuntimes], labelRuntimes, Name)
+	}
+	_, _, err = b.rootfs(ctx, im, p.Image)
+	return err
+}
+
+func supports(list, name string) bool {
+	for _, r := range strings.Split(list, ",") {
+		if strings.TrimSpace(r) == name {
+			return true
+		}
+	}
+	return false
+}

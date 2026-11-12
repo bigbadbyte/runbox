@@ -32,11 +32,11 @@ func resolveBody(t *testing.T, caps Capabilities, body string) error {
 }
 
 func TestRuntimeEnumAndUnknownName(t *testing.T) {
-	if got := strings.Join(runtime.Names(), ","); got != "runc,sysbox-runc" {
+	if got := strings.Join(runtime.Names(), ","); got != "host,runc,sysbox-runc" {
 		t.Fatalf("registered backends %v", got)
 	}
 	err := resolveBody(t, CapabilitiesFor("linux"), "runner: {runtime: kata}\n")
-	if err == nil || !strings.Contains(err.Error(), `runner.runtime: "kata" is not one of runc|sysbox-runc`) {
+	if err == nil || !strings.Contains(err.Error(), `runner.runtime: "kata" is not one of host|runc|sysbox-runc`) {
 		t.Fatalf("unknown runtime: %v", err)
 	}
 	if err := resolveBody(t, CapabilitiesFor("linux"), "runner: {runtime: sysbox-runc}\n"); err != nil {
@@ -48,7 +48,7 @@ func TestRuntimeEnumAndUnknownName(t *testing.T) {
 			o = x
 		}
 	}
-	if e := o.choiceList(); strings.Join(e, ",") != "runc,sysbox-runc" || o.schema()["enum"] == nil {
+	if e := o.choiceList(); strings.Join(e, ",") != "host,runc,sysbox-runc" || o.schema()["enum"] == nil {
 		t.Fatalf("runner.runtime enum %v", e)
 	}
 }
@@ -169,5 +169,21 @@ func TestAllowedRuntimesGate(t *testing.T) {
 	err = resolveBody(t, linux, "runner: {runtime: runc, allowedRuntimes: [runc]}\nvolumes: {repo: {hostPath: /srv/r}}\n")
 	if err == nil || !strings.Contains(err.Error(), "volumes.repo: per-job volumes are not supported by runtime runc") {
 		t.Fatalf("runc per-job volumes: %v", err)
+	}
+}
+
+// rfc GHA-017: runtime host needs the daemon to stay root; no per-job volumes.
+func TestHostRuntimeConfig(t *testing.T) {
+	linux := CapabilitiesFor("linux")
+	base := "runner: {runtime: host, allowedRuntimes: [sysbox-runc, host]}\nvolumes: {repo: {hostPath: \"\"}, workflow: {hostPath: \"\"}}\n"
+	if err := resolveBody(t, linux, base); err != nil {
+		t.Fatalf("host: %v", err)
+	}
+	if err := resolveBody(t, linux, base+"user: gha\n"); err == nil || !strings.Contains(err.Error(), "runtime host needs the daemon to stay root") {
+		t.Fatalf("host + user: %v", err)
+	}
+	err := resolveBody(t, linux, "runner: {runtime: host, allowedRuntimes: [host], resources: {max: {memoryMB: 1024, diskMB: 2048}}}\nvolumes: {repo: {hostPath: \"\"}, workflow: {hostPath: \"\"}}\n")
+	if err == nil || !strings.Contains(err.Error(), "runner.resources.max.diskMB: a runner disk cap is not supported by runtime host") {
+		t.Fatalf("host + diskMB: %v", err)
 	}
 }

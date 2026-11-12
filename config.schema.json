@@ -421,6 +421,7 @@
               "default": "sysbox-runc",
               "description": "Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd, user namespace. runc: privileged container (nested namespaces such as bwrap work; a job can reach the host, so trusted jobs only). Per profile; must be listed in the root runner.allowedRuntimes. {profile: free override}",
               "enum": [
+                "host",
                 "runc",
                 "sysbox-runc"
               ],
@@ -1362,6 +1363,7 @@
           "default": "sysbox-runc",
           "description": "Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd, user namespace. runc: privileged container (nested namespaces such as bwrap work; a job can reach the host, so trusted jobs only). Per profile; must be listed in the root runner.allowedRuntimes. {profile: free override}",
           "enum": [
+            "host",
             "runc",
             "sysbox-runc"
           ],

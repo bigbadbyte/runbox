@@ -973,18 +973,19 @@ rejects an unknown name and every configured feature the backend lacks
 from the backend registry (a test fails if it is stale); `-h` prints it too.
 
 <!-- runtimes:begin -->
-| Capability | `runc` | `sysbox-runc` |
-|---|---|---|
-| Isolation | container | container+userns |
-| Nested Docker (own `dockerd`) | yes | yes |
-| Nested namespaces in jobs (bwrap) | yes | **no** |
-| `volumes.repo`, `volumes.workflow` (per-job) | **no** | yes |
-| `volumes.shared`, extra volumes | yes | yes |
-| noexec/nosuid/nodev volumes | yes | yes |
-| `runner.resources.max.diskMB` | yes | yes |
-| `runner.resources.min` floors | yes | yes |
-| `runner.resources.max.io*` | yes | yes |
-| Per-runner resource metrics | yes | yes |
+| Capability | `host` | `runc` | `sysbox-runc` |
+|---|---|---|---|
+| Isolation | process | container | container+userns |
+| Nested Docker (own `dockerd`) | yes | yes | yes |
+| Nested namespaces in jobs (bwrap) | yes | yes | **no** |
+| `volumes.repo`, `volumes.workflow` (per-job) | **no** | **no** | yes |
+| `volumes.shared`, extra volumes | yes | yes | yes |
+| noexec/nosuid/nodev volumes | yes | yes | yes |
+| `runner.resources.max.diskMB` | **no** | yes | yes |
+| `runner.resources.min` floors | yes | yes | yes |
+| `runner.resources.max.io*` | **no** | yes | yes |
+| Per-runner resource metrics | yes | yes | yes |
+| Works with `user:` (daemon drops root) | **no** | yes | yes |
 <!-- runtimes:end -->
 
 ## CI/CD and versioning

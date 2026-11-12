@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	dockerbackend "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
+	hostrt "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -25,7 +26,16 @@ import (
 
 var version = "dev"
 
+// helperMode: this binary is also every host runner's sandbox helper (rfc
+// GHA-017; started by systemd as `gha-scaleset host-runner-sandbox <spec>`).
+func helperMode() {
+	if len(os.Args) > 1 && os.Args[1] == hostrt.HelperArg {
+		os.Exit(hostrt.Helper(os.Args[2:]))
+	}
+}
+
 func main() {
+	helperMode()
 	fs, f := newFlagSet()
 	m, args := parseMode(os.Args[1:])
 	res, err := loadConfig(fs.Parse, f, args, m.cache || m.dns)
