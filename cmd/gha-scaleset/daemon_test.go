@@ -127,8 +127,8 @@ func testProfile(id, name string) config.Profile {
 	c.MaxRunners = 2
 	c.Run.Image, c.Run.Runtime, c.Run.Network = "img:1", "sysbox-runc", "gha-ci"
 	c.Run.NamePrefix = "gha-" + id + "-"
-	c.Run.MaxLifetime.Duration = time.Hour
-	c.Run.IdleTimeout.Duration = time.Hour
+	c.Run.Timeouts.Lifetime.Duration = time.Hour
+	c.Run.Timeouts.Idle.Duration = time.Hour
 	c.Volumes = config.VolumesConfig{}
 	return config.Profile{ID: id, Config: c}
 }
@@ -267,7 +267,7 @@ func TestNewScalerWiring(t *testing.T) {
 	}
 	// IdleTimeout passed through: an idle runner above MinRunners is recycled
 	p3 := testProfile("idle", "idle-ci")
-	p3.Config.Run.IdleTimeout.Duration = time.Nanosecond
+	p3.Config.Run.Timeouts.Idle.Duration = time.Nanosecond
 	rt3 := testutil.NewFake()
 	sc3 := startOne(t, &daemon{log: discard()}, rt3, p3, nil, 1)
 	time.Sleep(time.Millisecond)
@@ -307,7 +307,7 @@ func TestNewScalerAdmissionPriorityAndMaxWait(t *testing.T) {
 	d.ledger = scaler.NewLedger(scaler.Capacity{CPUs: 1}, nil)
 	d.ledger.Force("x/y/held", scaler.Capacity{CPUs: 1})
 	p := mk("w", 0)
-	p.Config.Run.Resources.MaxWait.Duration = time.Nanosecond
+	p.Config.Run.Timeouts.Admission.Duration = time.Nanosecond
 	sc := startOne(t, d, testutil.NewFake(), p, rec.Profile(metricsID(p)), 1)
 	time.Sleep(time.Millisecond)
 	_ = sc.HandleEvent(context.Background(), ci.Event{Demand: 1})

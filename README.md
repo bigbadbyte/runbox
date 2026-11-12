@@ -101,7 +101,14 @@ Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
 
 - **Scaling:** target = `min(maxRunners, minRunners + TotalAssignedJobs)`. Scale-down is
   natural (runners exit after their job); runners that never get a job are recycled after
-  `idleTimeout` and deregistered from GitHub. `maxLifetime` hard-kills runaway runners.
+  `runner.timeouts.idle` and deregistered from GitHub.
+- **Timeouts** (`runner.timeouts`, every runtime, ceilings per profile): `start`
+  replaces a runner whose image hasn't started its runner process in time (stuck
+  pull, dockerd, registration; GitHub hands the job to the replacement), `job`
+  removes a runner whose job runs too long (GitHub fails the job), `idle` (above),
+  `lifetime` hard-kills runaway runners, `stop` bounds one removal attempt,
+  `admission` warns about runners waiting long for room. `start` and `job` are
+  off by default.
 - **Daemon restart / upgrade:** idle runners older than 2 min are removed, **busy runners
   keep running** and are re-adopted on start (their job is not killed); younger idle ones
   are kept too, because GitHub may already have assigned them a job that hasn't been
@@ -191,9 +198,9 @@ Root values are limits, not just defaults:
 | Rule | Options |
 |---|---|
 | **Global**: root only | `logLevel`, `logFormat`, `metrics.*`, `runner.runtime`, `runner.network`, `user`, `network.allow`, `registryCache.*`, `host.*` |
-| **Ceiling**: a profile may only lower it | `maxRunners`, `runner.resources.max.*` (cpus, memoryMB, pids, diskMB, io*; 0 = unlimited, so under a capped root a profile can't set 0), `runner.maxLifetime`, `runner.idleTimeout`, `limits.cpus`, `limits.memoryMB` |
+| **Ceiling**: a profile may only lower it | `maxRunners`, `runner.resources.max.*` (cpus, memoryMB, pids, diskMB, io*; 0 = unlimited, so under a capped root a profile can't set 0), `runner.timeouts.*` (except `admission`; 0 for `start`/`job` = off, so under a set root a profile can't set 0), `limits.cpus`, `limits.memoryMB` |
 | **Floor**: a profile may only raise it | `minRunners` |
-| **Free**: inherited, freely overridable | `driver`, `url`, `name`, `labels`, `runnerGroup`, `app.*`, `token`, `runner.image`, `runner.registries`, `runner.registryMirror`, `runner.resources.min.*` (up to the profile's own max), `runner.resources.maxWait`, `runner.priority`, `runner.namePrefix` (never inherited), `volumes.*` |
+| **Free**: inherited, freely overridable | `driver`, `url`, `name`, `labels`, `runnerGroup`, `app.*`, `token`, `runner.image`, `runner.registries`, `runner.registryMirror`, `runner.resources.min.*` (up to the profile's own max), `runner.timeouts.admission`, `runner.priority`, `runner.namePrefix` (never inherited), `volumes.*` |
 
 - Root `maxRunners` is also the server-wide total: all profiles together never run
   more (extra jobs wait queued in GitHub). The sum of profiles' `minRunners` must fit in it.
@@ -549,7 +556,7 @@ E.g. busy runners per driver: `sum by (driver) (gha_scaleset_runners{state="busy
 | `gha_scaleset_listener_up` | gauge | 1 while the GitHub session is active |
 | `gha_scaleset_runtime_info{runtime,confinement}` | gauge | 1 per profile: its runtime and `confinement` = `userns` (sysbox-runc), `container` (runc), `sandbox` (host); alert on anything but `userns` you didn't plan |
 | `gha_scaleset_runners_started_total`, `gha_scaleset_runner_start_failures_total` | counter | |
-| `gha_scaleset_runners_removed_total{reason}` | counter | confirmed removals: `job_completed`, `exited`, `timeout`, `shutdown`, `other` |
+| `gha_scaleset_runners_removed_total{reason}` | counter | confirmed removals: `job_completed`, `exited`, `timeout` (lifetime, idle), `start_timeout`, `job_timeout`, `shutdown`, `other` |
 | `gha_scaleset_runner_remove_failures_total` | counter | failed removal attempts (retried) |
 | `gha_scaleset_runners_pending_removal` | gauge | runners waiting for a retried removal (still hold a slot) |
 | `gha_scaleset_jobs_acquired_total`, `gha_scaleset_jobs_started_total` | counter | |
@@ -1200,7 +1207,7 @@ runner:
     min: {cpus: 8,  memoryMB: 16384}            # guaranteed
     max: {cpus: 30, memoryMB: 49152, diskMB: 81920, pids: 16384,
           ioReadMBps: 400, ioWriteMBps: 200, ioReadIOPS: 5000, ioWriteIOPS: 2000}
-    maxWait: 30m
+  timeouts: {admission: 30m}
   priority: 10
 ```
 
@@ -1254,7 +1261,7 @@ Metrics: `gha_scaleset_host_allocatable{resource}`,
 `gha_scaleset_admission_deferred_total{resource}` (`cpus`, `memory`, `disk`,
 `memAvailable`, `reserved` = kept for a waiting profile),
 `gha_scaleset_admission_wait_seconds`,
-`gha_scaleset_admission_overdue_total` (waits beyond `maxWait`), and the prep
+`gha_scaleset_admission_overdue_total` (waits beyond `runner.timeouts.admission`), and the prep
 phase `admission` in `gha_scaleset_runner_prep_phase_seconds`. Each
 deferral logs `no room for the runner's min, deferring` with what was
 needed, what was free and who holds it. Example with a heavy and an
@@ -1288,6 +1295,15 @@ everyday profile on one host:
 Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
+
+**Next release (unreleased; rfc GHA-026)**: `runner.maxLifetime`,
+`runner.idleTimeout` and `runner.resources.maxWait` moved to
+`runner.timeouts.lifetime`, `.idle` and `.admission`. The old keys (YAML,
+`--flags`, `GHA_SCALESET_*` env, also per aux profile) still work and log a
+deprecation warning naming the new key; they are removed in 0.18.0. Setting
+an old and its new key together is an error. New, off by default:
+`runner.timeouts.start`, `runner.timeouts.job`; `runner.timeouts.stop`
+replaces the fixed 30 s removal timeout (default 30s).
 
 **0.16.0** (rfc GHA-022, GHA-017): no config change
 needed; Sysbox runners behave as before. New: `runner.runtime` is per

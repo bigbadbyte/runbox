@@ -8,13 +8,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Deprecated names (0.6.0: the registry gateway became the registry cache).
-// Accepted for one release with a warning, then removed:
-//
-//	YAML    gateway:            -> registryCache:
-//	flags   --gateway.<key>     -> --registryCache.<key>
-//	env     GHA_SCALESET_GATEWAY_<KEY> -> GHA_SCALESET_REGISTRYCACHE_<KEY>
-const oldCacheKey, newCacheKey = "gateway", "registryCache"
+// Deprecated config keys (see renames): accepted with a warning for a few
+// releases, then removed (removed.go names the replacement).
 
 var (
 	deprecMu    sync.Mutex
@@ -43,51 +38,127 @@ func Deprecations() []string {
 	return out
 }
 
-// renameDeprecatedYAML rewrites a top-level `gateway:` mapping key to
-// `registryCache:` (in the root and in every aux profile). Both set = error.
+// renames: deprecated config keys (dotted, as flags) -> their replacement.
+// Accepted with a warning in YAML (root and aux profiles), flags
+// (--<old>, --aux.<p>.<old>) and env (GHA_SCALESET_<OLD>, ..._AUX_<P>_<OLD>);
+// setting both the old and the new key is an error. A prefix entry (old
+// ends with ".") renames a whole subtree.
+var renames = []struct{ old, new, until string }{
+	{"gateway.", "registryCache.", "0.7.0"},                             // 0.6.0
+	{"runner.maxLifetime", "runner.timeouts.lifetime", "0.18.0"},        // rfc GHA-026
+	{"runner.idleTimeout", "runner.timeouts.idle", "0.18.0"},            // rfc GHA-026
+	{"runner.resources.maxWait", "runner.timeouts.admission", "0.18.0"}, // rfc GHA-026
+}
+
+// renameKey maps a dotted key to its replacement ("" = not deprecated).
+func renameKey(key string) (string, string) {
+	for _, r := range renames {
+		if strings.HasSuffix(r.old, ".") && strings.HasPrefix(key, r.old) {
+			return r.new + strings.TrimPrefix(key, r.old), r.until
+		}
+		if key == r.old {
+			return r.new, r.until
+		}
+	}
+	return "", ""
+}
+
+// renameDeprecatedYAML moves deprecated keys to their new place in the
+// root and in every aux profile.
 func renameDeprecatedYAML(b []byte, path string) ([]byte, error) {
 	var doc yaml.Node
-	if err := yaml.Unmarshal(b, &doc); err != nil || len(doc.Content) == 0 {
+	if err := yaml.Unmarshal(b, &doc); err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
 		return b, nil // the real decoder reports the error
 	}
-	changed, err := renameKey(doc.Content[0], path, "")
+	root := doc.Content[0]
+	changed, err := renameIn(root, path, "")
 	if err != nil {
 		return nil, err
 	}
-	if !changed {
-		return b, nil
+	err = eachAuxProfile(root, func(pm *yaml.Node, w string) error {
+		c, err := renameIn(pm, path, w)
+		changed = changed || c
+		return err
+	})
+	if err != nil || !changed {
+		return b, err
 	}
 	return yaml.Marshal(&doc)
 }
 
-func renameKey(m *yaml.Node, path, where string) (bool, error) {
-	if m.Kind != yaml.MappingNode {
-		return false, nil
-	}
+// renameIn applies every rename to the profile mapping m.
+func renameIn(m *yaml.Node, path, where string) (bool, error) {
 	changed := false
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if k := m.Content[i]; k.Value == oldCacheKey {
-			if hasKey(m, newCacheKey) {
-				return false, fmt.Errorf("%s: both %s%s: and %s%s: set; keep only %s:", path, where, oldCacheKey, where, newCacheKey, newCacheKey)
-			}
-			k.Value = newCacheKey
-			deprecated("%s: %s%s: is deprecated, rename it to %s%s: (accepted until 0.7.0)", path, where, oldCacheKey, where, newCacheKey)
-			changed = true
+	for _, r := range renames {
+		oldP, newP := splitKey(r.old), splitKey(r.new)
+		parent := lookup(m, oldP[:len(oldP)-1])
+		if parent == nil {
+			continue
 		}
+		k := indexOf(parent, oldP[len(oldP)-1])
+		if k < 0 {
+			continue
+		}
+		val := parent.Content[k+1]
+		dst := lookup(m, newP[:len(newP)-1])
+		if dst != nil && indexOf(dst, newP[len(newP)-1]) >= 0 {
+			return false, fmt.Errorf("%s: both %s%s and %s%s set; keep only %s%s", path, where, strings.TrimSuffix(r.old, "."),
+				where, strings.TrimSuffix(r.new, "."), where, strings.TrimSuffix(r.new, "."))
+		}
+		parent.Content = append(parent.Content[:k], parent.Content[k+2:]...)
+		ensure(m, newP[:len(newP)-1]).Content = append(ensure(m, newP[:len(newP)-1]).Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Value: newP[len(newP)-1]}, val)
+		deprecated("%s: %s%s is deprecated, use %s%s (accepted until %s)", path, where, strings.TrimSuffix(r.old, "."),
+			where, strings.TrimSuffix(r.new, "."), r.until)
+		changed = true
 	}
-	if where != "" { // aux profiles have no aux of their own
-		return changed, nil
-	}
-	err := eachAuxProfile(m, func(pm *yaml.Node, w string) error {
-		c, err := renameKey(pm, path, w)
-		changed = changed || c
-		return err
-	})
-	return changed, err
+	return changed, nil
 }
 
-// renameDeprecatedArgs maps --gateway.<key> (and --aux.<p>.gateway.<key>)
-// flags to the new name.
+// splitKey: "runner.timeouts.idle" -> [runner timeouts idle]; a prefix
+// ("gateway.") is one segment.
+func splitKey(k string) []string { return strings.Split(strings.TrimSuffix(k, "."), ".") }
+
+// lookup walks mapping keys segs from m (nil if one is missing or not a
+// mapping).
+func lookup(m *yaml.Node, segs []string) *yaml.Node {
+	for _, sg := range segs {
+		i := indexOf(m, sg)
+		if i < 0 || m.Content[i+1].Kind != yaml.MappingNode {
+			return nil
+		}
+		m = m.Content[i+1]
+	}
+	return m
+}
+
+// ensure walks mapping keys, creating missing mappings.
+func ensure(m *yaml.Node, segs []string) *yaml.Node {
+	for _, sg := range segs {
+		i := indexOf(m, sg)
+		if i < 0 {
+			m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: sg}, &yaml.Node{Kind: yaml.MappingNode})
+			i = len(m.Content) - 2
+		}
+		m = m.Content[i+1]
+	}
+	return m
+}
+
+func indexOf(m *yaml.Node, key string) int {
+	if m == nil || m.Kind != yaml.MappingNode {
+		return -1
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return i
+		}
+	}
+	return -1
+}
+
+// renameDeprecatedArgs maps deprecated flags (also --aux.<p>.<key>) to the
+// new name.
 func renameDeprecatedArgs(args []string) []string {
 	out := make([]string, len(args))
 	for i, a := range args {
@@ -97,23 +168,23 @@ func renameDeprecatedArgs(args []string) []string {
 			break
 		}
 		dash := a[:len(a)-len(strings.TrimLeft(a, "-"))]
-		name := strings.TrimLeft(a, "-")
+		name, val, hasVal := strings.Cut(strings.TrimLeft(a, "-"), "=")
 		if dash == "" {
 			continue
 		}
-		for _, pre := range []string{"", "aux."} {
-			if pre == "aux." {
-				p, rest, ok := strings.Cut(strings.TrimPrefix(name, "aux."), ".")
-				if !strings.HasPrefix(name, "aux.") || !ok || !strings.HasPrefix(rest, oldCacheKey+".") {
-					continue
-				}
-				out[i] = dash + "aux." + p + "." + newCacheKey + strings.TrimPrefix(rest, oldCacheKey)
-				deprecated("flag %s%s is deprecated, use %s", dash, strings.SplitN(name, "=", 2)[0], strings.SplitN(out[i], "=", 2)[0])
-			} else if strings.HasPrefix(name, oldCacheKey+".") {
-				out[i] = dash + newCacheKey + strings.TrimPrefix(name, oldCacheKey)
-				deprecated("flag %s%s is deprecated, use %s", dash, strings.SplitN(name, "=", 2)[0], strings.SplitN(out[i], "=", 2)[0])
-			}
+		pre := ""
+		if p, rest, ok := strings.Cut(strings.TrimPrefix(name, "aux."), "."); strings.HasPrefix(name, "aux.") && ok {
+			pre, name = "aux."+p+".", rest
 		}
+		nk, _ := renameKey(name)
+		if nk == "" {
+			continue
+		}
+		out[i] = dash + pre + nk
+		if hasVal {
+			out[i] += "=" + val
+		}
+		deprecated("flag %s%s%s is deprecated, use %s%s%s", dash, pre, name, dash, pre, nk)
 	}
 	return out
 }
@@ -122,34 +193,47 @@ func renameDeprecatedArgs(args []string) []string {
 // the flag set parses).
 func RenameDeprecatedArgs(args []string) []string { return renameDeprecatedArgs(args) }
 
-// deprecatedEnv maps GHA_SCALESET_GATEWAY_<KEY> to the new name for lookups
-// of GHA_SCALESET_REGISTRYCACHE_<KEY> (the new name wins if both are set).
+// deprecatedEnv: a lookup of a new key's env name also finds the
+// deprecated name (the new one wins if both are set).
 func deprecatedEnv(getenv func(string) (string, bool)) func(string) (string, bool) {
-	const oldP, newP = "GHA_SCALESET_GATEWAY_", "GHA_SCALESET_REGISTRYCACHE_"
 	return func(name string) (string, bool) {
 		if v, ok := getenv(name); ok {
 			return v, ok
 		}
-		if strings.HasPrefix(name, newP) {
-			old := oldP + strings.TrimPrefix(name, newP)
-			if v, ok := getenv(old); ok {
-				deprecated("env %s is deprecated, use %s", old, name)
-				return v, ok
+		for _, r := range renames {
+			newE, oldE := "GHA_SCALESET_"+envName(r.new), "GHA_SCALESET_"+envName(r.old)
+			if strings.HasSuffix(r.old, ".") && strings.HasPrefix(name, newE) {
+				old := oldE + strings.TrimPrefix(name, newE)
+				if v, ok := getenv(old); ok {
+					deprecated("env %s is deprecated, use %s", old, name)
+					return v, ok
+				}
+			} else if name == newE {
+				if v, ok := getenv(oldE); ok {
+					deprecated("env %s is deprecated, use %s", oldE, name)
+					return v, ok
+				}
 			}
 		}
 		return "", false
 	}
 }
 
-// renameDeprecatedAuxEnv maps GHA_SCALESET_AUX_<P>_GATEWAY_<KEY>.
+// renameDeprecatedAuxEnv maps GHA_SCALESET_AUX_<P>_<OLD> to the new name.
 func renameDeprecatedAuxEnv(environ []string) []string {
 	out := make([]string, 0, len(environ))
 	for _, kv := range environ {
 		k, v, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(k, "GHA_SCALESET_AUX_") && strings.Contains(k, "_GATEWAY_") {
-			nk := strings.Replace(k, "_GATEWAY_", "_REGISTRYCACHE_", 1)
-			deprecated("env %s is deprecated, use %s", k, nk)
-			kv = nk + "=" + v
+		if strings.HasPrefix(k, "GHA_SCALESET_AUX_") {
+			for _, r := range renames {
+				oldE, newE := "_"+envName(r.old), "_"+envName(r.new)
+				if strings.HasSuffix(r.old, ".") && strings.Contains(k, oldE) || strings.HasSuffix(k, oldE) {
+					nk := strings.Replace(k, oldE, newE, 1)
+					deprecated("env %s is deprecated, use %s", k, nk)
+					kv = nk + "=" + v
+					break
+				}
+			}
 		}
 		out = append(out, kv)
 	}

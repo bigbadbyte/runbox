@@ -77,7 +77,7 @@ func TestProfileInheritsAndOverrides(t *testing.T) {
 	if g.App.ClientID != "Iv1.root" || g.App.InstallationID != 2 || g.App.PrivateKey == "" {
 		t.Fatalf("app not inherited/overridden: %+v", g.App)
 	}
-	if g.Run.Resources.Max.CPUs != 2 || g.Run.Resources.Max.MemoryMB != 8192 || g.Run.MaxLifetime.String() != "6h0m0s" {
+	if g.Run.Resources.Max.CPUs != 2 || g.Run.Resources.Max.MemoryMB != 8192 || g.Run.Timeouts.Lifetime.String() != "6h0m0s" {
 		t.Fatalf("runner not inherited/overridden: %+v", g.Run)
 	}
 	if g.Volumes.Repo().HostPath != "/srv/gha-repo" || g.Volumes.Shared().HostPath != "/srv/gha-shared-gloss" || g.Volumes.Repo().MountPath != "/mnt/repo" {
@@ -156,8 +156,8 @@ func TestCeilingsAndFloors(t *testing.T) {
 		"--aux.gloss.runner.resources.max.cpus=8":         "aux.gloss.runner.resources.max.cpus=8 exceeds the root runner.resources.max.cpus=4",
 		"--aux.gloss.runner.resources.max.memoryMB=16384": "aux.gloss.runner.resources.max.memoryMB=16384 exceeds",
 		"--aux.gloss.runner.resources.max.pids=99999":     "aux.gloss.runner.resources.max.pids=99999 exceeds",
-		"--aux.gloss.runner.maxLifetime=12h":              "aux.gloss.runner.maxLifetime=12h0m0s exceeds",
-		"--aux.gloss.runner.idleTimeout=2h":               "aux.gloss.runner.idleTimeout=2h0m0s exceeds",
+		"--aux.gloss.runner.timeouts.lifetime=12h":        "aux.gloss.runner.timeouts.lifetime=12h0m0s exceeds",
+		"--aux.gloss.runner.timeouts.idle=2h":             "aux.gloss.runner.timeouts.idle=2h0m0s exceeds",
 	}
 	for flag, want := range cases {
 		_, err := resolveFile(t, twoClients, nil, []string{flag})

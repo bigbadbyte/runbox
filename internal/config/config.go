@@ -117,9 +117,8 @@ type HostResources struct {
 // Resources: per-runner guarantee (min: admission + kernel floors) and
 // limits (max), rfc GHA-011.
 type Resources struct {
-	Min     ResourceMin `yaml:"min"`
-	Max     ResourceMax `yaml:"max"`
-	MaxWait Duration    `yaml:"maxWait"` // waiting for room longer: warning + metric
+	Min ResourceMin `yaml:"min"`
+	Max ResourceMax `yaml:"max"`
 }
 
 // ResourceMin: 0 = no guarantee (nothing booked).
@@ -264,11 +263,20 @@ type RunnerConfig struct {
 	RegistryMirror string `yaml:"registryMirror"`
 	// Registries routed through the registry cache (when registryCache.enabled), e.g.
 	// [docker.io, ghcr.io]. Empty/null = all pulls go direct to upstream.
-	Registries  []string  `yaml:"registries"`
-	MaxLifetime Duration  `yaml:"maxLifetime"`
-	IdleTimeout Duration  `yaml:"idleTimeout"`
-	NamePrefix  string    `yaml:"namePrefix"`
-	DNS         RunnerDNS `yaml:"dns"` // rfc GHA-018
+	Registries []string       `yaml:"registries"`
+	Timeouts   RunnerTimeouts `yaml:"timeouts"` // rfc GHA-026
+	NamePrefix string         `yaml:"namePrefix"`
+	DNS        RunnerDNS      `yaml:"dns"` // rfc GHA-018
+}
+
+// RunnerTimeouts bound a runner's life (rfc GHA-026); 0 = off where noted.
+type RunnerTimeouts struct {
+	Start     Duration `yaml:"start"`     // created -> its job started (0 = off)
+	Job       Duration `yaml:"job"`       // job started -> done
+	Idle      Duration `yaml:"idle"`      // never got a job (was runner.idleTimeout)
+	Lifetime  Duration `yaml:"lifetime"`  // from creation, hard (was runner.maxLifetime)
+	Stop      Duration `yaml:"stop"`      // one removal attempt
+	Admission Duration `yaml:"admission"` // waiting for room: warning (was runner.resources.maxWait)
 }
 
 // Duration is a time.Duration that (un)marshals as a Go duration string ("6h").
@@ -490,9 +498,7 @@ func (c *Config) validateRunner() []error {
 	if mx := r.Resources.Max; c.Limits.MemoryMB > 0 && mx.MemoryMB > c.Limits.MemoryMB {
 		errs = append(errs, fmt.Errorf("runner.resources.max.memoryMB=%d exceeds limits.memoryMB=%d (one runner could never start)", mx.MemoryMB, c.Limits.MemoryMB))
 	}
-	if r.MaxLifetime.Duration < 5*time.Minute || r.IdleTimeout.Duration < time.Minute {
-		errs = append(errs, errors.New("runner.maxLifetime >= 5m and idleTimeout >= 1m"))
-	}
+	errs = append(errs, r.Timeouts.validate()...)
 	return errs
 }
 
@@ -527,9 +533,6 @@ func (r Resources) validate() []error {
 	var errs []error
 	for _, check := range []func() []error{r.Max.validate, r.Min.validate, r.validateMinVsMax} {
 		errs = append(errs, check()...)
-	}
-	if r.MaxWait.Duration < 0 {
-		errs = append(errs, errors.New("runner.resources.maxWait: >= 0"))
 	}
 	return errs
 }
@@ -567,6 +570,30 @@ func (r Resources) validateMinVsMax() []error {
 	// a disk guarantee must be capped to be bookable
 	if mn.DiskMB > 0 && (mx.DiskMB == 0 || mn.DiskMB > mx.DiskMB) {
 		errs = append(errs, fmt.Errorf("runner.resources: min.diskMB=%d needs max.diskMB >= it (the disk cap; set max.diskMB)", mn.DiskMB))
+	}
+	return errs
+}
+
+// validate: lifetime >= 5m, idle >= 1m; start and job, when set, at
+// least 1m and below lifetime; stop >= 1s; admission >= 0.
+func (t RunnerTimeouts) validate() []error {
+	var errs []error
+	if t.Lifetime.Duration < 5*time.Minute || t.Idle.Duration < time.Minute {
+		errs = append(errs, errors.New("runner.timeouts: lifetime >= 5m and idle >= 1m"))
+	}
+	for _, x := range []struct {
+		key string
+		d   time.Duration
+	}{{"start", t.Start.Duration}, {"job", t.Job.Duration}} {
+		if x.d != 0 && (x.d < time.Minute || x.d > t.Lifetime.Duration) {
+			errs = append(errs, fmt.Errorf("runner.timeouts.%s: 0 (off) or between 1m and lifetime (%s)", x.key, t.Lifetime.Duration))
+		}
+	}
+	if t.Stop.Duration < time.Second {
+		errs = append(errs, errors.New("runner.timeouts.stop: >= 1s"))
+	}
+	if t.Admission.Duration < 0 {
+		errs = append(errs, errors.New("runner.timeouts.admission: >= 0"))
 	}
 	return errs
 }

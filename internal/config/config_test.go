@@ -46,7 +46,7 @@ func TestDefaults(t *testing.T) {
 	}
 	if c.Name != "bbb-ci" || c.MaxRunners != 4 || c.Run.Runtime != "sysbox-runc" || c.Run.Network != "gha-ci" ||
 		c.Volumes.Shared().MountPath != "/mnt/shared" || c.Volumes.Shared().Mode != "rwx" || c.Volumes.Repo().HostPath != "" || c.Run.Resources.Max.CPUs != 4 || c.Run.Resources.Max.MemoryMB != 10240 || c.Run.NamePrefix != "gha-bbb-ci-" ||
-		c.Run.Image != DefaultRunnerImage || c.Run.MaxLifetime.String() != "6h0m0s" {
+		c.Run.Image != DefaultRunnerImage || c.Run.Timeouts.Lifetime.String() != "6h0m0s" {
 		t.Fatalf("defaults: %+v", c)
 	}
 	if got := strings.Join(c.AllLabels(), ","); got != "bbb-ci,self-hosted,linux,x64" {
@@ -85,7 +85,7 @@ func TestPrecedenceFileEnvFlags(t *testing.T) {
 	}
 	fs := flag.NewFlagSet("t", flag.ContinueOnError)
 	apply := Flags(fs)
-	if err := fs.Parse([]string{"--name", "fromflag", "--labels", "a,b", "--app.installationID", "7", "--runner.maxLifetime", "90m"}); err != nil {
+	if err := fs.Parse([]string{"--name", "fromflag", "--labels", "a,b", "--app.installationID", "7", "--runner.timeouts.lifetime", "90m"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := apply(c); err != nil {
@@ -95,7 +95,7 @@ func TestPrecedenceFileEnvFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Name != "fromflag" || c.MaxRunners != 3 || c.MinRunners != 1 || c.Run.Resources.Max.CPUs != 1.5 ||
-		strings.Join(c.Labels, ",") != "a,b" || c.App.InstallationID != 7 || c.Run.MaxLifetime.String() != "1h30m0s" {
+		strings.Join(c.Labels, ",") != "a,b" || c.App.InstallationID != 7 || c.Run.Timeouts.Lifetime.String() != "1h30m0s" {
 		t.Fatalf("precedence wrong: %+v", c)
 	}
 }

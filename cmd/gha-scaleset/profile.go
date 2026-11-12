@@ -439,9 +439,11 @@ func (d *daemon) newScaler(r readyProfile, dk runtime.Backend, pm *metrics.Profi
 	o.Identity = scaler.Identity{Profile: p.ID, ScaleSetName: cfg.Name, NamePrefix: cfg.Run.NamePrefix, Template: tmpl,
 		Logger: r.log.With("component", "scaler")}
 	o.Sizing = scaler.Sizing{MinRunners: cfg.MinRunners, MaxRunners: cfg.MaxRunners, Budget: d.budget}
-	o.Timing = scaler.Timing{MaxLifetime: cfg.Run.MaxLifetime.Duration, IdleTimeout: cfg.Run.IdleTimeout.Duration}
+	t := cfg.Run.Timeouts
+	o.Timing = scaler.Timing{MaxLifetime: t.Lifetime.Duration, IdleTimeout: t.Idle.Duration, StartTimeout: t.Start.Duration,
+		JobTimeout: t.Job.Duration, RemoveTimeout: t.Stop.Duration}
 	o.Admission = scaler.Admission{Ledger: d.ledger, Need: needOf(cfg.Run.Resources), Priority: cfg.Run.Priority,
-		MaxWait: cfg.Run.Resources.MaxWait.Duration}
+		MaxWait: t.Admission.Duration}
 	o.Hooks = scaler.Hooks{Metrics: pm, BudgetMetrics: func(used int) { rec.SetGlobalUsed(used) },
 		BeforeRemove: d.shared.res.beforeRemove(metricsID(p)), Jobs: scaler.OpenJobStore(stateDir(), runtime.OwnerKey(p.ID, cfg.Name))}
 	if obs := d.dns.observer(p); obs != nil {

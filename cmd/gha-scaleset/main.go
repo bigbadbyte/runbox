@@ -59,6 +59,9 @@ func main() {
 		fatalConfig(err)
 	}
 	if *f.printCfg {
+		for _, d := range config.Deprecations() { // stderr: the dump on stdout stays a valid config
+			fmt.Fprintln(os.Stderr, "warning: deprecated config:", d)
+		}
 		fmt.Print(config.Dump(res))
 		return
 	}

@@ -218,27 +218,9 @@
                 "null"
               ]
             },
-            "idleTimeout": {
-              "default": "30m",
-              "description": "Runners that never get a job are recycled after this long (above minRunners). {profile: may only lower root value}",
-              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
             "image": {
               "default": "ghcr.io/bigbadbyte/lib-devops/gha-runner:latest",
               "description": "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/). {profile: free override}",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "maxLifetime": {
-              "default": "6h",
-              "description": "Hard cap on a runner container's lifetime (Go duration). {profile: may only lower root value}",
-              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
               "type": [
                 "string",
                 "null"
@@ -365,15 +347,6 @@
                     "null"
                   ]
                 },
-                "maxWait": {
-                  "default": "0s",
-                  "description": "A runner waiting longer than this for room (its min) logs a warning and counts in gha_scaleset_admission_overdue_total; it keeps waiting (nothing is evicted). 0 = never warn. {profile: free override}",
-                  "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
                 "min": {
                   "additionalProperties": false,
                   "description": "",
@@ -427,6 +400,70 @@
               ],
               "type": [
                 "string",
+                "null"
+              ]
+            },
+            "timeouts": {
+              "additionalProperties": false,
+              "description": "",
+              "properties": {
+                "admission": {
+                  "default": "0s",
+                  "description": "A runner waiting longer than this for room (its runner.resources.min) logs a warning and counts in gha_scaleset_admission_overdue_total; it keeps waiting (nothing is evicted). 0 = never warn. Was runner.resources.maxWait. {profile: free override}",
+                  "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "idle": {
+                  "default": "30m",
+                  "description": "Runners that never get a job are recycled after this long (above minRunners). Was runner.idleTimeout. {profile: may only lower root value}",
+                  "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "job": {
+                  "default": "0s",
+                  "description": "A job running longer than this is stopped: its runner is removed (GitHub marks the job failed). 0 = off (GitHub's own job timeout applies). {profile: may only lower root value}",
+                  "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "lifetime": {
+                  "default": "6h",
+                  "description": "Hard cap on a runner's life from its creation, busy or not. Was runner.maxLifetime. {profile: may only lower root value}",
+                  "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "start": {
+                  "default": "0s",
+                  "description": "A runner whose job hasn't started this long after it was created is removed (registration, image pull, its dockerd or the runner stuck; GitHub then hands the job to another runner). Counts only while a job is assigned to the scale set; 0 = off. {profile: may only lower root value}",
+                  "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "stop": {
+                  "default": "30s",
+                  "description": "How long one removal attempt may take (stop, then kill); a failed attempt is retried and the runner keeps its slot. {profile: may only lower root value}",
+                  "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "type": [
+                "object",
                 "null"
               ]
             }
@@ -1221,21 +1258,9 @@
           },
           "type": "object"
         },
-        "idleTimeout": {
-          "default": "30m",
-          "description": "Runners that never get a job are recycled after this long (above minRunners). {profile: may only lower root value}",
-          "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
-          "type": "string"
-        },
         "image": {
           "default": "ghcr.io/bigbadbyte/lib-devops/gha-runner:latest",
           "description": "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/). {profile: free override}",
-          "type": "string"
-        },
-        "maxLifetime": {
-          "default": "6h",
-          "description": "Hard cap on a runner container's lifetime (Go duration). {profile: may only lower root value}",
-          "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
           "type": "string"
         },
         "namePrefix": {
@@ -1325,12 +1350,6 @@
               },
               "type": "object"
             },
-            "maxWait": {
-              "default": "0s",
-              "description": "A runner waiting longer than this for room (its min) logs a warning and counts in gha_scaleset_admission_overdue_total; it keeps waiting (nothing is evicted). 0 = never warn. {profile: free override}",
-              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
-              "type": "string"
-            },
             "min": {
               "additionalProperties": false,
               "description": "",
@@ -1368,6 +1387,49 @@
             "sysbox-runc"
           ],
           "type": "string"
+        },
+        "timeouts": {
+          "additionalProperties": false,
+          "description": "",
+          "properties": {
+            "admission": {
+              "default": "0s",
+              "description": "A runner waiting longer than this for room (its runner.resources.min) logs a warning and counts in gha_scaleset_admission_overdue_total; it keeps waiting (nothing is evicted). 0 = never warn. Was runner.resources.maxWait. {profile: free override}",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            "idle": {
+              "default": "30m",
+              "description": "Runners that never get a job are recycled after this long (above minRunners). Was runner.idleTimeout. {profile: may only lower root value}",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            "job": {
+              "default": "0s",
+              "description": "A job running longer than this is stopped: its runner is removed (GitHub marks the job failed). 0 = off (GitHub's own job timeout applies). {profile: may only lower root value}",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            "lifetime": {
+              "default": "6h",
+              "description": "Hard cap on a runner's life from its creation, busy or not. Was runner.maxLifetime. {profile: may only lower root value}",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            "start": {
+              "default": "0s",
+              "description": "A runner whose job hasn't started this long after it was created is removed (registration, image pull, its dockerd or the runner stuck; GitHub then hands the job to another runner). Counts only while a job is assigned to the scale set; 0 = off. {profile: may only lower root value}",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+              "type": "string"
+            },
+            "stop": {
+              "default": "30s",
+              "description": "How long one removal attempt may take (stop, then kill); a failed attempt is retried and the runner keeps its slot. {profile: may only lower root value}",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?d)([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+              "type": "string"
+            }
+          },
+          "type": "object"
         }
       },
       "type": "object"

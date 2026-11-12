@@ -99,25 +99,6 @@ type Sizing struct {
 	Budget     *Budget // shared cross-profile cap (nil = none)
 }
 
-// Timing: lifetimes, retries and the clock.
-type Timing struct {
-	MaxLifetime time.Duration
-	IdleTimeout time.Duration
-	Now         func() time.Time
-	WaitRetry   time.Duration // delay before re-waiting on a broken wait stream (default 5s)
-	// AssignGrace: on Shutdown, idle runners younger than this are left
-	// running (a job may be assigned but not yet reported). Default 2m.
-	AssignGrace time.Duration
-	// RemoveTimeout bounds one container removal attempt (default 30s).
-	RemoveTimeout time.Duration
-	// RemoveRetry is the first retry delay after a failed removal; it doubles
-	// up to 5 minutes (default 10s).
-	RemoveRetry time.Duration
-	// PrepReadDelay bounds how long to wait for the container's job-started
-	// hook mark before reporting prep phases (default 20s).
-	PrepReadDelay time.Duration
-}
-
 // Admission: the shared ledger books each runner's Need against host
 // capacity across all profiles (rfc GHA-011; nil or zero Need = none).
 type Admission struct {
@@ -181,6 +162,7 @@ type runner struct {
 	busy       bool
 	busySince  time.Time
 	phases     Phases // prep timeline (rfc: prep metrics)
+	booted     bool   // the image reported runner_start (start timeout off); adopted runners count as booted
 
 	// Retirement (rfc GHA-005). A runner stays in the map, keeping its budget
 	// slot, until its container is confirmed gone. retiring marks an attempt in
@@ -262,7 +244,7 @@ func (s *Scaler) Adopt(ctx context.Context) error {
 		if known {
 			continue
 		}
-		r := &runner{name: c.Name, h: c.Handle, started: c.Created, busy: true, busySince: s.o.Now(), cacheToken: c.CacheToken}
+		r := &runner{name: c.Name, h: c.Handle, started: c.Created, busy: true, busySince: s.o.Now(), cacheToken: c.CacheToken, booted: true}
 		r.job = s.storedJob(c)
 		s.o.Budget.Force(s.slot(c.Name))
 		s.o.Ledger.Force(s.slot(c.Name), s.o.Need)
@@ -563,6 +545,7 @@ func (s *Scaler) Tick(ctx context.Context) error {
 	defer s.opMu.Unlock()
 	defer s.publishState()
 	s.retryPendingRemovals(ctx)
+	s.checkBooted(ctx)
 	s.enforceTimeouts(ctx)
 	return s.reconcile(ctx)
 }

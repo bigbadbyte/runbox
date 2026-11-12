@@ -58,10 +58,6 @@ func runnerMinOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return int64v(func(c *Config) *int64 { return &c.Run.Resources.Min.DiskMB })
 			}).minimum(0),
-		mk("runner.resources.maxWait", kDuration, "0s", "A runner waiting longer than this for room (its min) logs a warning and counts in gha_scaleset_admission_overdue_total; it keeps waiting (nothing is evicted). 0 = never warn.",
-			func() (func(*Config, string) error, func(*Config) string) {
-				return dur(func(c *Config) *Duration { return &c.Run.Resources.MaxWait })
-			}),
 		mk("runner.priority", kInt, "0", "When several profiles wait for room, higher priority gets it first (ties: first come first served). While one waits, other profiles only start runners that leave it its room.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return integer(func(c *Config) *int { return &c.Run.Priority })

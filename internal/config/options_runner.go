@@ -2,6 +2,29 @@ package config
 
 import "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 
+// timeoutOptions: runner.timeouts (rfc GHA-026), one runner's life on
+// every runtime. All ceilings: a profile may only shorten them.
+func timeoutOptions() []option {
+	d := func(key, def, desc string, p func(*Config) *Duration) option {
+		return mk("runner.timeouts."+key, kDuration, def, desc,
+			func() (func(*Config, string) error, func(*Config) string) { return dur(p) })
+	}
+	return []option{
+		d("start", "0s", "A runner whose job hasn't started this long after it was created is removed (registration, image pull, its dockerd or the runner stuck; GitHub then hands the job to another runner). Counts only while a job is assigned to the scale set; 0 = off.",
+			func(c *Config) *Duration { return &c.Run.Timeouts.Start }).unlimitedCeiling(),
+		d("job", "0s", "A job running longer than this is stopped: its runner is removed (GitHub marks the job failed). 0 = off (GitHub's own job timeout applies).",
+			func(c *Config) *Duration { return &c.Run.Timeouts.Job }).unlimitedCeiling(),
+		d("idle", "30m", "Runners that never get a job are recycled after this long (above minRunners). Was runner.idleTimeout.",
+			func(c *Config) *Duration { return &c.Run.Timeouts.Idle }).ceiling(),
+		d("lifetime", "6h", "Hard cap on a runner's life from its creation, busy or not. Was runner.maxLifetime.",
+			func(c *Config) *Duration { return &c.Run.Timeouts.Lifetime }).ceiling(),
+		d("stop", "30s", "How long one removal attempt may take (stop, then kill); a failed attempt is retried and the runner keeps its slot.",
+			func(c *Config) *Duration { return &c.Run.Timeouts.Stop }).ceiling(),
+		d("admission", "0s", "A runner waiting longer than this for room (its runner.resources.min) logs a warning and counts in gha_scaleset_admission_overdue_total; it keeps waiting (nothing is evicted). 0 = never warn. Was runner.resources.maxWait.",
+			func(c *Config) *Duration { return &c.Run.Timeouts.Admission }),
+	}
+}
+
 // runnerOptions: options for the runner container (image, isolation, registries, lifetimes).
 func runnerOptions() []option {
 	return []option{
@@ -29,14 +52,6 @@ func runnerOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return list(func(c *Config) *[]string { return &c.Run.Registries })
 			}),
-		mk("runner.maxLifetime", kDuration, "6h", "Hard cap on a runner container's lifetime (Go duration).",
-			func() (func(*Config, string) error, func(*Config) string) {
-				return dur(func(c *Config) *Duration { return &c.Run.MaxLifetime })
-			}).ceiling(),
-		mk("runner.idleTimeout", kDuration, "30m", "Runners that never get a job are recycled after this long (above minRunners).",
-			func() (func(*Config, string) error, func(*Config) string) {
-				return dur(func(c *Config) *Duration { return &c.Run.IdleTimeout })
-			}).ceiling(),
 		mk("runner.namePrefix", kString, "", "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.NamePrefix })

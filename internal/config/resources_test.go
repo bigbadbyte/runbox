@@ -50,7 +50,7 @@ func TestResourcesValidation(t *testing.T) {
 		"runner: {resources: {min: {diskMB: 4096}}}":                            "min.diskMB=4096 needs max.diskMB",
 		"runner: {resources: {min: {diskMB: 8192}, max: {diskMB: 4096}}}":       "min.diskMB=8192 needs max.diskMB",
 		"runner: {resources: {max: {ioReadIOPS: -1}}}":                          "ioReadIOPS",
-		"runner: {resources: {maxWait: -1m}}":                                   "maxWait",
+		"runner: {timeouts: {admission: -1m}}":                                  "runner.timeouts.admission: >= 0",
 		"runner: {resources: {max: {memoryMB: 100}}}":                           "memoryMB >= 512",
 	}
 	for body, want := range bad {

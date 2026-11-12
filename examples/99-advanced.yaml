@@ -75,9 +75,14 @@ runner:
   # see aux.gloss):
   # registryMirror: http://10.213.0.1:5000
 
-  # Kill any runner after 4 h; recycle never-used runners after 20 min.
-  maxLifetime: 4h
-  idleTimeout: 20m
+  # A runner's life (rfc GHA-026; all ceilings: profiles may only shorten).
+  timeouts:
+    start: 10m       # created -> runner process up (image pull, its dockerd); else replaced
+    job: 3h          # one job longer than this: runner removed, GitHub fails the job
+    idle: 20m        # never got a job: recycled (above minRunners)
+    lifetime: 4h     # hard cap from creation, busy or not
+    stop: 30s        # one removal attempt (failed attempts are retried)
+    admission: 30m   # waiting longer for room (resources.min): warning + metric, keeps waiting
 
   # Container/runner name prefix; leftovers with this scale set's labels are
   # adopted (running) or removed (exited) when the daemon starts.
@@ -102,7 +107,6 @@ runner:
       ioWriteMBps: 200
       ioReadIOPS: 5000           # per-runner operations/s caps (cgroup io.max riops/wiops)
       ioWriteIOPS: 2000
-    maxWait: 30m                 # waiting longer for room: warning + metric (keeps waiting)
   # When several profiles wait for room, higher priority gets it first (ties:
   # first come). While one waits, others only start runners that leave it its room.
   priority: 0
@@ -272,7 +276,7 @@ logFormat: json        # text | json
 # --- aux profiles: other GitHub connections on the same server -----------------
 # Each profile = its own scale set + listener. Omitted keys are inherited from the
 # root above. Root values are absolute: maxRunners (server-wide total) and
-# runner.resources.max.*/maxLifetime/idleTimeout may only be lowered,
+# runner.resources.max.*/runner.timeouts.* may only be lowered,
 # minRunners only raised; runner.runtime only within the root
 # runner.allowedRuntimes; runner.network and logging cannot be set here.
 # CLI: --aux.gloss.maxRunners 1    env: GHA_SCALESET_AUX_GLOSS_MAXRUNNERS=1
@@ -301,8 +305,13 @@ aux:
       # own Docker Hub mirror instead (legacy, Docker Hub only).
       registries: []
       registryMirror: http://10.213.0.1:5000
-      maxLifetime: 1h        # ceiling: root 4h
-      idleTimeout: 10m       # ceiling: root 20m
+      timeouts:              # all ceilings: may only be shortened
+        start: 5m            # root 10m
+        job: 50m             # root 3h
+        idle: 10m            # root 20m
+        lifetime: 1h         # root 4h
+        stop: 20s            # root 30s
+        admission: 10m       # free
       namePrefix: gloss-     # never inherited (default gha-<profile>-)
       priority: 5            # gets room before the root profile when both wait
       dns:                   # free per runner config
@@ -314,7 +323,6 @@ aux:
           cpus: 1
           memoryMB: 4096
           diskMB: 10240
-        maxWait: 10m
         max:
           cpus: 2                # ceiling: root 6
           memoryMB: 8192         # ceiling: root 16384

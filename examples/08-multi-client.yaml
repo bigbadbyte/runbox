@@ -9,7 +9,7 @@
 #     more than 6 runners; each client's own maxRunners may only be LOWER.
 #   - minRunners: the floor; clients may raise it, and all clients' minRunners
 #     together must fit in the root maxRunners (here 0 + 1 + 0 <= 6).
-#   - runner.resources.max.*/maxLifetime/idleTimeout: ceilings.
+#   - runner.resources.max.*/runner.timeouts.*: ceilings.
 #   - runner.runtime, runner.network, logLevel, logFormat: root only.
 # See `gha-scaleset -h` for the full list.
 #

@@ -34,7 +34,8 @@ runner:
   resources:
     min: {cpus: 2, memoryMB: 6144}
     max: {cpus: 30, memoryMB: 65536}   # root max = ceiling for every profile
-    maxWait: 30m
+  timeouts:
+    admission: 30m                     # waiting longer for room: warning + metric
 
 aux:
   # the everyday runners live in their own profile so their max can be
@@ -55,8 +56,7 @@ aux:
     maxRunners: 1
     runner:
       priority: 10
-      maxLifetime: 6h
+      timeouts: {lifetime: 6h, admission: 2h}
       resources:
         min: {cpus: 24, memoryMB: 65536}
         max: {cpus: 30, memoryMB: 65536}
-        maxWait: 2h

@@ -13,7 +13,7 @@ app:                           # one App (ours), installed in each client org
   clientID: Iv23liEXAMPLEclient1
   privateKeyFile: /etc/gha-scaleset/app.pem
 runner:
-  maxLifetime: 2h
+  timeouts: {lifetime: 2h}
   resources:
     max:
       cpus: 4                      # ceiling for every client
@@ -43,7 +43,7 @@ aux:
     minRunners: 1              # their builds are latency sensitive
     app: {installationID: 779}
     runner:
-      maxLifetime: 30m
+      timeouts: {lifetime: 30m}
       resources:
         max:
           cpus: 2
