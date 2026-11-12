@@ -16,10 +16,16 @@ import (
 
 // Sticky runners (rfc GHA-026): a runner with RunnerSpec.Sticky = key
 // starts from the image gha-sticky/<key> (the previous runner's root
-// filesystem, committed when it was removed) if it was built on the same
-// runner image, and keeps its own Docker data and work dir in the named
-// volumes gha-sticky-<key>-{docker,work}. Removal commits the container
-// first and keeps the volumes. Reset: StickyReset.
+// filesystem incl. the work dir, committed when it was removed) if it was
+// built on the same runner image, and keeps its own Docker data in the
+// named volume gha-sticky-<key>-docker (Docker data can't be committed:
+// nested overlay). Removal commits the container first and keeps the
+// volume. Reset: StickyReset.
+//
+// Not a volume for the work dir: under Sysbox a volume at
+// /home/runner/_work makes `docker cp` from the container fail ("mkdir
+// .../home/runner/_work: directory not empty", live 2026-11-12), which
+// the daemon uses to read the runner's prep phases.
 
 // LabelStickyBase records the runner image a kept state was built on.
 const LabelStickyBase = "io.bbb.gha-scaleset.sticky-base"
@@ -63,19 +69,12 @@ func (d *Docker) stickyStart(ctx context.Context, s *runtime.RunnerSpec) error {
 	return nil
 }
 
-// stickyMounts: Docker data and work dir in named volumes (kept on removal).
+// stickyMounts: Docker data in a named volume (kept on removal).
 func stickyMounts(s runtime.RunnerSpec) []mount.Mount {
-	if s.Sticky == "" {
+	if s.Sticky == "" || s.DiskDocker != "" {
 		return nil
 	}
-	var ms []mount.Mount
-	if s.DiskDocker == "" {
-		ms = append(ms, mount.Mount{Type: mount.TypeVolume, Source: stickyVolume(s.Sticky, "docker"), Target: "/var/lib/docker"})
-	}
-	if s.DiskWork == "" {
-		ms = append(ms, mount.Mount{Type: mount.TypeVolume, Source: stickyVolume(s.Sticky, "work"), Target: "/home/runner/_work"})
-	}
-	return ms
+	return []mount.Mount{{Type: mount.TypeVolume, Source: stickyVolume(s.Sticky, "docker"), Target: "/var/lib/docker"}}
 }
 
 // stickyKeep commits a sticky runner's root filesystem before removal. The

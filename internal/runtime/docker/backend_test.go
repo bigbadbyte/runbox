@@ -241,7 +241,7 @@ func TestStickyDocker(t *testing.T) {
 	if c.Config.Image != "runner:1" || c.Config.Labels[LabelSticky] != "p/ci" || c.Config.Labels[LabelStickyBase] != "sha256:base1" {
 		t.Fatalf("first start: image %s labels %v", c.Config.Image, c.Config.Labels)
 	}
-	if c.HostConfig.Mounts[0].Source != "gha-sticky-p_ci-docker" || c.HostConfig.Mounts[1].Source != "gha-sticky-p_ci-work" {
+	if c.HostConfig.Mounts[0].Source != "gha-sticky-p_ci-docker" || c.HostConfig.Mounts[1].Target == "/home/runner/_work" {
 		t.Fatalf("mounts %+v", c.HostConfig.Mounts[:2])
 	}
 	// removal commits first

@@ -47,7 +47,7 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 		s.o.BeforeRemove(info)
 	}
 
-	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.o.RemoveTimeout)
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.removeTimeout())
 	err := s.rt.Remove(rctx, h, s.owner())
 	cancel()
 

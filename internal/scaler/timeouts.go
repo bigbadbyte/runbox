@@ -137,3 +137,17 @@ func (s *Scaler) resetSticky(ctx context.Context, why string) {
 	}
 	s.log.Warn("sticky state reset: the next runner starts fresh", "key", key, "reason", why)
 }
+
+// stickyRemoveTimeout: a sticky runner's removal first saves its state (a
+// docker commit of a full runner root takes tens of seconds), so it gets
+// at least this long per attempt.
+const stickyRemoveTimeout = 10 * time.Minute
+
+// removeTimeout bounds one removal attempt (runner.timeouts.stop; longer
+// for sticky runners).
+func (s *Scaler) removeTimeout() time.Duration {
+	if s.o.Template.Sticky != "" {
+		return max(s.o.RemoveTimeout, stickyRemoveTimeout)
+	}
+	return s.o.RemoveTimeout
+}
