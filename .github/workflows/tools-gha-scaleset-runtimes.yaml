@@ -55,6 +55,25 @@ jobs:
           docker run --rm alpine:3.20 sh -c 'rm -rf --no-preserve-root / 2>/dev/null; true'
           [ -x /usr/bin/docker ] && docker info >/dev/null 2>&1 && p rmrf:nested ok "runner intact" || p rmrf:nested FAIL
           p id info "$(id -u):$(id -g) $(sudo -n true 2>/dev/null && echo sudo || echo nosudo) caps=$(grep CapBnd /proc/self/status | cut -f2)"
+      - name: software install and preinstalled tools (the job's view of the filesystem)
+        shell: bash {0}
+        run: |
+          # What a job sees of the filesystem in a host-runtime runner (run as runner uid 1001, with sudo)
+          p(){ echo "PROBE ${{ matrix.rt }}:FS $*" | tee -a "$RUNNER_SHARED_DIR/probe-results"; }
+          mount | awk '$3=="/"{print "FS root-mount: "$5" "$6}'
+          touch /usr/local/bin/x 2>/dev/null && p "write /usr as runner: yes" || p "write /usr as runner: no (normal: needs sudo)"
+          sudo -n touch /usr/local/bin/x && p "write /usr with sudo: yes" && sudo -n rm /usr/local/bin/x
+          sudo -n apt-get -qq update >/dev/null 2>&1 && sudo -n apt-get -qq install -y jq cowsay >/dev/null 2>&1 && /usr/games/cowsay ok >/dev/null && p "apt-get install jq cowsay: ok"
+          python3 -c 'import ssl,json;print("FS preinstalled python3+ssl: ok")' 2>/dev/null || p "python3: not in image"
+          git --version >/dev/null && p "preinstalled git: $(git --version)"
+          docker buildx version >/dev/null && p "preinstalled docker buildx: ok"
+          curl -fsSL https://deb.nodesource.com/setup_22.x -o /tmp/ns.sh && p "download: ok"
+          pip_out=$(sudo -n bash -c 'apt-get -qq install -y python3-pip >/dev/null 2>&1 && pip3 install --break-system-packages -q cowsay 2>&1 | tail -1; python3 -c "import cowsay; print(\"pip ok\")"'); p "pip install: $pip_out"
+          mkdir -p ~/bin && printf '#!/bin/sh\necho custom-binary-ok\n' > ~/bin/t && chmod +x ~/bin/t && p "$(~/bin/t)"
+          p "/tmp: $(findmnt -no FSTYPE,OPTIONS /tmp | cut -c1-40)"
+          p "/sys: $(findmnt -no OPTIONS /sys | cut -d, -f1)  /proc/sys: $(findmnt -no OPTIONS /proc/sys | cut -d, -f1)"
+          p "free on /: $(df -h / | awk 'NR==2{print $4}')"
+          true
       - name: stay up for the daemon's 60 s disk refresh (runner metrics)
         run: docker run -d --name keep alpine:3.20 sleep 120 >/dev/null; sleep 75
       - name: accident in the runner itself (host and runc only; the sandbox / container is thrown away)
