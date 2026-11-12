@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -56,7 +57,53 @@ func (b *Backend) rootfs(ctx context.Context, im Images, img string) (string, im
 		return "", meta, err
 	}
 	_ = os.RemoveAll(dir)
-	return dir, meta, os.Rename(tmp, dir)
+	if err := os.Rename(tmp, dir); err != nil {
+		return "", meta, err
+	}
+	pruneRootfs(dir, keepRootfs)
+	return dir, meta, nil
+}
+
+// keepRootfs: unpacked images kept besides those in use (runners of
+// several profiles' images don't re-unpack each other's).
+const keepRootfs = 3
+
+// pruneRootfs deletes unpacked images no runner uses (runners/*/lower),
+// keeping the keep most recent and current.
+func pruneRootfs(current string, keep int) {
+	root := filepath.Dir(current)
+	inUse := map[string]bool{current: true}
+	if rs, err := os.ReadDir(filepath.Join(Dir, "runners")); err == nil {
+		for _, r := range rs {
+			if b, err := os.ReadFile(filepath.Join(Dir, "runners", r.Name(), "lower")); err == nil {
+				inUse[strings.TrimSpace(string(b))] = true
+			}
+		}
+	}
+	es, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	type cand struct {
+		path string
+		mod  int64
+	}
+	var cs []cand
+	for _, e := range es {
+		p := filepath.Join(root, e.Name())
+		if !e.IsDir() || inUse[p] || strings.HasSuffix(p, ".tmp") {
+			continue
+		}
+		if st, err := os.Stat(filepath.Join(p, ".complete")); err == nil {
+			cs = append(cs, cand{p, st.ModTime().UnixNano()})
+		}
+	}
+	sort.Slice(cs, func(i, j int) bool { return cs[i].mod > cs[j].mod })
+	for i, c := range cs {
+		if i >= keep-1 { // current counts as one kept
+			_ = os.RemoveAll(c.path)
+		}
+	}
 }
 
 // imageMeta is what starting a runner needs from its image.

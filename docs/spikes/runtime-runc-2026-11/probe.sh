@@ -80,7 +80,15 @@ for _ in $(seq 300); do [ "$(grep -c 'msg=listening' "$W/daemon.log")" -ge 3 ] &
 grep -E 'msg=listening|NOT isolated|ERROR' "$W/daemon.log" | sed -E 's/^time=[^ ]+ //' | cut -c1-220
 echo "READY $(date -u +%T)"
 end=$(( $(date +%s) + WAIT ))
+KILLED=
 while [ "$(date +%s)" -lt "$end" ]; do
+  # adoption: kill -9 the daemon while the host runner runs its job, restart
+  if [ -z "$KILLED" ] && grep -q 'profile=ho .*msg="job started"\|msg="job started" profile=ho' "$W/daemon.log"; then
+    kill -9 "$DPID"; sleep 3; KILLED=1
+    echo "killed -9 at $(date -u +%T); host units: $(systemctl list-units 'gha-host-runner-*' --no-legend | wc -l)"
+    STATE_DIRECTORY=$W/state "$BIN" -config "$W/c.yaml" >>"$W/daemon.log" 2>&1 &
+    DPID=$!
+  fi
   curl -s "http://$M/metrics?segments=runners" | grep -E '^gha_scaleset_runner_(cpu_seconds_total|disk_used_bytes)' >> "$W/runner-metrics"
   [ "$(grep -c 'msg="job completed"' "$W/daemon.log")" -ge 3 ] && break
   sleep 4
@@ -121,5 +129,6 @@ for d in ho rc; do [ -s "$V/$d/.rmrf-marker" ] && check volume-kept:$d ok || che
 ls /var/lib/gha-host-runners/rootfs/*/usr/bin/perl >/dev/null 2>&1 && check host:lower-intact ok || check host:lower-intact FAIL
 docker run --rm --entrypoint /bin/sh "${IMAGE:-ghcr.io/bigbadbyte/lib-devops/gha-runner:0.15.1}" -c 'test -x /usr/bin/perl' && check runc:image-intact ok || check runc:image-intact FAIL
 echo "host units left: $(systemctl list-units 'gha-host-runner-*' --no-legend | wc -l); runner dirs: $(ls /var/lib/gha-host-runners/runners 2>/dev/null | wc -l)"
+[ -n "$KILLED" ] && { grep -q 'adopting running leftover runner.*gha-rtprobe-ho-\|profile=ho.*adopting running leftover' "$W/daemon.log" && check host:adopted-after-kill9 ok || check host:adopted-after-kill9 FAIL; }
 grep -q 'level=ERROR' "$W/daemon.log" && check log:no-errors FAIL "$(grep -m3 level=ERROR "$W/daemon.log" | cut -c1-200)" || check log:no-errors ok
 echo DONE

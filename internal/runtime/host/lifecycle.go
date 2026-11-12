@@ -56,6 +56,7 @@ func (b *Backend) Start(ctx context.Context, s runtime.RunnerSpec) (runtime.Hand
 	}
 	h := runtime.Handle{Backend: Name, ID: id}
 	_ = os.WriteFile(filepath.Join(l.dir, "holder"), []byte(id+"\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(l.dir, "lower"), []byte(lower+"\n"), 0o600) // rootfs pruning
 	if err := b.startUnit(ctx, start{eng: eng, im: im, h: h, s: s, l: l, meta: meta}); err != nil {
 		_ = eng.Remove(context.WithoutCancel(ctx), id, s.Owner)
 		b.cleanRoot(l)

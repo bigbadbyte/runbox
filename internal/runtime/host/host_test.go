@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
@@ -392,5 +393,33 @@ func TestEnvOrder(t *testing.T) {
 	got := env([]string{"PATH=/bin", "A=1"}, spec("n"))
 	if got[0] != "PATH=/bin" || got[1] != "A=runner" || got[len(got)-2] != "HOSTNAME=n" || got[len(got)-1] != envConfined+"=1" {
 		t.Fatalf("env %v", got)
+	}
+}
+
+func TestPruneRootfs(t *testing.T) {
+	_, _, _ = setup(t)
+	root := filepath.Join(Dir, "rootfs")
+	mk := func(id string) string {
+		p := filepath.Join(root, id)
+		_ = os.MkdirAll(p, 0o755)
+		_ = os.WriteFile(filepath.Join(p, ".complete"), nil, 0o644)
+		return p
+	}
+	old, used, mid, cur := mk("old"), mk("used"), mk("mid"), mk("cur")
+	past := func(p string, d int) {
+		ts := time.Now().Add(-time.Duration(d) * time.Hour)
+		_ = os.Chtimes(filepath.Join(p, ".complete"), ts, ts)
+	}
+	past(old, 3)
+	past(used, 4)
+	past(mid, 1)
+	r := filepath.Join(Dir, "runners", "x")
+	_ = os.MkdirAll(r, 0o755)
+	_ = os.WriteFile(filepath.Join(r, "lower"), []byte(used+"\n"), 0o600)
+	pruneRootfs(cur, 2)
+	for p, want := range map[string]bool{old: false, used: true, mid: true, cur: true} {
+		if _, err := os.Stat(p); (err == nil) != want {
+			t.Errorf("%s kept=%v, want %v", filepath.Base(p), err == nil, want)
+		}
 	}
 }
