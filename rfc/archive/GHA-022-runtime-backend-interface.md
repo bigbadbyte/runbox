@@ -1,7 +1,7 @@
 ---
 id: GHA-022
 title: Runtime backend interface - registry, capabilities, runtime-neutral runner spec (no behaviour change)
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: high
 depends: []
@@ -213,11 +213,11 @@ the later RFCs fill.
 
 ## Acceptance criteria
 
-- [ ] `Backend`, `Lifecycle`, `Inventory`, `Handle`, `RunnerSpec`,
+- [x] `Backend`, `Lifecycle`, `Inventory`, `Handle`, `RunnerSpec`,
       `Capabilities` and the optional interfaces (`VolumeAttacher`,
       `FileReader`, `StatsSource`, `Addresser`) in `internal/runtime`, each
       within the size caps.
-- [ ] Today's Docker code is the `sysbox-runc` backend in its own package,
+- [x] Today's Docker code is the `sysbox-runc` backend in its own package,
       registered via `runtime.Register`; `Pid` used only inside it.
 - [x] Scaler, metrics, DNS and per-job volumes use the backend and optional
       interfaces only; no type switches on concrete backends, no Docker
@@ -290,22 +290,34 @@ Done and verified:
   (`nested:docker-run:volume`, `alpine:3.20` pull race) is pre-existing:
   identical in the 2026-11-09 container-jobs baseline.
 
-Deviations from the design above (open: accept and amend, or implement):
-1. No `Handle`: runners are still identified by a string id (container id).
-   Fine while every backend is Docker; needed before GHA-017 `host`
-   (see Open points: job store keyed by runner name).
-2. No `RunnerSpec` rename/cleanup: `runtime.Spec` is neutral in package but
-   still carries Docker-shaped fields (`CgroupParent`, `IODev`, `Runtime`,
-   overwritten by the backend with its OCI name).
-3. `StatsSource` not built; `PidSource` (public) feeds resource metrics as
-   before. VM backends (GHA-003) need `StatsSource`.
-4. `VolumeAttacher` is `Attacher(ctx, id) -> attach(v, runner, key)` (pid
-   resolved once per runner) instead of `AttachVolume`/`DetachVolume`; no
-   detach (today's slots are removed with the runner).
-5. The backend check is added next to `platform.go`'s OS check (OS messages
-   unchanged), not a replacement of it.
+Resolved deviations (2026-11-12, b3c4894):
+1. `runtime.Handle{Backend, ID}` is implemented: Lifecycle, Inventory
+   (`Container` embeds it) and the optional abilities take handles; the
+   scaler stores them. The job store records the backend per entry and
+   adoption ignores a job stored by another backend (entries without one
+   predate this RFC = `sysbox-runc`).
+2. `RunnerSpec` is implemented: no `Runtime` field (each backend owns its
+   OCI runtime; `Docker.Start(ctx, ociRuntime, spec)`), `CgroupParent` ->
+   `Slice`. `IODev` (host block device of the runner's data) and the disk
+   dirs stay: host-kernel backends all use them; VM backends map or reject
+   them via `Capabilities` (IOLimits, DiskCap).
+
+Accepted as amendments to the design:
+3. `PidSource` instead of `StatsSource` for now: every backend in GHA-017
+   is in the host kernel, so cgroup + pid metrics work unchanged.
+   `StatsSource` moves to GHA-003 (VMs), which needs a guest agent anyway.
+4. `VolumeAttacher.Attacher(ctx, h) -> attach(v, runner, key)` resolves the
+   runner's namespace once and attaches several volumes; no detach (slots
+   are released with the runner). Shape kept.
+5. The backend check sits beside the OS check (`platform.go` messages
+   unchanged); the effective capability is still OS x backend.
 
 ## Completion
-- Commit/PR:
-- Date:
-- Notes:
+- Commit/PR: 68523a5 (golden guards), 3faa687 (Backend + registry, Docker
+  backend package, hostnet), dfd6bb3, b57af2b (config validation,
+  generated enum/help/README, import guard), 9c89ab0 (live verification),
+  b3c4894 (Handle, RunnerSpec, job store backend).
+- Date: 2026-11-12
+- Notes: no behaviour change verified (golden create request, -print-config,
+  prod -check, /metrics series, scratch scale set run on bbb-invoices).
+  StatsSource deferred to GHA-003 (amendment 3).

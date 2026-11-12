@@ -58,6 +58,10 @@ when a job starts.
 > the `runner.runtimeUnsafe` idea below. This RFC remains the place for the
 > VM backends (`kata`, `microvm`, `kvm`) and the other-engine decisions.
 
+> **Update 2026-11-12 (GHA-022 done):** GHA-022 shipped `PidSource` (host
+> pid; cgroup + netns metrics) instead of `StatsSource`. VM backends add
+> `StatsSource` (guest agent) here and switch resource metrics to it.
+
 ## Goal
 
 1. Every (engine, runtime, OS) combination the tool accepts either works for

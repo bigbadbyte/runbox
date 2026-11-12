@@ -1,8 +1,8 @@
 ---
 id: GHA-017
 title: Selectable runner runtime (sysbox-runc | runc | host) with a runtime-independent pivot_root sandbox
-state: TODO
-owner: ""
+state: WIP
+owner: "dit-darius"
 priority: medium
 depends: [GHA-022]
 created: 2026-11-11
@@ -59,9 +59,10 @@ affected. Not fixable through gha-scaleset configuration today.
 - Per-job volumes (ID-mapped mounts into the runner's user namespace),
   `resmetrics` (`/var/lib/sysbox/docker`) and the preflight message
   ("install sysbox") assume Sysbox.
-- GHA-022 introduces the runtime backend interface (registry,
-  `Capabilities`, `RunnerSpec`, optional abilities) with `sysbox-runc` as the
-  only backend. This RFC adds the `runc` and `host` backends on it and fills
+- GHA-022 (done, 2026-11-12) introduced the runtime backend interface
+  (registry, `Capabilities`, `RunnerSpec`, `Handle`, optional abilities:
+  `VolumeAttacher`, `FileReader`, `PidSource`, `Addresser`) with
+  `sysbox-runc` as the only backend. This RFC adds the `runc` and `host` backends on it and fills
   their capability rows; GHA-003 adds the VM backends the same way.
 
 ## Goal
@@ -202,8 +203,9 @@ The runner is a process tree on the host, started by the daemon:
   environment equals the container runtimes' (same tools, same entrypoint).
 - **Start:** the daemon creates the runner's network namespace (veth on
   `gha-ci`) and cgroup scope, then runs the same sandbox helper (§3) with
-  `+net` (+ user if enabled), which execs the entrypoint as uid 1001. Implemented in Go (`internal/runtime/host`), a second
-  `runtime.Runtime` implementation (Lifecycle, Inventory, Inspector);
+  `+net` (+ user if enabled), which execs the entrypoint as uid 1001.
+  Implemented in Go (`internal/runtime/host`), a second `runtime.Backend`
+  (Lifecycle, Inventory, optional abilities);
   `Pid`/`Wait`/`List` map to the process tree, owner keys are kept in a
   state file instead of container labels.
 - **Nested Docker:** the entrypoint's dockerd runs inside the runner's
@@ -289,7 +291,7 @@ files and mounts removed afterwards.
       config load with the key to change.
 - [ ] `runc`: privileged or confined ("nearly privileged") mode; Docker data
       path in resource metrics; preflight message.
-- [ ] `host`: second `runtime.Runtime` implementation (rootfs from image,
+- [ ] `host`: second `runtime.Backend` implementation (rootfs from image,
       overlay per runner, namespaces + pivot_root, cgroup scope, veth on
       `gha-ci`, cleanup and adoption).
 - [ ] Sandbox helper in the runner image, used by every runtime: overlay root
