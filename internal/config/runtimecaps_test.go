@@ -115,7 +115,7 @@ func TestRuntimeNameWithEmptyRegistry(t *testing.T) {
 
 func TestRuntimesHelp(t *testing.T) {
 	h := RuntimesHelp()
-	for _, w := range []string{"Runtimes (runner.runtime):", "sysbox-runc: isolation container+userns", "nested namespaces (bwrap) NO", "per-job volumes yes"} {
+	for _, w := range []string{"Runtimes (runner.runtime, per profile", "sysbox-runc: isolation container+userns", "nested namespaces (bwrap) NO", "per-job volumes yes"} {
 		if !strings.Contains(h, w) {
 			t.Errorf("runtimes help lacks %q:\n%s", w, h)
 		}

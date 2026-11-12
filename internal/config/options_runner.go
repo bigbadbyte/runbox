@@ -9,11 +9,11 @@ func runnerOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Image })
 			}),
-		mk("runner.runtime", kString, "sysbox-runc", "Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd, user namespace. runc: privileged container (nested namespaces such as bwrap work; a job can reach the host, so trusted jobs only). Per profile; must be listed in the root runner.allowedRuntimes.",
+		mk("runner.runtime", kString, "sysbox-runc", "Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd and a user namespace. runc: confined container without a user namespace (nested namespaces such as bwrap work; no host devices, read-only /sys). host: process tree on the host in a copy-on-write sandbox, as a systemd service (the daemon must stay root: no user:). runc and host protect the host from accidents, not from a job escaping on purpose: trusted jobs only. Per profile; must be listed in the root runner.allowedRuntimes. See -h \"Runtimes\".",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Runtime })
 			}).choicesFrom(runtime.Names),
-		mk("runner.allowedRuntimes", kStringList, "sysbox-runc", "Runtimes any profile may use (runner.runtime). Listing one other than sysbox-runc acknowledges that its runners are not isolated from the host like Sysbox runners (rfc GHA-017).",
+		mk("runner.allowedRuntimes", kStringList, "sysbox-runc", "Runtimes any profile may use (runner.runtime). Listing runc or host acknowledges that their runners are not isolated from the host like sysbox-runc runners (a job with root in the runner can deliberately escape); the daemon then logs a WARN per such profile (rfc GHA-017).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return list(func(c *Config) *[]string { return &c.Run.AllowedRuntimes })
 			}).root(),

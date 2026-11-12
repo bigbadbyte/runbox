@@ -37,7 +37,7 @@ func newFlagSet() (*flag.FlagSet, *cliFlags) {
 
 func usage(fs *flag.FlagSet) {
 	out := fs.Output()
-	fmt.Fprintf(out, "gha-scaleset %s: GitHub Actions runner scale sets on Docker + Sysbox\n\n"+
+	fmt.Fprintf(out, "gha-scaleset %s: GitHub Actions runner scale sets on Docker (Sysbox by default; runc, host for trusted jobs)\n\n"+
 		"Usage: gha-scaleset [-config file.yaml] [--<option> value ...] [--aux.<profile>.<option> value ...]\n"+
 		"       gha-scaleset registry-cache -config file.yaml          registry cache service (gha-registry-cache.service)\n"+
 		"       gha-scaleset registry-cache-storage [-owner u] -config f  root: create/grow/mount the cache disk image (gha-registry-cache-storage.service)\n"+

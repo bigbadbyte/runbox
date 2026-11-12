@@ -1,6 +1,8 @@
 # gha-scaleset
 
 GitHub Actions **runner scale sets** backed by plain Docker + **Sysbox**. No Kubernetes.
+Trusted jobs that Sysbox can't run (e.g. bubblewrap) can use the `runc` or `host`
+runtime on their own scale set ([Runtimes](#runtimes-runnerruntime)).
 
 - A small Go daemon (`gha-scaleset`) uses GitHub's
   [`actions/scaleset`](https://github.com/actions/scaleset) client (v0.5.0) to register
@@ -8,7 +10,7 @@ GitHub Actions **runner scale sets** backed by plain Docker + **Sysbox**. No Kub
   several GitHub orgs/repos/clients ("profiles"), within server-wide limits.
 - **One container per job.** Each runner gets a just-in-time (single-use) registration,
   runs exactly one job, exits, and its container is deleted.
-- Each runner container runs under `sysbox-runc` with **its own `dockerd`**: no
+- Each runner container runs under `sysbox-runc` (default) with **its own `dockerd`**: no
   `--privileged`, no host `docker.sock`, root inside maps to an unprivileged host uid.
   `docker build`, `buildx`, `compose`, service containers all work inside the job.
 - Runners sit on their own bridge (`gha-ci`) with a firewall the daemon sets up
@@ -21,7 +23,7 @@ GitHub Actions **runner scale sets** backed by plain Docker + **Sysbox**. No Kub
   public **and private** images for all runners, access still decided by the
   registry per runner; on a size-capped disk image.
 - The daemon starts as root for setup, then runs as an **unprivileged user**
-  with only the capabilities it needs. Per-runner and total CPU/memory/disk/IO
+  with only the capabilities it needs (except with `runtime: host`). Per-runner and total CPU/memory/disk/IO
   limits; Prometheus metrics down to per-job resource use.
 
 ```
@@ -173,7 +175,8 @@ loader by the tests; `99-advanced.yaml` must set every option (also enforced).
 | [`14-dns-forwarder.yaml`](examples/14-dns-forwarder.yaml) | runner DNS forwarder: upstreams, IPv6 policy, a client keeping Docker's DNS |
 | [`13-heavy-and-normal-on-one-host.yaml`](examples/13-heavy-and-normal-on-one-host.yaml) | rare heavy and everyday jobs on one server: min/max, admission, priority |
 | [`15-trusted-nested-runner.yaml`](examples/15-trusted-nested-runner.yaml) | Sysbox for everything plus a trusted `runc` scale set for bubblewrap-style jobs (`runner.allowedRuntimes`) |
-| [`99-advanced.yaml`](examples/99-advanced.yaml) | every option with reasoning: limits, unprivileged `user:`, `network.allow`, per-runner disk/IO, registry cache, a full and a minimal client |
+| [`16-host-runtime.yaml`](examples/16-host-runtime.yaml) | trusted jobs as sandboxed processes on the host (`runtime: host`, root daemon) |
+| [`99-advanced.yaml`](examples/99-advanced.yaml) | every option with reasoning: limits, unprivileged `user:`, a trusted `runc` profile, `network.allow`, per-runner disk/IO, registry cache, a full and a minimal client |
 
 ## Profiles: one server, several GitHub orgs/repos/clients
 
@@ -544,6 +547,7 @@ E.g. busy runners per driver: `sum by (driver) (gha_scaleset_runners{state="busy
 | `gha_scaleset_desired_runners` | gauge | `min(max, min + assigned jobs)` |
 | `gha_scaleset_runners{state="idle\|busy"}` | gauge | runner containers |
 | `gha_scaleset_listener_up` | gauge | 1 while the GitHub session is active |
+| `gha_scaleset_runtime_info{runtime,confinement}` | gauge | 1 per profile: its runtime and `confinement` = `userns` (sysbox-runc), `container` (runc), `sandbox` (host); alert on anything but `userns` you didn't plan |
 | `gha_scaleset_runners_started_total`, `gha_scaleset_runner_start_failures_total` | counter | |
 | `gha_scaleset_runners_removed_total{reason}` | counter | confirmed removals: `job_completed`, `exited`, `timeout`, `shutdown`, `other` |
 | `gha_scaleset_runner_remove_failures_total` | counter | failed removal attempts (retried) |
@@ -1012,7 +1016,9 @@ when the root lists them in `runner.allowedRuntimes` (the acknowledgement;
 default `[sysbox-runc]`), and the daemon logs a WARN per such profile and
 exports `gha_scaleset_runtime_info{runtime,confinement}`. Give such a
 profile its own labels so only the jobs meant for it land there, e.g.
-[`examples/15-trusted-nested-runner.yaml`](examples/15-trusted-nested-runner.yaml).
+[`examples/15-trusted-nested-runner.yaml`](examples/15-trusted-nested-runner.yaml)
+(`runc` next to Sysbox) and [`examples/16-host-runtime.yaml`](examples/16-host-runtime.yaml)
+(`host`).
 
 The runner image declares the runtimes it supports in the label
 `io.bbb.gha-scaleset.runtimes`; preflight refuses a runtime the image
@@ -1280,6 +1286,18 @@ Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
 
+**Next release (unreleased; rfc GHA-022, GHA-017)**: no config change
+needed; Sysbox runners behave as before. New: `runner.runtime` is per
+profile and may be `runc` or `host` when the root lists it in
+`runner.allowedRuntimes` (see [Runtimes](#runtimes-runnerruntime),
+examples 15 and 16). Those need the runner image of this release (label
+`io.bbb.gha-scaleset.runtimes`, the confine step in its entrypoint);
+preflight refuses them with older images. Containers get the label
+`io.bbb.gha-scaleset.runtime`; runners started before it are adopted as
+`sysbox-runc`. New metric `gha_scaleset_runtime_info`. `-print-schema`
+gains the `runner.runtime` enum. With `runtime: host`, the unit's
+`Requires=sysbox.service` can go if no profile uses Sysbox.
+
 **0.15.1** (rfc GHA-021): runner image only. The runner's Docker config no
 longer names a credential helper (`credsStore: "gha"`), so containers that
 mount `~/.docker` (fixture/tool images, `docker:cli`) pull again instead of
@@ -1372,6 +1390,13 @@ leftover state between jobs, unbounded CPU/RAM/PIDs.
 Does not protect against: kernel exploits (shared kernel; VMs need KVM which this VPS
 lacks), poisoning via the persistent volumes (see above), exfiltration of the job's own
 secrets to the internet, abuse of outbound internet.
+
+That holds for `sysbox-runc` runners. Profiles on `runc` or `host`
+(only if the root lists them in `runner.allowedRuntimes`) keep the network,
+device, `/sys` and resource protection and survive accidents like
+`rm -rf /`, but a job is root without a user namespace there and can
+deliberately reach the host: give them trusted repositories only, on their
+own labels ([Runtimes](#runtimes-runnerruntime)).
 
 The daemon itself has the host Docker socket (root-equivalent) and the GitHub App key;
 it never runs job code. The registry cache holds relayed job registry

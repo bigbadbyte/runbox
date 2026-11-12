@@ -29,9 +29,11 @@ labels: [self-hosted, linux, x64, docker, sysbox]
 runnerGroup: trusted-ci
 
 # --- capacity ----------------------------------------------------------------
-# One warm runner; at most 3 at a time. Busy runners survive daemon restarts.
+# One warm runner per profile; at most 4 at a time over all profiles (the
+# sum of the profiles' minRunners, 4 here, must fit). Busy runners survive
+# daemon restarts.
 minRunners: 1
-maxRunners: 3
+maxRunners: 4
 
 # --- credentials -------------------------------------------------------------
 # GitHub App with Organization > Self-hosted runners: Read & write.
@@ -60,7 +62,7 @@ runner:
   # Runtimes any profile may use. Listing one other than sysbox-runc (runc:
   # privileged container, bwrap-style nested namespaces work) acknowledges
   # that its runners can reach the host: trusted jobs only.
-  allowedRuntimes: [sysbox-runc]
+  allowedRuntimes: [sysbox-runc, runc]   # runc: for the "nested" profile below (host: needs a root daemon, see 16)
   # Bridge network with the "internet only" firewall, created/adopted by the
   # daemon at start (detected subnet/bridge/DNS; exceptions: network.allow).
   network: gha-ci
@@ -282,7 +284,7 @@ aux:
     labels: [self-hosted, gloss]
     runnerGroup: default
     minRunners: 1            # floor: root 1 -> may only raise
-    maxRunners: 2            # ceiling: root 3 -> may only lower
+    maxRunners: 2            # ceiling: root 4 -> may only lower
     app:                     # their own App installation
       clientID: Iv23liGLOSSxxxxxxxxx
       installationID: 501
@@ -362,3 +364,19 @@ aux:
     volumes:
       shared:
         hostPath: ""                      # the root's shared dir belongs to another owner
+
+  # Trusted jobs that need nested namespaces (bubblewrap: fails under Sysbox).
+  # runc: no host block devices, read-only /sys, but no user namespace, so a
+  # job could escape on purpose: own labels, only for repositories you trust.
+  # Acknowledged by runner.allowedRuntimes above. runc has no per-job volumes.
+  nested:
+    url: https://github.com/bigbadbyte
+    name: bbb-ci-nested
+    labels: [self-hosted, trusted-nested]
+    maxRunners: 1            # inherits minRunners: 1 (a floor), so one runc runner stays warm
+    runner:
+      runtime: runc
+    volumes:
+      shared: {hostPath: /srv/gha/shared-nested}   # caches not shared with Sysbox runners
+      repo: {hostPath: ""}
+      workflow: {hostPath: ""}

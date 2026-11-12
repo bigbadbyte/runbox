@@ -153,13 +153,21 @@ func RuntimesHelp() string {
 		return "NO"
 	}
 	var b strings.Builder
-	b.WriteString("Runtimes (runner.runtime):\n")
+	b.WriteString("Runtimes (runner.runtime, per profile; root runner.allowedRuntimes lists which may be used, default sysbox-runc):\n")
 	for _, n := range runtime.Names() {
 		c, _ := capabilitiesOf(n)
 		fmt.Fprintf(&b, "  %s: isolation %s, nested docker %s, nested namespaces (bwrap) %s,\n", n, c.Isolation, yes(c.NestedDocker), yes(c.NestedNamespaces))
 		fmt.Fprintf(&b, "    per-job volumes %s, host volumes %s (noexec %s), disk cap %s, floors %s, IO limits %s, stats %s\n",
 			yes(c.LiveVolumes), yes(c.StartVolumes), yes(c.NoexecVolumes), yes(c.DiskCap), yes(c.Floors), yes(c.IOLimits), yes(c.Stats))
+		if c.DaemonRoot {
+			b.WriteString("    the daemon must stay root (no user:)\n")
+		}
 	}
+	b.WriteString(`  sysbox-runc: root in the runner is not root on the host (user namespace).
+  runc, host: protected from accidents (no host block devices, read-only /sys and
+  kernel sysctls, no module loading; rm -rf / only hits the runner) but a job can
+  escape on purpose: trusted jobs only, on their own labels (examples/15, 16).
+`)
 	return b.String()
 }
 

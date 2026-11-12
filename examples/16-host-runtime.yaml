@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=../config.schema.json
+#
+# 16 - Trusted jobs as processes on the host: runtime host (rfc GHA-017).
+#
+# For a dedicated build host whose jobs are trusted and need what containers
+# make awkward (bubblewrap, many nested namespaces, tools that probe the
+# kernel). Each runner is a systemd service (gha-host-runner-<id>.service)
+# under the profile's slice, in its own mount/pid/uts/ipc/cgroup namespaces:
+#
+#   - root filesystem: a copy-on-write overlay of the runner image (unpacked
+#     once into /var/lib/gha-host-runners): rm -rf / or apt-get remove only
+#     touch this runner's copy, thrown away with it
+#   - no host block devices (systemd DevicePolicy=closed), read-only /sys and
+#     kernel sysctls, no module loading; its own dockerd for docker build/run
+#   - network: like a container runner on gha-ci (firewall, DNS forwarder,
+#     registry cache), via a tiny holder container
+#
+# NOT stopped: a job escaping on purpose (it is root with SYS_ADMIN, no user
+# namespace). Hence runner.allowedRuntimes: the admin lists host explicitly.
+#
+# Needs: the daemon stays root (no `user:` line; config rejects it with
+# host), systemd, cgroup v2, a runner image declaring host in its
+# io.bbb.gha-scaleset.runtimes label (the released image does).
+# Not available on host yet (rejected at load): volumes.repo/workflow,
+# runner.resources.max.diskMB and max.io* (rfc GHA-025).
+url: https://github.com/bigbadbyte
+name: bbb-build-host
+labels: [self-hosted, build-host]
+maxRunners: 2
+app:
+  clientID: Iv23liEXAMPLEclient1
+  installationID: 12345678
+  privateKeyFile: /etc/gha-scaleset/app.pem
+
+runner:
+  runtime: host
+  allowedRuntimes: [host]       # this server runs host runners only
+  resources:
+    max: {cpus: 8, memoryMB: 16384, pids: 16384}   # MemoryMax, CPUQuota, TasksMax of the unit
+
+volumes:
+  shared: {hostPath: /srv/gha/shared}
+  repo: {hostPath: ""}
+  workflow: {hostPath: ""}
