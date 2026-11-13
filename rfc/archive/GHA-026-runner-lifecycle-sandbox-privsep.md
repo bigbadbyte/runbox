@@ -264,15 +264,15 @@ state is restored and kept:
 
 ## Acceptance criteria
 
-- [ ] `runner.timeouts` (start, job, idle, lifetime, stop, admission) for
+- [x] `runner.timeouts` (start, job, idle, lifetime, stop, admission) for
       every runtime; old keys deprecated with a named replacement; metrics
       reasons; live: a stuck start and an overlong job are removed on time.
-- [ ] `runner.sticky` with `key`, eviction limits, concurrency policy, reset;
+- [x] `runner.sticky` with `key`, eviction limits, concurrency policy, reset;
       for `host` and the container runtimes; live: second run of a workflow
       finds the first run's installed packages and Docker images.
-- [ ] `runner.sandbox` common keys honoured or rejected per runtime;
+- [x] `runner.sandbox` common keys honoured or rejected per runtime;
       `runner.sandbox.host.dir` root only.
-- [ ] Root helper over the inherited socket pair, closed command set,
+- [x] Root helper over the inherited socket pair, closed command set,
       fuzz/unit tests of the validator; `user:` + `runtime: host` works
       live; the unprivileged daemon has no capabilities beyond what the
       remaining non-helper operations need.
@@ -284,7 +284,7 @@ state is restored and kept:
       dockerd/nested/privileged/apt/bwrap work; mknod, sysctls, sysrq,
       host-wide `/sys`, host disk/debugfs mounts refused; cleanup unmounts
       the ID-mapped lower.)
-- [ ] Docs: README (Runtimes, Security model, Upgrading), `-h`, schema,
+- [x] Docs: README (Runtimes, Security model, Upgrading), `-h`, schema,
       examples, PROJECT.md invariants 3 and 7.
 
 ## Validation
@@ -308,5 +308,8 @@ runner start, which 4 provides with `user:`.
   become ID-mapped once §5 gives runners a user namespace.
 
 ## Completion
+- Commit/PR: main (a67b9be, 6aeed3d, 385d528)
+- Date: 2026-11-13
+- Result: all five phases done and live on bbb-invoices (scratch, root and `user:`). Phase 5 (`runner.sandbox.host.userns`) is scratch-only; enabling it in prod is the owner's call.
 - Commit/PR:
 - Date:
