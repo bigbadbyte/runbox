@@ -1019,7 +1019,8 @@ under it; known case: anything using bubblewrap-style nested namespaces
 | Daemon with `user:` | drops root | drops root | drops root; the root parent only starts/stops runners for it (closed command set over an inherited socket) |
 
 Measured on bbb-invoices: `docs/spikes/runtime-runc-2026-11/`,
-`docs/spikes/runtime-host-2026-11/`.
+`docs/spikes/runtime-host-2026-11/`. Everything each runtime blocks (and
+what blocks it): [`docs/confinement.md`](docs/confinement.md).
 
 `runc` and `host` are for **trusted jobs only**: a profile may use them only
 when the root lists them in `runner.allowedRuntimes` (the acknowledgement;

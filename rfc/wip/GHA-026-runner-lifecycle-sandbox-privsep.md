@@ -193,6 +193,35 @@ New:
 - Then, on top: seccomp allowlist and `NoNewPrivileges`/`ProtectKernel*`
   where compatible (GHA-024's remaining scope).
 
+**Amendment (2026-11-13, prototype `tools/gha-scaleset/docs/spikes/userns-2026-11`).**
+A Go prototype on bbb-invoices ran the 0.16.0 runner image as root in a
+user namespace mapped to 300000-365535: dockerd, nested and privileged
+containers, nested memory limits, apt, bwrap (runner and nested) work;
+`mknod`, sysctls, sysrq, host-wide `/sys`, modules, mounting the host disk
+or debugfs, remounting `/sys` rw are refused. What changes in the design:
+
+- **No subuid entry, no `newuidmap`, no AppArmor profile.** The root
+  parent creates the namespace and the kernel writes the maps
+  (`SysProcAttr` Uid/GidMappings); `apparmor_restrict_unprivileged_userns`
+  only restricts unprivileged creators. The ranges are still recorded in
+  `/etc/subuid`/`/etc/subgid` (by `deploy/install.sh`) so other tools
+  (Sysbox, rootless Docker) don't hand out the same ids.
+- **No chown of the image**: the unpacked image is ID-mapped
+  (`open_tree` + `mount_setattr(MOUNT_ATTR_IDMAP)`) to the runner's
+  namespace and used as the overlay lower; the shell prototype's chown took
+  572s. One unpacked image serves every range.
+- Required details found: the child needs `Credential{0,0}` (else it runs
+  as the overflow uid with no capabilities) and setgroups allowed (apt);
+  `/sys` is mounted rw (nested privileged containers mount sysfs rw; a user
+  namespace can't mount it less restricted than it sees it) - host-wide
+  files stay unwritable because their owner, host root, is unmapped.
+- Still to design in the implementation: one range per runner slot (owned
+  upper/Docker dir/cgroup chowned to it, freed on removal; sticky state
+  keeps its slot's ownership or is shifted with an ID-mapped mount),
+  ID-mapped `volumes.*` binds (as `repovol_linux.go` does for Sysbox), and
+  the helper path for `user:` (the root parent does the ID mapping).
+- `runc` with `--userns`: not attempted; stays "trusted only".
+
 ## Decision (2026-11-12): sticky = per-key scale sets (design B)
 
 The owner chose B: GitHub reports the job only once the runner runs, so
