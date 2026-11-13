@@ -43,7 +43,9 @@ A change that breaks one of these is a bug even if every test passes.
    `host` protect the host from accidents (no host block devices, read-only
    `/sys` and kernel sysctls, no module loading; `host`: copy-on-write root)
    but not from a deliberate escape, so a profile may use them only when the
-   root `runner.allowedRuntimes` lists them. Never `--privileged`, never the
+   root `runner.allowedRuntimes` lists them. `runner.sandbox.host.userns`
+   gives a `host` runner its own user namespace: a deliberate escape is
+   stopped (GHA-026 §5). Never `--privileged`, never the
    host Docker socket (except an explicitly `unsafe` extra volume) (GHA-017,
    README "Runtimes", "Security model").
 4. **Owners never touch each other's runners.** Containers carry an owner key

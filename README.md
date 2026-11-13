@@ -1015,7 +1015,7 @@ under it; known case: anything using bubblewrap-style nested namespaces
 | Host block devices | none | none (Docker's device cgroup) | none (`DevicePolicy=closed`) |
 | `/sys`, kernel sysctls | read-only | read-only (the image's entrypoint re-protects `/proc`) | read-only |
 | `rm -rf /` or `apt-get remove` in a job | runner only | runner only | runner only (its overlay upper) |
-| A job deliberately escaping (it is root with `SYS_ADMIN` in the runner) | stopped (user namespace) | **not stopped** | **not stopped** |
+| A job deliberately escaping (it is root with `SYS_ADMIN` in the runner) | stopped (user namespace) | **not stopped** | **not stopped**; stopped with `runner.sandbox.host.userns` |
 | Daemon with `user:` | drops root | drops root | drops root; the root parent only starts/stops runners for it (closed command set over an inherited socket) |
 
 Measured on bbb-invoices: `docs/spikes/runtime-runc-2026-11/`,
@@ -1030,6 +1030,14 @@ profile its own labels so only the jobs meant for it land there, e.g.
 [`examples/15-trusted-nested-runner.yaml`](examples/15-trusted-nested-runner.yaml)
 (`runc` next to Sysbox) and [`examples/16-host-runtime.yaml`](examples/16-host-runtime.yaml)
 (`host`).
+
+`runner.sandbox.host.userns` (root only, rfc GHA-026 §5) gives a `host`
+runner its own user namespace: root in the runner is an unprivileged uid on
+the host, so a deliberate escape is stopped like with `sysbox-runc`, while
+bubblewrap and nested namespaces keep working. The runner gets its own
+network namespace (the holder's interface is moved into it); its writes are
+owned by the range's base uid on the host. Ranges are recorded in
+`/etc/subuid` (`deploy/install.sh`) so other tools don't hand them out.
 
 **The runner's filesystem** (`runner.sandbox`, rfc GHA-026, every runtime;
 free per profile except `host.*`):
