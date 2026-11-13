@@ -310,6 +310,5 @@ runner start, which 4 provides with `user:`.
 ## Completion
 - Commit/PR: main (a67b9be, 6aeed3d, 385d528)
 - Date: 2026-11-13
-- Result: all five phases done and live on bbb-invoices (scratch, root and `user:`). Phase 5 (`runner.sandbox.host.userns`) is scratch-only; enabling it in prod is the owner's call.
-- Commit/PR:
-- Date:
+- Result: all five phases done and live on bbb-invoices (scratch, root and `user:`). Phase 5 (`runner.sandbox.host.userns`) deployed to prod on bbb-invoices as a dedicated `userns-host` profile (0.17.0-rc1): 4 real GitHub jobs ran on it and succeeded (dockerd, nested/privileged containers, bwrap, the arx fixture pattern; escape attempts refused).
+- **Known limitation (found live):** `volumes.*` on a userns runner need ID-mapping (rfc GHA-025, not done): the shared cache dir (host uid 1001, mode 2770) is not writable by the mapped job uid, so the `userns-host` validation profile runs with `volumes.shared` disabled.
