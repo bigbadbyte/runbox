@@ -210,3 +210,15 @@ func TestStartUserns(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCapabilitiesUserns(t *testing.T) {
+	e, s := newEngine(), newSys()
+	b := New(func() (Engine, Images, error) { return e, e, nil }, s, &Local{Sys: s, Self: "/x"})
+	if got := b.Capabilities().Isolation; got != "process" {
+		t.Fatalf("without userns: %q", got)
+	}
+	b.SetUserns(Userns{Enabled: true})
+	if got := b.Capabilities().Isolation; got != "container+userns" {
+		t.Fatalf("with userns: %q", got)
+	}
+}

@@ -15,8 +15,12 @@
 #   - network: like a container runner on gha-ci (firewall, DNS forwarder,
 #     registry cache), via a tiny holder container
 #
-# NOT stopped: a job escaping on purpose (it is root with SYS_ADMIN, no user
-# namespace). Hence runner.allowedRuntimes: the admin lists host explicitly.
+# NOT stopped without userns: a job escaping on purpose (it is root with
+# SYS_ADMIN, no user namespace). Hence runner.allowedRuntimes: the admin
+# lists host explicitly. With runner.sandbox.host.userns: true (below) a
+# deliberate escape IS stopped: the runner's root is an unprivileged uid on
+# the host (its own user namespace, network namespace and cgroup; the
+# holder's interface is moved into its network namespace).
 #
 # Needs: systemd, cgroup v2, a runner image declaring host in its
 # io.bbb.gha-scaleset.runtimes label (the released image does). Works with
@@ -39,6 +43,13 @@ runner:
   allowedRuntimes: [host]       # this server runs host runners only
   resources:
     max: {cpus: 8, memoryMB: 16384, pids: 16384}   # MemoryMax, CPUQuota, TasksMax of the unit
+  sandbox:
+    host:
+      # root in the runner is an unprivileged uid on the host (rfc GHA-026 §5):
+      # a deliberate escape is stopped, like sysbox-runc, while bubblewrap and
+      # nested namespaces keep working. Ranges are recorded in /etc/subuid
+      # (deploy/install.sh). Root only.
+      userns: true
 
 volumes:
   shared: {hostPath: /srv/gha/shared}

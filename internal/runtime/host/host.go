@@ -115,8 +115,16 @@ func (b *Backend) Name() string { return Name }
 // attach ID-mapped into a user namespace; host runners have none) and no
 // disk cap (the overlay upper is a plain dir); both rejected at load.
 func (b *Backend) Capabilities() runtime.Capabilities {
+	// With runner.sandbox.host.userns the runner is in a user namespace:
+	// root inside is not root outside (a deliberate escape is stopped), so
+	// the confinement metric and warning treat it like sysbox-runc. Static
+	// until SetUserns runs (config load, the README table), dynamic after.
+	isolation := runtime.IsolationProcess
+	if b.userns.Enabled {
+		isolation = runtime.IsolationContainerUserns
+	}
 	return runtime.Capabilities{
-		Isolation: runtime.IsolationProcess, HostKernel: true, NestedDocker: true, NestedNamespaces: true,
+		Isolation: isolation, HostKernel: true, NestedDocker: true, NestedNamespaces: true,
 		LiveVolumes: false, StartVolumes: true, NoexecVolumes: true,
 		DiskCap: false, Floors: true, IOLimits: false, Stats: true, DaemonRoot: true, Sticky: true,
 	}
