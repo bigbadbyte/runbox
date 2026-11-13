@@ -276,10 +276,14 @@ state is restored and kept:
       fuzz/unit tests of the validator; `user:` + `runtime: host` works
       live; the unprivileged daemon has no capabilities beyond what the
       remaining non-helper operations need.
-- [ ] User namespace for `host` (and `runc` if possible); live: an escape
+- [x] User namespace for `host` (and `runc` if possible); live: an escape
       attempt (e.g. writing `/proc/sysrq-trigger`, `nsenter -t 1`,
       mounting the host's root) from root in the runner fails; all GHA-017
-      probe checks still pass.
+      probe checks still pass. (`runner.sandbox.host.userns`; `runc` stays
+      "trusted only". Live on bbb-invoices, root and `user:`:
+      dockerd/nested/privileged/apt/bwrap work; mknod, sysctls, sysrq,
+      host-wide `/sys`, host disk/debugfs mounts refused; cleanup unmounts
+      the ID-mapped lower.)
 - [ ] Docs: README (Runtimes, Security model, Upgrading), `-h`, schema,
       examples, PROJECT.md invariants 3 and 7.
 

@@ -199,14 +199,19 @@ func (l *Local) checkSpec(ly layout, s sandbox.Spec) error {
 	return err
 }
 
-// prepareDirs: Dir and runners/ traversable, the overlay root listable.
+// prepareDirs: Dir traversable; runners/ listable (a dropped daemon lists
+// it for the userns range allocation); the overlay root listable.
 func prepareDirs(ly layout) error {
-	for _, d := range []string{Dir, filepath.Dir(ly.dir), ly.dir} {
-		if err := os.MkdirAll(d, 0o711); err != nil {
+	for _, d := range []string{Dir, filepath.Dir(ly.dir)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
 		}
-		_ = os.Chmod(d, 0o711)
+		_ = os.Chmod(d, 0o755)
 	}
+	if err := os.MkdirAll(ly.dir, 0o755); err != nil {
+		return err
+	}
+	_ = os.Chmod(ly.dir, 0o755)
 	for d, mode := range map[string]os.FileMode{ly.upper(): 0o755, ly.work(): 0o700, ly.merged(): 0o755, ly.docker(): 0o710} {
 		if err := os.MkdirAll(d, mode); err != nil {
 			return err
