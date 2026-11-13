@@ -1,5 +1,5 @@
 ---
-id: GHA-024
+id: GHA-027
 title: Registry-backed buildx cache - a writable cache-only registry provided by the runner host
 state: TODO
 owner: ""
@@ -9,7 +9,7 @@ created: 2026-11-13
 found-in: CI scripts in consumer repos persist buildx state on workflow volumes and flock it because every job gets a pristine dockerd (design discussion 2026-11-13)
 ---
 
-# GHA-024 — Registry-backed buildx cache
+# GHA-027 — Registry-backed buildx cache
 
 ## Context
 

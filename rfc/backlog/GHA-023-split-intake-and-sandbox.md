@@ -80,7 +80,7 @@ Decisions taken by the owner:
      volumes + network/DNS policy)
    - admission against host capacity
    - the caching layers (pull-through registry cache; registry-backed buildx
-     cache per GHA-024; later others)
+     cache per GHA-027; later others)
    - filesystem passthrough volumes
    - firewall
    - metrics of what runs
@@ -134,7 +134,7 @@ The v1 API is local-only, but must not prevent that later.
 | Runtime choice, `allowedRuntimes`, isolation | names a profile | **owns** |
 | Sandbox image | bounded override via the job spec (§3) | **owns** the base image and the per-profile allow-list |
 | Volumes: shared / repo / workflow | sends neutral job metadata | **owns** mapping and mounting |
-| Registry cache, buildx cache (GHA-024), per-sandbox tokens, login relay | — | **owns** (the GHA-015 token sync between daemons becomes one owner per host) |
+| Registry cache, buildx cache (GHA-027), per-sandbox tokens, login relay | — | **owns** (the GHA-015 token sync between daemons becomes one owner per host) |
 | DNS forwarder, firewall, IPv6 policy | — | **owns** |
 | Idle timeout / max lifetime | requests (per pool) | enforces, capped by the profile |
 | Sandbox lifecycle, adoption after restart | adopts its own via `List(owner)` | **owns** |
@@ -183,7 +183,7 @@ host.
   - the registry/DNS env handling
   - the job-started hook
   - the confine step (GHA-017)
-  - a `docker-container` buildx builder created at startup (GHA-024)
+  - a `docker-container` buildx builder created at startup (GHA-027)
   - an entrypoint that execs a command from the agent mount
 
   Contract label: `sandbox/v1`. Non-image runtimes (`host`, VMs) get the same
@@ -213,7 +213,7 @@ Each top-level key of today's `config.schema.json` goes to one side:
 | `runner.image` | hub: profile base image + `images` allow-list (§3) |
 | `runner.idleTimeout`, `runner.maxLifetime` | adapter requests them; hub profile caps them |
 | `runner.runtime`, `runner.allowedRuntimes`, `runner.resources`, `runner.priority`, `runner.network`, `runner.dns.*`, `runner.registries`, `runner.registryMirror`, `runner.namePrefix`, `volumes.*`, `limits`, `network.allow` | hub: `profiles.<name>` (+ root-only `allowedRuntimes`) |
-| `host.*`, `registryCache.*`, `buildCache.*` (GHA-024), `dns.*` | hub |
+| `host.*`, `registryCache.*`, `buildCache.*` (GHA-027), `dns.*` | hub |
 | `metrics.*`, `logLevel`, `logFormat`, `user` | both (each has its own) |
 
 **Adapter pools** name a hub profile:
@@ -241,7 +241,7 @@ per-profile overrides, root-only keys stay root-only).
   `maxRunners: 0`, wait, switch.
 - **Deploy units:** `sandbox-adapter-ci.service` (unprivileged) and
   `sandbox-hub.service` (root phase + drop). `gha-registry-cache`,
-  `gha-buildcache` (GHA-024) and `gha-dns` stay as separate services, now
+  `gha-buildcache` (GHA-027) and `gha-dns` stay as separate services, now
   owned by the hub's deploy tarball.
 - **The `gha-scaleset` name:** the last gha-scaleset release documents the
   move. No compatibility binary unless the owner asks for one.
