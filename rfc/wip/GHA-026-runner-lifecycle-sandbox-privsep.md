@@ -222,6 +222,20 @@ or debugfs, remounting `/sys` rw are refused. What changes in the design:
   the helper path for `user:` (the root parent does the ID mapping).
 - `runc` with `--userns`: not attempted; stays "trusted only".
 
+**Amendment (2026-11-13, network):** joining the holder's network namespace
+doesn't work with a user namespace: the holder's sysfs superblock is owned
+by the initial user namespace (the runner can't mount sysfs), and the
+runner has no NET_ADMIN over it (its dockerd's iptables fail with
+"operation not permitted"). The runner gets its own network namespace
+(`CLONE_NEWNET`, owned by its user namespace), and the helper moves the
+holder's eth0 into it (the holder stays for IPAM, labels, inventory). The
+runner configures the address from the holder's IP and the network's
+gateway/prefix. Its resolv.conf uses the runner's DNS list directly
+(the holder's 127.0.0.11 is unreachable there). proto2 verified this
+end-to-end on bbb-invoices (dockerd, nested and privileged containers,
+apt, bwrap work; mknod, sysctls, sysrq, host-wide `/sys`, host disk/debugfs
+mounts are refused).
+
 ## Decision (2026-11-12): sticky = per-key scale sets (design B)
 
 The owner chose B: GitHub reports the job only once the runner runs, so

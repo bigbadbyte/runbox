@@ -57,6 +57,10 @@ func sandboxOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return int64v(func(c *Config) *int64 { return &c.Run.Sandbox.Host.RunMB })
 			}).root().minimum(0),
+		mk("runner.sandbox.host.userns", kBool, "false", "runtime host: runners run in a user namespace (rfc GHA-026 §5). Root in the runner is an unprivileged uid on the host, so a deliberate escape is stopped; dockerd, nested and privileged containers, apt and bwrap still work. Needs Linux >= 5.11. The ranges are recorded in /etc/subuid (deploy/install.sh) so other tools don't hand them out.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return boolean(func(c *Config) *bool { return &c.Run.Sandbox.Host.Userns })
+			}).root(),
 	}
 }
 

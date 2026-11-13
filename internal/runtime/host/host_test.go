@@ -105,6 +105,10 @@ func (e *fakeEngine) ContainerIP(context.Context, string, string) (netip.Addr, e
 	return netip.MustParseAddr("10.213.0.9"), nil
 }
 
+func (e *fakeEngine) NetworkConfig(context.Context, string) (netip.Addr, int, error) {
+	return netip.MustParseAddr("10.213.0.1"), 24, nil
+}
+
 func (e *fakeEngine) InspectImage(_ context.Context, img string) (docker.ImageInfo, error) {
 	if img == "missing" {
 		return docker.ImageInfo{}, errors.New("no such image")

@@ -45,6 +45,9 @@ type Engine interface {
 	Holders
 	Pid(ctx context.Context, id string) (int, error)
 	ContainerIP(ctx context.Context, id, network string) (netip.Addr, error)
+	// NetworkConfig: the runner network's gateway and prefix length (with
+	// runner.sandbox.host.userns: the runner configures its own interface).
+	NetworkConfig(ctx context.Context, network string) (gateway netip.Addr, prefixLen int, err error)
 }
 
 // Holders: the holder containers' lifecycle and ownership.
@@ -80,16 +83,20 @@ type Sys interface {
 
 // Backend runs host runners.
 type Backend struct {
-	eng   func() (Engine, Images, error)
-	sys   Sys  // checks only (Preflight); root operations go through root
-	root  Root // Local, or the privilege helper's client after `user:`
-	mu    sync.Mutex
-	names map[string]string // holder id -> runner name
-	runMB int64             // runner.sandbox.host.runMB (SetRunMB)
+	eng    func() (Engine, Images, error)
+	sys    Sys  // checks only (Preflight); root operations go through root
+	root   Root // Local, or the privilege helper's client after `user:`
+	mu     sync.Mutex
+	names  map[string]string // holder id -> runner name
+	runMB  int64             // runner.sandbox.host.runMB (SetRunMB)
+	userns Userns            // runner.sandbox.host.userns (SetUserns)
 }
 
 // SetRunMB sets the size of every host runner's /run (0 = unbounded).
 func (b *Backend) SetRunMB(mb int64) { b.runMB = mb }
+
+// SetUserns sets whether host runners run in a user namespace (rfc GHA-026 §5).
+func (b *Backend) SetUserns(u Userns) { b.userns = u }
 
 // New returns a host backend using the Docker engine from eng (opened
 // lazily) and root operations root (Local when the daemon is root).

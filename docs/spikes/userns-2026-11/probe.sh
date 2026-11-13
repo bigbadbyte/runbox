@@ -13,9 +13,9 @@ sed -e 's/ / +/g' -e 's/^/+/' /sys/fs/cgroup/cgroup.controllers >/sys/fs/cgroup/
   && p cgroup:delegated ok "$(cat /sys/fs/cgroup/cgroup.subtree_control)" || p cgroup:delegated FAIL "$(cat /tmp/cg.err)"
 
 update-alternatives --set iptables /usr/sbin/iptables-nft >/dev/null 2>&1
-dockerd >/tmp/d.log 2>&1 &
+dockerd >/var/lib/docker/d.log 2>&1 &
 for _ in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 0.5; done
-docker info --format '{{.ServerVersion}} {{.Driver}}' >/tmp/di 2>&1 && p docker:info ok "$(cat /tmp/di)" || p docker:info FAIL "$(grep -m1 -E 'level=(error|fatal)' /tmp/d.log | cut -c1-200)"
+docker info --format '{{.ServerVersion}} {{.Driver}}' >/tmp/di 2>&1 && p docker:info ok "$(cat /tmp/di)" || p docker:info FAIL "$(grep -m1 -E 'level=(error|fatal)' /var/lib/docker/d.log | cut -c1-200)"
 out=$(docker run --rm alpine:3.20 echo nested-ok 2>&1 | tail -1)
 [ "$out" = nested-ok ] && p docker:run ok || p docker:run FAIL "$out"
 out=$(docker run --rm -m 64m alpine:3.20 cat /sys/fs/cgroup/memory.max 2>&1 | tail -1)

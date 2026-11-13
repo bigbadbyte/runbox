@@ -94,6 +94,7 @@ runner:
     host:                # runtime host only; root only
       dir: /var/lib/gha-host-runners   # runner roots + unpacked images (~2 GiB per image)
       runMB: 512         # /run
+      userns: false      # true: host runners run in a user namespace (root in the runner is unprivileged on the host)
 
   # Keep the runner's whole state between jobs: see aux.warm (needs a
   # dedicated scale set with maxRunners 1, so it's off at the root).

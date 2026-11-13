@@ -27,8 +27,9 @@ type RunnerSticky struct {
 
 // HostSandboxConf: runtime host only.
 type HostSandboxConf struct {
-	Dir   string `yaml:"dir"`   // root only
-	RunMB int64  `yaml:"runMB"` // /run size
+	Dir    string `yaml:"dir"`    // root only
+	RunMB  int64  `yaml:"runMB"`  // /run size
+	Userns bool   `yaml:"userns"` // root only: runners in a user namespace (rfc GHA-026 §5)
 }
 
 // RunnerTimeouts bound a runner's life (rfc GHA-026); 0 = off where noted.

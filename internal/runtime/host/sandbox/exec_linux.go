@@ -62,6 +62,13 @@ func run(st Step) error {
 	var err error
 	switch st.Kind {
 	case Mount:
+		// sysfs is rw in a user namespace: a nested privileged container
+		// mounts sysfs rw, and in a user namespace the kernel refuses a
+		// mount less restrictive than the one visible. Host-wide files
+		// stay unwritable: their owner (host root) is not mapped here.
+		if st.FSType == "sysfs" && st.Flags&FlagRdonly != 0 {
+			st.Flags &^= FlagRdonly
+		}
 		err = unix.Mount(st.Source, st.Target, st.FSType, st.Flags, st.Data)
 	case Remount:
 		err = remountRO(st.Target)

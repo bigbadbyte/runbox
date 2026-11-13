@@ -15,8 +15,9 @@ Probes: `.github/workflows/tools-gha-scaleset-runtimes.yaml` (run by
 `docs/spikes/runtime-runc-2026-11/probe.sh`; results
 `results-three-runtimes-bbb-invoices-2026-11-12.txt`), the privilege-helper
 attack harness in `docs/spikes/privsep-2026-11/`, the user-namespace
-prototype in `docs/spikes/userns-2026-11/` (column "host + userns": the
-prototype, not yet the implementation).
+prototype in `docs/spikes/userns-2026-11/` (column "host + userns":
+prototype and the `runner.sandbox.host.userns` implementation, live-measured
+on bbb-invoices).
 
 ## Summary
 
@@ -100,7 +101,7 @@ Set in `internal/runtime/docker/docker.go` and the image's
   closed command set over an inherited socket and builds every path itself
   (attack harness: every out-of-set request refused, measured).
 
-## `host` + user namespace (rfc GHA-026 phase 5; prototype measured, not implemented yet)
+## `host` + user namespace (rfc GHA-026 phase 5; `runner.sandbox.host.userns`, prototype + implementation live-measured)
 
 Everything of `host`, plus:
 

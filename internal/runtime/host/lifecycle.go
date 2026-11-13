@@ -3,14 +3,15 @@ package host
 import (
 	"context"
 	"fmt"
-	"net/netip"
-	"path/filepath"
-	"strings"
-	"time"
-
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host/sandbox"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // Unit is one host runner's transient systemd service.
@@ -78,7 +79,6 @@ func (b *Backend) startRunner(ctx context.Context, st start) error {
 	if err != nil {
 		return err
 	}
-	rc, _ := st.im.ResolvConf(ctx, st.h.ID)
 	sb := st.s.Sandbox
 	argv := st.meta.Entrypoint
 	if len(st.s.Entrypoint) > 0 { // diagnostics override, as for containers
@@ -86,6 +86,22 @@ func (b *Backend) startRunner(ctx context.Context, st start) error {
 	}
 	sp := sandbox.Spec{Root: st.l.merged(), Hostname: st.s.Name, Binds: binds(st.s, st.l), Env: env(st.meta.Env, st.s), Argv: argv,
 		TmpMB: sb.TmpMB, TmpNoexec: sb.TmpNoexec, ShmMB: sb.ShmMB, RunMB: b.runMB, ReadOnly: sb.ReadOnly}
+	var rc []byte
+	if b.userns.Enabled {
+		r, err := b.userns.RangeFor(st.s.Name)
+		if err != nil {
+			return err
+		}
+		sp.Userns = &sandbox.UsernsSpec{UIDBase: r.UIDBase, UIDSize: r.UIDSize}
+		// The runner gets its own network namespace (rfc GHA-026 §5): the
+		// helper moves the holder's interface into it and the runner
+		// configures it. Its resolv.conf uses the runner's DNS list directly
+		// (the holder's 127.0.0.11 is unreachable there).
+		sp.Net = netFields(ctx, st)
+		rc = resolvConf(st.s.DNS)
+	} else {
+		rc, _ = st.im.ResolvConf(ctx, st.h.ID)
+	}
 	if _, err := sandbox.Plan(sp); err != nil {
 		return err
 	}
@@ -99,6 +115,53 @@ func (b *Backend) startRunner(ctx context.Context, st start) error {
 	}
 	return b.root.StartUnit(UnitRequest{Runner: st.s.Name, Unit: resources.HostUnit(st.h.ID), Slice: st.s.Slice,
 		NetPid: pid, Limits: st.s.ResourceLimits})
+}
+
+// netFields: the interface, address, prefix and gateway of the holder's
+// network namespace (the runner configures its own; rfc GHA-026 §5).
+func netFields(ctx context.Context, st start) *sandbox.NetSpec {
+	gw, plen, err := st.eng.NetworkConfig(ctx, st.s.Network)
+	if err != nil {
+		return nil
+	}
+	ip, err := st.eng.ContainerIP(ctx, st.h.ID, st.s.Network)
+	if err != nil {
+		return nil
+	}
+	// the holder's interface: Docker's eth0 (the only one for a container on
+	// one bridge network).
+	return &sandbox.NetSpec{If: "eth0", IP: ip.String(), PrefixLen: plen, GW: gw.String()}
+}
+
+// resolvConf builds the runner's resolv.conf from its DNS list (the
+// forwarder and host upstreams; the holder's 127.0.0.11 is unreachable in
+// the runner's own network namespace). Empty list: the host's upstreams.
+func resolvConf(dns []string) []byte {
+	if len(dns) == 0 {
+		return hostResolvConf()
+	}
+	var b strings.Builder
+	for _, s := range dns {
+		b.WriteString("nameserver " + s + "\n")
+	}
+	return []byte(b.String())
+}
+
+// hostResolvConf: the host's non-loopback nameservers (the forwarder's
+// upstreams when it is off; the runner's own netns can't reach 127.0.0.53).
+func hostResolvConf() []byte {
+	b, err := os.ReadFile("/etc/resolv.conf")
+	if err != nil {
+		return nil
+	}
+	var out strings.Builder
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 2 && f[0] == "nameserver" && !strings.HasPrefix(f[1], "127.") {
+			out.WriteString(line + "\n")
+		}
+	}
+	return []byte(out.String())
 }
 
 // HelperArg is the first argument of this binary in sandbox-helper mode.
@@ -222,6 +285,19 @@ func (b *Backend) Pid(ctx context.Context, h runtime.Handle) (int, error) {
 	eng, _, err := b.eng()
 	if err != nil {
 		return 0, err
+	}
+	// With a user namespace, the runner's netns is the child's (the holder's
+	// is empty after the interface moved). The child recorded its pid in the
+	// netpid file.
+	if b.userns.Enabled {
+		name, err := b.nameOf(ctx, h)
+		if err == nil {
+			if b, err := b.root.ReadFile(name, "/netpid"); err == nil {
+				if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 0 {
+					return pid, nil
+				}
+			}
+		}
 	}
 	return eng.Pid(ctx, h.ID)
 }

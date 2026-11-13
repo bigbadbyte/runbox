@@ -32,6 +32,31 @@ type Spec struct {
 	ShmMB     int64    `json:",omitempty"`
 	RunMB     int64    `json:",omitempty"`
 	ReadOnly  []string `json:",omitempty"`
+	// ResolvConf: written to /etc/resolv.conf after the overlay is mounted
+	// (the child mounts it, so the parent can't write into it beforehand).
+	ResolvConf string `json:",omitempty"`
+	// Userns: the runner's root maps to this host uid range (rfc GHA-026 §5).
+	Userns *UsernsSpec `json:",omitempty"`
+	// Net (with Userns): the runner's own network namespace; the helper
+	// moves the holder's interface into it and the runner configures it
+	// (joining the holder's namespace doesn't work: its sysfs superblock is
+	// owned by the initial user namespace and the runner would have no
+	// NET_ADMIN over it).
+	Net *NetSpec `json:",omitempty"`
+}
+
+// NetSpec: the holder's network namespace for a userns runner.
+type NetSpec struct {
+	If        string // interface moved in (the holder's, e.g. eth0)
+	IP        string // its address (the holder's, from Docker's IPAM)
+	PrefixLen int
+	GW        string // default gateway (the runner network's)
+}
+
+// UsernsSpec is the runner's user namespace range.
+type UsernsSpec struct {
+	UIDBase int
+	UIDSize int
 }
 
 // Bind is one host directory inside the runner.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/errdefs"
@@ -55,6 +56,27 @@ func applyNetworkInspect(in *netfw.Inputs, n network.Inspect) {
 		}
 	}
 	in.NetworkIPv6 = n.EnableIPv6
+}
+
+// NetworkConfig returns the runner network's gateway and prefix length
+// (rfc GHA-026 §5: a userns host runner configures its own interface).
+func (d *Docker) NetworkConfig(ctx context.Context, name string) (gateway netip.Addr, prefixLen int, err error) {
+	n, err := d.c.NetworkInspect(ctx, name, networkInspectOptions())
+	if err != nil {
+		return gateway, 0, fmt.Errorf("inspect network %s: %w", name, err)
+	}
+	for _, c := range n.IPAM.Config {
+		ip, ipnet, err := net.ParseCIDR(c.Subnet)
+		if err == nil && ip.To4() != nil {
+			gw, err := netip.ParseAddr(c.Gateway)
+			if err != nil {
+				return gateway, 0, fmt.Errorf("network %s gateway %q: %w", name, c.Gateway, err)
+			}
+			ones, _ := ipnet.Mask.Size()
+			return gw, ones, nil
+		}
+	}
+	return gateway, 0, fmt.Errorf("network %s has no IPv4 subnet", name)
 }
 
 func firstIP(cidr string) string {

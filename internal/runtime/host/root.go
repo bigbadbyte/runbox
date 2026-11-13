@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -52,6 +53,10 @@ type Prepare struct {
 	Sticky                  string // key: start from / keep into sticky/<key> (rfc GHA-026)
 	ResolvConf, Hostname    string
 	Spec                    sandbox.Spec // Root and bind sources are checked by Local
+	// (rfc GHA-026 §5: Spec.Userns != nil means the runner runs in a user
+	// namespace; the child mounts the overlay itself over an ID-mapped
+	// lower, so PrepareRoot only chowns the runner's dirs to the range's
+	// base uid.)
 }
 
 // UnitRequest starts a runner's unit.
@@ -118,22 +123,64 @@ func (l *Local) PrepareRoot(p Prepare) error {
 			return err
 		}
 	}
-	if err := l.Sys.MountOverlay(lower, ly.upper(), ly.work(), ly.merged()); err != nil {
+	if err := l.mountOrUserns(ly, &p, lower); err != nil {
 		return err
 	}
 	b, _ := json.Marshal(p.Spec)
+	// The spec and the lower path are 0644 (not 0600): with a user namespace
+	// the runner's root (mapped to an unprivileged host uid) must read them.
+	// They hold no secrets (paths, resolv.conf, hostname, mount flags).
 	for path, data := range map[string][]byte{
 		filepath.Join(ly.dir, "holder"): []byte(p.Holder + "\n"), filepath.Join(ly.dir, "lower"): []byte(lower + "\n"),
 		ly.spec(): b,
 	} {
-		if err := os.WriteFile(path, data, 0o600); err != nil {
+		mode := os.FileMode(0o600)
+		if path == ly.spec() || path == filepath.Join(ly.dir, "lower") {
+			mode = 0o644
+		}
+		if err := os.WriteFile(path, data, mode); err != nil {
 			return err
 		}
 	}
-	if p.ResolvConf != "" {
-		_ = os.WriteFile(filepath.Join(ly.merged(), "etc", "resolv.conf"), []byte(p.ResolvConf), 0o644)
+	return nil
+}
+
+// mountOrUserns: with a user namespace, the child mounts the overlay itself
+// (ID-mapped lower, in its own user and mount namespaces); here the runner's
+// dirs only get the range's ownership so the child can write them. Without,
+// the overlay is mounted here and the files written into it.
+func (l *Local) mountOrUserns(ly layout, p *Prepare, lower string) error {
+	if p.Spec.Userns == nil || p.Spec.Userns.UIDSize <= 0 {
+		if err := l.Sys.MountOverlay(lower, ly.upper(), ly.work(), ly.merged()); err != nil {
+			return err
+		}
+		if p.ResolvConf != "" {
+			_ = os.WriteFile(filepath.Join(ly.merged(), "etc", "resolv.conf"), []byte(p.ResolvConf), 0o644)
+		}
+		return os.WriteFile(filepath.Join(ly.merged(), "etc", "hostname"), []byte(p.Hostname+"\n"), 0o644)
 	}
-	return os.WriteFile(filepath.Join(ly.merged(), "etc", "hostname"), []byte(p.Hostname+"\n"), 0o644)
+	return usernsPrepare(ly, p)
+}
+
+// usernsPrepare: chown the runner's dirs to the range's base uid, write the
+// slot file, and put resolv.conf into the spec (the child writes it into
+// the overlay it mounts; the parent can't, the overlay isn't mounted yet).
+func usernsPrepare(ly layout, p *Prepare) error {
+	base := p.Spec.Userns.UIDBase
+	if os.Geteuid() == 0 { // tests run unprivileged: the chown is verified live
+		for _, d := range []string{ly.upper(), ly.work(), ly.docker()} {
+			if err := os.Chown(d, base, base); err != nil {
+				return err
+			}
+		}
+	}
+	if err := os.WriteFile(filepath.Join(ly.dir, "userns-slot"),
+		[]byte(strconv.Itoa(slotOf(base))+"\n"), 0o600); err != nil {
+		return err
+	}
+	// the child writes resolv.conf into the overlay it mounts itself
+	p.Spec.ResolvConf = p.ResolvConf
+	return nil
 }
 
 // checkSpec: the spec's root is this runner's merged dir, its binds are
@@ -171,12 +218,14 @@ func prepareDirs(ly layout) error {
 	return nil
 }
 
-// CleanupRoot unmounts and deletes the runner's directory.
+// CleanupRoot unmounts and deletes the runner's directory (with a user
+// namespace: also the ID-mapped lower the helper mounted).
 func (l *Local) CleanupRoot(runner string) error {
 	ly := l.runner(runner)
 	if err := l.Sys.Unmount(ly.merged()); err != nil {
 		return fmt.Errorf("unmount %s: %w", ly.merged(), err)
 	}
+	_ = l.Sys.Unmount(filepath.Join(ly.dir, "idlower"))
 	if err := l.keepSticky(ly); err != nil {
 		return err
 	}
