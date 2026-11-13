@@ -120,7 +120,6 @@ func configureHostRuntime(res *config.Resolved) {
 		if hb, ok := b.(*hostrt.Backend); ok {
 			hb.SetRunMB(h.RunMB)
 			hb.SetUserns(hostrt.Userns{Enabled: h.Userns})
-			fmt.Fprintf(os.Stderr, "userns debug: configureHostRuntime userns=%v\n", h.Userns)
 		}
 	}
 }
