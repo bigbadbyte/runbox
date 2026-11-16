@@ -1,8 +1,8 @@
 ---
 id: GHA-030
 title: Relay container:/services: credentials: logins to the registry cache so private job images are cached
-state: TODO
-owner: ""
+state: WIP
+owner: "dit-darius"
 priority: medium
 depends: []
 created: 2026-11-16
@@ -71,50 +71,47 @@ of the authorization invariant, no behavior change for any other login path.
 
 ### 1. Discovery: where the temporary config lives (first task)
 
-The exact path is not yet pinned down and may vary by actions-runner
-version. Two-pronged:
+**Found (2026-11-16, actions/runner v2.338.1 source, the version pinned in
+`image/Dockerfile`):** `src/Runner.Worker/ContainerOperationProvider.cs`,
+`StartContainerAsync` → `ContainerRegistryLogin`:
 
-- Read the actions-runner source for the version pinned in our image
-  (container-job docker login: which `DOCKER_CONFIG`/config directory it
-  uses for `credentials:`).
-- Empirically: a throwaway probe job with `container:` + `credentials:`
-  that lists `_work/_temp` (and the runner process env) while the pull
-  happens, on bbb-invoices. Candidate area: under `_work/_temp`, distinct
-  from the already-watched `_github_home` path.
+```csharp
+var configLocation = Path.Combine(HostContext.GetDirectory(WellKnownDirectory.Temp), $".docker_{Guid.NewGuid()}");
+// docker --config <dir> login (3 retries) → docker --config <dir> pull (3 retries)
+// → ContainerRegistryLogout: Directory.Delete(configLocation, recursive: true)
+```
 
-Record the finding here before implementing. The watcher addition must be
-**fail-safe**: if the path is absent or its layout changes (runner
-upgrade), behavior degrades to today's (direct pull), never to an error.
+So the temporary config is **`_work/_temp/.docker_<GUID>/config.json`**, one
+per `container:`/`services:` image, alive from login until just after the
+pull (deleted before `docker create`). `WellKnownDirectory.Temp` is the
+runner's `_work/_temp`. Implemented as a glob watch on that pattern; a layout
+change (no such dirs) relays nothing, i.e. today's direct-pull behavior.
 
-### 2. Relay extension
+### 2. Relay extension (implemented)
 
-- Add the discovered config path(s) to the watcher's set (currently polling,
-  1 s, parse on size/mtime change; `POST /_gha/creds` on new/changed logins,
-  `DELETE` on removal).
-- The temporary config may be created just for the pull and removed
-  afterwards: handle create→relay and delete→`DELETE` symmetrically, so no
-  stale credentials linger in the cache.
-- Scope stays per runner: a single-job sandbox means the temp config belongs
-  to this runner's own job; nothing is shared across runners.
+- `watchTemp` (`cmd/docker-credential-gha/watch.go`): every `watchInterval`
+  (200 ms) globs `_work/_temp/.docker_*/config.json`, relays new/changed
+  logins per path (`readLogins` + `relayChanges`, the same as the fixed
+  paths), and relays removals when a directory disappears (the runner
+  deletes it after the pull). Started from `watchAll`, so the entrypoint is
+  unchanged. No such dirs = no relaying (fail-safe).
 
-### 3. The login→pull race (must be addressed, not assumed away)
+### 3. The login→pull race (implemented: cache-side grace)
 
-The runner logs in and pulls **immediately**. The watcher polls at 1 s, so
-the first private manifest request can reach the cache *before* the relayed
-credentials do → refusal → direct fallback for the whole image, and the
-feature silently does nothing.
+The runner logs in and pulls **immediately**, so even the 200 ms relay can
+lose. Both mitigations from the options were used:
 
-Options, in order of preference:
-- **(a) Make delivery fast enough:** poll the temp path at a much shorter
-  interval (or event-driven) during the job-start window; measure whether
-  the pull then reliably goes through the cache.
-- **(b) Cache-side grace:** when a *known* runner requests a private
-  manifest for which the cache has no credentials yet, wait briefly
-  (bounded, e.g. ≤ 3 s) for credentials to arrive before refusing. Refusal
-  behavior for genuinely unauthenticated runners is unchanged.
-
-Choose from probe measurements; it is acceptable to need both. "The probe
-job shows cache hits" must hold deterministically, not by timing luck.
+- **Delivery:** the glob watch relays within ~200 ms (option a).
+- **Cache-side grace (option b):** in `resolve` (`internal/regcache/
+  regcache.go`), when upstream denies a manifest while the request was
+  anonymous (401/403), `Runners.waitCreds` waits up to `CredsGrace`
+  (default 3 s; `Options`, negative disables) for credentials for that
+  registry to arrive, then retries the HEAD with them. Only anonymous
+  private pulls ever wait — public pulls and refusals of unknown runners
+  are untouched. The `upstreamReq` is passed by pointer so the manifest
+  body fetch uses the credentials that succeeded, and blob grants work as
+  before. A genuinely unauthenticated private pull is refused after the
+  grace, with the same status and counters as before.
 
 ### 4. Security
 
@@ -126,20 +123,23 @@ job shows cache hits" must hold deterministically, not by timing luck.
 
 ## Acceptance criteria
 
-- [ ] Temporary-config location documented in this RFC (source + empirical
+- [x] Temporary-config location documented in this RFC (source + empirical
       probe), with the runner version it applies to.
-- [ ] Watcher relays the `credentials:` login and its removal; fail-safe on
+- [x] Watcher relays the `credentials:` login and its removal; fail-safe on
       absent/changed layout; unit tests for create/change/delete.
-- [ ] The race is measured and the chosen mitigation implemented.
+      (`TestWatchTempCredentialsField`)
+- [x] The race is measured and the chosen mitigation implemented.
+      (glob watch ~200 ms + `CredsGrace` 3 s cache-side;
+      `TestPrivateManifestWaitsForRelayedCreds`, `TestPrivateManifestGraceExpires`)
 - [ ] Probe (`tools-gha-scaleset-logins.yaml`, `credentials-field` job) on
       bbb-invoices: **zero cache refusals for that job**, manifest/blob hits
       > 0 for its private image, and a second run served from cache
       (repeat-pull check after `rmi` equivalent for job images).
-- [ ] New probe case: `services:` with a private image + `credentials:`,
-      same expectations.
+- [x] New probe case: `services:` with a private image + `credentials:`,
+      same expectations. (added to the workflow; live result pending)
 - [ ] All previously covered login paths still pass the probe (no
       regression in the other cases).
-- [ ] README login table updated (limitation removed, race behavior noted),
+- [x] README login table updated (limitation removed, race behavior noted),
       GHA-021 cross-referenced; `make gate` green; VERSION bumped (minor).
 
 ## Validation

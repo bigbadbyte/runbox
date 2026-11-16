@@ -1,9 +1,11 @@
 package regcache
 
 import (
+	"context"
 	"crypto/subtle"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 )
@@ -145,6 +147,27 @@ func (rs *Runners) auth(token, registry string) (authn.Authenticator, bool) {
 		}
 	}
 	return authn.Anonymous, true
+}
+
+// waitCreds waits up to grace for credentials for registry to be relayed
+// for this runner (rfc GHA-030): the actions runner logs in and pulls
+// immediately, so a private pull can arrive just before the login relay
+// does. Returns anonymous if nothing arrives in time or ctx ends.
+func (rs *Runners) waitCreds(ctx context.Context, token, registry string, grace time.Duration) (authn.Authenticator, bool) {
+	deadline := time.Now().Add(grace)
+	for {
+		if a, anon := rs.auth(token, registry); !anon {
+			return a, false
+		}
+		if time.Now().After(deadline) {
+			return authn.Anonymous, true
+		}
+		select {
+		case <-ctx.Done():
+			return authn.Anonymous, true
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 func grantKey(registry, repo string) string { return registry + "/" + repo }

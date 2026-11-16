@@ -101,8 +101,49 @@ func TestWatchRelaysLoginsAndLogouts(t *testing.T) {
 	}
 }
 
-// A container job's `docker login` lands in _work/_temp/_github_home (its
-// /github/home): watched too.
+// rfc GHA-030: the actions runner's temporary `credentials:` config
+// (_work/_temp/.docker_<GUID>/config.json) is relayed while it exists and
+// dropped when the runner deletes the directory after the pull.
+func TestWatchTempCredentialsField(t *testing.T) {
+	gw := &fakeGW{creds: map[string]string{}, tok: "runnerTOKEN1234567890"}
+	srv := httptest.NewServer(gw)
+	defer srv.Close()
+	h := setup(t, srv.URL, gw.tok)
+	t.Setenv("DOCKER_CONFIG", "")
+	old := watchInterval
+	watchInterval = 5 * time.Millisecond
+	t.Cleanup(func() { watchInterval = old })
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() { watchAll(watchedConfigs(), stop); close(done) }()
+	waitCreds := func(want map[string]string) {
+		t.Helper()
+		for i := 0; i < 400; i++ {
+			gw.mu.Lock()
+			ok := len(gw.creds) == len(want)
+			for k, v := range want {
+				ok = ok && gw.creds[k] == v
+			}
+			gw.mu.Unlock()
+			if ok {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		gw.mu.Lock()
+		defer gw.mu.Unlock()
+		t.Fatalf("cache creds %v, want %v (calls %v)", gw.creds, want, gw.calls)
+	}
+	waitCreds(map[string]string{}) // no temp dirs: nothing relayed
+	dir := filepath.Join(h, "_work", "_temp", ".docker_1b6b0a1b-9c2f-4f6e")
+	_ = os.MkdirAll(dir, 0o700)
+	writeConfig(t, filepath.Join(dir, "config.json"), map[string]string{"ghcr.io": "actor:token"})
+	waitCreds(map[string]string{"ghcr.io": "actor"})
+	_ = os.RemoveAll(dir) // ContainerRegistryLogout deletes the whole directory
+	waitCreds(map[string]string{})
+	close(stop)
+	<-done
+}
 func TestWatchContainerJobHome(t *testing.T) {
 	gw := &fakeGW{creds: map[string]string{}, tok: "runnerTOKEN1234567890"}
 	srv := httptest.NewServer(gw)

@@ -779,13 +779,21 @@ Which logins reach the cache:
 | a step on the runner | yes | yes |
 | inside a `container:` job (docker CLI in the image, `HOME=/github/home`) | yes | yes |
 | a container that mounts the runner's `~/.docker` | yes | yes (same file) |
-| `container:` / `services:` `credentials:` | yes (the runner logs in) | no: pulled directly |
+| `container:` / `services:` `credentials:` | yes (the runner logs in) | yes (rfc GHA-030) |
 | own `DOCKER_CONFIG` elsewhere, or a credential helper the job configures | yes | no: pulled directly |
 | a dind daemon started by the job | yes, against that daemon | never: it doesn't know the cache |
 
 "Pulled directly" means just that: the registry cache refuses an image it
 can't verify for this runner and the runner's Docker pulls it from the
 registry with the job's credentials, as without the cache.
+
+For `container:` / `services:` `credentials:` (rfc GHA-030) the runner logs
+in with a temporary config `_work/_temp/.docker_<GUID>/config.json`, pulls,
+then deletes it. The watcher discovers these configs by glob and relays them
+while they exist; because the pull can start before the relay lands, the
+cache gives an anonymous 401/403 a short grace (3 s) for credentials to
+arrive and then retries with them. A private pull with no credentials at all
+is refused as before, after the grace.
 
 **Bypass**: per profile with `runner.registries: ~`; per job with
 `sudo gha-registries off` as the first step (`gha-registries show` lists the

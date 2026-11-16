@@ -43,6 +43,13 @@ type Options struct {
 	// Tags persists tag -> digest and the public marker (required for
 	// StaleOnError; nil disables it).
 	Tags *Tags
+	// CredsGrace bounds how long a manifest request that upstream denied
+	// while anonymous (401/403) waits for relayed runner credentials before
+	// the refusal is final (rfc GHA-030): the actions runner logs in and
+	// pulls immediately, so the login relay can otherwise lose the race.
+	// Only anonymous private pulls ever wait; public pulls never do.
+	// 0 = the default (3s), negative = disabled.
+	CredsGrace time.Duration
 	// Rules override UpstreamTimeout, StaleOnError, StaleMaxAge and caching
 	// per image (rfc GHA-010); nil = the values above for every image.
 	Rules *Rules
@@ -130,6 +137,9 @@ func New(o Options, runners *Runners, store *Store) *RegistryCache {
 	if o.StaleMaxAge <= 0 {
 		o.StaleMaxAge = 7 * 24 * time.Hour
 	}
+	if o.CredsGrace == 0 {
+		o.CredsGrace = 3 * time.Second
+	}
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.DiscardHandler)
 	}
@@ -195,6 +205,7 @@ type pullReq struct {
 // registry: the repository, the image's effective settings and the remote
 // options (runner credentials, request context, transport).
 type upstreamReq struct {
+	ctx  context.Context
 	rr   name.Repository
 	set  Settings
 	opts []remote.Option
@@ -270,12 +281,12 @@ func (g *RegistryCache) manifest(pr *pullReq) {
 	ctx, cancel := context.WithTimeout(pr.r.Context(), set.UpstreamTimeout)
 	defer cancel()
 	auth, anonymous := g.runners.auth(pr.token, reg)
-	up := upstreamReq{rr: rr, set: set, opts: g.remoteOpts(ctx, auth)}
-	dg, stale, ok := g.resolve(pr, up, anonymous)
+	up := upstreamReq{ctx: ctx, rr: rr, set: set, opts: g.remoteOpts(ctx, auth)}
+	dg, stale, ok := g.resolve(pr, &up, anonymous)
 	if !ok {
 		return
 	}
-	body, mt, ok := g.manifestBody(pr, up, dg, stale)
+	body, mt, ok := g.manifestBody(pr, &up, dg, stale)
 	if !ok {
 		return
 	}
@@ -295,13 +306,27 @@ func (g *RegistryCache) manifest(pr *pullReq) {
 // public or already pulled by this runner (stale-on-error). It returns the
 // manifest digest and whether it is a stale answer; on refusal it writes
 // the error and returns ok=false.
-func (g *RegistryCache) resolve(pr *pullReq, up upstreamReq, anonymous bool) (dg string, stale, ok bool) {
+func (g *RegistryCache) resolve(pr *pullReq, up *upstreamReq, anonymous bool) (dg string, stale, ok bool) {
 	var mref name.Reference = up.rr.Tag(pr.ref)
 	if strings.HasPrefix(pr.ref, "sha256:") {
 		mref = up.rr.Digest(pr.ref)
 	}
 	g.stats.UpstreamHEAD.Add(1)
 	desc, err := remote.Head(mref, up.opts...)
+	if err != nil && anonymous && g.o.CredsGrace > 0 {
+		if code := upstreamStatus(err); code == http.StatusUnauthorized || code == http.StatusForbidden {
+			// rfc GHA-030: the login relay may be a beat behind the pull.
+			if a, anon := g.runners.waitCreds(up.ctx, pr.token, pr.reg, g.o.CredsGrace); !anon {
+				up.opts = g.remoteOpts(up.ctx, a)
+				anonymous = false
+				g.stats.UpstreamHEAD.Add(1)
+				desc, err = remote.Head(mref, up.opts...)
+				if err == nil {
+					g.log.Info("manifest authorized after credentials arrived", "registry", pr.reg, "repo", pr.repo, "ref", pr.ref)
+				}
+			}
+		}
+	}
 	if err != nil {
 		code := upstreamStatus(err)
 		if d, ok := g.staleDigest(up.set, pr, code); ok {
@@ -324,7 +349,7 @@ func (g *RegistryCache) resolve(pr *pullReq, up upstreamReq, anonymous bool) (dg
 // cache, or fetched upstream (and stored unless the image's rule says
 // cache: false). A stale answer is only served from the cache. On failure
 // it writes the error and returns ok=false.
-func (g *RegistryCache) manifestBody(pr *pullReq, up upstreamReq, dg string, stale bool) (body []byte, mt string, ok bool) {
+func (g *RegistryCache) manifestBody(pr *pullReq, up *upstreamReq, dg string, stale bool) (body []byte, mt string, ok bool) {
 	body, mt, cached := g.store.Manifest(dg, pr.key)
 	switch {
 	case stale && !cached:

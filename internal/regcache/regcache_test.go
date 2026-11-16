@@ -130,7 +130,7 @@ func newFixture(t *testing.T, mode string, room func(int64) bool) *fixture {
 	}
 	rs := NewRunners()
 	gw := New(Options{Registries: []string{up.host}, Insecure: []string{up.host}, Room: room,
-		StaleOnError: true, Tags: tags, UpstreamTimeout: 3 * time.Second}, rs, st)
+		StaleOnError: true, Tags: tags, UpstreamTimeout: 3 * time.Second, CredsGrace: 25 * time.Millisecond}, rs, st)
 	srv := httptest.NewServer(gw)
 	t.Cleanup(srv.Close)
 	return &fixture{gw: gw, runners: rs, store: st, srv: srv, up: up}
@@ -210,6 +210,32 @@ func (f *fixture) get(t *testing.T, path string) int {
 }
 
 // --- tests ------------------------------------------------------------------
+
+// rfc GHA-030: a private manifest denied while anonymous waits briefly for
+// relayed credentials (the actions runner logs in and pulls immediately).
+func TestPrivateManifestWaitsForRelayedCreds(t *testing.T) {
+	f := newFixture(t, "basic", nil)
+	f.gw.o.CredsGrace = 500 * time.Millisecond
+	f.up.push(t, "lib/app", "1")
+	f.runners.Register(tokA)
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		f.runners.SetCreds(tokA, f.up.host, Creds{Username: goodUser, Secret: goodPass})
+	}()
+	if _, code := f.pull(t, tokA, "lib/app", "1"); code != 200 {
+		t.Fatalf("credentials arriving during the grace window must authorize the pull, got %d", code)
+	}
+}
+
+func TestPrivateManifestGraceExpires(t *testing.T) {
+	f := newFixture(t, "basic", nil)
+	f.gw.o.CredsGrace = 50 * time.Millisecond
+	f.up.push(t, "lib/app", "1")
+	f.runners.Register(tokA)
+	if _, code := f.pull(t, tokA, "lib/app", "1"); code != 401 {
+		t.Fatalf("no credentials within the grace window: want 401, got %d", code)
+	}
+}
 
 func TestPublicImageCachedAndSharedAfterOwnCheck(t *testing.T) {
 	f := newFixture(t, "", nil)

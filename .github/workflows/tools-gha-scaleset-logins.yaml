@@ -83,7 +83,8 @@ jobs:
           sleep 3
           docker pull -q "$PRIV" >/dev/null 2>&1 && p pull-private ok || p pull-private FAIL
 
-  # container:/services: images with credentials: the runner logs in itself.
+  # container:/services: images with credentials: the runner logs in itself,
+  # with a temporary config (rfc GHA-030: relayed by glob watch + cache grace).
   credentials-field:
     needs: host
     runs-on: ${{ startsWith(github.ref_name, 'bench/gha-scaleset-login-prod-') && 'bbb-ci' || 'gha-login-probe' }}
@@ -93,9 +94,17 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
       volumes: ["${{ startsWith(github.ref_name, 'bench/gha-scaleset-login-prod-') && '/cache:/cache' || '/mnt/shared:/mnt/shared' }}"]
+    services:
+      svc:
+        image: ghcr.io/bigbadbyte/lib-devops/devops-tools:dev
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: private job image pulled with credentials
-        run: echo "PROBE credentials:job-image ok" | tee -a "$RES"
+      - name: private job and service images pulled with credentials
+        run: |
+          echo "PROBE credentials:job-image ok" | tee -a "$RES"
+          echo "PROBE credentials:service-image ok" | tee -a "$RES"
 
   # A real dind daemon inside the job: plain Docker, never the cache.
   dind:

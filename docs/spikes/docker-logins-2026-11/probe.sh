@@ -63,4 +63,6 @@ sort -u "$V/shared/probe-results" 2>/dev/null
 echo "cache stats after:  $(stats)"
 echo "--- registry cache refusals (upstream said no for that runner's credentials)"
 journalctl -u gha-registry-cache --since "$SINCE" --no-pager -o cat | grep -E 'refused by upstream' | grep -oE 'repo=[^ ]+ |status=[0-9]+' | paste -sd' ' | sed 's/status=/\n&/g' | sort | uniq -c
+echo "--- credentials: grace retries (rfc GHA-030; empty if the relay always won)"
+journalctl -u gha-registry-cache --since "$SINCE" --no-pager -o cat | grep -E 'authorized after credentials arrived' | cut -c1-200
 echo DONE

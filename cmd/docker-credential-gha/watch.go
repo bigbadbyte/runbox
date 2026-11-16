@@ -40,15 +40,72 @@ func watchedConfigs() []string {
 	return []string{configPath(), filepath.Join(home(), "_work", "_temp", "_github_home", ".docker", "config.json")}
 }
 
+// tempConfigGlob matches the actions runner's temporary `credentials:`
+// configs (rfc GHA-030): ContainerOperationProvider.ContainerRegistryLogin
+// creates _work/_temp/.docker_<GUID>, does `docker --config <dir> login`,
+// pulls with the same --config, then deletes the directory.
+func tempConfigGlob() string {
+	return filepath.Join(home(), "_work", "_temp", ".docker_*", "config.json")
+}
+
 // watchAll watches every path until stop is closed. Each config is relayed
 // on its own: the cache keeps one login per registry, the last one wins.
 func watchAll(paths []string, stop <-chan struct{}) {
-	done := make(chan struct{}, len(paths))
+	done := make(chan struct{}, len(paths)+1)
 	for _, p := range paths {
 		go func() { watchLoop(p, stop); done <- struct{}{} }()
 	}
-	for range paths {
+	go func() { watchTemp(stop); done <- struct{}{} }()
+	for i := 0; i < len(paths)+1; i++ {
 		<-done
+	}
+}
+
+// tempWatch is one temporary `credentials:` config's relay state.
+type tempWatch struct {
+	logins map[string]login
+	mod    time.Time
+	size   int64
+}
+
+// watchTemp relays logins from temporary `credentials:` configs while they
+// exist and drops them when the runner deletes the directory after the
+// pull. New GUID directories are discovered by glob every watchInterval; a
+// layout change (no such dirs) simply relays nothing.
+func watchTemp(stop <-chan struct{}) {
+	states := map[string]*tempWatch{}
+	t := time.NewTicker(watchInterval)
+	defer t.Stop()
+	for {
+		paths, _ := filepath.Glob(tempConfigGlob())
+		seen := make(map[string]bool, len(paths))
+		for _, p := range paths {
+			seen[p] = true
+			st := states[p]
+			if st == nil {
+				st = &tempWatch{logins: map[string]login{}, size: -1}
+				states[p] = st
+			}
+			fi, err := os.Stat(p)
+			if err != nil || (fi.ModTime() == st.mod && fi.Size() == st.size) {
+				continue
+			}
+			if cur, err := readLogins(p); err == nil {
+				st.logins = relayChanges(st.logins, cur)
+				st.mod, st.size = fi.ModTime(), fi.Size()
+			}
+		}
+		for p, st := range states {
+			if !seen[p] {
+				st.logins = relayChanges(st.logins, map[string]login{})
+				delete(states, p)
+			}
+		}
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
 	}
 }
 
