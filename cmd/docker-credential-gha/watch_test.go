@@ -144,6 +144,62 @@ func TestWatchTempCredentialsField(t *testing.T) {
 	close(stop)
 	<-done
 }
+// rfc GHA-030: two temp configs (job image A, service image B) share one
+// login set. Deleting A after its pull must not drop B's login for the same
+// registry; only deleting B removes it.
+func TestWatchTempDeletionKeepsOtherConfigsLogin(t *testing.T) {
+	gw := &fakeGW{creds: map[string]string{}, tok: "runnerTOKEN1234567890"}
+	srv := httptest.NewServer(gw)
+	defer srv.Close()
+	h := setup(t, srv.URL, gw.tok)
+	t.Setenv("DOCKER_CONFIG", "")
+	old := watchInterval
+	watchInterval = 5 * time.Millisecond
+	t.Cleanup(func() { watchInterval = old })
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() { watchAll(watchedConfigs(), stop); close(done) }()
+	dirA := filepath.Join(h, "_work", "_temp", ".docker_AAAA")
+	dirB := filepath.Join(h, "_work", "_temp", ".docker_BBBB")
+	for _, d := range []string{dirA, dirB} {
+		_ = os.MkdirAll(d, 0o700)
+	}
+	creds := func() map[string]string {
+		gw.mu.Lock()
+		defer gw.mu.Unlock()
+		m := map[string]string{}
+		for k, v := range gw.creds {
+			m[k] = v
+		}
+		return m
+	}
+	waitCreds := func(want map[string]string) {
+		t.Helper()
+		for i := 0; i < 400; i++ {
+			got := creds()
+			ok := len(got) == len(want)
+			for k, v := range want {
+				ok = ok && got[k] == v
+			}
+			if ok {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("cache creds %v, want %v (calls %v)", creds(), want, gw.calls)
+	}
+	writeConfig(t, filepath.Join(dirA, "config.json"), map[string]string{"ghcr.io": "actor:token"})
+	waitCreds(map[string]string{"ghcr.io": "actor"})
+	writeConfig(t, filepath.Join(dirB, "config.json"), map[string]string{"ghcr.io": "actor:token"})
+	time.Sleep(30 * time.Millisecond) // let B be seen too
+	_ = os.RemoveAll(dirA)            // job image pulled: A's logout must not remove B's login
+	waitCreds(map[string]string{"ghcr.io": "actor"})
+	_ = os.RemoveAll(dirB) // only now the login is gone
+	waitCreds(map[string]string{})
+	close(stop)
+	<-done
+}
+
 func TestWatchContainerJobHome(t *testing.T) {
 	gw := &fakeGW{creds: map[string]string{}, tok: "runnerTOKEN1234567890"}
 	srv := httptest.NewServer(gw)

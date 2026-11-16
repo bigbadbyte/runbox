@@ -95,7 +95,10 @@ unset GHA_REGISTRY_CACHE_TOKEN GHA_GATEWAY_TOKEN
 # the runner's and the container job's plain Docker configs; ends with the
 # container.
 if [[ -s /home/runner/.config/gha/registry-cache.env ]]; then
-  as_runner /usr/local/bin/docker-credential-gha watch </dev/null >/dev/null 2>&1 &
+  # The watcher runs as root with the runner's HOME: job containers write
+  # their docker configs as root (0600), which the runner user cannot read
+  # (rfc GHA-030). It only reads configs and relays them to the cache.
+  HOME=/home/runner /usr/local/bin/docker-credential-gha watch </dev/null >/dev/null 2>&1 &
 fi
 
 mark dockerd_start

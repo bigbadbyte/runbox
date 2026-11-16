@@ -90,11 +90,18 @@ change (no such dirs) relays nothing, i.e. today's direct-pull behavior.
 ### 2. Relay extension (implemented)
 
 - `watchTemp` (`cmd/docker-credential-gha/watch.go`): every `watchInterval`
-  (200 ms) globs `_work/_temp/.docker_*/config.json`, relays new/changed
-  logins per path (`readLogins` + `relayChanges`, the same as the fixed
-  paths), and relays removals when a directory disappears (the runner
-  deletes it after the pull). Started from `watchAll`, so the entrypoint is
-  unchanged. No such dirs = no relaying (fail-safe).
+  (200 ms) globs `_work/_temp/.docker_*/config.json` and relays the **union**
+  of all temp-config logins as one set: a config deleted after its
+  container's pull drops its logins only when no other temp config provides
+  them. This fixes the A/B race where the job image's logout could wipe the
+  service image's fresh login for the same registry (see Findings).
+- **The watcher runs as root** with `HOME=/home/runner` (entrypoint): job
+  containers write their Docker configs as root (0600), which the runner
+  user cannot read — the container-job login was never relayed before this
+  (see Findings). The watcher only reads configs and relays them; dockerd
+  runs as root in the sandbox anyway.
+- Started from `watchAll`, so the entrypoint change is one line. No such
+  dirs = no relaying (fail-safe).
 
 ### 3. The login→pull race (implemented: cache-side grace)
 
@@ -120,6 +127,33 @@ lose. Both mitigations from the options were used:
 - Never cache-and-serve private content without upstream acceptance.
 - Relayed credentials are held only in the cache's per-runner state and are
   dropped when the runner is removed (existing lifecycle).
+
+## Findings from live debugging (2026-11-16, bbb-invoices)
+
+The first implementation (0.18.0) still showed refusals in the live probe.
+Debugging with an instrumented cache (token-keyed debug logs) plus manual
+watchers inside live sandboxes isolated two root causes:
+
+1. **EACCES on the job-home config.** The `container:` job's `docker login`
+   writes `_work/_temp/_github_home/.docker/config.json` **as root inside
+   the job container** (0600 root:root). The runner-user watcher could never
+   read it (`readLogins` failed silently), so the container-job's private
+   pull was *always* anonymous → refused → direct. The ~32 refusals per
+   probe run were mostly this, and the same misattribution exists in the
+   GHA-021 run-2 results doc (which blamed only `credentials-field`). A
+   manual watcher run **as root** relayed the same file immediately.
+   Fix: the watcher runs as root with `HOME=/home/runner`.
+2. **A/B deletion race in the temp-config relay.** The actions runner
+   deletes each `.docker_<GUID>` config right after its container's pull.
+   The job image's delete could be relayed *after* the service image's fresh
+   POST for the same registry, wiping it — and the service config was never
+   re-POSTed (file unchanged), so its pull went anonymous → refused. Whether
+   it fired depended on tick alignment, explaining the intermittent
+   `credentials-field` failures. Fix: union aggregation (§2).
+
+Evidence that the mechanism itself works: in the instrumented run the
+`credentials-field` sandbox relayed both temp configs and both images were
+authorized (`anon=false`) through the cache.
 
 ## Acceptance criteria
 

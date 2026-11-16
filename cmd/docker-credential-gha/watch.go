@@ -61,19 +61,22 @@ func watchAll(paths []string, stop <-chan struct{}) {
 	}
 }
 
-// tempWatch is one temporary `credentials:` config's relay state.
+// tempWatch is one temporary `credentials:` config's last successfully
+// parsed state (kept while a rewrite makes the file briefly unreadable).
 type tempWatch struct {
 	logins map[string]login
 	mod    time.Time
 	size   int64
 }
 
-// watchTemp relays logins from temporary `credentials:` configs while they
-// exist and drops them when the runner deletes the directory after the
-// pull. New GUID directories are discovered by glob every watchInterval; a
-// layout change (no such dirs) simply relays nothing.
+// watchTemp relays logins from temporary `credentials:` configs. All temp
+// configs together form ONE login set (the union of their auths): when a
+// config is deleted after its container's pull, its logins are dropped only
+// if no other config provides them, so the old job image's logout can't wipe
+// the service image's fresh login for the same registry (rfc GHA-030).
 func watchTemp(stop <-chan struct{}) {
 	states := map[string]*tempWatch{}
+	var prev map[string]login
 	t := time.NewTicker(watchInterval)
 	defer t.Stop()
 	for {
@@ -83,7 +86,7 @@ func watchTemp(stop <-chan struct{}) {
 			seen[p] = true
 			st := states[p]
 			if st == nil {
-				st = &tempWatch{logins: map[string]login{}, size: -1}
+				st = &tempWatch{size: -1}
 				states[p] = st
 			}
 			fi, err := os.Stat(p)
@@ -91,16 +94,21 @@ func watchTemp(stop <-chan struct{}) {
 				continue
 			}
 			if cur, err := readLogins(p); err == nil {
-				st.logins = relayChanges(st.logins, cur)
+				st.logins = cur
 				st.mod, st.size = fi.ModTime(), fi.Size()
 			}
 		}
+		cur := map[string]login{}
 		for p, st := range states {
 			if !seen[p] {
-				st.logins = relayChanges(st.logins, map[string]login{})
 				delete(states, p)
+				continue
+			}
+			for server, l := range st.logins {
+				cur[server] = l
 			}
 		}
+		prev = relayChanges(prev, cur)
 		select {
 		case <-stop:
 			return
