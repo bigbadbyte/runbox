@@ -196,9 +196,25 @@ func setup(t *testing.T) (*Backend, *fakeEngine, *fakeSys) {
 	old := Dir
 	Dir = t.TempDir()
 	t.Cleanup(func() { Dir = old })
+	hostResolv(t, "192.0.2.53") // never the test machine's
 	e, s := newEngine(), newSys()
 	b := New(func() (Engine, Images, error) { return e, e, nil }, s, &Local{Sys: s, Self: "/usr/local/bin/gha-scaleset"})
 	return b, e, s
+}
+
+// hostResolv fixes the host's upstream resolvers (tests must not depend on
+// the machine: CI runners list only Docker's 127.0.0.11).
+func hostResolv(t *testing.T, ips ...string) {
+	t.Helper()
+	old := hostDNS
+	hostDNS = func() []netip.Addr {
+		var out []netip.Addr
+		for _, s := range ips {
+			out = append(out, netip.MustParseAddr(s))
+		}
+		return out
+	}
+	t.Cleanup(func() { hostDNS = old })
 }
 
 func spec(name string) runtime.RunnerSpec {

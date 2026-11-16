@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/hostnet"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host/sandbox"
@@ -103,6 +103,9 @@ func (b *Backend) startRunner(ctx context.Context, st start) error {
 		// holder's network namespace reaches them).
 		rc = resolvConf(st.s.DNS)
 	}
+	if len(rc) == 0 {
+		return fmt.Errorf("runner %s: no DNS server (no runner DNS list, and no host upstream resolver: only loopback stubs)", st.s.Name)
+	}
 	if _, err := sandbox.Plan(sp); err != nil {
 		return err
 	}
@@ -148,19 +151,17 @@ func resolvConf(dns []string) []byte {
 	return []byte(b.String())
 }
 
-// hostResolvConf: the host's non-loopback nameservers (the forwarder's
-// upstreams when it is off; the runner's own netns can't reach 127.0.0.53).
+// hostDNS: the host's upstream resolvers by the rule the runner firewall
+// allows on port 53 (hostnet.HostDNS: systemd-resolved's uplinks, else
+// /etc/resolv.conf without loopback stubs, else Docker's "dns"; IPv4). A
+// variable for tests.
+var hostDNS = hostnet.HostDNS
+
+// hostResolvConf: the host's upstream resolvers as a resolv.conf (nil: none).
 func hostResolvConf() []byte {
-	b, err := os.ReadFile("/etc/resolv.conf")
-	if err != nil {
-		return nil
-	}
 	var out strings.Builder
-	for _, line := range strings.Split(string(b), "\n") {
-		f := strings.Fields(line)
-		if len(f) >= 2 && f[0] == "nameserver" && !strings.HasPrefix(f[1], "127.") {
-			out.WriteString(line + "\n")
-		}
+	for _, ip := range hostDNS() {
+		out.WriteString("nameserver " + ip.String() + "\n")
 	}
 	return []byte(out.String())
 }

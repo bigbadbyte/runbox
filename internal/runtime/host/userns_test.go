@@ -163,12 +163,34 @@ func TestResolvConf(t *testing.T) {
 	if got := string(resolvConf([]string{"10.213.0.1", "1.1.1.1"})); got != "nameserver 10.213.0.1\nnameserver 1.1.1.1\n" {
 		t.Fatalf("resolvConf %q", got)
 	}
-	got := resolvConf(nil)
-	if len(got) == 0 {
-		t.Skip("host has no non-loopback nameservers")
+	// no runner DNS list: the host's upstreams (the firewall's rule)
+	hostResolv(t, "192.0.2.10", "192.0.2.11")
+	if got := string(resolvConf(nil)); got != "nameserver 192.0.2.10\nnameserver 192.0.2.11\n" {
+		t.Fatalf("host upstreams: %q", got)
 	}
-	if strings.Contains(string(got), "127.") {
-		t.Fatalf("hostResolvConf has loopback: %q", got)
+	hostResolv(t)
+	if got := resolvConf(nil); len(got) != 0 {
+		t.Fatalf("no upstreams: %q", got)
+	}
+}
+
+// A runner that would start without any DNS server is refused (it could
+// never reach GitHub; the job would only be cancelled much later).
+func TestStartRefusesNoDNS(t *testing.T) {
+	for _, userns := range []bool{true, false} {
+		b, _, _ := setup(t)
+		hostResolv(t) // only loopback stubs on the host
+		var im Images = noResolv{newEngine()}
+		e := newEngine()
+		b.eng = func() (Engine, Images, error) { return e, im, nil }
+		b.SetUserns(Userns{Enabled: userns})
+		_, err := b.Start(context.Background(), spec("r1"))
+		if err == nil || !strings.Contains(err.Error(), "no DNS server") {
+			t.Fatalf("userns=%v: %v", userns, err)
+		}
+		if _, err := os.Stat(runnerDir("r1")); !os.IsNotExist(err) {
+			t.Fatalf("userns=%v: runner dir left behind: %v", userns, err)
+		}
 	}
 }
 
