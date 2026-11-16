@@ -11,7 +11,7 @@ found-in: owner request 2026-11-16 (host the runner image in a private registry)
 
 # GHA-028 — Pull a private runner image with registry credentials
 
-> **Draft, 2026-11-16: needs owner acceptance.** Open questions at the end.
+> **Accepted by the owner 2026-11-16** (answers below, under "Decisions").
 
 ## Context
 
@@ -72,9 +72,11 @@ runner:
     passwordFile: /etc/gha-scaleset/ghcr-read.token   # or password: / env
 ```
 
-- `runner.imageAuth.username`, `runner.imageAuth.password` (secret, inline or
-  env `GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD`), and
-  `runner.imageAuth.passwordFile`. Exactly one of `password` and
+- `runner.imageAuth.username`, `runner.imageAuth.password` (secret: inline,
+  or env `GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD`; per aux profile
+  `GHA_SCALESET_AUX_<P>_RUNNER_IMAGEAUTH_PASSWORD`), and
+  `runner.imageAuth.passwordFile`. The env form is a first-class way, so a
+  secret never has to sit in a file or in a config repository (GHA-029). Exactly one of `password` and
   `passwordFile`, the same rule as `app.privateKey`/`app.privateKeyFile`.
 - Both empty means an anonymous pull.
 - The registry comes from the image reference, normalized the way Docker does
@@ -119,6 +121,8 @@ keeps working once the package is private.
 - [ ] `passwordFile` is read by the root parent and handed off to a `user:`
       child; the child never reads it from disk (unit test on the handoff
       list).
+- [ ] `GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD` (and the aux form) works with
+      no file and no inline value, also for a `user:` child (test).
 - [ ] Secret never in logs, errors, `-print-config` or the state dir (test).
 - [ ] Live, bbb-invoices: a private GHCR copy of the runner image. Without
       `imageAuth`, preflight fails with a clear error. With it, preflight
@@ -131,14 +135,14 @@ Unit tests (fake Engine API), plus the live check above with a scratch scale
 set and a private copy of the image in a scratch GHCR package, deleted
 afterwards.
 
-## Open questions (owner)
+## Decisions (owner, 2026-11-16)
 
-1. Is "the scaleset image" the **runner image** (`gha-runner`)? Assumed yes.
-2. Form of the credentials: `username` + `password(File)` (above), or a path to
-   a Docker `config.json` (`auths`, several registries in one file)?
-   Recommended: the former, as it is simpler and mirrors `app.*`.
-3. Which token will you use for GHCR: a PAT with `read:packages`, or a
-   fine-grained token? This decides the docs example.
+1. "The scaleset image" is the **runner image** (`gha-runner`). Confirmed.
+2. Credentials are `username` + `password` / `passwordFile` / env: one
+   registry per image, no Docker `config.json`. Confirmed.
+3. Secrets must also work from **env vars**. Covered above. Acceptance
+   gains: env-only secret works, including for a `user:` child (the child
+   inherits the daemon's env) and per aux profile.
 
 ## Completion
 
