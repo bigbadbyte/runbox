@@ -172,6 +172,29 @@ func TestResolvConf(t *testing.T) {
 	}
 }
 
+type noResolv struct{ *fakeEngine }
+
+func (noResolv) ResolvConf(context.Context, string) ([]byte, error) {
+	return nil, os.ErrPermission
+}
+
+// A `user:` daemon can't read the holder's resolv.conf (Docker's data dir):
+// the runner still gets its DNS servers (0.17.0 started it with none).
+func TestResolvConfUnreadableHolder(t *testing.T) {
+	setup(t)
+	e, s := newEngine(), newSys()
+	b := New(func() (Engine, Images, error) { return e, noResolv{e}, nil }, s, &Local{Sys: s, Self: "/x"})
+	sp := spec("r1")
+	sp.DNS = []string{"10.213.0.1", "9.9.9.9"}
+	if _, err := b.Start(context.Background(), sp); err != nil {
+		t.Fatal(err)
+	}
+	rc, _ := os.ReadFile(filepath.Join(runnerDir("r1"), "merged", "etc", "resolv.conf"))
+	if string(rc) != "nameserver 10.213.0.1\nnameserver 9.9.9.9\n" {
+		t.Fatalf("resolv.conf %q", rc)
+	}
+}
+
 func TestUsernsPrepareChown(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("chown needs root")

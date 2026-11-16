@@ -97,8 +97,11 @@ func (b *Backend) startRunner(ctx context.Context, st start) error {
 			return err
 		}
 		rc = resolvConf(st.s.DNS)
-	} else {
-		rc, _ = st.im.ResolvConf(ctx, st.h.ID)
+	} else if rc, err = st.im.ResolvConf(ctx, st.h.ID); err != nil || len(rc) == 0 {
+		// The holder's file is under Docker's data dir, root's only: a
+		// `user:` daemon can't read it. Same servers, built here (the
+		// holder's network namespace reaches them).
+		rc = resolvConf(st.s.DNS)
 	}
 	if _, err := sandbox.Plan(sp); err != nil {
 		return err
