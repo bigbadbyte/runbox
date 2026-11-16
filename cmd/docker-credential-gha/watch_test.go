@@ -144,6 +144,7 @@ func TestWatchTempCredentialsField(t *testing.T) {
 	close(stop)
 	<-done
 }
+
 // rfc GHA-030: two temp configs (job image A, service image B) share one
 // login set. Deleting A after its pull must not drop B's login for the same
 // registry; only deleting B removes it.

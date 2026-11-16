@@ -69,6 +69,35 @@ type tempWatch struct {
 	size   int64
 }
 
+// update re-reads the config when it changed, keeping the last good state
+// while a rewrite makes it briefly unreadable.
+func (st *tempWatch) update(p string) {
+	fi, err := os.Stat(p)
+	if err != nil || (fi.ModTime() == st.mod && fi.Size() == st.size) {
+		return
+	}
+	if cur, err := readLogins(p); err == nil {
+		st.logins = cur
+		st.mod, st.size = fi.ModTime(), fi.Size()
+	}
+}
+
+// unionLogins merges the logins of all live temp configs into one set and
+// forgets configs deleted after their container's pull.
+func unionLogins(states map[string]*tempWatch, seen map[string]bool) map[string]login {
+	cur := map[string]login{}
+	for p, st := range states {
+		if !seen[p] {
+			delete(states, p)
+			continue
+		}
+		for server, l := range st.logins {
+			cur[server] = l
+		}
+	}
+	return cur
+}
+
 // watchTemp relays logins from temporary `credentials:` configs. All temp
 // configs together form ONE login set (the union of their auths): when a
 // config is deleted after its container's pull, its logins are dropped only
@@ -84,31 +113,12 @@ func watchTemp(stop <-chan struct{}) {
 		seen := make(map[string]bool, len(paths))
 		for _, p := range paths {
 			seen[p] = true
-			st := states[p]
-			if st == nil {
-				st = &tempWatch{size: -1}
-				states[p] = st
+			if states[p] == nil {
+				states[p] = &tempWatch{size: -1}
 			}
-			fi, err := os.Stat(p)
-			if err != nil || (fi.ModTime() == st.mod && fi.Size() == st.size) {
-				continue
-			}
-			if cur, err := readLogins(p); err == nil {
-				st.logins = cur
-				st.mod, st.size = fi.ModTime(), fi.Size()
-			}
+			states[p].update(p)
 		}
-		cur := map[string]login{}
-		for p, st := range states {
-			if !seen[p] {
-				delete(states, p)
-				continue
-			}
-			for server, l := range st.logins {
-				cur[server] = l
-			}
-		}
-		prev = relayChanges(prev, cur)
+		prev = relayChanges(prev, unionLogins(states, seen))
 		select {
 		case <-stop:
 			return
