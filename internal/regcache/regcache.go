@@ -48,7 +48,7 @@ type Options struct {
 	// the refusal is final (rfc GHA-030): the actions runner logs in and
 	// pulls immediately, so the login relay can otherwise lose the race.
 	// Only anonymous private pulls ever wait; public pulls never do.
-	// 0 = the default (3s), negative = disabled.
+	// 0 = the default (10s), negative = disabled.
 	CredsGrace time.Duration
 	// Rules override UpstreamTimeout, StaleOnError, StaleMaxAge and caching
 	// per image (rfc GHA-010); nil = the values above for every image.
@@ -138,7 +138,7 @@ func New(o Options, runners *Runners, store *Store) *RegistryCache {
 		o.StaleMaxAge = 7 * 24 * time.Hour
 	}
 	if o.CredsGrace == 0 {
-		o.CredsGrace = 3 * time.Second
+		o.CredsGrace = 10 * time.Second
 	}
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.DiscardHandler)

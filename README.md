@@ -793,7 +793,7 @@ For `container:` / `services:` `credentials:` (rfc GHA-030) the runner logs
 in with a temporary config `_work/_temp/.docker_<GUID>/config.json`, pulls,
 then deletes it. The watcher discovers these configs by glob and relays them
 while they exist; because the pull can start before the relay lands, the
-cache gives an anonymous 401/403 a short grace (3 s) for credentials to
+cache gives an anonymous 401/403 a grace (10 s) for credentials to
 arrive and then retries with them. A private pull with no credentials at all
 is refused as before, after the grace.
 
