@@ -100,7 +100,9 @@ func lock() func() {
 
 func logf(format string, a ...any) {
 	p := filepath.Join(filepath.Dir(storePath()), "gha-credstore.log")
-	if f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+	// 0644: the watcher runs as root (rfc GHA-030) but the runner user reads
+	// this log for debugging. It contains registry usernames, never secrets.
+	if f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
 		fmt.Fprintf(f, "%s "+format+"\n", append([]any{time.Now().UTC().Format(time.RFC3339)}, a...)...)
 		f.Close()
 	}
