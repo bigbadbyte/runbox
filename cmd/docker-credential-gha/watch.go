@@ -48,31 +48,22 @@ func tempConfigGlob() string {
 	return filepath.Join(home(), "_work", "_temp", ".docker_*", "config.json")
 }
 
-// watchAll watches every path until stop is closed. Each config is relayed
-// on its own: the cache keeps one login per registry, the last one wins.
-func watchAll(paths []string, stop <-chan struct{}) {
-	done := make(chan struct{}, len(paths)+1)
-	for _, p := range paths {
-		go func() { watchLoop(p, stop); done <- struct{}{} }()
-	}
-	go func() { watchTemp(stop); done <- struct{}{} }()
-	for i := 0; i < len(paths)+1; i++ {
-		<-done
-	}
-}
-
-// tempWatch is one temporary `credentials:` config's last successfully
-// parsed state (kept while a rewrite makes the file briefly unreadable).
-type tempWatch struct {
+// fileWatch is one watched Docker config's last successfully parsed state
+// (kept while a rewrite makes the file briefly unreadable).
+type fileWatch struct {
 	logins map[string]login
 	mod    time.Time
 	size   int64
 }
 
-// update re-reads the config when it changed, keeping the last good state
-// while a rewrite makes it briefly unreadable.
-func (st *tempWatch) update(p string) {
+// update re-reads the config when it changed. A removed file becomes empty
+// (its logins leave the union); other read errors keep the last good state.
+func (st *fileWatch) update(p string) {
 	fi, err := os.Stat(p)
+	if errors.Is(err, os.ErrNotExist) {
+		st.logins, st.mod, st.size = nil, time.Time{}, -1
+		return
+	}
 	if err != nil || (fi.ModTime() == st.mod && fi.Size() == st.size) {
 		return
 	}
@@ -82,43 +73,42 @@ func (st *tempWatch) update(p string) {
 	}
 }
 
-// unionLogins merges the logins of all live temp configs into one set and
-// forgets configs deleted after their container's pull.
-func unionLogins(states map[string]*tempWatch, seen map[string]bool) map[string]login {
-	cur := map[string]login{}
-	for p, st := range states {
-		if !seen[p] {
-			delete(states, p)
-			continue
-		}
-		for server, l := range st.logins {
-			cur[server] = l
-		}
+// watchAll watches every config until stop is closed and relays their UNION
+// as one login set (rfc GHA-030): a registry's credentials are dropped only
+// when no watched config provides them anymore. This keeps independent
+// writes from deleting each other's logins — the job image's temporary
+// `credentials:` config is deleted after its pull, and that logout must not
+// wipe the job-home or the next container's login for the same registry.
+func watchAll(paths []string, stop <-chan struct{}) {
+	states := map[string]*fileWatch{}
+	for _, p := range paths {
+		states[p] = &fileWatch{size: -1}
 	}
-	return cur
-}
-
-// watchTemp relays logins from temporary `credentials:` configs. All temp
-// configs together form ONE login set (the union of their auths): when a
-// config is deleted after its container's pull, its logins are dropped only
-// if no other config provides them, so the old job image's logout can't wipe
-// the service image's fresh login for the same registry (rfc GHA-030).
-func watchTemp(stop <-chan struct{}) {
-	states := map[string]*tempWatch{}
 	var prev map[string]login
 	t := time.NewTicker(watchInterval)
 	defer t.Stop()
 	for {
-		paths, _ := filepath.Glob(tempConfigGlob())
-		seen := make(map[string]bool, len(paths))
-		for _, p := range paths {
+		live := append([]string{}, paths...)
+		tmp, _ := filepath.Glob(tempConfigGlob())
+		live = append(live, tmp...)
+		cur := map[string]login{}
+		seen := make(map[string]bool, len(live))
+		for _, p := range live {
 			seen[p] = true
 			if states[p] == nil {
-				states[p] = &tempWatch{size: -1}
+				states[p] = &fileWatch{size: -1}
 			}
 			states[p].update(p)
+			for server, l := range states[p].logins {
+				cur[server] = l
+			}
 		}
-		prev = relayChanges(prev, unionLogins(states, seen))
+		for p := range states {
+			if !seen[p] {
+				delete(states, p)
+			}
+		}
+		prev = relayChanges(prev, cur)
 		select {
 		case <-stop:
 			return
@@ -177,33 +167,7 @@ func relayChanges(prev, cur map[string]login) map[string]login {
 	return cur
 }
 
-// watchInterval is how often the config is checked (a stat; parsed only on
+// watchInterval is how often the configs are checked (a stat; parsed only on
 // change). Short, because a job often pulls right after `docker login`: a
 // pull before the relay goes to the registry directly (works, not cached).
 var watchInterval = 200 * time.Millisecond
-
-// watchLoop checks the config every watchInterval until stop is closed;
-// only a changed file (size or mtime) is parsed.
-func watchLoop(path string, stop <-chan struct{}) {
-	prev := map[string]login{}
-	var lastMod time.Time
-	var lastSize int64 = -1
-	t := time.NewTicker(watchInterval)
-	defer t.Stop()
-	for {
-		if st, err := os.Stat(path); err == nil && (st.ModTime() != lastMod || st.Size() != lastSize) {
-			if cur, err := readLogins(path); err == nil {
-				prev = relayChanges(prev, cur)
-				lastMod, lastSize = st.ModTime(), st.Size()
-			}
-		} else if errors.Is(err, os.ErrNotExist) && len(prev) > 0 {
-			prev = relayChanges(prev, map[string]login{})
-			lastSize = -1
-		}
-		select {
-		case <-stop:
-			return
-		case <-t.C:
-		}
-	}
-}

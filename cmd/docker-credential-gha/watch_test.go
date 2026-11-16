@@ -66,7 +66,7 @@ func TestWatchRelaysLoginsAndLogouts(t *testing.T) {
 	_ = os.MkdirAll(filepath.Dir(p), 0o700)
 	stop := make(chan struct{})
 	done := make(chan struct{})
-	go func() { watchLoop(p, stop); close(done) }()
+	go func() { watchAll([]string{p}, stop); close(done) }()
 	waitCreds := func(want map[string]string) {
 		t.Helper()
 		for i := 0; i < 400; i++ {
@@ -197,6 +197,70 @@ func TestWatchTempDeletionKeepsOtherConfigsLogin(t *testing.T) {
 	waitCreds(map[string]string{"ghcr.io": "actor"})
 	_ = os.RemoveAll(dirB) // only now the login is gone
 	waitCreds(map[string]string{})
+	close(stop)
+	<-done
+}
+
+// rfc GHA-030: the union spans fixed paths and temp configs. Deleting the
+// temp `credentials:` config after the job image's pull must not remove the
+// job-home login for the same registry (the container-job failure).
+func TestWatchUnionAcrossFixedAndTempConfigs(t *testing.T) {
+	gw := &fakeGW{creds: map[string]string{}, tok: "runnerTOKEN1234567890"}
+	srv := httptest.NewServer(gw)
+	defer srv.Close()
+	h := setup(t, srv.URL, gw.tok)
+	t.Setenv("DOCKER_CONFIG", "")
+	old := watchInterval
+	watchInterval = 5 * time.Millisecond
+	t.Cleanup(func() { watchInterval = old })
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() { watchAll(watchedConfigs(), stop); close(done) }()
+	tmp := filepath.Join(h, "_work", "_temp", ".docker_GUID")
+	_ = os.MkdirAll(tmp, 0o700)
+	writeConfig(t, filepath.Join(tmp, "config.json"), map[string]string{"ghcr.io": "actor:token"})
+	jobHome := filepath.Join(h, "_work", "_temp", "_github_home", ".docker", "config.json")
+	_ = os.MkdirAll(filepath.Dir(jobHome), 0o700)
+	writeConfig(t, jobHome, map[string]string{"ghcr.io": "actor:token"})
+	for i := 0; i < 400; i++ {
+		gw.mu.Lock()
+		ok := gw.creds["ghcr.io"] == "actor"
+		gw.mu.Unlock()
+		if ok {
+			break
+		}
+		if i == 399 {
+			t.Fatalf("login not relayed: %v", gw.calls)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	_ = os.RemoveAll(tmp) // the temp config's logout must not drop the job-home login
+	for i := 0; i < 100; i++ {
+		gw.mu.Lock()
+		for _, c := range gw.calls {
+			if c == "DELETE /_gha/creds/ghcr.io" {
+				gw.mu.Unlock()
+				t.Fatalf("job-home login was deleted with the temp config: %v", gw.calls)
+			}
+		}
+		gw.mu.Unlock()
+		time.Sleep(5 * time.Millisecond)
+	}
+	_ = os.Remove(jobHome) // only now it goes away
+	deleted := false
+	for i := 0; i < 400 && !deleted; i++ {
+		gw.mu.Lock()
+		for _, c := range gw.calls {
+			if c == "DELETE /_gha/creds/ghcr.io" {
+				deleted = true
+			}
+		}
+		gw.mu.Unlock()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !deleted {
+		t.Fatal("removing the last config with the login was not relayed")
+	}
 	close(stop)
 	<-done
 }
