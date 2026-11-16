@@ -46,7 +46,8 @@ func helperPolicy(res *config.Resolved) (privhelper.Policy, *hostrt.Local) {
 		}
 	}
 	self, _ := os.Executable()
-	local := &hostrt.Local{Sys: hostrt.HostSys{}, Self: self, Allowed: func(path string) bool {
+	userns := len(res.Profiles) > 0 && res.Profiles[0].Run.Sandbox.Host.Userns // root only, from the parent's own config
+	local := &hostrt.Local{Sys: hostrt.HostSys{}, Self: self, Userns: userns, Allowed: func(path string) bool {
 		path = filepath.Clean(path)
 		for _, a := range allowed {
 			if path == strings.TrimSuffix(a, "/") || strings.HasPrefix(path, strings.TrimSuffix(a, "/")+"/") || (strings.HasSuffix(a, "-") && strings.HasPrefix(path, a)) {

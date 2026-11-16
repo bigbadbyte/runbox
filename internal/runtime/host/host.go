@@ -95,8 +95,14 @@ type Backend struct {
 // SetRunMB sets the size of every host runner's /run (0 = unbounded).
 func (b *Backend) SetRunMB(mb int64) { b.runMB = mb }
 
-// SetUserns sets whether host runners run in a user namespace (rfc GHA-026 §5).
-func (b *Backend) SetUserns(u Userns) { b.userns = u }
+// SetUserns sets whether host runners run in a user namespace (rfc GHA-026
+// §5), here and in the root side when it is this process (a root daemon).
+func (b *Backend) SetUserns(u Userns) {
+	b.userns = u
+	if l, ok := b.root.(*Local); ok {
+		l.Userns = u.Enabled
+	}
+}
 
 // New returns a host backend using the Docker engine from eng (opened
 // lazily) and root operations root (Local when the daemon is root).

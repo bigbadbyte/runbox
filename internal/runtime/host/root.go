@@ -25,6 +25,7 @@ type Root interface {
 	RootFS
 	RootUnits
 	ReadFile(runner, path string) ([]byte, error)
+	NetPid(runner string) (int, error)
 }
 
 // RootFS: images and runner roots.
@@ -52,11 +53,7 @@ type Prepare struct {
 	Runner, ImageID, Holder string
 	Sticky                  string // key: start from / keep into sticky/<key> (rfc GHA-026)
 	ResolvConf, Hostname    string
-	Spec                    sandbox.Spec // Root and bind sources are checked by Local
-	// (rfc GHA-026 §5: Spec.Userns != nil means the runner runs in a user
-	// namespace; the child mounts the overlay itself over an ID-mapped
-	// lower, so PrepareRoot only chowns the runner's dirs to the range's
-	// base uid.)
+	Spec                    sandbox.Spec // Root and bind sources are checked by Local; Userns is set by Local
 }
 
 // UnitRequest starts a runner's unit.
@@ -74,7 +71,10 @@ type Local struct {
 	// Allowed reports whether a host path may be bound into a runner (the
 	// helper: the daemon's configured volumes and job slots); nil = any.
 	Allowed func(path string) bool
-	mu      sync.Mutex
+	// Userns: runners run in a user namespace (runner.sandbox.host.userns,
+	// from this process's own config; rfc GHA-026 §5).
+	Userns bool
+	mu     sync.Mutex
 }
 
 func (l *Local) runner(name string) layout { return layout{runnerDir(name)} }
@@ -127,30 +127,27 @@ func (l *Local) PrepareRoot(p Prepare) error {
 		return err
 	}
 	b, _ := json.Marshal(p.Spec)
-	// The spec and the lower path are 0644 (not 0600): with a user namespace
-	// the runner's root (mapped to an unprivileged host uid) must read them.
-	// They hold no secrets (paths, resolv.conf, hostname, mount flags).
+	// All 0600, root's: the spec carries the runner's registration (JIT)
+	// config. A userns runner gets its spec from its parent over a pipe.
 	for path, data := range map[string][]byte{
 		filepath.Join(ly.dir, "holder"): []byte(p.Holder + "\n"), filepath.Join(ly.dir, "lower"): []byte(lower + "\n"),
 		ly.spec(): b,
 	} {
-		mode := os.FileMode(0o600)
-		if path == ly.spec() || path == filepath.Join(ly.dir, "lower") {
-			mode = 0o644
-		}
-		if err := os.WriteFile(path, data, mode); err != nil {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// mountOrUserns: with a user namespace, the child mounts the overlay itself
-// (ID-mapped lower, in its own user and mount namespaces); here the runner's
-// dirs only get the range's ownership so the child can write them. Without,
-// the overlay is mounted here and the files written into it.
+// mountOrUserns: with a user namespace (decided here, by the root side's
+// config, never by the request) the helper mounts the overlay over an
+// ID-mapped lower when the runner starts; here the runner gets its range
+// and its dirs the range's ownership. Without, the overlay is mounted here
+// and the files written into it.
 func (l *Local) mountOrUserns(ly layout, p *Prepare, lower string) error {
-	if p.Spec.Userns == nil || p.Spec.Userns.UIDSize <= 0 {
+	if !l.Userns {
+		p.Spec.Userns, p.Spec.Net, p.Spec.ResolvConf = nil, nil, ""
 		if err := l.Sys.MountOverlay(lower, ly.upper(), ly.work(), ly.merged()); err != nil {
 			return err
 		}
@@ -162,23 +159,25 @@ func (l *Local) mountOrUserns(ly layout, p *Prepare, lower string) error {
 	return usernsPrepare(ly, p)
 }
 
-// usernsPrepare: chown the runner's dirs to the range's base uid, write the
-// slot file, and put resolv.conf into the spec (the child writes it into
-// the overlay it mounts; the parent can't, the overlay isn't mounted yet).
+// usernsPrepare: claim the runner's range, chown its dirs to the range's
+// base uid, and put resolv.conf into the spec (the child writes it into the
+// overlay, which isn't mounted yet).
 func usernsPrepare(ly layout, p *Prepare) error {
-	base := p.Spec.Userns.UIDBase
+	if p.Spec.Net == nil || p.Spec.Net.If == "" {
+		return errors.New("runner.sandbox.host.userns: the runner's network (holder interface, address, gateway) is unknown")
+	}
+	r, err := claimRange(p.Runner)
+	if err != nil {
+		return err
+	}
+	p.Spec.Userns = &sandbox.UsernsSpec{UIDBase: r.UIDBase, UIDSize: r.UIDSize}
 	if os.Geteuid() == 0 { // tests run unprivileged: the chown is verified live
 		for _, d := range []string{ly.upper(), ly.work(), ly.docker()} {
-			if err := os.Chown(d, base, base); err != nil {
+			if err := os.Chown(d, r.UIDBase, r.UIDBase); err != nil {
 				return err
 			}
 		}
 	}
-	if err := os.WriteFile(filepath.Join(ly.dir, "userns-slot"),
-		[]byte(strconv.Itoa(slotOf(base))+"\n"), 0o600); err != nil {
-		return err
-	}
-	// the child writes resolv.conf into the overlay it mounts itself
 	p.Spec.ResolvConf = p.ResolvConf
 	return nil
 }
@@ -199,19 +198,15 @@ func (l *Local) checkSpec(ly layout, s sandbox.Spec) error {
 	return err
 }
 
-// prepareDirs: Dir traversable; runners/ listable (a dropped daemon lists
-// it for the userns range allocation); the overlay root listable.
+// prepareDirs: Dir, runners/ and the runner's dir traversable only (their
+// files are root's), the overlay root listable.
 func prepareDirs(ly layout) error {
-	for _, d := range []string{Dir, filepath.Dir(ly.dir)} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
+	for _, d := range []string{Dir, filepath.Dir(ly.dir), ly.dir} {
+		if err := os.MkdirAll(d, 0o711); err != nil {
 			return err
 		}
-		_ = os.Chmod(d, 0o755)
+		_ = os.Chmod(d, 0o711)
 	}
-	if err := os.MkdirAll(ly.dir, 0o755); err != nil {
-		return err
-	}
-	_ = os.Chmod(ly.dir, 0o755)
 	for d, mode := range map[string]os.FileMode{ly.upper(): 0o755, ly.work(): 0o700, ly.merged(): 0o755, ly.docker(): 0o710} {
 		if err := os.MkdirAll(d, mode); err != nil {
 			return err
@@ -237,8 +232,30 @@ func (l *Local) CleanupRoot(runner string) error {
 	if !strings.HasPrefix(ly.dir, filepath.Join(Dir, "runners")+"/") {
 		return errors.New("refusing to delete " + ly.dir)
 	}
-	return os.RemoveAll(ly.dir)
+	if err := os.RemoveAll(ly.dir); err != nil {
+		return err
+	}
+	releaseRange(runner)
+	return nil
 }
+
+// NetPid: the pid whose network namespace is the runner's, when it isn't
+// the holder's (userns: the helper records its child; root-owned, outside
+// the runner's root, so the job can't redirect the network metrics).
+func (l *Local) NetPid(runner string) (int, error) {
+	b, err := os.ReadFile(netpidFile(l.runner(runner).dir))
+	if err != nil {
+		return 0, err
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || pid <= 1 {
+		return 0, fmt.Errorf("netpid of %s: %q", runner, b)
+	}
+	return pid, nil
+}
+
+// netpidFile: in the runner's dir (root's, 0711), not in its root.
+func netpidFile(runnerDir string) string { return filepath.Join(runnerDir, "netpid") }
 
 // StartUnit starts the runner's unit with this binary as sandbox helper.
 func (l *Local) StartUnit(u UnitRequest) error {

@@ -23,9 +23,21 @@ func (b *Backend) Preflight(ctx context.Context, p runtime.PreflightSpec) error 
 	if err := b.sys.Check(); err != nil {
 		return fmt.Errorf("runtime host: %w", err)
 	}
+	if b.userns.Enabled {
+		if err := CheckSubuid(); err != nil {
+			return err
+		}
+	}
 	_, im, err := b.eng()
 	if err != nil {
 		return err
+	}
+	if e, ok := im.(interface {
+		EnsureImage(context.Context, string, bool) error
+	}); ok {
+		if err := e.EnsureImage(ctx, p.Image, p.Pull); err != nil {
+			return err
+		}
 	}
 	info, err := im.InspectImage(ctx, p.Image)
 	if err != nil {

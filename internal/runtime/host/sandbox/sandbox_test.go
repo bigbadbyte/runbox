@@ -49,6 +49,15 @@ func TestPlanOrderAndContent(t *testing.T) {
 	if steps[idx["sysfs:/sys"]].Flags&FlagRdonly == 0 {
 		t.Fatal("/sys must be read-only")
 	}
+	// only in a user namespace is /sys rw (host-wide files: owner unmapped)
+	us := spec()
+	us.Userns = &UsernsSpec{UIDBase: 1 << 20, UIDSize: 65536}
+	usteps, _ := Plan(us)
+	for _, s := range usteps {
+		if s.FSType == "sysfs" && s.Flags&FlagRdonly != 0 {
+			t.Fatal("userns: /sys rw (nested privileged containers mount it rw)")
+		}
+	}
 	if idx["cgroup2:/sys/fs/cgroup"] < idx["sysfs:/sys"] || idx["devpts:/dev/pts"] < idx["tmpfs:/dev"] {
 		t.Fatal("kernel filesystems out of order")
 	}

@@ -6,139 +6,205 @@
 // sysrq) stay unwritable because their owner (host root) is not mapped.
 // A job that wants to escape has no host uid to escape to.
 //
-// The range is chosen per runner: base + slot * 65536, starting at
-// subuidEnd (the first id no other tool hands out). The root parent writes
-// the maps (kernel side), so no /etc/subuid entry and no newuidmap is
-// needed; the ranges are still recorded in /etc/subuid (deploy/install.sh)
-// so other tools (Sysbox, rootless Docker) do not hand out the same ids.
+// The ranges are a fixed block: UsernsSlots ranges of UsernsSize ids from
+// UsernsBase, reserved for UsernsOwner in /etc/subuid and /etc/subgid
+// (deploy/install.sh; checked by the preflight), so useradd and other tools
+// (Sysbox, rootless Docker) never hand them out. The block lies in what
+// systemd documents as unused (0x70000000-0x7FFDFFFF; below 2^31, so no
+// signedness trouble). Only the root side (Local: the root daemon, or the
+// privilege helper of a `user:` daemon) allocates ranges: a runner claims a
+// slot with an O_EXCL file under Dir/userns (atomic across profiles,
+// survives daemon restarts); CleanupRoot releases it.
 
 package host
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
-// Userns: how a host runner's user namespace is set up.
+// The user namespace block (rfc GHA-026 §5).
+const (
+	UsernsOwner = "gha-host-runners" // /etc/subuid owner of the reserved block
+	UsernsBase  = 0x70000000         // 1879048192
+	UsernsSize  = 65536              // ids per runner
+	UsernsSlots = 64                 // concurrent host runners with userns
+)
+
+// SubuidLine is the /etc/subuid and /etc/subgid entry reserving the block.
+func SubuidLine() string {
+	return fmt.Sprintf("%s:%d:%d", UsernsOwner, UsernsBase, UsernsSize*UsernsSlots)
+}
+
+// Userns: whether host runners run in a user namespace.
 type Userns struct {
-	// Enabled: this profile's runners run in a user namespace.
 	Enabled bool
-	// Base: the first host uid of the first range (0 = subuidEnd, after
-	// every /etc/subuid entry). Each range is 65536 ids.
-	Base int
-	// Slots: how many concurrent ranges to hand out (1..64). A runner
-	// takes the next free one; a range is freed when its runner is removed.
-	Slots int
 }
 
 // Range is one runner's uid/gid range.
 type Range struct {
 	UIDBase int // first host uid this runner maps
-	UIDSize int // 65536
+	UIDSize int
 }
 
-// subuidDir is where subuid/subgid live ("/etc"); a variable so tests can
-// point it at a temp dir.
+// subuidDir is where subuid/subgid live; a variable so tests can point it
+// at a temp dir.
 var subuidDir = "/etc"
 
-// subuidEnd: the first host uid no /etc/subuid entry hands out (rounded up
-// to a 65536 boundary so our ranges never overlap a hand-out).
-func subuidEnd() int { return subuidEndFrom(subuidDir) }
+// CheckSubuid: /etc/subuid and /etc/subgid both reserve the block for
+// UsernsOwner and no other entry overlaps it.
+func CheckSubuid() error { return checkSubuidIn(subuidDir) }
 
-func subuidEndFrom(dir string) int {
-	max := 0
-	for _, f := range []string{filepath.Join(dir, "subuid"), filepath.Join(dir, "subgid")} {
-		b, err := os.ReadFile(f)
+func checkSubuidIn(dir string) error {
+	for _, f := range []string{"subuid", "subgid"} {
+		b, err := os.ReadFile(filepath.Join(dir, f))
 		if err != nil {
+			return fmt.Errorf("runner.sandbox.host.userns: %w (deploy/install.sh reserves the runners' ids)", err)
+		}
+		if err := checkSubidFile(f, string(b)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkSubidFile checks one subuid/subgid file's content.
+func checkSubidFile(name, content string) error {
+	lo, hi := UsernsBase, UsernsBase+UsernsSize*UsernsSlots
+	found := false
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if line == SubuidLine() {
+			found = true
 			continue
 		}
-		for _, line := range strings.Split(string(b), "\n") {
-			p := strings.Split(line, ":")
-			if len(p) != 3 {
-				continue
-			}
-			start, _ := strconv.Atoi(p[1])
-			size, _ := strconv.Atoi(p[2])
-			if end := start + size; end > max {
-				max = end
-			}
+		p := strings.Split(line, ":")
+		if len(p) != 3 {
+			continue
+		}
+		start, err1 := strconv.Atoi(p[1])
+		size, err2 := strconv.Atoi(p[2])
+		if err1 == nil && err2 == nil && start < hi && start+size > lo {
+			return fmt.Errorf("runner.sandbox.host.userns: /etc/%s entry %q overlaps the runners' ids %d-%d", name, line, lo, hi-1)
 		}
 	}
-	if max == 0 {
-		return 65536 // no subuid entries at all: start above the 0-65535 user range
+	if !found {
+		return fmt.Errorf("runner.sandbox.host.userns: /etc/%s lacks %q (deploy/install.sh adds it)", name, SubuidLine())
 	}
-	// Round up to a 65536 boundary so a range never starts inside a hand-out.
-	return (max + 65535) / 65536 * 65536
+	return nil
 }
 
-// ranges: the Slots ranges of u.
-func (u Userns) ranges() []Range {
-	base := u.Base
-	if base == 0 {
-		base = subuidEnd()
-	}
-	slots := u.Slots
-	if slots == 0 {
-		slots = 8
-	}
-	out := make([]Range, 0, slots)
-	for i := 0; i < slots; i++ {
-		out = append(out, Range{UIDBase: base + i*65536, UIDSize: 65536})
-	}
-	return out
-}
+// slotsDir holds one claim file per range in use (content: the runner).
+func slotsDir() string { return filepath.Join(Dir, "userns") }
 
-// RangeFor returns the runner's range: the one matching its slot file, or
-// the first free one. The slot file is written by the caller (PrepareRoot)
-// so a range survives a daemon restart (the runner's directory carries it).
-func (u Userns) RangeFor(runner string) (Range, error) {
-	rs := u.ranges()
-	dir := runnerDir(runner)
-	// A runner that already started keeps its range (daemon restart).
-	if b, err := os.ReadFile(filepath.Join(dir, "userns-slot")); err == nil {
-		if slot, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && slot >= 0 && slot < len(rs) {
-			return rs[slot], nil
-		}
+func slotFile(i int) string { return filepath.Join(slotsDir(), strconv.Itoa(i)) }
+
+func rangeOf(i int) Range { return Range{UIDBase: UsernsBase + i*UsernsSize, UIDSize: UsernsSize} }
+
+// claimRange gives runner its range: the one it already holds (the same
+// runner prepared again), else the first free slot, claimed with an O_EXCL
+// file (two runners, even of different profiles, never share a range). A
+// claim whose runner directory is gone (removed without CleanupRoot) is
+// stale and taken over.
+func claimRange(runner string) (Range, error) {
+	if err := os.MkdirAll(slotsDir(), 0o700); err != nil {
+		return Range{}, err
 	}
-	used, err := usedRanges()
+	unlock, err := lockSlots()
 	if err != nil {
 		return Range{}, err
 	}
-	for i, r := range rs {
-		if !used[i] {
-			return r, nil
+	defer unlock()
+	if i, ok := slotOf(runner); ok {
+		return rangeOf(i), nil
+	}
+	for i := 0; i < UsernsSlots; i++ {
+		ok, err := claimSlot(i, runner)
+		if err != nil {
+			return Range{}, err
+		}
+		if ok {
+			return rangeOf(i), nil
 		}
 	}
-	return Range{}, fmt.Errorf("runner.sandbox.host.userns: no free range (%d slots)", len(rs))
+	return Range{}, fmt.Errorf("runner.sandbox.host.userns: all %d ranges in use", UsernsSlots)
 }
 
-// usedRanges: which slots are taken (a userns-slot file in a runner's dir).
-// slotOf: which range slot a base uid belongs to (for the slot file).
-func slotOf(base int) int {
-	return (base - subuidEnd()) / 65536
-}
-
-func usedRanges() (map[int]bool, error) {
-	out := map[int]bool{}
-	es, err := os.ReadDir(filepath.Join(Dir, "runners"))
+// lockSlots: claims are serialized (flock: across goroutines and processes),
+// so a claim is never seen half-written and a stale one is taken over once.
+func lockSlots() (func(), error) {
+	f, err := os.OpenFile(filepath.Join(slotsDir(), ".lock"), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return out, nil
-		}
-		return out, err
+		return nil, err
 	}
-	for _, e := range es {
-		if !e.IsDir() {
-			continue
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, nil
+}
+
+// claimSlot claims slot i for runner (false: taken by a live runner).
+// Called under lockSlots.
+func claimSlot(i int, runner string) (bool, error) {
+	if _, err := os.Stat(slotFile(i)); err == nil {
+		if !staleSlot(i) {
+			return false, nil
 		}
-		if b, err := os.ReadFile(filepath.Join(Dir, "runners", e.Name(), "userns-slot")); err == nil {
-			if slot, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
-				out[slot] = true
-			}
+		_ = os.Remove(slotFile(i))
+	}
+	f, err := os.OpenFile(slotFile(i), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return false, err
+	}
+	_, werr := f.WriteString(runner + "\n")
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		_ = os.Remove(slotFile(i))
+		return false, werr
+	}
+	return true, nil
+}
+
+// staleSlot: slot i's runner directory is gone.
+func staleSlot(i int) bool {
+	b, err := os.ReadFile(slotFile(i))
+	if err != nil {
+		return false
+	}
+	name := strings.TrimSpace(string(b))
+	if name == "" {
+		return true
+	}
+	_, err = os.Stat(runnerDir(name))
+	return errors.Is(err, os.ErrNotExist)
+}
+
+// slotOf: the slot runner holds, if any.
+func slotOf(runner string) (int, bool) {
+	for i := 0; i < UsernsSlots; i++ {
+		if b, err := os.ReadFile(slotFile(i)); err == nil && strings.TrimSpace(string(b)) == runner {
+			return i, true
 		}
 	}
-	return out, nil
+	return 0, false
+}
+
+// releaseRange frees runner's slot (if it holds one).
+func releaseRange(runner string) {
+	unlock, err := lockSlots()
+	if err != nil {
+		return // no slots dir: nothing claimed
+	}
+	defer unlock()
+	if i, ok := slotOf(runner); ok {
+		_ = os.Remove(slotFile(i))
+	}
 }

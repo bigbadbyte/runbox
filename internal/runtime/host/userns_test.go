@@ -6,118 +6,146 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
-
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
 	"testing"
 
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host/sandbox"
 )
 
-func TestSubuidEnd(t *testing.T) {
-	// No subuid entries: start above the 0-65535 user range.
-	dir := t.TempDir()
-	for _, f := range []string{"subuid", "subgid"} {
-		if err := os.WriteFile(filepath.Join(dir, f), nil, 0o644); err != nil {
+func writeSubids(t *testing.T, dir, uid, gid string) {
+	t.Helper()
+	for f, c := range map[string]string{"subuid": uid, "subgid": gid} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(c), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := subuidEndFrom(dir); got != 65536 {
-		t.Fatalf("no entries: got %d, want 65536", got)
+}
+
+func TestCheckSubuid(t *testing.T) {
+	ok := "bbb:100000:65536\n" + SubuidLine() + "\n"
+	cases := []struct {
+		name, uid, gid, want string
+	}{
+		{"reserved in both", ok, ok, ""},
+		{"missing in subgid", ok, "bbb:100000:65536\n", "/etc/subgid lacks"},
+		{"missing in subuid", "", ok, "/etc/subuid lacks"},
+		{"other entry overlaps", ok + "x:1879113728:10\n", ok, "overlaps"},
+		{"wrong size is not ours", "gha-host-runners:1879048192:65536\n", ok, "overlaps"},
 	}
-	// Entries: round up to a 65536 boundary.
-	if err := os.WriteFile(filepath.Join(dir, "subuid"), []byte("sysbox:165536:65536\n"), 0o644); err != nil {
-		t.Fatal(err)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeSubids(t, dir, c.uid, c.gid)
+			err := checkSubuidIn(dir)
+			if (c.want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.want)) {
+				t.Fatalf("got %v, want %q", err, c.want)
+			}
+		})
 	}
-	if got := subuidEndFrom(dir); got != 262144 {
-		t.Fatalf("sysbox 165536:65536: got %d, want 262144", got)
-	}
-	// The highest entry wins.
-	if err := os.WriteFile(filepath.Join(dir, "subgid"), []byte("bbb:100000:65536\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got := subuidEndFrom(dir); got != 262144 {
-		t.Fatalf("highest entry: got %d, want 262144", got)
+	if err := checkSubuidIn(filepath.Join(t.TempDir(), "none")); err == nil || !strings.Contains(err.Error(), "install.sh") {
+		t.Fatalf("no files: %v", err)
 	}
 }
 
-func TestSlotOf(t *testing.T) {
-	// slotOf is relative to subuidEnd (the host's first free id after
-	// /etc/subuid). With no subuid entries that's 65536.
-	dir := t.TempDir()
-	for _, f := range []string{"subuid", "subgid"} {
-		if err := os.WriteFile(filepath.Join(dir, f), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
+func TestSubuidLineMatchesInstallScript(t *testing.T) {
+	b, err := os.ReadFile("../../../deploy/install.sh")
+	if err != nil {
+		t.Fatal(err)
 	}
-	// Temporarily point subuidEnd at the empty dir.
-	old := subuidDir
-	subuidDir = dir
-	defer func() { subuidDir = old }()
-	if got := slotOf(65536); got != 0 {
-		t.Fatalf("slotOf(65536): got %d, want 0", got)
-	}
-	if got := slotOf(65536 + 3*65536); got != 3 {
-		t.Fatalf("slotOf(65536+3*65536): got %d, want 3", got)
+	if !strings.Contains(string(b), SubuidLine()) {
+		t.Fatalf("deploy/install.sh must reserve %q", SubuidLine())
 	}
 }
 
-func TestRangeFor(t *testing.T) {
-	dir := t.TempDir()
-	runners := filepath.Join(dir, "runners")
-	if err := os.MkdirAll(runners, 0o755); err != nil {
-		t.Fatal(err)
-	}
+func usernsDir(t *testing.T) {
+	t.Helper()
 	old := Dir
-	Dir = dir
-	defer func() { Dir = old }()
+	Dir = t.TempDir()
+	t.Cleanup(func() { Dir = old })
+}
 
-	u := Userns{Enabled: true, Base: 300000, Slots: 2}
-
-	// First runner gets slot 0.
-	r, err := u.RangeFor("r1")
-	if err != nil || r.UIDBase != 300000 {
-		t.Fatalf("r1: %+v %v", r, err)
-	}
-	// Mark slot 0 as used.
-	if err := os.MkdirAll(filepath.Join(runners, "r1"), 0o755); err != nil {
+func mkRunner(t *testing.T, name string) {
+	t.Helper()
+	if err := os.MkdirAll(runnerDir(name), 0o711); err != nil {
 		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(runners, "r1", "userns-slot"), []byte("0\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// Second runner gets slot 1.
-	r, err = u.RangeFor("r2")
-	if err != nil || r.UIDBase != 365536 {
-		t.Fatalf("r2: %+v %v", r, err)
-	}
-	// r1 keeps its range (daemon restart).
-	r, err = u.RangeFor("r1")
-	if err != nil || r.UIDBase != 300000 {
-		t.Fatalf("r1 again: %+v %v", r, err)
-	}
-	// No free slots.
-	if err := os.MkdirAll(filepath.Join(runners, "r2"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(runners, "r2", "userns-slot"), []byte("1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = u.RangeFor("r3"); err == nil {
-		t.Fatal("r3: expected no free range")
 	}
 }
 
-func TestRanges(t *testing.T) {
-	u := Userns{Enabled: true, Base: 300000, Slots: 3}
-	rs := u.ranges()
-	if len(rs) != 3 || rs[0].UIDBase != 300000 || rs[1].UIDBase != 365536 || rs[2].UIDBase != 431072 {
-		t.Fatalf("ranges: %+v", rs)
+func TestClaimRange(t *testing.T) {
+	usernsDir(t)
+	mkRunner(t, "r1")
+	mkRunner(t, "r2")
+	r1, err := claimRange("r1")
+	if err != nil || r1 != rangeOf(0) || r1.UIDBase != UsernsBase || r1.UIDSize != UsernsSize {
+		t.Fatalf("r1: %+v %v", r1, err)
 	}
-	for _, r := range rs {
-		if r.UIDSize != 65536 {
-			t.Fatalf("size: %+v", r)
+	if again, _ := claimRange("r1"); again != r1 {
+		t.Fatalf("r1 again: %+v (a runner keeps its range)", again)
+	}
+	if r2, _ := claimRange("r2"); r2 != rangeOf(1) {
+		t.Fatalf("r2: %+v", r2)
+	}
+	if st, err := os.Stat(slotFile(0)); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("claim file: %v %v", st, err)
+	}
+	// a claim whose runner is gone (removed without cleanup) is taken over
+	if err := os.RemoveAll(runnerDir("r1")); err != nil {
+		t.Fatal(err)
+	}
+	mkRunner(t, "r3")
+	if r3, _ := claimRange("r3"); r3 != rangeOf(0) {
+		t.Fatalf("r3 should take r1's stale slot: %+v", r3)
+	}
+	releaseRange("r2")
+	mkRunner(t, "r4")
+	if r4, _ := claimRange("r4"); r4 != rangeOf(1) {
+		t.Fatalf("r4 should reuse the released slot: %+v", r4)
+	}
+}
+
+func TestClaimRangeFull(t *testing.T) {
+	usernsDir(t)
+	for i := 0; i < UsernsSlots; i++ {
+		n := "r" + string(rune('a'+i%26)) + string(rune('a'+i/26))
+		mkRunner(t, n)
+		if _, err := claimRange(n); err != nil {
+			t.Fatal(err)
 		}
+	}
+	mkRunner(t, "late")
+	if _, err := claimRange("late"); err == nil || !strings.Contains(err.Error(), "all 64 ranges in use") {
+		t.Fatalf("full: %v", err)
+	}
+}
+
+// Two profiles start runners at the same time: never the same range.
+func TestClaimRangeConcurrent(t *testing.T) {
+	usernsDir(t)
+	const n = 32
+	got := make([]Range, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		name := "c" + string(rune('a'+i%26)) + string(rune('a'+i/26))
+		mkRunner(t, name)
+		wg.Add(1)
+		go func(i int, name string) {
+			defer wg.Done()
+			r, err := claimRange(name)
+			if err != nil {
+				t.Error(err)
+			}
+			got[i] = r
+		}(i, name)
+	}
+	wg.Wait()
+	seen := map[int]bool{}
+	for _, r := range got {
+		if seen[r.UIDBase] {
+			t.Fatalf("range %d handed out twice", r.UIDBase)
+		}
+		seen[r.UIDBase] = true
 	}
 }
 
@@ -125,9 +153,9 @@ func TestNetFields(t *testing.T) {
 	e := newEngine()
 	st := start{eng: e, s: spec("r1")}
 	st.h.ID = "abc123"
-	n := netFields(context.Background(), st)
-	if n == nil || n.If != "eth0" || n.IP != "10.213.0.9" || n.PrefixLen != 24 || n.GW != "10.213.0.1" {
-		t.Fatalf("netFields %+v", n)
+	n, err := netFields(context.Background(), st)
+	if err != nil || n.If != "eth0" || n.IP != "10.213.0.9" || n.PrefixLen != 24 || n.GW != "10.213.0.1" {
+		t.Fatalf("netFields %+v %v", n, err)
 	}
 }
 
@@ -135,7 +163,6 @@ func TestResolvConf(t *testing.T) {
 	if got := string(resolvConf([]string{"10.213.0.1", "1.1.1.1"})); got != "nameserver 10.213.0.1\nnameserver 1.1.1.1\n" {
 		t.Fatalf("resolvConf %q", got)
 	}
-	// empty: the host's non-loopback nameservers (this host has some).
 	got := resolvConf(nil)
 	if len(got) == 0 {
 		t.Skip("host has no non-loopback nameservers")
@@ -145,69 +172,173 @@ func TestResolvConf(t *testing.T) {
 	}
 }
 
-func TestUsernsPrepare(t *testing.T) {
+func TestUsernsPrepareChown(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("chown needs root")
 	}
-	dir := t.TempDir()
-	old := Dir
-	Dir = dir
-	defer func() { Dir = old }()
-	ly := layout{filepath.Join(dir, "runners", "r1")}
+	usernsDir(t)
+	ly := layout{runnerDir("r1")}
 	if err := prepareDirs(ly); err != nil {
 		t.Fatal(err)
 	}
-	p := Prepare{Spec: sandbox.Spec{Userns: &sandbox.UsernsSpec{UIDBase: 327680, UIDSize: 65536}, ResolvConf: "nameserver 10.213.0.1\n"}}
+	p := Prepare{Runner: "r1", Spec: sandbox.Spec{Net: &sandbox.NetSpec{If: "eth0"}}}
 	if err := usernsPrepare(ly, &p); err != nil {
 		t.Fatal(err)
 	}
 	for _, d := range []string{ly.upper(), ly.work(), ly.docker()} {
-		var st os.FileInfo
-		var err error
-		if st, err = os.Stat(d); err != nil {
+		st, err := os.Stat(d)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if st.Sys().(*syscall.Stat_t).Uid != 327680 {
-			t.Fatalf("%s uid %d, want 327680", d, st.Sys().(*syscall.Stat_t).Uid)
+		if uid := st.Sys().(*syscall.Stat_t).Uid; int(uid) != UsernsBase {
+			t.Fatalf("%s uid %d, want %d", d, uid, UsernsBase)
 		}
-	}
-	b, err := os.ReadFile(filepath.Join(ly.dir, "userns-slot"))
-	if err != nil || strings.TrimSpace(string(b)) != "4" {
-		t.Fatalf("userns-slot %q %v", b, err)
 	}
 }
 
-func TestStartUserns(t *testing.T) {
+func usernsBackend(t *testing.T) (*Backend, *fakeSys) {
+	t.Helper()
 	b, _, sys := setup(t)
-	b.SetUserns(Userns{Enabled: true, Base: 327680, Slots: 2})
+	b.SetUserns(Userns{Enabled: true})
+	return b, sys
+}
+
+func readSpecFile(t *testing.T, runner string) sandbox.Spec {
+	t.Helper()
+	var sp sandbox.Spec
+	raw, err := os.ReadFile(filepath.Join(runnerDir(runner), "sandbox.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &sp); err != nil {
+		t.Fatal(err)
+	}
+	return sp
+}
+
+func TestStartUserns(t *testing.T) {
+	b, sys := usernsBackend(t)
 	ctx := context.Background()
 	h, err := b.Start(ctx, spec("r1"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	unit := resources.HostUnit(h.ID)
-	u, ok := sys.units[unit]
-	if !ok || u.Slice != "gha-runners-p.slice" {
+	if u, ok := sys.units[resources.HostUnit(h.ID)]; !ok || u.Slice != "gha-runners-p.slice" {
 		t.Fatalf("unit %+v", u)
 	}
-	var sp sandbox.Spec
-	raw, _ := os.ReadFile(filepath.Join(runnerDir("r1"), "sandbox.json"))
-	if err := json.Unmarshal(raw, &sp); err != nil {
-		t.Fatal(err)
-	}
-	if sp.Userns == nil || sp.Userns.UIDBase != 327680 {
-		t.Fatalf("userns %+v", sp.Userns)
+	sp := readSpecFile(t, "r1")
+	if sp.Userns == nil || *sp.Userns != (sandbox.UsernsSpec{UIDBase: UsernsBase, UIDSize: UsernsSize}) {
+		t.Fatalf("userns %+v (the root side's first range)", sp.Userns)
 	}
 	if sp.Net == nil || sp.Net.If != "eth0" || sp.Net.IP != "10.213.0.9" || sp.Net.PrefixLen != 24 || sp.Net.GW != "10.213.0.1" {
 		t.Fatalf("net %+v", sp.Net)
 	}
-	// the child writes resolv.conf into the overlay it mounts (the parent
-	// can't); the spec carries it.
 	if !strings.Contains(sp.ResolvConf, "nameserver") {
 		t.Fatalf("spec resolv.conf %q", sp.ResolvConf)
 	}
+	if len(sys.mounts) != 0 {
+		t.Fatalf("userns: the helper mounts the overlay at start, not PrepareRoot: %v", sys.mounts)
+	}
 	if err := b.Remove(ctx, h, "p/ci"); err != nil {
 		t.Fatal(err)
+	}
+	if _, held := slotOf("r1"); held {
+		t.Fatal("range not released on cleanup")
+	}
+}
+
+// The runner's files stay root's: the spec carries the JIT config.
+func TestRunnerFilesPrivate(t *testing.T) {
+	for _, userns := range []bool{false, true} {
+		b, _, _ := setup(t)
+		b.SetUserns(Userns{Enabled: userns})
+		if _, err := b.Start(context.Background(), spec("r1")); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{"sandbox.json", "lower", "holder"} {
+			st, err := os.Stat(filepath.Join(runnerDir("r1"), f))
+			if err != nil || st.Mode().Perm() != 0o600 {
+				t.Fatalf("userns=%v %s: %v %v, want 0600", userns, f, st.Mode().Perm(), err)
+			}
+		}
+		for _, d := range []string{Dir, filepath.Join(Dir, "runners"), runnerDir("r1")} {
+			st, err := os.Stat(d)
+			if err != nil || st.Mode().Perm() != 0o711 {
+				t.Fatalf("userns=%v %s: %v %v, want 0711 (traversable, not listable)", userns, d, st.Mode().Perm(), err)
+			}
+		}
+	}
+}
+
+// The daemon can't choose the range or switch userns: the root side decides.
+func TestLocalIgnoresRequestedUserns(t *testing.T) {
+	b, _, sys := setup(t) // userns off at the root side
+	local := b.root.(*Local)
+	sp := sandbox.Spec{Root: runnerDir("r1") + "/merged", Argv: []string{"/e"},
+		Userns: &sandbox.UsernsSpec{UIDBase: 0, UIDSize: 1 << 30}}
+	if err := local.MakeDirs("r1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := local.UnpackImage(testImageID, strings.NewReader(string(tarball(t, []tarEntry{{name: "etc/", dir: true}})))); err != nil {
+		t.Fatal(err)
+	}
+	if err := local.PrepareRoot(Prepare{Runner: "r1", ImageID: testImageID, Spec: sp}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSpecFile(t, "r1"); got.Userns != nil {
+		t.Fatalf("requested userns kept: %+v", got.Userns)
+	}
+	if len(sys.mounts) != 1 {
+		t.Fatal("without userns the overlay is mounted by PrepareRoot")
+	}
+	// userns on: the root side's range, not the requested one
+	local.Userns = true
+	sp.Net = &sandbox.NetSpec{If: "eth0", IP: "10.0.0.2", PrefixLen: 24, GW: "10.0.0.1"}
+	if err := local.PrepareRoot(Prepare{Runner: "r1", ImageID: testImageID, Spec: sp}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSpecFile(t, "r1"); got.Userns == nil || got.Userns.UIDBase != UsernsBase || got.Userns.UIDSize != UsernsSize {
+		t.Fatalf("range %+v", got.Userns)
+	}
+}
+
+func TestUsernsNeedsNet(t *testing.T) {
+	usernsDir(t)
+	ly := layout{runnerDir("r1")}
+	if err := usernsPrepare(ly, &Prepare{Runner: "r1"}); err == nil || !strings.Contains(err.Error(), "network") {
+		t.Fatalf("no net: %v", err)
+	}
+}
+
+func TestNetPid(t *testing.T) {
+	b, sys := usernsBackend(t)
+	ctx := context.Background()
+	h, err := b.Start(ctx, spec("r1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = sys
+	if p, _ := b.Pid(ctx, h); p != 777 {
+		t.Fatalf("no netpid yet: the holder's pid, got %d", p)
+	}
+	if err := os.WriteFile(netpidFile(runnerDir("r1")), []byte("4321\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := b.Pid(ctx, h); p != 4321 {
+		t.Fatalf("netpid: got %d", p)
+	}
+	// a file inside the runner's root (job-writable) is not used
+	if err := os.WriteFile(filepath.Join(runnerDir("r1"), "upper", "netpid"), []byte("1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := b.Pid(ctx, h); p != 4321 {
+		t.Fatalf("netpid from the runner's root: got %d", p)
+	}
+	if err := os.WriteFile(netpidFile(runnerDir("r1")), []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.root.NetPid("r1"); err == nil {
+		t.Fatal("pid 1 accepted")
 	}
 }
 
@@ -220,5 +351,8 @@ func TestCapabilitiesUserns(t *testing.T) {
 	b.SetUserns(Userns{Enabled: true})
 	if got := b.Capabilities().Isolation; got != "container+userns" {
 		t.Fatalf("with userns: %q", got)
+	}
+	if !b.root.(*Local).Userns {
+		t.Fatal("SetUserns must reach a local root side")
 	}
 }

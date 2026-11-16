@@ -47,8 +47,9 @@ runner:
     host:
       # root in the runner is an unprivileged uid on the host (rfc GHA-026 §5):
       # a deliberate escape is stopped, like sysbox-runc, while bubblewrap and
-      # nested namespaces keep working. Ranges are recorded in /etc/subuid
-      # (deploy/install.sh). Root only.
+      # nested namespaces keep working. Needs the line
+      # gha-host-runners:1879048192:4194304 in /etc/subuid and /etc/subgid
+      # (deploy/install.sh adds it; the preflight checks it). Root only.
       userns: true
 
 volumes:

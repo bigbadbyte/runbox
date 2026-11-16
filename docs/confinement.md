@@ -106,7 +106,8 @@ Set in `internal/runtime/docker/docker.go` and the image's
 Everything of `host`, plus:
 
 - **User namespace**: the runner's root is uid 0 inside, mapped to an
-  unprivileged host range (prototype: 300000-365535). Its capabilities
+  unprivileged host range (one of 64 ranges of 65536 from 1879048192,
+  reserved in `/etc/subuid`; chosen by the root side, never by the daemon). Its capabilities
   count only for things its namespaces own: its own mounts, network, pids,
   cgroup subtree. This is what turns "accident protection" into a boundary.
 - **Devices**: `mknod` of a real device fails at the syscall (needs
@@ -115,7 +116,11 @@ Everything of `host`, plus:
 - **Kernel filesystems**: host-wide `/proc/sys`, `/sys` and `sysrq` files
   belong to host root, which is unmapped: writes refused even though `/sys`
   has to be mounted rw (nested privileged containers mount sysfs rw, and a
-  user namespace can't mount it less restricted than it sees it).
+  user namespace can't mount it less restricted than it sees it). Only
+  userns runners get a rw `/sys`; plain `host` runners keep it read-only.
+- **Runner files**: the spec (with the runner's registration config) stays
+  root's 0600 outside the runner's root; the runner gets it from its root
+  parent over a pipe.
 - **Mounts**: block filesystems (the host disk) and debugfs can't be
   mounted; `/sys` can't be remounted rw over a locked mount.
 - **Image**: shared read-only via an ID-mapped mount (no chown, no copy);
@@ -136,3 +141,5 @@ Everything of `host`, plus:
 - 2026-11-13: list created (rfc GHA-026); entries taken from the GHA-017
   three-runtime probe and the GHA-026 privilege-helper harness; "host +
   userns" column from the phase 5 prototype.
+- 2026-11-16: 0.17.1: plain `host` runners' `/sys` read-only again (0.17.0
+  mounted it rw for every host runner); runner spec root-only again.

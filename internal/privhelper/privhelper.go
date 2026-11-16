@@ -40,6 +40,7 @@ const (
 	OpStopUnit    Op = "host.stopUnit"
 	OpUnitActive  Op = "host.unitActive"
 	OpReadFile    Op = "host.readFile" // small file from the runner's root (prep phases)
+	OpNetPid      Op = "host.netPid"   // the pid holding a userns runner's network namespace
 )
 
 // Request is one command. Only the fields of its Op are used.
@@ -61,11 +62,13 @@ type Request struct {
 	LowMB      int64   `json:"lowMB,omitempty"`
 }
 
-// Response: OK, or the error text; Active for OpUnitActive, Data for OpReadFile.
+// Response: OK, or the error text; Active for OpUnitActive, Data for
+// OpReadFile, Pid for OpNetPid.
 type Response struct {
 	Err    string `json:"err,omitempty"`
 	Active bool   `json:"active,omitempty"`
 	Data   []byte `json:"data,omitempty"`
+	Pid    int    `json:"pid,omitempty"`
 }
 
 // Limits on what a request may carry.
@@ -87,7 +90,7 @@ type Policy struct {
 func (p Policy) Validate(r Request) error {
 	check, ok := map[Op]func(Policy, Request) error{
 		OpUnpackImage: validUnpack, OpPrepareRoot: validPrepare, OpCleanupRoot: validRunner, OpMakeDirs: validRunner, OpStickyReset: validSticky,
-		OpReadFile: validRead, OpStartUnit: validStart, OpStopUnit: validUnit, OpUnitActive: validUnit,
+		OpReadFile: validRead, OpStartUnit: validStart, OpStopUnit: validUnit, OpUnitActive: validUnit, OpNetPid: validRunner,
 	}[r.Op]
 	if !ok {
 		return fmt.Errorf("unknown op %q", r.Op)

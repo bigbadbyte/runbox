@@ -91,16 +91,33 @@ func (d *Docker) Preflight(ctx context.Context, runtimeName, network, img string
 	if _, err := d.c.NetworkInspect(ctx, network, networkInspectOptions()); err != nil {
 		return fmt.Errorf("docker network %q: %w (run deploy/setup-network.sh)", network, err)
 	}
-	if pull {
-		rc, err := d.c.ImagePull(ctx, img, image.PullOptions{})
-		if err != nil {
-			return fmt.Errorf("pull %s: %w", img, err)
+	return d.EnsureImage(ctx, img, pull)
+}
+
+// EnsureImage: img is present, pulled first if pull is set or it is
+// missing (a config naming a new runner image must not crash-loop the
+// daemon until someone pulls it by hand).
+func (d *Docker) EnsureImage(ctx context.Context, img string, pull bool) error {
+	if !pull {
+		_, err := d.c.ImageInspect(ctx, img)
+		if err == nil {
+			return nil
 		}
-		_, _ = io.Copy(io.Discard, rc)
-		rc.Close()
+		if !errdefs.IsNotFound(err) {
+			return fmt.Errorf("runner image %s: %w", img, err)
+		}
 	}
+	rc, err := d.c.ImagePull(ctx, img, image.PullOptions{})
+	if err != nil && pull {
+		return fmt.Errorf("pull %s: %w", img, err)
+	}
+	if err != nil {
+		return fmt.Errorf("runner image %s not present, and pulling it failed: %w", img, err)
+	}
+	_, _ = io.Copy(io.Discard, rc)
+	rc.Close()
 	if _, err := d.c.ImageInspect(ctx, img); err != nil {
-		return fmt.Errorf("runner image %s not present: %w", img, err)
+		return fmt.Errorf("runner image %s not present after the pull: %w", img, err)
 	}
 	return nil
 }

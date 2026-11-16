@@ -29,6 +29,15 @@ usermod -aG docker gha-scaleset
 getent group gha-registry-cache >/dev/null && usermod -aG gha-registry-cache gha-scaleset
 getent group gha-dns >/dev/null && usermod -aG gha-dns gha-scaleset
 
+# Host runners with runner.sandbox.host.userns (rfc GHA-026 §5): reserve
+# their uid/gid block (64 ranges of 65536 from 0x70000000) so useradd and
+# other tools never hand it out. The daemon's preflight checks this exact
+# line. No user is needed: the root helper writes the maps itself.
+for f in /etc/subuid /etc/subgid; do
+  touch "$f"
+  grep -qxF 'gha-host-runners:1879048192:4194304' "$f" || echo 'gha-host-runners:1879048192:4194304' >>"$f"
+done
+
 # Runner image (builds locally; nothing is pushed anywhere).
 RV=$(grep -oP '^ARG RUNNER_VERSION=\K.*' image/Dockerfile)
 docker build -f image/Dockerfile -t "bbb-gha-runner:${RV}" .

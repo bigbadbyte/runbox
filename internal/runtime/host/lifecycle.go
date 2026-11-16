@@ -3,15 +3,15 @@ package host
 import (
 	"context"
 	"fmt"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host/sandbox"
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host/sandbox"
 )
 
 // Unit is one host runner's transient systemd service.
@@ -88,16 +88,14 @@ func (b *Backend) startRunner(ctx context.Context, st start) error {
 		TmpMB: sb.TmpMB, TmpNoexec: sb.TmpNoexec, ShmMB: sb.ShmMB, RunMB: b.runMB, ReadOnly: sb.ReadOnly}
 	var rc []byte
 	if b.userns.Enabled {
-		r, err := b.userns.RangeFor(st.s.Name)
-		if err != nil {
-			return err
-		}
-		sp.Userns = &sandbox.UsernsSpec{UIDBase: r.UIDBase, UIDSize: r.UIDSize}
 		// The runner gets its own network namespace (rfc GHA-026 §5): the
 		// helper moves the holder's interface into it and the runner
 		// configures it. Its resolv.conf uses the runner's DNS list directly
-		// (the holder's 127.0.0.11 is unreachable there).
-		sp.Net = netFields(ctx, st)
+		// (the holder's 127.0.0.11 is unreachable there). The uid range is
+		// the root side's choice (Local.PrepareRoot), never the daemon's.
+		if sp.Net, err = netFields(ctx, st); err != nil {
+			return err
+		}
 		rc = resolvConf(st.s.DNS)
 	} else {
 		rc, _ = st.im.ResolvConf(ctx, st.h.ID)
@@ -119,18 +117,18 @@ func (b *Backend) startRunner(ctx context.Context, st start) error {
 
 // netFields: the interface, address, prefix and gateway of the holder's
 // network namespace (the runner configures its own; rfc GHA-026 §5).
-func netFields(ctx context.Context, st start) *sandbox.NetSpec {
+func netFields(ctx context.Context, st start) (*sandbox.NetSpec, error) {
 	gw, plen, err := st.eng.NetworkConfig(ctx, st.s.Network)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("userns runner network: %w", err)
 	}
 	ip, err := st.eng.ContainerIP(ctx, st.h.ID, st.s.Network)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("userns runner address: %w", err)
 	}
 	// the holder's interface: Docker's eth0 (the only one for a container on
 	// one bridge network).
-	return &sandbox.NetSpec{If: "eth0", IP: ip.String(), PrefixLen: plen, GW: gw.String()}
+	return &sandbox.NetSpec{If: "eth0", IP: ip.String(), PrefixLen: plen, GW: gw.String()}, nil
 }
 
 // resolvConf builds the runner's resolv.conf from its DNS list (the
@@ -286,16 +284,13 @@ func (b *Backend) Pid(ctx context.Context, h runtime.Handle) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	// With a user namespace, the runner's netns is the child's (the holder's
-	// is empty after the interface moved). The child recorded its pid in the
-	// netpid file.
+	// With a user namespace, the runner's netns is its own (the holder's is
+	// empty after the interface moved): the helper recorded the pid in a
+	// root-owned file outside the runner's root.
 	if b.userns.Enabled {
-		name, err := b.nameOf(ctx, h)
-		if err == nil {
-			if b, err := b.root.ReadFile(name, "/netpid"); err == nil {
-				if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 0 {
-					return pid, nil
-				}
+		if name, err := b.nameOf(ctx, h); err == nil {
+			if pid, err := b.root.NetPid(name); err == nil {
+				return pid, nil
 			}
 		}
 	}

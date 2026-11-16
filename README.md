@@ -1036,8 +1036,22 @@ runner its own user namespace: root in the runner is an unprivileged uid on
 the host, so a deliberate escape is stopped like with `sysbox-runc`, while
 bubblewrap and nested namespaces keep working. The runner gets its own
 network namespace (the holder's interface is moved into it); its writes are
-owned by the range's base uid on the host. Ranges are recorded in
-`/etc/subuid` (`deploy/install.sh`) so other tools don't hand them out.
+owned by its range's base uid on the host. Each running runner takes one of
+64 ranges of 65536 ids from 1879048192 (0x70000000), chosen by the root side
+(the daemon, or with `user:` its root parent). The block must be reserved
+in `/etc/subuid` and `/etc/subgid` with the line
+`gha-host-runners:1879048192:4194304`, so `useradd` and other tools never
+hand it out. `deploy/install.sh` adds it; the preflight refuses to start
+without it or when another entry overlaps it. Not yet: `volumes.*` on a
+userns runner (the mapped job uid can't write host dirs owned by uid 1001;
+rfc GHA-025).
+
+Routing: GitHub sends a job to any scale set that has **all** of its
+`runs-on` labels. `runs-on: self-hosted` therefore matches every profile
+carrying `self-hosted`, including trusted `runc`/`host` ones. Give each
+such profile a label of its own (e.g. `[userns-host]`, without
+`self-hosted`) and route normal jobs to the default profile by its name or
+label (e.g. `runs-on: bbb-ci`).
 
 **The runner's filesystem** (`runner.sandbox`, rfc GHA-026, every runtime;
 free per profile except `host.*`):

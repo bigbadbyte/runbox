@@ -18,7 +18,8 @@ import (
 	"strings"
 )
 
-// Spec is what the helper gets from the daemon (a 0600 JSON file).
+// Spec is what the helper gets from the daemon (a 0600 root-owned JSON
+// file; it carries the runner's registration config).
 type Spec struct {
 	Root     string   // overlay mount point of the runner's root (host path)
 	Hostname string   // runner name
@@ -120,9 +121,18 @@ func Plan(s Spec) ([]Step, error) {
 	// propagate into the runner's slots.
 	steps := []Step{{Kind: Propagate, Target: "/", Flags: FlagRec | FlagSlave}}
 	steps = append(steps, binds(s.Binds, at)...)
+	// /sys read-only, except in a user namespace: a nested privileged
+	// container mounts sysfs rw, and the kernel refuses that below a
+	// read-only one there. Host-wide files stay unwritable: their owner
+	// (host root) is unmapped. Without a user namespace the runner's root
+	// is host root, so read-only is the protection.
+	sysFlags := uintptr(kernelFSBase | FlagRdonly)
+	if s.Userns != nil {
+		sysFlags = kernelFSBase
+	}
 	steps = append(steps,
 		Step{Kind: Mount, Source: "proc", Target: at("/proc"), FSType: "proc", Flags: kernelFSBase},
-		Step{Kind: Mount, Source: "sysfs", Target: at("/sys"), FSType: "sysfs", Flags: kernelFSBase | FlagRdonly},
+		Step{Kind: Mount, Source: "sysfs", Target: at("/sys"), FSType: "sysfs", Flags: sysFlags},
 		Step{Kind: Mount, Source: "cgroup2", Target: at("/sys/fs/cgroup"), FSType: "cgroup2", Flags: kernelFSBase},
 	)
 	steps = append(steps, devSteps(at, s.ShmMB)...)

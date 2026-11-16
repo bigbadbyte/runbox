@@ -57,6 +57,30 @@ func TestPreflightOK(t *testing.T) {
 	}
 }
 
+// A config naming a new runner image pulls it (no crash loop until someone
+// pulls by hand, as on the 0.17.0 upgrade).
+func TestPreflightPullsMissingImage(t *testing.T) {
+	e, d := preflightEngine(t)
+	pulled := false
+	e.on("GET /images/runner:1/json", func(w http.ResponseWriter, r *http.Request) {
+		if !pulled {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": "No such image: runner:1"})
+			return
+		}
+		writeJSON(w, http.StatusOK, image.InspectResponse{ID: "sha256:1"})
+	})
+	e.on("POST /images/create", func(w http.ResponseWriter, r *http.Request) {
+		pulled = true
+		writeJSON(w, http.StatusOK, map[string]string{"status": "Downloaded"})
+	})
+	if err := d.Preflight(context.Background(), "sysbox-runc", "gha", "runner:1", false); err != nil {
+		t.Fatal(err)
+	}
+	if !pulled {
+		t.Fatal("missing image not pulled")
+	}
+}
+
 func TestPreflightPullsWhenAsked(t *testing.T) {
 	e, d := preflightEngine(t)
 	var q string
@@ -91,7 +115,11 @@ func TestPreflightErrors(t *testing.T) {
 		}, "sysbox-runc", false, []string{"(have: runc); install sysbox"}},
 		{"network missing", func(e *fakeEngine) { e.onErr("GET /networks/gha", 404) }, "sysbox-runc", false, []string{`docker network "gha"`, "setup-network.sh"}},
 		{"pull fails", func(e *fakeEngine) { e.onErr("POST /images/create", 500) }, "sysbox-runc", true, []string{"pull runner:1"}},
-		{"image missing", func(e *fakeEngine) { e.onErr("GET /images/runner:1/json", 404) }, "sysbox-runc", false, []string{"runner image runner:1 not present"}},
+		{"image missing, pull fails", func(e *fakeEngine) {
+			e.onErr("GET /images/runner:1/json", 404)
+			e.onErr("POST /images/create", 500)
+		}, "sysbox-runc", false, []string{"runner image runner:1 not present, and pulling it failed"}},
+		{"inspect fails otherwise", func(e *fakeEngine) { e.onErr("GET /images/runner:1/json", 500) }, "sysbox-runc", false, []string{"runner image runner:1"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

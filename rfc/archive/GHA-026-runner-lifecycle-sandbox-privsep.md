@@ -312,3 +312,32 @@ runner start, which 4 provides with `user:`.
 - Date: 2026-11-13
 - Result: all five phases done and live on bbb-invoices (scratch, root and `user:`). Phase 5 (`runner.sandbox.host.userns`) deployed to prod on bbb-invoices as a dedicated `userns-host` profile (0.17.0-rc1): 4 real GitHub jobs ran on it and succeeded (dockerd, nested/privileged containers, bwrap, the arx fixture pattern; escape attempts refused).
 - **Known limitation (found live):** `volumes.*` on a userns runner need ID-mapping (rfc GHA-025, not done): the shared cache dir (host uid 1001, mode 2770) is not writable by the mapped job uid, so the `userns-host` validation profile runs with `volumes.shared` disabled.
+
+## Post-release review (0.17.1, 2026-11-16)
+
+Review of the phase 5 implementation as released in 0.17.0 found, and
+0.17.1 fixes:
+
+- The runner spec (it carries the JIT registration config) was 0644 and
+  the runner dirs 0755, readable by every host user, so the daemon side
+  could hand the userns child its spec. Now 0600/0711 again; the userns
+  child reads its spec from a pipe its root parent writes.
+- `/sys` was mounted rw for every host runner, not only userns ones
+  (`exec_linux.go` cleared the read-only flag unconditionally). The plan now
+  makes it rw only with a user namespace; plain `host` keeps it read-only.
+- The uid range was chosen by the (possibly dropped) daemon from
+  `subuidEnd()` (moved whenever `/etc/subuid` changed) and recorded in the
+  runner dir, not atomically. Now: a fixed block (64 x 65536 from
+  0x70000000) reserved by `deploy/install.sh` as
+  `gha-host-runners:1879048192:4194304` and checked by the preflight; the
+  root side alone claims a range (flock + O_EXCL claim file, released on
+  cleanup) and ignores any range the daemon sends.
+- The network-metrics pid was read from a file in the runner's upper (job
+  writable); now root's file in the runner dir, read over the helper.
+- A config naming a runner image not yet pulled crash-looped the daemon
+  (9 restarts on the 0.17.0 deploy); the preflight now pulls a missing
+  image.
+- The prod validation profile matched `runs-on: self-hosted`, so ordinary
+  jobs (the 0.17.0 release build) landed on it: it now has only its own
+  label.
+

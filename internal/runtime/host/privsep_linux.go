@@ -80,6 +80,10 @@ func run(req privhelper.Request, fd int, _ privhelper.Policy, local *Local) (pri
 		data, err := local.ReadFile(req.Runner, req.Path)
 		resp.Data = data[:min(len(data), 64<<10)]
 		return resp, err
+	case privhelper.OpNetPid:
+		pid, err := local.NetPid(req.Runner)
+		resp.Pid = pid
+		return resp, err
 	}
 	return resp, fmt.Errorf("unhandled op %s", req.Op)
 }
@@ -191,6 +195,12 @@ func (c Client) UnitActive(unit string) bool {
 func (c Client) ReadFile(runner, path string) ([]byte, error) {
 	r, err := c.C.Call(privhelper.Request{Op: privhelper.OpReadFile, Runner: runner, Path: path}, -1)
 	return r.Data, err
+}
+
+// NetPid asks the helper.
+func (c Client) NetPid(runner string) (int, error) {
+	r, err := c.C.Call(privhelper.Request{Op: privhelper.OpNetPid, Runner: runner}, -1)
+	return r.Pid, err
 }
 
 var _ Root = Client{}
