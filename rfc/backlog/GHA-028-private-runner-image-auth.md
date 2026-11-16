@@ -1,0 +1,147 @@
+---
+id: GHA-028
+title: Pull a private runner image with registry credentials
+state: TODO
+owner: ""
+priority: medium
+depends: []
+created: 2026-11-16
+found-in: owner request 2026-11-16 (host the runner image in a private registry)
+---
+
+# GHA-028 — Pull a private runner image with registry credentials
+
+> **Draft, 2026-11-16: needs owner acceptance.** Open questions at the end.
+
+## Context
+
+The daemon pulls `runner.image` itself. Every runtime does this through one
+call: `docker.EnsureImage` (`internal/runtime/docker/docker.go`), used by the
+Docker backends' preflight and by the host runtime's preflight
+(`internal/runtime/host/preflight.go`). The pull is
+`ImagePull(ctx, img, image.PullOptions{})`, with no `RegistryAuth`. The Docker
+API never reads `~/.docker/config.json`; only the `docker` CLI does. So a
+private runner image works today only if someone pulled it on the host by hand
+(`docker login` + `docker pull` as root). As soon as `runner.image` changes,
+the preflight fails with `runner image … not present, and pulling it failed:
+… denied`.
+
+Runners themselves never pull the runner image: containers, network holders
+and host-runtime rootfs exports all use the copy in the host's Docker. So
+credentials for the runner image are needed **only by the daemon**, and never
+reach a runner or a job.
+
+Job images (`docker pull` inside a job) are a different path, already solved
+by job logins and the registry cache (GHA-006, GHA-021). Not in scope here.
+
+## Goal
+
+When configured, the daemon pulls `runner.image` with registry credentials, so
+the runner image can live in a private registry (first target: a private GHCR
+package). Without credentials configured, behaviour is unchanged: anonymous
+pull.
+
+## Scope
+
+- Per-profile credentials for the runner image's registry. Every profile may
+  use a different image, hence a different registry.
+- Used by every place the daemon pulls a runner image, today only
+  `EnsureImage`, for all runtimes (sysbox-runc, runc, host).
+- Secret handling exactly like the App key: a file path, an inline value, or
+  env. Masked in `-print-config`. The file is read by the root parent and
+  handed off to the dropped child (`privdrop` handoff).
+- Docs: README (registry section, runner image), help, schema, examples
+  (`99-advanced.yaml` sets every option), a new example for a private GHCR
+  image.
+
+Out of scope:
+- A pull policy (`always` / re-pull a moved tag). Versions are immutable here;
+  a new image is a new tag. Separate ticket if wanted.
+- Credential helpers (`docker-credential-*`) on the host.
+- Publishing the gha-scaleset **binary** to a registry.
+
+## Design notes
+
+**Config (per profile, free to override):**
+
+```yaml
+runner:
+  image: ghcr.io/bigbadbyte/lib-devops/gha-runner:0.18.0
+  imageAuth:
+    username: bigbadbyte-bot            # registry user (GHCR: any non-empty name)
+    passwordFile: /etc/gha-scaleset/ghcr-read.token   # or password: / env
+```
+
+- `runner.imageAuth.username`, `runner.imageAuth.password` (secret, inline or
+  env `GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD`), and
+  `runner.imageAuth.passwordFile`. Exactly one of `password` and
+  `passwordFile`, the same rule as `app.privateKey`/`app.privateKeyFile`.
+- Both empty means an anonymous pull.
+- The registry comes from the image reference, normalized the way Docker does
+  it (`docker.io` default). Credentials go only to that registry: Docker
+  sends `RegistryAuth` only to the registry it pulls from, and the daemon
+  never sends them anywhere else.
+- `EnsureImage(ctx, img, pull, auth)` encodes `auth` into
+  `PullOptions.RegistryAuth` (`registry.EncodeAuthConfig`).
+- On a 401 or 403 the error names the registry and the user, never the
+  secret.
+- The secret is never logged or written to the state dir. It is not passed
+  to the privilege helper; the dropped child pulls, the helper does not need
+  it.
+
+**GHCR specifics (validate live):** a classic PAT with `read:packages`, or a
+fine-grained token with package read access, works as the password. Whether
+a GitHub App installation token can pull a private GHCR package is not
+verified. If it can, a later option `imageAuth.fromApp: true` could reuse the
+profile's App credentials. Not in this ticket.
+
+**Switching the published runner image to private** is an operator step that
+needs this release first:
+1. Deploy a release with GHA-028.
+2. Configure `imageAuth`.
+3. Run `-check` (preflight pulls with auth).
+4. Make the GHCR package private.
+5. `-check` again.
+
+The release workflow pushes with `GITHUB_TOKEN` after `docker login`, so it
+keeps working once the package is private.
+
+## Acceptance criteria
+
+- [ ] `runner.imageAuth.{username,password,passwordFile}` per profile; schema,
+      help, `-print-config` (password masked) and docs updated;
+      `99-advanced.yaml` sets them.
+- [ ] Validation: `password` and `passwordFile` both set is refused;
+      `username` without a secret is refused, and vice versa.
+- [ ] `EnsureImage` sends `RegistryAuth` when configured and none otherwise
+      (unit test against the fake Engine API: header present and decoded, or
+      absent).
+- [ ] `passwordFile` is read by the root parent and handed off to a `user:`
+      child; the child never reads it from disk (unit test on the handoff
+      list).
+- [ ] Secret never in logs, errors, `-print-config` or the state dir (test).
+- [ ] Live, bbb-invoices: a private GHCR copy of the runner image. Without
+      `imageAuth`, preflight fails with a clear error. With it, preflight
+      pulls, a sysbox-runc job runs, and a host-runtime job runs.
+- [ ] `make gate` passes.
+
+## Validation
+
+Unit tests (fake Engine API), plus the live check above with a scratch scale
+set and a private copy of the image in a scratch GHCR package, deleted
+afterwards.
+
+## Open questions (owner)
+
+1. Is "the scaleset image" the **runner image** (`gha-runner`)? Assumed yes.
+2. Form of the credentials: `username` + `password(File)` (above), or a path to
+   a Docker `config.json` (`auths`, several registries in one file)?
+   Recommended: the former, as it is simpler and mirrors `app.*`.
+3. Which token will you use for GHCR: a PAT with `read:packages`, or a
+   fine-grained token? This decides the docs example.
+
+## Completion
+
+- Commit/PR:
+- Date:
+- Notes:
