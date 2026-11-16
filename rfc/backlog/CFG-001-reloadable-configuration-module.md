@@ -11,9 +11,9 @@ found-in: owner request 2026-11-16 (GHA-029 discussion: config consulted by key,
 
 # CFG-001 — Reusable Go configuration module
 
-> **Draft, 2026-11-16, built from the owner's design in the GHA-029
-> discussion.** Items marked **(owner)** are proposals awaiting a yes or no.
-> No code before acceptance.
+> **Accepted by the owner 2026-11-16** (see "Decisions"). Built from the
+> owner's design in the GHA-029 discussion. Implementation waits for the
+> owner's go-ahead.
 
 ## Context
 
@@ -264,15 +264,16 @@ keep the next poll working and stop credentials from leaking:
 - [ ] Released as `libs/go/configuration/v0.1.0`; consumable with
       `GOPRIVATE`.
 
-## Open (owner)
+## Decisions (owner, 2026-11-16)
 
-1. RFC prefix `CFG` and path `libs/go/configuration`. The path is per the
-   owner; the prefix is proposed.
+1. RFC prefix `CFG`, module path `libs/go/configuration`.
 2. Edge-triggered `Set` (§2): a source overrides a runtime `Set` only when
    its own value for that key changes.
-3. `origins` anchored and normalized as in §6, and CLI/env only.
+3. `origins`: implicitly anchored, matched on the normalized URL, CLI/env
+   only; default is the bootstrap URL only (§6).
 4. Validation is limited to "the document parses" and the source settings
-   (§3, §6). Wrong-typed values are only reported when read.
+   (trial fetch). Wrong-typed values are reported when read (§3, §6).
+5. Not yet: persisting `Set` across restarts; an admin API.
 
 ## Completion
 

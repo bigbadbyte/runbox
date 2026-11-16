@@ -11,10 +11,11 @@ found-in: owner request 2026-11-16 (bootstrap by scp + CLI args; gitops; reloada
 
 # GHA-029 — Config from a remote source (git first), kept in sync, reloaded in-process
 
-> **Revision 3, 2026-11-16.** The generic part (Configuration interface,
-> layers, nulls, reload, change notification, file and git sources, origins)
-> moved into its own module, [CFG-001](CFG-001-reloadable-configuration-module.md).
-> This ticket covers how gha-scaleset uses it. No code before acceptance.
+> **Revision 3, accepted by the owner 2026-11-16.** The generic part
+> (Configuration interface, layers, nulls, reload, change notification, file
+> and git sources, origins) is its own module,
+> [CFG-001](CFG-001-reloadable-configuration-module.md). This ticket covers
+> how gha-scaleset uses it. Implementation waits for the owner's go-ahead.
 >
 > `depends: GHA-028` only for ordering; there is no code dependency.
 
@@ -235,10 +236,10 @@ All phases: `make gate`, README, examples, `-h`.
 9. Source URL changes are limited by `config.src.origins` (regexes).
 10. Module at `libs/go/configuration` (CFG-001).
 
-## Open (owner)
-
-1. The `null` breaking change (§7) and its migration.
-2. The handler table (§4), especially the self-restart row.
+11. The `null` breaking change and its migration (§7): accepted.
+12. The handler table (§4), including the self-restart row: accepted. Not
+    critical; it may be refined during implementation, recorded in
+    Completion.
 
 ## Completion
 
