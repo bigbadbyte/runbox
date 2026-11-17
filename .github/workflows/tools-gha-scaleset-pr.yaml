@@ -7,12 +7,14 @@ on:
   pull_request:
     paths:
       - 'tools/gha-scaleset/**'
+      - 'libs/go/configuration/**'   # gha-scaleset builds against it (replace in go.mod)
       - 'tools/semver/semver.bash'
       - '.github/workflows/tools-gha-scaleset-*.yaml'
   push:
     branches: [main]
     paths:
       - 'tools/gha-scaleset/**'
+      - 'libs/go/configuration/**'   # gha-scaleset builds against it (replace in go.mod)
       - 'tools/semver/semver.bash'
       - '.github/workflows/tools-gha-scaleset-*.yaml'
   workflow_dispatch:

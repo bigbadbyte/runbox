@@ -37,6 +37,9 @@ Component context (repository map: [../../../PROJECT.md](../../../PROJECT.md)).
 - `make gate` in this directory: vet (also darwin), race tests, size caps,
   coverage floor (tools from `tools/gha-scaleset`).
 - CI: `.github/workflows/libs-go-configuration-pr.yaml` (on changes here).
-- Release: version in `VERSION`; tag `libs/go/configuration/v<version>` on
-  the released commit (Go subdirectory module tag). Consumers pin it in
-  `go.mod`; inside this repo gha-scaleset uses a `replace` to the directory.
+- Release: version in `VERSION`; tag `libs/go/configuration/v<version>`
+  on the released commit **by hand** (no release workflow yet; like
+  devops-v0.2.0, CT-022): `git tag -a libs/go/configuration/v0.1.0 -m ...`
+  and `git push origin libs/go/configuration/v0.1.0`. Consumers outside
+  this repo pin that tag in `go.mod`; inside this repo gha-scaleset uses a
+  `replace` to the directory (its CI runs on changes here too).
