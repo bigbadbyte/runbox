@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/bigbadbyte/lib-devops/libs/go/configuration"
 
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
 )
 
@@ -31,6 +34,8 @@ type supervisor struct {
 // profileRun is one running profile.
 type profileRun struct {
 	p      config.Profile
+	rt     runtime.Backend // the profile's backend (preflight of a new image)
+	pool   ci.Pool         // its CI pool (deleted when the profile is removed)
 	cancel context.CancelFunc
 	done   chan struct{}
 	sc     *scaler.Scaler // set once running (nil while starting)
@@ -56,7 +61,7 @@ func newSupervisor(ctx context.Context, d *daemon) *supervisor {
 // launch starts r (already preflighted) in its own goroutine.
 func (s *supervisor) launch(r readyProfile) {
 	ctx, cancel := context.WithCancel(s.ctx)
-	pr := &profileRun{p: r.p, cancel: cancel, done: make(chan struct{})}
+	pr := &profileRun{p: r.p, rt: r.rt, pool: r.pool, cancel: cancel, done: make(chan struct{})}
 	s.mu.Lock()
 	s.run[r.p.ID] = pr
 	s.mu.Unlock()
@@ -85,8 +90,9 @@ func (s *supervisor) wait() error {
 }
 
 // stop ends one profile (as on shutdown: busy runners keep running and are
-// adopted by its next instance or the next process).
-func (s *supervisor) stop(id string) {
+// adopted by its next instance or the next process). Returns it (nil if it
+// wasn't running).
+func (s *supervisor) stop(id string) *profileRun {
 	s.mu.Lock()
 	pr := s.run[id]
 	delete(s.run, id)
@@ -95,7 +101,45 @@ func (s *supervisor) stop(id string) {
 		pr.cancel()
 		<-pr.done
 	}
+	return pr
 }
+
+// retireRemoved: a profile removed from the config: once its last runner
+// is gone, its scale set is deleted from the CI system (no new jobs land
+// on it meanwhile: its session is closed). Runs in the background; checks
+// every removePoll, gives up when the daemon stops (the next start no
+// longer knows the profile, so its scale set is then left for
+// -delete-scaleset; logged).
+func (s *supervisor) retireRemoved(pr *profileRun) {
+	if pr.pool == nil || pr.rt == nil {
+		return
+	}
+	owner := runtime.OwnerKey(pr.p.ID, pr.p.Config.Name)
+	log := s.d.log.With("profile", pr.p.ID)
+	go func() {
+		for {
+			cs, err := pr.rt.List(s.ctx, owner)
+			if err == nil && len(cs) == 0 {
+				if err := pr.pool.Delete(context.WithoutCancel(s.ctx)); err != nil {
+					log.Error("config reload: delete the removed profile's scale set", "err", err)
+				} else {
+					log.Info("config reload: removed profile's scale set deleted")
+				}
+				return
+			}
+			select {
+			case <-s.ctx.Done():
+				log.Warn("removed profile's scale set not deleted (runners still busy at shutdown); delete it with -delete-scaleset")
+				return
+			case <-time.After(removePoll):
+			}
+		}
+	}()
+}
+
+// removePoll: how often a removed profile's runners are checked (a
+// variable so tests can shorten it).
+var removePoll = 30 * time.Second
 
 // apply reconciles the running profiles with res after a reload. changed
 // are the effective-tree keys that changed.
@@ -115,7 +159,10 @@ func (s *supervisor) apply(res *config.Resolved, changed []string) {
 	s.mu.Unlock()
 	for _, id := range stop {
 		s.d.log.Info("config reload: stopping profile", "profile", id, "reason", reasonOf(want, id))
-		s.stop(id)
+		pr := s.stop(id)
+		if _, kept := want[id]; !kept && pr != nil {
+			s.retireRemoved(pr)
+		}
 	}
 	for _, p := range res.Profiles {
 		s.mu.Lock()
@@ -150,10 +197,17 @@ func (s *supervisor) startProfile(p config.Profile) {
 
 // updateLive hands a running profile's scaler the new live values.
 func (s *supervisor) updateLive(pr *profileRun, p config.Profile) {
+	old := pr.p
 	pr.p = p
 	sc := pr.scaler()
 	if sc == nil {
 		return // still starting: it was built from the latest config anyway
+	}
+	if err := s.preflightImage(pr, old, p); err != nil {
+		s.d.log.Error("config reload: new runner image not usable; this profile keeps its previous runner settings",
+			"profile", p.ID, "image", p.Run.Image, "err", err)
+		pr.p = old
+		return
 	}
 	l, err := s.d.liveOf(p)
 	if err != nil {
@@ -162,6 +216,23 @@ func (s *supervisor) updateLive(pr *profileRun, p config.Profile) {
 	}
 	sc.Update(l)
 	s.d.rec.Profile(metricsID(p)).Limits(p.MinRunners, p.MaxRunners)
+}
+
+// preflightImage: a changed runner.image (or its credentials) is pulled
+// and contract-checked before new runners use it (rfc GHA-029 §4); runner
+// starts never pull, so without this a new image would only fail at start.
+func (s *supervisor) preflightImage(pr *profileRun, old, p config.Profile) error {
+	if pr.rt == nil || (old.Config != nil && old.Run.Image == p.Run.Image && old.Run.ImageAuth == p.Run.ImageAuth) {
+		return nil
+	}
+	drv, err := ci.Get(p.Driver)
+	if err != nil {
+		return err
+	}
+	auth := runtime.ImageAuth{Username: p.Run.ImageAuth.Username, Password: p.Run.ImageAuth.Password}
+	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Minute)
+	defer cancel()
+	return pr.rt.Preflight(ctx, runtime.PreflightSpec{Network: p.Run.Network, Image: p.Run.Image, Contract: drv.Image().Contract, Auth: auth})
 }
 
 // profilesNeeding: the profile ids with a changed key of class cls.

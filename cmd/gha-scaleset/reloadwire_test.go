@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,7 +108,7 @@ func TestRestartKeys(t *testing.T) {
 	if k := restartKeys(resolve(""), resolve("minRunners: 1\nmaxRunners: 2\n")); len(k) != 0 {
 		t.Fatalf("live keys: %v", k)
 	}
-	if k := restartKeys(resolve(""), resolve("logFormat: json\n")); len(k) != 1 || k[0] != "logFormat" {
+	if k := restartKeys(resolve(""), resolve("logFormat: json\n")); len(k) == 0 || k[0] != "logFormat" {
 		t.Fatalf("restart key: %v", k)
 	}
 }
@@ -167,5 +168,65 @@ func TestScrubSourceSecret(t *testing.T) {
 	scrubSourceSecret()
 	if _, ok := os.LookupEnv("GHA_SCALESET_CONFIG_SRC_SECRET"); ok {
 		t.Fatal("secret still in the environment the child inherits")
+	}
+}
+
+// rfc GHA-029 §4: per-profile keys that reach the root phase restart too,
+// although their own class is live or profile (found reviewing, 2026-11-17).
+func TestRootShapeCatchesDerivedChanges(t *testing.T) {
+	key := writeTestKey(t)
+	base := "url: https://github.com/x\nname: a\napp: {clientID: Iv1, installationID: 1, privateKeyFile: " + key + "}\n"
+	res := func(y string) *config.Resolved {
+		if !strings.Contains(y, "\nrunner: {") && !strings.HasPrefix(y, "runner: {") {
+			y = "runner: {allowedRuntimes: [sysbox-runc, host]}\n" + y
+		}
+		r, err := docResolver(nil)([]byte(base + y))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	a := res("")
+	for name, y := range map[string]string{
+		"first host-runtime profile (privilege helper)": "aux:\n  h:\n    url: https://github.com/x\n    name: h\n    runner: {runtime: host}\n",
+		"registry mirror (firewall port)":               "runner: {allowedRuntimes: [sysbox-runc, host], registryMirror: \"http://10.213.0.1:5000\"}\n",
+		"a volume (capabilities)":                       "volumes: {shared: {hostPath: /srv/x}}\n",
+	} {
+		if k := rootShapeChanged(a, res(y)); len(k) == 0 {
+			t.Errorf("%s: no restart", name)
+		}
+	}
+	// a plain extra sysbox profile changes nothing root-level
+	if k := rootShapeChanged(a, res("aux:\n  b:\n    url: https://github.com/x\n    name: b\n")); len(k) != 0 {
+		t.Errorf("plain added profile: %v", k)
+	}
+	if k := rootShapeChanged(a, res("minRunners: 1\nmaxRunners: 3\n")); len(k) != 0 {
+		t.Errorf("live keys: %v", k)
+	}
+}
+
+// "auto" listen addresses resolved at start must not read as a change on
+// reload (found live, 2026-11-17: every reload restarted the daemon).
+func TestReloadKeepsResolvedListen(t *testing.T) {
+	key := writeTestKey(t)
+	base := "url: https://github.com/x\nname: a\napp: {clientID: Iv1, installationID: 1, privateKeyFile: " + key + "}\n" +
+		"registryCache: {enabled: true, listen: auto, dir: /srv/x, storage: {limit: 1GiB}}\nrunner: {registries: [docker.io]}\n"
+	running, err := docResolver(nil)([]byte(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	running.ResolveListen(netip.MustParseAddr("10.213.0.1")) // as the daemon does at start
+	next, err := withGateway(docResolver(nil), running)([]byte(base + "minRunners: 1\nmaxRunners: 2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k := rootShapeChanged(running, next); len(k) != 0 {
+		t.Fatalf("a live change restarts: %v", k)
+	}
+	if next.RegistryCache.Listen != "10.213.0.1:5500" {
+		t.Fatalf("reloaded auto listen: %q", next.RegistryCache.Listen)
+	}
+	if _, ok := runningGateway(&config.Resolved{}); ok {
+		t.Fatal("no resolved listen: no gateway")
 	}
 }

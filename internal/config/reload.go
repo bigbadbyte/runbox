@@ -29,8 +29,7 @@ var reloadByPrefix = map[string]string{
 	"runner.image": ReloadLive, "runner.imageAuth": ReloadLive,
 	"runner.timeouts": ReloadLive, "runner.resources.max": ReloadLive,
 	"runner.sandbox": ReloadLive, "runner.priority": ReloadLive,
-	"runner.registries": ReloadLive,
-	"runner.sticky":     ReloadLive, "runner.dns.fallback": ReloadLive,
+	"runner.sticky": ReloadLive, "runner.dns.fallback": ReloadLive,
 	"logLevel": ReloadLive,
 	// the profile's CI session / scale set (maxRunners: also GitHub's
 	// listener cap, set when the session opens)
@@ -40,6 +39,9 @@ var reloadByPrefix = map[string]string{
 	// fixed in the scaler at start: name prefix (identifies its runners),
 	// whether runners get a capped disk at all
 	"runner.namePrefix": ReloadProfile, "runner.resources.max.diskMB": ReloadProfile,
+	// whether the profile uses the registry cache at all (its client is
+	// fixed in the scaler)
+	"runner.registries": ReloadProfile,
 	// root, other services, or the privilege helper's policy
 	"user": ReloadRestart, "network": ReloadRestart, "runner.network": ReloadRestart,
 	"runner.allowedRuntimes": ReloadRestart, "runner.sandbox.host": ReloadRestart,

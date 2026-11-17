@@ -273,7 +273,7 @@
               ]
             },
             "registries": {
-              "description": "Registries whose pulls go through the registry cache (needs registryCache.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no registry cache for this profile. {profile: free override} {reload: applied live}",
+              "description": "Registries whose pulls go through the registry cache (needs registryCache.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no registry cache for this profile. {profile: free override} {reload: restarts this profile's session}",
               "items": {
                 "minLength": 1,
                 "type": "string"
@@ -1394,7 +1394,7 @@
           "type": "integer"
         },
         "registries": {
-          "description": "Registries whose pulls go through the registry cache (needs registryCache.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no registry cache for this profile. {profile: free override} {reload: applied live}",
+          "description": "Registries whose pulls go through the registry cache (needs registryCache.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no registry cache for this profile. {profile: free override} {reload: restarts this profile's session}",
           "items": {
             "minLength": 1,
             "type": "string"

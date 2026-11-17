@@ -124,16 +124,22 @@ func (w *parentWatch) changed() {
 	}
 }
 
-// restartKeys: the changed effective keys of class restart. Keys of a
-// profile that was added or removed as a whole are the supervisor's
-// (topology: start or stop that profile), not a restart.
+// restartKeys: why a reload from a to b needs a restart: the changed
+// restart-class keys of profiles present on both sides, plus any change of
+// what the root phase was built from (rootShape: covers per-profile keys
+// that reach the firewall, slices, caps or the privilege helper). Added
+// or removed profiles alone are the supervisor's (start or stop).
 func restartKeys(a, b *config.Resolved) []string {
 	diff := configuration.Diff(configuration.NewStatic(a.Tree()), configuration.NewStatic(b.Tree()), config.IsSecretKey)
 	keys := make([]string, 0, len(diff))
 	for _, d := range diff {
 		keys = append(keys, diffKey(d))
 	}
-	return restartOnly(keys, profileIDs(a), profileIDs(b))
+	out := restartOnly(keys, profileIDs(a), profileIDs(b))
+	for _, k := range rootShapeChanged(a, b) {
+		out = append(out, "root:"+k)
+	}
+	return out
 }
 
 // restartOnly filters changed keys to restart-class keys of profiles that

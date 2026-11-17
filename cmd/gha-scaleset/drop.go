@@ -90,7 +90,7 @@ func parentWatcher(res *config.Resolved, cfgPath string, args []string, log *slo
 	if err != nil {
 		return nil, nil
 	}
-	w, err := newParentWatch(watchSpec{src: res.ConfigSource, cfgPath: cfgPath, gid: int(gid), resolve: docResolver(args)},
+	w, err := newParentWatch(watchSpec{src: res.ConfigSource, cfgPath: cfgPath, gid: int(gid), resolve: withGateway(docResolver(args), res)},
 		res, log.With("component", "config"))
 	if err != nil {
 		log.Error("config reload disabled", "err", err)

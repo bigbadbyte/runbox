@@ -170,9 +170,9 @@ the schema:
 
 | Class | Examples | What happens |
 |---|---|---|
-| live | `minRunners`, `runner.timeouts.*`, `runner.image`, `runner.imageAuth.*`, `runner.resources.max.*` (not `diskMB`), `runner.sandbox.*`, `logLevel`, root `maxRunners` | the next decision or the next runner uses it; **running runners keep theirs** (a running job's image or limits never change) |
-| profile | `maxRunners` (per profile), `url`, `name`, `labels`, `app.*`, `token`, `runner.runtime`, `runner.namePrefix` | only that profile's CI session and scaler restart; its runners keep running and are re-adopted. Profiles added under `aux:` start, profiles removed (`aux: {name: ~}` or deleted) stop: no new jobs, busy runners finish. |
-| restart | `user`, `network.*`, `limits.*`, `runner.resources.min.*`, `volumes.*`, `registryCache.*`, `dns.*`, `metrics.*`, `logFormat`, `runner.sandbox.host.*` | needs root (firewall, slices, privilege helper) or another service: a **graceful restart** (exit 75, systemd restarts it); busy runners keep running and are adopted |
+| live | `minRunners`, `runner.timeouts.*`, `runner.image`, `runner.imageAuth.*`, `runner.resources.max.*` (not `diskMB`), `runner.sandbox.*`, `logLevel`, root `maxRunners` | the next decision or the next runner uses it; **running runners keep theirs** (a running job's image or limits never change). A new `runner.image` is pulled and checked first; if that fails, the profile keeps its previous runner settings (ERROR logged) |
+| profile | `maxRunners` (per profile), `url`, `name`, `labels`, `app.*`, `token`, `runner.runtime`, `runner.namePrefix`, `runner.registries`, `runner.resources.max.diskMB` | only that profile's CI session and scaler restart; its runners keep running and are re-adopted. Profiles added under `aux:` start; profiles removed (`aux: {name: ~}` or deleted) stop taking jobs, busy runners finish, then their scale set is deleted. |
+| restart | `user`, `network.*`, `limits.*`, `runner.resources.min.*`, `volumes.*`, `registryCache.*`, `dns.*`, `metrics.*`, `logFormat`, `runner.sandbox.host.*`, and any change that needs a new firewall port, new capabilities or the privilege helper (e.g. a profile's `runner.registryMirror`, the first `runtime: host` profile) | needs root (firewall, slices, privilege helper) or another service: a **graceful restart** (exit 75, systemd restarts it); busy runners keep running and are adopted |
 
 A change that doesn't resolve (e.g. `minRunners` > `maxRunners`) is not
 applied: the running config stays, one ERROR is logged and

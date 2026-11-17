@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strings"
@@ -71,7 +72,7 @@ func (d *daemon) startReload(ctx context.Context, cfgPath string, args []string,
 	if err := doc.Load(ctx); err != nil {
 		d.log.Warn("config reload: initial read failed; reloads retry", "err", err)
 	}
-	rl := newReloader(doc, docResolver(args), d.res, log)
+	rl := newReloader(doc, withGateway(docResolver(args), d.res), d.res, log)
 	rl.obs = d.rec
 	ld := configuration.NewReloader(loadFunc(rl.load), interval, timeoutOr(d.res.ConfigSource))
 	go ld.Run(ctx)
@@ -96,14 +97,47 @@ func (d *daemon) wireReload(ctx context.Context, cfgPath string, args []string, 
 // restartOnRootKeys: a change of a restart-class key can't be applied by
 // this (possibly dropped) process: ask for a graceful restart.
 func (d *daemon) restartOnRootKeys(rl *reloader) {
+	started := rl.current() // what this process's root phase was built from
 	rl.effective.OnChange([]string{configuration.AnyKey}, func(c configuration.Change) {
 		keys := restartOnly(c.Keys, treeProfiles(c.Old), treeProfiles(c.New))
+		for _, k := range rootShapeChanged(started, rl.current()) {
+			keys = append(keys, "root:"+k)
+		}
 		if len(keys) > 0 && d.requestRestart != nil {
 			d.log.Warn("config reload: these keys need a restart (root phase or another service); restarting gracefully, busy runners keep running",
 				"keys", strings.Join(keys, ","))
 			d.requestRestart()
 		}
 	})
+}
+
+// withGateway: a reloaded config gets its "auto" listen addresses
+// resolved with the same runner-network gateway as the running one (rfc
+// GHA-020), so an unchanged setting doesn't read as a change. The gateway
+// is the one the running config was resolved with (its listen host).
+func withGateway(resolve resolveDoc, running *config.Resolved) resolveDoc {
+	return func(doc []byte) (*config.Resolved, error) {
+		r, err := resolve(doc)
+		if err != nil {
+			return nil, err
+		}
+		if gw, ok := runningGateway(running); ok {
+			r.ResolveListen(gw)
+		}
+		return r, nil
+	}
+}
+
+// runningGateway: the gateway the running config's auto listens resolved to.
+func runningGateway(r *config.Resolved) (netip.Addr, bool) {
+	for _, l := range []string{r.RegistryCache.Listen, r.DNS.Listen} {
+		if h := config.ListenHost(l); h != "" {
+			if a, err := netip.ParseAddr(h); err == nil {
+				return a, true
+			}
+		}
+	}
+	return netip.Addr{}, false
 }
 
 // treeProfiles: the profile ids in an effective tree.

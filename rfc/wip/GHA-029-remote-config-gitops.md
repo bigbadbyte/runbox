@@ -227,7 +227,14 @@ Phase 2:
       restarts), remove at runtime (`TestSupervisorAddChangeRemove`; live
       check 2); removal = stop as on shutdown (busy runners keep running).
 - [x] Self-restart keys: graceful restart, exit 75, runner adopted (live
-      check 4); `user:` parent decides (`TestParentWatch`).
+      checks 5, 6); `user:` parent decides (`TestParentWatch`). Beyond the
+      per-key class, a change of what the root phase was built from (a
+      per-profile mirror port, the first host-runtime profile, volumes)
+      restarts too (`rootShape`).
+- [x] A reloaded `runner.image` is pulled and checked before use; a bad one
+      keeps the previous settings (live check 4).
+- [x] A removed profile's scale set is deleted once its runners are gone
+      (live, `TestSupervisorDeletesRemovedScaleSet`).
 - [x] SIGHUP reloads (the parent no longer forwards it to the child; the
       child reloads from the parent's copy); a local `-config` edit reloads
       (`TestStartReloadEndToEnd`; live checks 1-4).

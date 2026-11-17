@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
 )
@@ -152,5 +154,92 @@ func TestProfilesNeeding(t *testing.T) {
 	got := profilesNeeding([]string{"profiles.a.labels", "profiles.b.minRunners", "profiles.c.maxRunners", "user"}, config.ReloadProfile)
 	if !got["a"] || got["b"] || !got["c"] || len(got) != 2 {
 		t.Fatal(got)
+	}
+}
+
+// preflightRT: a fake backend whose preflight fails for one image.
+type preflightRT struct {
+	*testutil.Fake
+	mu     sync.Mutex
+	bad    string
+	images []string
+}
+
+func (p *preflightRT) Preflight(_ context.Context, s runtime.PreflightSpec) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.images = append(p.images, s.Image)
+	if s.Image == p.bad {
+		return errors.New("pull denied")
+	}
+	return nil
+}
+
+// A reloaded runner.image is pulled/checked before new runners use it; a
+// failing one keeps the previous runner settings (rfc GHA-029 §4).
+func TestSupervisorPreflightsNewImage(t *testing.T) {
+	s, _, _ := newTestSupervisor(t)
+	rt := &preflightRT{Fake: testutil.NewFake(), bad: "img:broken"}
+	s.start = func(_ context.Context, p config.Profile) (readyProfile, error) {
+		return readyProfile{p: p, pool: &idlePool{}, log: discard(), rt: rt}, nil
+	}
+	a := supProfile("a", 2)
+	s.startProfile(a)
+	waitScaler(t, s, "a")
+	s.mu.Lock()
+	pr := s.run["a"]
+	s.mu.Unlock()
+
+	good := supProfile("a", 2)
+	good.Config.Run.Image = "img:2"
+	s.updateLive(pr, good)
+	if pr.p.Run.Image != "img:2" || len(rt.images) != 1 || rt.images[0] != "img:2" {
+		t.Fatalf("new image preflighted and applied: %v %s", rt.images, pr.p.Run.Image)
+	}
+	bad := supProfile("a", 2)
+	bad.Config.Run.Image = "img:broken"
+	s.updateLive(pr, bad)
+	if pr.p.Run.Image != "img:2" {
+		t.Fatalf("failed image must keep the previous settings: %s", pr.p.Run.Image)
+	}
+	same := supProfile("a", 3)
+	same.Config.Run.Image = "img:2"
+	n := len(rt.images)
+	s.updateLive(pr, same)
+	if len(rt.images) != n {
+		t.Fatal("unchanged image must not be pulled again")
+	}
+}
+
+// A removed profile's scale set is deleted once its runners are gone.
+func TestSupervisorDeletesRemovedScaleSet(t *testing.T) {
+	removePoll = 10 * time.Millisecond
+	t.Cleanup(func() { removePoll = 30 * time.Second })
+	s, _, _ := newTestSupervisor(t)
+	pool := &stubPool{}
+	rt := testutil.NewFake()
+	s.start = func(_ context.Context, p config.Profile) (readyProfile, error) {
+		return readyProfile{p: p, pool: pool, log: discard(), rt: rt}, nil
+	}
+	s.startProfile(supProfile("gone", 1))
+	waitScaler(t, s, "gone")
+	s.apply(&config.Resolved{}, []string{"profiles.gone.url"})
+	waitUntil(t, func() bool { pool.mu.Lock(); defer pool.mu.Unlock(); return pool.deleted })
+	// a profile only restarted (still in the config) keeps its scale set
+	pool2 := &stubPool{}
+	s.start = func(_ context.Context, p config.Profile) (readyProfile, error) {
+		return readyProfile{p: p, pool: pool2, log: discard(), rt: rt}, nil
+	}
+	s.startProfile(supProfile("kept", 1))
+	waitScaler(t, s, "kept")
+	k2 := supProfile("kept", 1)
+	k2.Config.Labels = []string{"x"}
+	s.apply(&config.Resolved{Profiles: []config.Profile{k2}}, []string{"profiles.kept.labels"})
+	time.Sleep(50 * time.Millisecond)
+	pool2.mu.Lock()
+	deleted := pool2.deleted
+	pool2.mu.Unlock()
+	if deleted {
+		t.Fatal("restarted profile's scale set deleted")
 	}
 }
