@@ -21,11 +21,19 @@ ARG TARGETARCH
 USER root
 
 # dockerd needs iptables (+ ip/xz/pigz for image handling); tini reaps zombies.
-RUN apt-get update -y \
+# Everything here comes from the Ubuntu archive. The base image also lists
+# the git-core PPA (Launchpad), which this step doesn't need: it is set
+# aside for the install and restored after, so a Launchpad outage (503,
+# seen on the 0.19.0 release build) can't fail the build, and the runner
+# image keeps the PPA for jobs exactly as the base image ships it.
+RUN set -e; ppa=$(ls /etc/apt/sources.list.d/*git-core* 2>/dev/null || true); \
+    for f in $ppa; do mv "$f" "$f.off"; done; \
+    apt-get update -y \
  && apt-get install -y --no-install-recommends \
       iptables nftables iproute2 ca-certificates xz-utils pigz tini \
       zstd make build-essential python3 python3-venv rsync \
  && rm -rf /var/lib/apt/lists/* \
+ && for f in $ppa; do mv "$f.off" "$f"; done \
  && case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
       amd64) compose_arch=x86_64 ;; \
       arm64) compose_arch=aarch64 ;; \
