@@ -310,7 +310,7 @@ func dropPrivileges(res *config.Resolved, log *slog.Logger, cfgPath string) (int
 	// root-only files (config, App keys) are read here and handed over
 	files := []string{cfgPath}
 	for _, p := range res.Profiles {
-		files = append(files, p.Config.App.PrivateKeyFile)
+		files = append(files, p.Config.App.PrivateKeyFile, p.Config.Run.ImageAuth.PasswordFile)
 	}
 	env, err := privdrop.HandoffEnv(dedupe(files))
 	if err != nil {

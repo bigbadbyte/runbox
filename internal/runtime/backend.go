@@ -30,7 +30,12 @@ type PreflightSpec struct {
 	Network, Image string
 	Pull           bool
 	Contract       string // CI driver image contract ("" = not checked)
+	Auth           ImageAuth
 }
+
+// ImageAuth: registry credentials for pulling the runner image (rfc
+// GHA-028). Zero value = anonymous. Used by the daemon only.
+type ImageAuth struct{ Username, Password string }
 
 // Isolation is how a runner is separated from the host.
 type Isolation string

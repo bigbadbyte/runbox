@@ -277,7 +277,8 @@ func prepare(ctx context.Context, rt runtime.Backend, p config.Profile, log *slo
 	if err != nil {
 		return nil, err
 	}
-	if err := rt.Preflight(ctx, runtime.PreflightSpec{Network: p.Run.Network, Image: p.Run.Image, Contract: drv.Image().Contract}); err != nil {
+	auth := runtime.ImageAuth{Username: p.Run.ImageAuth.Username, Password: p.Run.ImageAuth.Password}
+	if err := rt.Preflight(ctx, runtime.PreflightSpec{Network: p.Run.Network, Image: p.Run.Image, Contract: drv.Image().Contract, Auth: auth}); err != nil {
 		return nil, err
 	}
 	if err := checkVolumeDirs(p); err != nil {

@@ -56,6 +56,14 @@ app:
 runner:
   # Pin an exact release instead of the binary's built-in default.
   image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
+  # A private runner image (rfc GHA-028): the daemon pulls it with these;
+  # they never reach a runner. GHCR: a token with read:packages. Omit for a
+  # public image. The secret: passwordFile, or env
+  # GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD, or inline (exactly one):
+  imageAuth:
+    username: bigbadbyte-bot
+    passwordFile: /etc/gha-scaleset/ghcr-read.token
+    # password: ghp_...
   # sysbox-runc: own unprivileged dockerd per runner, root maps to an
   # unprivileged host uid (default; per profile, rfc GHA-017).
   runtime: sysbox-runc
@@ -316,6 +324,9 @@ aux:
         -----END RSA PRIVATE KEY-----
     runner:
       image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
+      # their own registry login for the image: clear the inherited file
+      # first (or use GHA_SCALESET_AUX_GLOSS_RUNNER_IMAGEAUTH_PASSWORD)
+      imageAuth: {username: gloss-bot, passwordFile: "", password: PLACEHOLDER-use-env}
       runtime: sysbox-runc   # per profile, one of the root runner.allowedRuntimes
       # This client opts out of the registry cache (registries: ~ / []) and uses its
       # own Docker Hub mirror instead (legacy, Docker Hub only).

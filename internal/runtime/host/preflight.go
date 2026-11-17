@@ -33,9 +33,9 @@ func (b *Backend) Preflight(ctx context.Context, p runtime.PreflightSpec) error 
 		return err
 	}
 	if e, ok := im.(interface {
-		EnsureImage(context.Context, string, bool) error
+		EnsureImage(context.Context, string, bool, runtime.ImageAuth) error
 	}); ok {
-		if err := e.EnsureImage(ctx, p.Image, p.Pull); err != nil {
+		if err := e.EnsureImage(ctx, p.Image, p.Pull, p.Auth); err != nil {
 			return err
 		}
 	}

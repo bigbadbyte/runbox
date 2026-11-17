@@ -71,6 +71,18 @@ func runnerOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Image })
 			}),
+		mk("runner.imageAuth.username", kString, "", "Registry user for pulling runner.image when it is private (rfc GHA-028; GHCR: any non-empty name). Needs a password (runner.imageAuth.password, passwordFile or env). The daemon pulls the runner image itself; these credentials never reach a runner or a job. Empty: anonymous pull.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.ImageAuth.Username })
+			}),
+		mk("runner.imageAuth.password", kString, "", "Registry password or token for runner.image (GHCR: a token with read:packages). Prefer env GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD (aux: GHA_SCALESET_AUX_<P>_RUNNER_IMAGEAUTH_PASSWORD) or passwordFile; set exactly one. Never printed by -print-config.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.ImageAuth.Password })
+			}).secretValue(),
+		mk("runner.imageAuth.passwordFile", kString, "", "Path to the registry password/token for runner.image (root:root 0600; read by root, handed to the unprivileged daemon with user:).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.ImageAuth.PasswordFile })
+			}),
 		mk("runner.runtime", kString, "sysbox-runc", "Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd and a user namespace. runc: confined container without a user namespace (nested namespaces such as bwrap work; no host devices, read-only /sys). host: process tree on the host in a copy-on-write sandbox, as a systemd service (with user:, the root parent starts and stops them for the daemon). runc and host protect the host from accidents, not from a job escaping on purpose: trusted jobs only. Per profile; must be listed in the root runner.allowedRuntimes. See -h \"Runtimes\".",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Runtime })

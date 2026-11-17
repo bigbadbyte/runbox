@@ -323,6 +323,12 @@ func prepare(t *testing.T, path string) string {
 	for _, k := range []string{"/etc/gha-scaleset/app.pem", "/etc/gha-scaleset/gloss.pem", "/Users/ci/.config/gha-scaleset/app.pem"} {
 		s = strings.ReplaceAll(s, k, writeKey(t))
 	}
+	// registry token files (rfc GHA-028)
+	tok := filepath.Join(t.TempDir(), "registry.token")
+	_ = os.WriteFile(tok, []byte("tok\n"), 0o600)
+	for _, k := range []string{"/etc/gha-scaleset/ghcr-read.token"} {
+		s = strings.ReplaceAll(s, k, tok)
+	}
 	p := filepath.Join(t.TempDir(), filepath.Base(path))
 	_ = os.WriteFile(p, []byte(s), 0o600)
 	return p
@@ -410,7 +416,7 @@ func TestAdvancedExampleCoversEveryOption(t *testing.T) {
 	}
 	for _, o := range options {
 		// Alternatives shown commented out at the root on purpose (one of each pair).
-		if o.key == "token" || o.key == "app.privateKey" || o.key == "runner.registryMirror" {
+		if o.key == "token" || o.key == "app.privateKey" || o.key == "runner.imageAuth.password" || o.key == "runner.registryMirror" {
 			leaf := o.key[strings.LastIndex(o.key, ".")+1:]
 			if !strings.Contains(string(b), "# "+leaf+":") {
 				t.Errorf("99-advanced.yaml does not show %s (commented)", o.key)

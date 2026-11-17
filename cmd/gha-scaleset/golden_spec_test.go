@@ -76,6 +76,9 @@ func resolveExample(t *testing.T, path, key string) *config.Resolved {
 	for _, k := range []string{"/etc/gha-scaleset/app.pem", "/etc/gha-scaleset/gloss.pem", "/Users/ci/.config/gha-scaleset/app.pem"} {
 		s = strings.ReplaceAll(s, k, key)
 	}
+	tok := filepath.Join(t.TempDir(), "registry.token") // rfc GHA-028
+	_ = os.WriteFile(tok, []byte("tok\n"), 0o600)
+	s = strings.ReplaceAll(s, "/etc/gha-scaleset/ghcr-read.token", tok)
 	p := filepath.Join(t.TempDir(), filepath.Base(path))
 	_ = os.WriteFile(p, []byte(s), 0o600)
 	c := config.Default()

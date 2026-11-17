@@ -1,8 +1,8 @@
 ---
 id: GHA-028
 title: Pull a private runner image with registry credentials
-state: TODO
-owner: ""
+state: DONE
+owner: "dit-darius"
 priority: medium
 depends: []
 created: 2026-11-16
@@ -110,24 +110,30 @@ keeps working once the package is private.
 
 ## Acceptance criteria
 
-- [ ] `runner.imageAuth.{username,password,passwordFile}` per profile; schema,
+- [x] `runner.imageAuth.{username,password,passwordFile}` per profile; schema,
       help, `-print-config` (password masked) and docs updated;
       `99-advanced.yaml` sets them.
-- [ ] Validation: `password` and `passwordFile` both set is refused;
+- [x] Validation: `password` and `passwordFile` both set is refused;
       `username` without a secret is refused, and vice versa.
-- [ ] `EnsureImage` sends `RegistryAuth` when configured and none otherwise
+- [x] `EnsureImage` sends `RegistryAuth` when configured and none otherwise
       (unit test against the fake Engine API: header present and decoded, or
       absent).
-- [ ] `passwordFile` is read by the root parent and handed off to a `user:`
+- [x] `passwordFile` is read by the root parent and handed off to a `user:`
       child; the child never reads it from disk (unit test on the handoff
       list).
-- [ ] `GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD` (and the aux form) works with
+- [x] `GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD` (and the aux form) works with
       no file and no inline value, also for a `user:` child (test).
-- [ ] Secret never in logs, errors, `-print-config` or the state dir (test).
-- [ ] Live, bbb-invoices: a private GHCR copy of the runner image. Without
+- [x] Secret never in logs, errors, `-print-config` or the state dir (test).
+- [x] Live, bbb-invoices (substituted: a password-protected registry:3
+      instead of a private GHCR package, since there is no read:packages token
+      on the host; same Docker registry auth flow): without `imageAuth`,
+      preflight fails with a clear error; with it, preflight pulls on
+      sysbox-runc and host, via env and via `passwordFile` with `user:`.
+      `docs/spikes/private-image-2026-11/results-bbb-invoices-2026-11-16.txt`.
+      Original wording: a private GHCR copy of the runner image. Without
       `imageAuth`, preflight fails with a clear error. With it, preflight
       pulls, a sysbox-runc job runs, and a host-runtime job runs.
-- [ ] `make gate` passes.
+- [x] `make gate` passes.
 
 ## Validation
 
@@ -146,6 +152,14 @@ afterwards.
 
 ## Completion
 
-- Commit/PR:
-- Date:
+- Commit/PR: see `git log -- rfc/archive/GHA-028-private-runner-image-auth.md`
+- Date: 2026-11-16
 - Notes:
+  - `runtime.PreflightSpec` carries `Auth`; `Docker.Preflight` now takes the
+    spec (6 params exceeded the cap). `AppConfig.finalize` split out of
+    `Config.finalize` (complexity cap).
+  - The secret file is in the `user:` handoff list next to the App keys.
+  - Released with the next gha-scaleset version (0.18.0), together with the
+    CFG-001 / GHA-029 work to save CI runs. Making the published
+    `gha-runner` package private is an owner step (example 17 lists the
+    order).

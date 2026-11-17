@@ -19,6 +19,34 @@ type RunnerSandbox struct {
 	Host      HostSandboxConf `yaml:"host"`
 }
 
+// ImageAuth (rfc GHA-028): registry credentials the daemon pulls
+// runner.image with. Only the daemon uses them; they never reach a runner.
+type ImageAuth struct {
+	Username     string `yaml:"username"`
+	Password     string `yaml:"password"`     // secret: inline or env; after finalize the effective one
+	PasswordFile string `yaml:"passwordFile"` // read by root, handed off to a user: child
+}
+
+// finalize reads PasswordFile into Password and checks the pair.
+func (a *ImageAuth) finalize(skipSecrets bool) error {
+	if a.Password != "" && a.PasswordFile != "" {
+		return errors.New("runner.imageAuth: set either password or passwordFile, not both " +
+			"(a profile inherits the root's; override the other one with \"\" to switch)")
+	}
+	if a.PasswordFile != "" && !skipSecrets {
+		b, err := ReadFile(a.PasswordFile)
+		if err != nil {
+			return fmt.Errorf("runner.imageAuth.passwordFile: %w", err)
+		}
+		a.Password = strings.TrimRight(string(b), "\r\n")
+	}
+	hasSecret := a.Password != "" || a.PasswordFile != ""
+	if (a.Username == "") != !hasSecret {
+		return errors.New("runner.imageAuth: username and a password (password, passwordFile or env) go together")
+	}
+	return nil
+}
+
 // RunnerSticky (rfc GHA-026 phase 4): the profile's runner keeps its whole
 // state (root filesystem, Docker data, work dir) from job to job.
 type RunnerSticky struct {

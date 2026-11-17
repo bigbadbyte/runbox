@@ -184,6 +184,7 @@ loader by the tests; `99-advanced.yaml` must set every option (also enforced).
 | [`13-heavy-and-normal-on-one-host.yaml`](examples/13-heavy-and-normal-on-one-host.yaml) | rare heavy and everyday jobs on one server: min/max, admission, priority |
 | [`15-trusted-nested-runner.yaml`](examples/15-trusted-nested-runner.yaml) | Sysbox for everything plus a trusted `runc` scale set for bubblewrap-style jobs (`runner.allowedRuntimes`) |
 | [`16-host-runtime.yaml`](examples/16-host-runtime.yaml) | trusted jobs as sandboxed processes on the host (`runtime: host`) |
+| [`17-private-runner-image.yaml`](examples/17-private-runner-image.yaml) | the runner image in a private registry (`runner.imageAuth`) |
 | [`99-advanced.yaml`](examples/99-advanced.yaml) | every option with reasoning: limits, unprivileged `user:`, a trusted `runc` profile, `network.allow`, per-runner disk/IO, registry cache, a full and a minimal client |
 
 ## Profiles: one server, several GitHub orgs/repos/clients
@@ -909,6 +910,17 @@ from `cmd/`. Any image with the same contract works, but
 the release workflow publishes this one as
 `ghcr.io/bigbadbyte/lib-devops/gha-runner:<version>`, and each binary's default
 `runner.image` is the image of the same release.
+
+**A private runner image** (rfc GHA-028): set `runner.imageAuth.username`
+and a password/token (`passwordFile`, env
+`GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD`, or inline `password`; exactly
+one), per profile. The daemon pulls the runner image itself (the Docker API
+never reads `~/.docker/config.json`), so without these a private image only
+works if pulled on the host by hand. The credentials go to the image's
+registry only, are masked by `-print-config`, and never reach a runner or a
+job. GHCR: a token with `read:packages`. See
+[`examples/17-private-runner-image.yaml`](examples/17-private-runner-image.yaml)
+(and the order for making a public image private).
 
 ## GitHub authentication
 

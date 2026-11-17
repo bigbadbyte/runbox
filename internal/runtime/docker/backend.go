@@ -96,7 +96,7 @@ func (b *Backend) Preflight(ctx context.Context, p runtime.PreflightSpec) error 
 	if err != nil {
 		return err
 	}
-	if err := d.Preflight(ctx, b.v.OCIRuntime, p.Network, p.Image, p.Pull); err != nil {
+	if err := d.Preflight(ctx, b.v.OCIRuntime, p); err != nil {
 		return err
 	}
 	if b.name != SysboxName {

@@ -4,6 +4,7 @@ package docker
 import (
 	"archive/tar"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/netip"
@@ -19,6 +20,7 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/mount"
+	"github.com/docker/docker/api/types/registry"
 	dockerclient "github.com/docker/docker/client"
 	"github.com/docker/docker/errdefs"
 )
@@ -70,8 +72,9 @@ func NewDocker(opts ...dockerclient.Opt) (*Docker, error) {
 	return &Docker{c: c}, nil
 }
 
-// Preflight verifies the runtime, network and image exist before any job is accepted.
-func (d *Docker) Preflight(ctx context.Context, runtimeName, network, img string, pull bool) error {
+// Preflight verifies the runtime, network and image (p.Image, pulled with
+// p.Auth when missing or p.Pull) exist before any job is accepted.
+func (d *Docker) Preflight(ctx context.Context, runtimeName string, p runtime.PreflightSpec) error {
 	info, err := d.c.Info(ctx)
 	if err != nil {
 		return fmt.Errorf("docker info: %w", err)
@@ -88,16 +91,18 @@ func (d *Docker) Preflight(ctx context.Context, runtimeName, network, img string
 		}
 		return fmt.Errorf("docker runtime %q not registered (have: %s)%s", runtimeName, strings.Join(names, ", "), hint)
 	}
-	if _, err := d.c.NetworkInspect(ctx, network, networkInspectOptions()); err != nil {
-		return fmt.Errorf("docker network %q: %w (run deploy/setup-network.sh)", network, err)
+	if _, err := d.c.NetworkInspect(ctx, p.Network, networkInspectOptions()); err != nil {
+		return fmt.Errorf("docker network %q: %w (run deploy/setup-network.sh)", p.Network, err)
 	}
-	return d.EnsureImage(ctx, img, pull)
+	return d.EnsureImage(ctx, p.Image, p.Pull, p.Auth)
 }
 
 // EnsureImage: img is present, pulled first if pull is set or it is
 // missing (a config naming a new runner image must not crash-loop the
 // daemon until someone pulls it by hand).
-func (d *Docker) EnsureImage(ctx context.Context, img string, pull bool) error {
+// With auth (rfc GHA-028) the pull authenticates to the image's registry
+// (dockerd sends it to that registry only); errors never contain it.
+func (d *Docker) EnsureImage(ctx context.Context, img string, pull bool, auth runtime.ImageAuth) error {
 	if !pull {
 		_, err := d.c.ImageInspect(ctx, img)
 		if err == nil {
@@ -107,12 +112,20 @@ func (d *Docker) EnsureImage(ctx context.Context, img string, pull bool) error {
 			return fmt.Errorf("runner image %s: %w", img, err)
 		}
 	}
-	rc, err := d.c.ImagePull(ctx, img, image.PullOptions{})
+	opts, err := pullOptions(auth)
+	if err != nil {
+		return err
+	}
+	rc, err := d.c.ImagePull(ctx, img, opts)
+	who := ""
+	if auth.Username != "" {
+		who = " (as " + auth.Username + ")"
+	}
 	if err != nil && pull {
-		return fmt.Errorf("pull %s: %w", img, err)
+		return fmt.Errorf("pull %s%s: %w", img, who, err)
 	}
 	if err != nil {
-		return fmt.Errorf("runner image %s not present, and pulling it failed: %w", img, err)
+		return fmt.Errorf("runner image %s not present, and pulling it%s failed: %w", img, who, err)
 	}
 	_, _ = io.Copy(io.Discard, rc)
 	rc.Close()
@@ -120,6 +133,18 @@ func (d *Docker) EnsureImage(ctx context.Context, img string, pull bool) error {
 		return fmt.Errorf("runner image %s not present after the pull: %w", img, err)
 	}
 	return nil
+}
+
+// pullOptions: RegistryAuth from auth (none for an anonymous pull).
+func pullOptions(auth runtime.ImageAuth) (image.PullOptions, error) {
+	if auth.Username == "" {
+		return image.PullOptions{}, nil
+	}
+	enc, err := registry.EncodeAuthConfig(registry.AuthConfig{Username: auth.Username, Password: auth.Password})
+	if err != nil {
+		return image.PullOptions{}, errors.New("runner image credentials: cannot encode")
+	}
+	return image.PullOptions{RegistryAuth: enc}, nil
 }
 
 // LabelContract is the image label declaring which CI driver contract the image

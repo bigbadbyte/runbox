@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/docker/docker/api/types/registry"
 	"io"
 	"net/http"
 	"reflect"
@@ -44,7 +45,7 @@ func preflightEngine(t *testing.T) (*fakeEngine, *Docker) {
 
 func TestPreflightOK(t *testing.T) {
 	e, d := preflightEngine(t)
-	if err := d.Preflight(context.Background(), "sysbox-runc", "gha", "runner:1", false); err != nil {
+	if err := d.Preflight(context.Background(), "sysbox-runc", runtime.PreflightSpec{Network: "gha", Image: "runner:1", Pull: false}); err != nil {
 		t.Fatal(err)
 	}
 	if e.called("POST /images/create") {
@@ -73,7 +74,7 @@ func TestPreflightPullsMissingImage(t *testing.T) {
 		pulled = true
 		writeJSON(w, http.StatusOK, map[string]string{"status": "Downloaded"})
 	})
-	if err := d.Preflight(context.Background(), "sysbox-runc", "gha", "runner:1", false); err != nil {
+	if err := d.Preflight(context.Background(), "sysbox-runc", runtime.PreflightSpec{Network: "gha", Image: "runner:1", Pull: false}); err != nil {
 		t.Fatal(err)
 	}
 	if !pulled {
@@ -88,7 +89,7 @@ func TestPreflightPullsWhenAsked(t *testing.T) {
 		q = r.URL.RawQuery
 		writeJSON(w, http.StatusOK, map[string]string{"status": "Downloaded"})
 	})
-	if err := d.Preflight(context.Background(), "sysbox-runc", "gha", "runner:1", true); err != nil {
+	if err := d.Preflight(context.Background(), "sysbox-runc", runtime.PreflightSpec{Network: "gha", Image: "runner:1", Pull: true}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(q, "fromImage=docker.io%2Flibrary%2Frunner") || !strings.Contains(q, "tag=1") {
@@ -125,7 +126,7 @@ func TestPreflightErrors(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			e, d := preflightEngine(t)
 			c.prep(e)
-			err := d.Preflight(context.Background(), c.rt, "gha", "runner:1", c.pull)
+			err := d.Preflight(context.Background(), c.rt, runtime.PreflightSpec{Network: "gha", Image: "runner:1", Pull: c.pull})
 			if err == nil {
 				t.Fatal("no error")
 			}
@@ -725,5 +726,62 @@ func TestContainerIP(t *testing.T) {
 	e.onErr("GET /containers/cid2/json", 404)
 	if _, err := d.ContainerIP(context.Background(), "cid2", "gha"); err == nil {
 		t.Fatal("inspect error must surface")
+	}
+}
+
+// --- runner image credentials (rfc GHA-028) -----------------------------------
+
+// pullAuth captures the X-Registry-Auth header of the pull ("" = none sent).
+func pullAuth(t *testing.T, auth runtime.ImageAuth, pullErr bool) (header string, err error) {
+	t.Helper()
+	e, d := preflightEngine(t)
+	pulled := false
+	e.on("GET /images/runner:1/json", func(w http.ResponseWriter, r *http.Request) {
+		if !pulled {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": "No such image: runner:1"})
+			return
+		}
+		writeJSON(w, http.StatusOK, image.InspectResponse{ID: "sha256:1"})
+	})
+	e.on("POST /images/create", func(w http.ResponseWriter, r *http.Request) {
+		header = r.Header.Get("X-Registry-Auth")
+		if pullErr {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "denied"})
+			return
+		}
+		pulled = true
+		writeJSON(w, http.StatusOK, map[string]string{"status": "Downloaded"})
+	})
+	err = d.EnsureImage(context.Background(), "runner:1", false, auth)
+	return header, err
+}
+
+func TestEnsureImageAnonymous(t *testing.T) {
+	h, err := pullAuth(t, runtime.ImageAuth{}, false)
+	if err != nil || h != "" {
+		t.Fatalf("anonymous pull sent auth %q (err %v)", h, err)
+	}
+}
+
+func TestEnsureImageWithAuth(t *testing.T) {
+	h, err := pullAuth(t, runtime.ImageAuth{Username: "bot", Password: "s3cr3t-token"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, derr := base64.URLEncoding.DecodeString(h)
+	if derr != nil {
+		t.Fatalf("auth header %q: %v", h, derr)
+	}
+	var got registry.AuthConfig
+	if err := json.Unmarshal(raw, &got); err != nil || got.Username != "bot" || got.Password != "s3cr3t-token" {
+		t.Fatalf("auth %+v (%v)", got, err)
+	}
+}
+
+// A refused pull names the user, never the secret.
+func TestEnsureImageAuthErrorHidesSecret(t *testing.T) {
+	_, err := pullAuth(t, runtime.ImageAuth{Username: "bot", Password: "s3cr3t-token"}, true)
+	if err == nil || !strings.Contains(err.Error(), "(as bot)") || strings.Contains(err.Error(), "s3cr3t") {
+		t.Fatalf("error %v", err)
 	}
 }

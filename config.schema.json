@@ -226,6 +226,37 @@
                 "null"
               ]
             },
+            "imageAuth": {
+              "additionalProperties": false,
+              "description": "",
+              "properties": {
+                "password": {
+                  "description": "Registry password or token for runner.image (GHCR: a token with read:packages). Prefer env GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD (aux: GHA_SCALESET_AUX_<P>_RUNNER_IMAGEAUTH_PASSWORD) or passwordFile; set exactly one. Never printed by -print-config. {profile: free override}",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "passwordFile": {
+                  "description": "Path to the registry password/token for runner.image (root:root 0600; read by root, handed to the unprivileged daemon with user:). {profile: free override}",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "username": {
+                  "description": "Registry user for pulling runner.image when it is private (rfc GHA-028; GHCR: any non-empty name). Needs a password (runner.imageAuth.password, passwordFile or env). The daemon pulls the runner image itself; these credentials never reach a runner or a job. Empty: anonymous pull. {profile: free override}",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
             "namePrefix": {
               "description": "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override}",
               "type": [
@@ -1328,6 +1359,25 @@
           "default": "ghcr.io/bigbadbyte/lib-devops/gha-runner:latest",
           "description": "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/). {profile: free override}",
           "type": "string"
+        },
+        "imageAuth": {
+          "additionalProperties": false,
+          "description": "",
+          "properties": {
+            "password": {
+              "description": "Registry password or token for runner.image (GHCR: a token with read:packages). Prefer env GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD (aux: GHA_SCALESET_AUX_<P>_RUNNER_IMAGEAUTH_PASSWORD) or passwordFile; set exactly one. Never printed by -print-config. {profile: free override}",
+              "type": "string"
+            },
+            "passwordFile": {
+              "description": "Path to the registry password/token for runner.image (root:root 0600; read by root, handed to the unprivileged daemon with user:). {profile: free override}",
+              "type": "string"
+            },
+            "username": {
+              "description": "Registry user for pulling runner.image when it is private (rfc GHA-028; GHCR: any non-empty name). Needs a password (runner.imageAuth.password, passwordFile or env). The daemon pulls the runner image itself; these credentials never reach a runner or a job. Empty: anonymous pull. {profile: free override}",
+              "type": "string"
+            }
+          },
+          "type": "object"
         },
         "namePrefix": {
           "description": "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override}",

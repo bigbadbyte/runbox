@@ -249,8 +249,10 @@ type AppConfig struct {
 
 // RunnerConfig controls how each per-job runner container is created.
 type RunnerConfig struct {
-	Image   string `yaml:"image"`
-	Runtime string `yaml:"runtime"`
+	Image string `yaml:"image"`
+	// ImageAuth: credentials for pulling Image (rfc GHA-028); empty = anonymous.
+	ImageAuth ImageAuth `yaml:"imageAuth"`
+	Runtime   string    `yaml:"runtime"`
 	// AllowedRuntimes (root only, rfc GHA-017): the runtimes any profile may
 	// use. Runtimes other than sysbox-runc let a job reach the host unless
 	// confined; listing them is the admin's acknowledgement.
@@ -375,25 +377,37 @@ func (c *Config) finalize(profile string, skipSecrets bool) error {
 			c.Run.NamePrefix = "gha-" + profile + "-"
 		}
 	}
-	if c.App.PrivateKeyFile != "" && c.App.PrivateKey != "" {
+	if err := c.App.finalize(skipSecrets); err != nil {
+		return err
+	}
+	if err := c.Run.ImageAuth.finalize(skipSecrets); err != nil {
+		return err
+	}
+	return c.Validate()
+}
+
+// finalize reads the App key file into PrivateKey and checks it is PEM.
+// skipSecrets (registry cache mode): never read the key file.
+func (a *AppConfig) finalize(skipSecrets bool) error {
+	if a.PrivateKeyFile != "" && a.PrivateKey != "" {
 		return errors.New("app: set either privateKeyFile or privateKey (inline), not both " +
 			"(a profile inherits the root's; override the other one with \"\" to switch)")
 	}
-	if c.App.PrivateKeyFile != "" && skipSecrets {
+	if a.PrivateKeyFile != "" && skipSecrets {
 		// RegistryCache mode: never read the GitHub App key (the registry cache user can't
 		// and mustn't); validation treats the key as present.
-		c.App.PrivateKey = placeholderKey
-	} else if c.App.PrivateKeyFile != "" {
-		k, err := ReadFile(c.App.PrivateKeyFile)
+		a.PrivateKey = placeholderKey
+	} else if a.PrivateKeyFile != "" {
+		k, err := ReadFile(a.PrivateKeyFile)
 		if err != nil {
 			return fmt.Errorf("read app private key: %w", err)
 		}
-		c.App.PrivateKey = string(k)
+		a.PrivateKey = string(k)
 	}
-	if c.App.PrivateKey != "" && !strings.Contains(c.App.PrivateKey, "PRIVATE KEY-----") {
+	if a.PrivateKey != "" && !strings.Contains(a.PrivateKey, "PRIVATE KEY-----") {
 		return errors.New("app: private key is not a PEM block (expected -----BEGIN ... PRIVATE KEY-----)")
 	}
-	return c.Validate()
+	return nil
 }
 
 // Load reads defaults + file, resolves profiles and returns the first active
