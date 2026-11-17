@@ -159,7 +159,7 @@ afterwards.
     spec (6 params exceeded the cap). `AppConfig.finalize` split out of
     `Config.finalize` (complexity cap).
   - The secret file is in the `user:` handoff list next to the App keys.
-  - Released with the next gha-scaleset version (0.18.0), together with the
-    CFG-001 / GHA-029 work to save CI runs. Making the published
+  - Released with the next gha-scaleset version (0.19.0; 0.18.x went to
+    GHA-030 in parallel), together with the GHA-029 work to save CI runs. Making the published
     `gha-runner` package private is an owner step (example 17 lists the
     order).

@@ -11,7 +11,7 @@
 # or a fine-grained token with package read access), any username.
 #
 # Order when making an existing public image private: deploy a release with
-# GHA-028, configure imageAuth, run -check (pulls with it), then make the
+# GHA-028 (0.19.0+), configure imageAuth, run -check (pulls with it), then make the
 # package private, -check again.
 #
 # The secret, exactly one of:
@@ -29,7 +29,7 @@ app:
   privateKeyFile: /etc/gha-scaleset/app.pem
 
 runner:
-  image: ghcr.io/bigbadbyte/lib-devops/gha-runner:0.18.0
+  image: ghcr.io/bigbadbyte/lib-devops/gha-runner:0.19.0
   imageAuth:
     username: bigbadbyte-bot
     passwordFile: /etc/gha-scaleset/ghcr-read.token
