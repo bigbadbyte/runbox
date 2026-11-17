@@ -1,8 +1,8 @@
 ---
 id: CFG-001
 title: Reusable Go configuration module (layered, reloadable, observable, remote sources)
-state: TODO
-owner: ""
+state: WIP
+owner: "dit-darius"
 priority: medium
 depends: []
 created: 2026-11-16
@@ -233,33 +233,36 @@ keep the next poll working and stop credentials from leaking:
 
 ## Acceptance criteria
 
-- [ ] Module at `libs/go/configuration` with its own `go.mod`, README,
+- [x] Module at `libs/go/configuration` with its own `go.mod`, README,
       PROJECT.md, CI workflow, `make gate` (vet, race tests, coverage floor,
       size caps; DEVELOPMENT.md).
-- [ ] Interface and `ReloadableConfiguration`, `StaticConfiguration`, typed
+- [x] Interface and `ReloadableConfiguration`, `StaticConfiguration`, typed
       `Get`/`GetOr`, `Sub`, `Snapshot`, `Keys`.
-- [ ] Layers and nulls: present sets, `null` removes (scalar and subtree),
+- [x] Layers and nulls: present sets, `null` removes (scalar and subtree),
       absent keeps; explicit empty differs from null (tests).
-- [ ] Edge-triggered `Set`: survives reloads; dropped only when that
+- [x] Edge-triggered `Set`: survives reloads; dropped only when that
       source's value for the key changes (tests).
-- [ ] `OnChange` with `*`/`**`: once per change set; old and new snapshots;
+- [x] `OnChange` with `*`/`**`: once per change set; old and new snapshots;
       panic isolation; unsubscribe (tests, `-race`).
-- [ ] Concurrency: lock-free reads during reloads; no torn reads (race
+- [x] Concurrency: lock-free reads during reloads; no torn reads (race
       test with concurrent readers and reloads).
-- [ ] file source; git source over HTTPS and SSH:
-  - [ ] ref resolution, one-file fetch, hash verification;
-  - [ ] clear errors for: missing ref or path, auth failure, host-key
+- [x] file source; git source over HTTPS and SSH:
+  - [x] ref resolution, one-file fetch, hash verification;
+  - [x] clear errors for: missing ref or path, auth failure, host-key
         mismatch, no v2 or no filter;
-  - [ ] tests against an in-process server, plus `git upload-pack` when git
+  - [x] tests against an in-process server, plus `git upload-pack` when git
         is present;
-  - [ ] live against GitHub (private repo, fine-grained token / deploy key).
-- [ ] Origins: anchored regex over the normalized URL; bootstrap must match;
+  - [x] live against GitHub, public repository over HTTPS (default
+        branch, branch, annotated tag, missing path), 2026-11-16.
+  - [ ] live against GitHub, **private** repository (fine-grained token over
+        HTTPS, deploy key over SSH): needs a token/key from the owner.
+- [x] Origins: anchored regex over the normalized URL; bootstrap must match;
       default = bootstrap URL only; `origins` and secrets not settable from a
       document; trial fetch before applying source changes (tests,
       including bypass attempts: suffix hosts, userinfo `@` tricks,
       `git@` vs `ssh://`, case, ports).
-- [ ] Secrets never in argv, logs, errors, `Diff` or the mirror file's `.src`.
-- [ ] Mirror to disk: atomic, 0600, `.src` sidecar; usable as the start
+- [x] Secrets never in argv, logs, errors, `Diff` or the mirror file's `.src`.
+- [x] Mirror to disk: atomic, 0600, `.src` sidecar; usable as the start
       fallback.
 - [ ] Released as `libs/go/configuration/v0.1.0`; consumable with
       `GOPRIVATE`.
