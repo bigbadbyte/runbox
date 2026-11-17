@@ -144,6 +144,15 @@ var removePoll = 30 * time.Second
 // apply reconciles the running profiles with res after a reload. changed
 // are the effective-tree keys that changed.
 func (s *supervisor) apply(res *config.Resolved, changed []string) {
+	// Held for the whole reconcile: restarting every running profile
+	// leaves none running between stop and start, and wait() must not
+	// read that as "all profiles ended" (the daemon exited, 0.19.1 live).
+	// Not once shutting down: wait() may already have returned.
+	if s.ctx.Err() != nil {
+		return
+	}
+	s.wg.Add(1)
+	defer s.wg.Done()
 	want := map[string]config.Profile{}
 	for _, p := range res.Profiles {
 		want[p.ID] = p

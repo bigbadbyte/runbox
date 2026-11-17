@@ -248,6 +248,16 @@ Phase 2:
       timeout and one profile's labels. Live checks 1-4 covered live,
       topology, invalid and restart without a running job; **a job in
       flight across a reload** is still to do on a bench branch.
+      First run on prod (0.19.1, 2026-11-17, bench branch
+      `bench/gha-scaleset-reload-inflight`): the in-flight job succeeded
+      and kept its image; a later `runner.image` change and its revert
+      applied in-process. But the first reload (`maxRunners` + labels:
+      both profiles restart) **exited the daemon**: with every profile
+      stopped, the supervisor's `wait()` returned and systemd restarted
+      it (busy runner adopted, so no job lost). Fixed in 0.19.2:
+      `apply` holds the supervisor's wait group for the whole reconcile
+      (`TestSupervisorRestartOfAllProfilesKeepsDaemon` fails without it).
+      Re-run on 0.19.2 pending.
 
 Phase 3:
 - [x] Bootstrap from a **private** repository over HTTPS (token) and SSH

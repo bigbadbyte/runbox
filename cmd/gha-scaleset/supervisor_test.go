@@ -127,6 +127,32 @@ func TestSupervisorAddChangeRemove(t *testing.T) {
 	_ = pools
 }
 
+// Found live on 0.19.1 (bbb-invoices): a reload that restarts every
+// running profile left none running between stop and start; wait()
+// returned, the daemon exited 0 and its context cancel failed the
+// restarting profile's preflight ("context canceled").
+func TestSupervisorRestartOfAllProfilesKeepsDaemon(t *testing.T) {
+	s, _, _ := newTestSupervisor(t)
+	start := s.start
+	s.startProfile(supProfile("a", 1))
+	waitScaler(t, s, "a")
+	waited := make(chan struct{})
+	go func() { _ = s.wait(); close(waited) }()
+	s.start = func(ctx context.Context, p config.Profile) (readyProfile, error) {
+		time.Sleep(100 * time.Millisecond) // a real preflight (docker info, image) takes time
+		return start(ctx, p)
+	}
+	a2 := supProfile("a", 1)
+	a2.Config.Labels = []string{"new"}
+	s.apply(&config.Resolved{Profiles: []config.Profile{a2}}, []string{"profiles.a.labels"})
+	waitScaler(t, s, "a")
+	select {
+	case <-waited:
+		t.Fatal("wait() returned while the only profile restarted: the daemon would exit")
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
 func TestSupervisorPreflightFailureKeepsOthers(t *testing.T) {
 	s, _, _ := newTestSupervisor(t)
 	s.startProfile(supProfile("a", 1))
