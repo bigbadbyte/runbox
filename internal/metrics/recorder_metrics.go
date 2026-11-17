@@ -87,6 +87,7 @@ type runnerCounters struct {
 	removeFails   *prometheus.CounterVec
 	capDeferred   *prometheus.CounterVec
 	restarts      *prometheus.CounterVec
+	configReloads *prometheus.CounterVec // result (rfc GHA-029; daemon-wide, no profile labels)
 }
 
 func newRunnerCounters() runnerCounters {
@@ -97,6 +98,7 @@ func newRunnerCounters() runnerCounters {
 		startFailures: counterVec("runner_start_failures_total", "Failed runner starts (JIT config, volume slot or container start).", pl()),
 		capDeferred:   counterVec("global_cap_deferrals_total", "Runner starts deferred because the server-wide cap was reached.", pl()),
 		restarts:      counterVec("profile_restarts_total", "Profile listener restarts after errors.", pl()),
+		configReloads: counterVec("config_reloads_total", "Config reload attempts by result: unchanged, applied, invalid (does not resolve; the current config stays), error (fetch failed; the current config stays) (rfc GHA-029).", []string{"result"}),
 	}
 }
 

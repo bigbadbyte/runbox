@@ -175,6 +175,18 @@ func (c *RunnerCollector) Add(src RunnerSource) {
 	c.mu.Unlock()
 }
 
+// Remove unregisters src (a profile stopped or restarted, rfc GHA-029).
+func (c *RunnerCollector) Remove(src RunnerSource) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, s := range c.sources {
+		if s == src {
+			c.sources = append(c.sources[:i:i], c.sources[i+1:]...)
+			return
+		}
+	}
+}
+
 // hasJob reports whether the runner is (or was) running a job.
 func (r RunnerSnapshot) hasJob() bool { return r.Repo != "" || r.Job != "" }
 

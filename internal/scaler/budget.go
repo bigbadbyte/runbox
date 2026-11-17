@@ -74,6 +74,27 @@ func (b *Budget) Holds(key string) bool {
 	return ok
 }
 
+// SetLimit changes the cap (rfc GHA-029: root maxRunners reloaded). Slots
+// already held above a lower cap are kept until released; new ones wait.
+func (b *Budget) SetLimit(limit int) {
+	if b == nil || limit <= 0 {
+		return
+	}
+	b.mu.Lock()
+	b.limit = limit
+	b.mu.Unlock()
+}
+
+// Limit returns the cap (0 for a nil Budget: unlimited).
+func (b *Budget) Limit() int {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.limit
+}
+
 // Used returns the number of slots taken.
 func (b *Budget) Used() int {
 	if b == nil {

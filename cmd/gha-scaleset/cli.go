@@ -51,6 +51,7 @@ func usage(fs *flag.FlagSet) {
 		"dots -> underscores). Precedence: defaults < config file < env < flags.\n"+
 		"Schema: gha-scaleset -print-schema. Effective config: gha-scaleset -print-config ...\n\n", version)
 	fmt.Fprint(out, config.ProfileRulesHelp())
+	fmt.Fprint(out, config.ReloadClassesHelp())
 	fmt.Fprint(out, "\n"+config.VolumesHelp())
 	fmt.Fprint(out, "\n"+config.PlatformHelp())
 	fmt.Fprint(out, "\n"+config.RuntimesHelp())

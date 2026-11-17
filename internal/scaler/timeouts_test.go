@@ -2,6 +2,7 @@ package scaler
 
 import (
 	"context"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -91,11 +92,11 @@ func contains(s, sub string) bool { return strings.Contains(s, sub) }
 
 func TestStickyRemoveTimeout(t *testing.T) {
 	s := &Scaler{o: Options{}}
-	s.o.RemoveTimeout = 30 * time.Second
+	s.Update(Live{Timeouts: Timeouts{RemoveTimeout: 30 * time.Second}})
 	if s.removeTimeout() != 30*time.Second {
 		t.Fatal("ephemeral")
 	}
-	s.o.Template.Sticky = "p/ci"
+	s.Update(Live{Timeouts: Timeouts{RemoveTimeout: 30 * time.Second}, Template: runtime.RunnerSpec{Sticky: "p/ci"}})
 	if s.removeTimeout() != stickyRemoveTimeout {
 		t.Fatal("sticky")
 	}

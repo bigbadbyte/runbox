@@ -41,5 +41,10 @@ func ExecServe(string, []uintptr, func(*os.File) error, ...string) (int, error) 
 	return 0, errors.New("user: is only supported on Linux")
 }
 
+// ExecWith is unsupported off Linux.
+func ExecWith(string, []uintptr, func(*os.File) error, func(func(os.Signal) error), ...string) (int, error) {
+	return 0, errors.New("user: is only supported on Linux")
+}
+
 // LockDownChild is a no-op off Linux.
 func LockDownChild() error { return nil }

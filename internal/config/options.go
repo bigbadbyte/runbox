@@ -49,22 +49,28 @@ const (
 
 // option is the single source of truth for one config key.
 type option struct {
-	key      string // dotted YAML path == CLI flag name, e.g. "app.clientID"
-	kind     kind
-	def      string // default in flag syntax ("" = none)
-	desc     string
-	enum     []string
-	enumFn   func() []string // enum computed on use (registries filled at init)
-	min      *float64
-	max      *float64
-	secret   bool  // never printed by -print-config
-	rootOnly bool  // global: not overridable per aux profile
-	bound    bound // how a profile value relates to the root value
+	key    string // dotted YAML path == CLI flag name, e.g. "app.clientID"
+	kind   kind
+	def    string // default in flag syntax ("" = none)
+	desc   string
+	enum   []string
+	enumFn func() []string // enum computed on use (registries filled at init)
+	min    *float64
+	max    *float64
+	attrs
+	bound   bound // how a profile value relates to the root value
+	set     func(c *Config, v string) error
+	get     func(c *Config) string
+	example string
+}
+
+// attrs: an option's boolean attributes.
+type attrs struct {
+	secret   bool // never printed by -print-config
+	rootOnly bool // global: not overridable per aux profile
 	// zeroUnlimited: 0 means "no limit" (for ceilings: root 0 caps nothing)
 	zeroUnlimited bool
-	set           func(c *Config, v string) error
-	get           func(c *Config) string
-	example       string
+	cliOnlyKey    bool // CLI/env only: refused in a config file (config.*, rfc GHA-029)
 }
 
 func fptr(v float64) *float64 { return &v }
@@ -166,6 +172,7 @@ var optionGroups = []func() []option{
 	metricsOptions,
 	registrycacheOptions,
 	dnsOptions,
+	configSrcOptions,
 }
 
 func buildOptions() []option {
@@ -242,7 +249,7 @@ func Flags(fs *flag.FlagSet) func(c *Config) error {
 		if e := o.choiceList(); len(e) > 0 {
 			usage += " [" + strings.Join(e, "|") + "]"
 		}
-		usage += " " + o.profileRule()
+		usage += " " + o.profileRule() + " " + o.reloadRule()
 		fs.Var(flagValue{o: o, raw: &r.raw, hit: &r.hit}, o.key, usage)
 	}
 	return func(c *Config) error {

@@ -288,51 +288,6 @@ func setupDirs(res *config.Resolved) error {
 	return nil
 }
 
-// dropPrivileges re-runs the daemon as res.User after the root phase,
-// keeping only the capabilities per-job volumes and disk images need.
-// Returns (exitCode, true) in the parent; (0, false) when not dropping.
-func dropPrivileges(res *config.Resolved, log *slog.Logger, cfgPath string) (int, bool) {
-	if res.User == "" || privdrop.IsChild() || os.Geteuid() != 0 {
-		return 0, false
-	}
-	var caps []uintptr
-	if needsVolumeCaps(res) {
-		caps = privdrop.VolumeCaps
-	}
-	if self, err := os.Executable(); err == nil {
-		if bad := unreachableFor(self, res.User); bad != "" {
-			log.Error("privilege drop impossible: the binary is not reachable for the user (install it e.g. in /usr/local/bin)",
-				"user", res.User, "binary", self, "blocked at", bad)
-			return 1, true
-		}
-	}
-	log.Info("dropping privileges", "user", res.User, "caps", capNames(caps))
-	// root-only files (config, App keys) are read here and handed over
-	files := []string{cfgPath}
-	for _, p := range res.Profiles {
-		files = append(files, p.Config.App.PrivateKeyFile, p.Config.Run.ImageAuth.PasswordFile)
-	}
-	env, err := privdrop.HandoffEnv(dedupe(files))
-	if err != nil {
-		log.Error("read files for the unprivileged daemon", "err", err)
-		return 1, true
-	}
-	var code int
-	if usesHostRuntime(res) {
-		// rfc GHA-026 §4: the parent stays root and serves the host
-		// runtime's root operations to the dropped daemon over fd 3.
-		log.Info("privilege helper: root parent serves the host runtime over an inherited socket")
-		code, err = privdrop.ExecServe(res.User, caps, hostHelper(res), env...)
-	} else {
-		code, err = privdrop.Exec(res.User, caps, env...)
-	}
-	if err != nil {
-		log.Error("privilege drop failed", "err", err)
-		return 1, true
-	}
-	return code, true
-}
-
 // usesHostRuntime: some profile runs runtime host (its runners need root
 // at every start: the privilege helper with user:).
 func usesHostRuntime(res *config.Resolved) bool {

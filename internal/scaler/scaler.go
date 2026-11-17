@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
@@ -178,6 +179,7 @@ type runner struct {
 // Scaler owns the set of runner containers for one scale set.
 type Scaler struct {
 	o    Options
+	cur  atomic.Pointer[Live] // reloadable values (rfc GHA-029); o keeps the rest
 	pool Pool
 	rt   runtime.Backend
 	log  *slog.Logger
@@ -194,8 +196,12 @@ type Scaler struct {
 	// ctx for watcher goroutines; cancelled by Shutdown.
 	bg     context.Context
 	cancel context.CancelFunc
-	// admission (rfc GHA-011): since when this profile waits for room, and
-	// whether maxWait was already reported for this wait.
+	admissionWait
+}
+
+// admissionWait (rfc GHA-011): since when this profile waits for room, and
+// whether maxWait was already reported for this wait.
+type admissionWait struct {
 	waitSince time.Time
 	overdue   bool
 	lastShort string
@@ -221,7 +227,9 @@ func New(o Options, pool Pool, rt runtime.Backend) *Scaler {
 		o.RemoveRetry = 10 * time.Second
 	}
 	bg, cancel := context.WithCancel(context.Background())
-	return &Scaler{o: o, pool: pool, rt: rt, log: o.Logger, runners: map[string]*runner{}, bg: bg, cancel: cancel, online: true}
+	s := &Scaler{o: o, pool: pool, rt: rt, log: o.Logger, runners: map[string]*runner{}, bg: bg, cancel: cancel, online: true}
+	s.Update(liveOf(o))
+	return s
 }
 
 // Adopt takes over leftover containers from a previous daemon process. Call it
@@ -247,7 +255,7 @@ func (s *Scaler) Adopt(ctx context.Context) error {
 		r := &runner{name: c.Name, h: c.Handle, started: c.Created, busy: true, busySince: s.o.Now(), cacheToken: c.CacheToken, booted: true}
 		r.job = s.storedJob(c)
 		s.o.Budget.Force(s.slot(c.Name))
-		s.o.Ledger.Force(s.slot(c.Name), s.o.Need)
+		s.o.Ledger.Force(s.slot(c.Name), s.live().Need)
 		if r.cacheToken != "" && s.o.RegistryCache != nil && c.Running {
 			if err := s.o.RegistryCache.Register(ctx, r.cacheToken); err != nil {
 				s.log.Warn("re-register adopted runner with registry cache failed; it pulls directly until the next sync", "name", c.Name, "err", err)
@@ -288,7 +296,7 @@ func (s *Scaler) SetOnline(on bool) {
 
 // cacheEnabled reports whether runners of this scaler use the registry cache.
 func (s *Scaler) cacheEnabled() bool {
-	return s.o.RegistryCache != nil && s.o.CacheURL != "" && len(s.o.CacheRegistries) > 0
+	return s.o.RegistryCache != nil && s.o.CacheURL != "" && len(s.live().CacheRegistries) > 0
 }
 
 // CacheTokens returns the registry cache tokens of all tracked runners (for a
@@ -373,7 +381,8 @@ func (s *Scaler) publishState() {
 func (s *Scaler) target() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return min(s.o.MaxRunners, s.o.MinRunners+s.desired)
+	l := s.live()
+	return min(l.MaxRunners, l.MinRunners+s.desired)
 }
 
 // reconcile starts runners until the target count is reached. Every tracked
@@ -395,7 +404,8 @@ func (s *Scaler) reconcile(ctx context.Context) error {
 			return nil
 		}
 		name := s.o.NamePrefix + randHex(4)
-		if refused := s.o.Ledger.TryBook(s.ledgerKey(), s.slot(name), s.o.Need, s.o.Priority); refused != nil {
+		l := s.live()
+		if refused := s.o.Ledger.TryBook(s.ledgerKey(), s.slot(name), l.Need, l.Priority); refused != nil {
 			// No room for this profile's min: GitHub keeps the job queued; we
 			// retry on the next message/tick once another runner is gone.
 			s.deferAdmission(refused, have, want)
@@ -464,7 +474,8 @@ func (s *Scaler) startRunner(ctx context.Context, name string, waitedFrom time.T
 // prepareSpec builds the runner's container spec: per-job volume slots, its
 // own disk, registry cache token. Each step registers its cleanup in undo.
 func (s *Scaler) prepareSpec(ctx context.Context, name string, reg ci.Registration, undo *rollback) (runtime.RunnerSpec, string, error) {
-	spec := s.o.Template
+	l := s.live()
+	spec := l.Template
 	spec.Name, spec.ScaleSet, spec.Profile, spec.Owner = name, s.o.ScaleSetName, s.o.Profile, s.owner()
 	spec.JobSlots, spec.Env = nil, reg.Env
 	undo.add(func() { s.releaseSlots(name) })
@@ -497,7 +508,7 @@ func (s *Scaler) prepareSpec(ctx context.Context, name string, reg ci.Registrati
 		s.log.Warn("registry cache unreachable; runner pulls directly", "name", name, "err", err)
 	}
 	undo.add(func() { _ = s.o.RegistryCache.Unregister(context.WithoutCancel(ctx), token) })
-	spec.RegistryCache = runtime.CacheSpec{URL: s.o.CacheURL, Token: token, Registries: s.o.CacheRegistries}
+	spec.RegistryCache = runtime.CacheSpec{URL: s.o.CacheURL, Token: token, Registries: l.CacheRegistries}
 	return spec, token, nil
 }
 

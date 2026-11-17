@@ -350,3 +350,22 @@ func TestDiff(t *testing.T) {
 		t.Fatal("no changes")
 	}
 }
+
+func TestStaticReplace(t *testing.T) {
+	s := NewStatic(map[string]any{"a": 1, "b": map[string]any{"c": 1}})
+	var keys []string
+	s.OnChange([]string{AnyKey}, func(c Change) { keys = c.Keys })
+	s.Replace(map[string]any{"a": 1, "d": 2})
+	if !reflect.DeepEqual(keys, []string{"b.c", "d"}) || s.Has("b") || s.Get("d") != "2" {
+		t.Fatalf("replace: %v", keys)
+	}
+	keys = nil
+	s.Replace(map[string]any{"a": 1, "d": 2})
+	if keys != nil {
+		t.Fatal("unchanged replace notified")
+	}
+	s.Replace(nil)
+	if s.Has("a") {
+		t.Fatal("nil replace empties")
+	}
+}

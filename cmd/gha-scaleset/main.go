@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"os"
@@ -46,6 +47,9 @@ func main() {
 	helperMode()
 	fs, f := newFlagSet()
 	m, args := parseMode(os.Args[1:])
+	if !m.cache && !m.dns {
+		bootstrapFetch(args) // rfc GHA-029: config.src fetched into -config first
+	}
 	res, err := loadConfig(fs.Parse, f, args, m.cache || m.dns)
 	switch {
 	case *f.showVersion:
@@ -74,7 +78,40 @@ func main() {
 		return
 	}
 	oneShot(res, f)
-	os.Exit(runDaemon(res, f))
+	os.Exit(runDaemon(res, f, args))
+}
+
+// bootstrapFetch (rfc GHA-029 phase 1): with config.src (CLI/env only),
+// fetch the document into -config before it is read. Skipped in the
+// dropped child (the root parent fetched) and for -version/-print-schema.
+func bootstrapFetch(args []string) {
+	if privdrop.IsChild() {
+		return
+	}
+	fs, f := newFlagSet()
+	cs, cfgPath, skip := sourceArgs(fs, f, args)
+	if skip || cs.Src.Type == "" {
+		return
+	}
+	if err := fetchAtStart(context.Background(), cs, cfgPath, newLogger("info", "text")); err != nil {
+		fatalConfig(err)
+	}
+}
+
+// sourceArgs: the config source settings from env and the command line
+// only (the file may not exist yet; it can't set them anyway).
+func sourceArgs(fs *flag.FlagSet, f *cliFlags, args []string) (config.ConfigSource, string, bool) {
+	args = config.RenameDeprecatedArgs(args)
+	args, _, _ = config.ExtractAuxArgs(args)
+	args, _, _ = config.RootVolumeArgs(args)
+	_ = fs.Parse(args)
+	if *f.showVersion || *f.printSchema {
+		return config.ConfigSource{}, "", true
+	}
+	c := config.Default()
+	_ = config.ApplyEnv(c, os.LookupEnv)
+	_ = f.apply(c)
+	return c.ConfigSource, *f.cfgPath, false
 }
 
 // runCacheMode runs a registry cache subcommand; returns the exit code.
@@ -128,23 +165,27 @@ func warnDeprecations(log *slog.Logger) {
 
 // runDaemon: root setup (and privilege drop), the metrics endpoint, then all
 // profiles; returns the exit code.
-func runDaemon(res *config.Resolved, f *cliFlags) int {
-	log := newLogger(res.LogLevel, res.LogFormat)
+func runDaemon(res *config.Resolved, f *cliFlags, args []string) int {
+	lvl := new(slog.LevelVar)
+	log := newLeveledLogger(lvl, res.LogLevel, res.LogFormat)
 	warnDeprecations(log)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	restart := false
+	ctx, cancelAll := context.WithCancel(ctx)
+	defer cancelAll()
 	configureHostRuntime(res) // before the helper (setup) and the backends start
 	d := &daemon{res: res, log: log, checkOnly: *f.check, killBusy: *f.killBusy, deleteSet: *f.delete}
 	if !d.deleteSet {
-		if code, done := d.setup(ctx, *f.cfgPath); done {
+		if code, done := d.setup(ctx, *f.cfgPath, args); done {
 			return code
 		}
 	}
 	if privdrop.IsChild() && usesHostRuntime(res) {
 		useHelper()
 	}
-	if res.MetricsListen != "" && !d.checkOnly && !d.deleteSet {
-		if err := d.serveMetrics(ctx); err != nil {
+	if !d.checkOnly && !d.deleteSet {
+		if err := d.startServing(ctx, lvl, f, args, func() { restart = true; cancelAll() }); err != nil {
 			log.Error("metrics listener", "err", err)
 			return 1
 		}
@@ -153,13 +194,17 @@ func runDaemon(res *config.Resolved, f *cliFlags) int {
 		log.Error("fatal", "err", err)
 		return 1
 	}
+	if restart {
+		log.Info("restarting for a config change (busy runners keep running and are adopted)")
+		return restartCode
+	}
 	return 0
 }
 
 // setup: rfc GHA-009 privileged setup, then (with user:) re-run unprivileged.
 // done = the process should exit with code (setup failed, or the
 // unprivileged child ran and finished).
-func (d *daemon) setup(ctx context.Context, cfgPath string) (code int, done bool) {
+func (d *daemon) setup(ctx context.Context, cfgPath string, args []string) (code int, done bool) {
 	engine, err := dockerbackend.NewDocker()
 	if err != nil {
 		d.log.Error("docker client", "err", err)
@@ -170,12 +215,24 @@ func (d *daemon) setup(ctx context.Context, cfgPath string) (code int, done bool
 		return 1, true
 	}
 	if !d.checkOnly {
-		if code, dropped := dropPrivileges(d.res, d.log, cfgPath); dropped {
+		if code, dropped := dropPrivileges(d.res, d.log, cfgPath, args); dropped {
 			return code, true
 		}
 	}
 	logCaps(d.log)
 	return 0, false
+}
+
+// startServing: the metrics endpoint and the config reload wiring (a
+// running daemon only: not -check / -delete-scaleset).
+func (d *daemon) startServing(ctx context.Context, lvl *slog.LevelVar, f *cliFlags, args []string, restart func()) error {
+	if d.res.MetricsListen != "" {
+		if err := d.serveMetrics(ctx); err != nil {
+			return err
+		}
+	}
+	d.wireReload(ctx, *f.cfgPath, args, lvl, restart)
+	return nil
 }
 
 func (d *daemon) serveMetrics(ctx context.Context) error {
@@ -238,7 +295,11 @@ func stateDir() string {
 }
 
 func newLogger(level, format string) *slog.Logger {
-	var lvl slog.Level
+	return newLeveledLogger(new(slog.LevelVar), level, format)
+}
+
+// newLeveledLogger: the level lives in lvl, so logLevel reloads live.
+func newLeveledLogger(lvl *slog.LevelVar, level, format string) *slog.Logger {
 	_ = lvl.UnmarshalText([]byte(level))
 	opts := &slog.HandlerOptions{Level: lvl}
 	if format == "json" {

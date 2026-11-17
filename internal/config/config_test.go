@@ -136,6 +136,9 @@ func TestEveryOptionHasFlagAndEnvAndSchemaEntry(t *testing.T) {
 		if fs.Lookup(o.key) == nil {
 			t.Errorf("no flag for %s", o.key)
 		}
+		if o.cliOnlyKey { // CLI/env only: deliberately not in the file schema (rfc GHA-029)
+			continue
+		}
 		node := schema
 		for _, p := range strings.Split(o.key, ".") {
 			props, _ := node["properties"].(map[string]any)
@@ -415,6 +418,9 @@ func TestAdvancedExampleCoversEveryOption(t *testing.T) {
 		}
 	}
 	for _, o := range options {
+		if o.cliOnlyKey { // can't be in a file: shown in 07-flags-and-env-only.sh
+			continue
+		}
 		// Alternatives shown commented out at the root on purpose (one of each pair).
 		if o.key == "token" || o.key == "app.privateKey" || o.key == "runner.imageAuth.password" || o.key == "runner.registryMirror" {
 			leaf := o.key[strings.LastIndex(o.key, ".")+1:]

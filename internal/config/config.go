@@ -65,6 +65,8 @@ type Global struct {
 	Metrics       MetricsConfig       `yaml:"metrics"`
 	RegistryCache RegistryCacheConfig `yaml:"registryCache"`
 	DNS           DNSConfig           `yaml:"dns"`
+	// ConfigSource (rfc GHA-029): CLI/env only, never in a config file.
+	ConfigSource ConfigSource `yaml:"-"`
 }
 
 // DNSConfig is the runner DNS forwarder (rfc GHA-018). Global: one
@@ -344,10 +346,20 @@ func LoadFile(c *Config, path string) error {
 	if err != nil {
 		return err
 	}
+	return LoadBytes(c, b, path)
+}
+
+// LoadBytes overlays a YAML document onto c (name: for messages). Unknown
+// keys are an error.
+func LoadBytes(c *Config, b []byte, path string) error {
+	var err error
 	if b, err = renameDeprecatedYAML(b, path); err != nil {
 		return err
 	}
 	if err := checkRemovedYAML(b, path); err != nil {
+		return err
+	}
+	if err := checkCLIOnly(b, path); err != nil {
 		return err
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(b))

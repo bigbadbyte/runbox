@@ -102,11 +102,13 @@ type Resolved struct {
 	RegistryCache RegistryCacheConfig
 	DNS           DNSConfig // rfc GHA-018 (root only)
 	// rfc GHA-009 (root only)
-	User     string        // drop to this user after the root phase ("" = stay root)
-	Network  NetworkConfig // firewall exceptions
-	Limits   LimitsConfig  // server-wide slice for all runners
-	Host     HostConfig    // rfc GHA-011: capacity/reserve for runner mins
-	Profiles []Profile     // root first (if active), then aux by name
+	User string // drop to this user after the root phase ("" = stay root)
+	// Config source and reload (rfc GHA-029; CLI/env only).
+	ConfigSource ConfigSource
+	Network      NetworkConfig // firewall exceptions
+	Limits       LimitsConfig  // server-wide slice for all runners
+	Host         HostConfig    // rfc GHA-011: capacity/reserve for runner mins
+	Profiles     []Profile     // root first (if active), then aux by name
 	// rootCfg: the fully resolved root config (for -print-config of the
 	// global keys; never used to run anything).
 	rootCfg *Config
@@ -159,7 +161,8 @@ func resolve(caps Capabilities, root *Config, env, flags []AuxOverride, skipSecr
 	}
 	res := &Resolved{LogLevel: root.LogLevel, LogFormat: root.LogFormat, MetricsListen: root.Metrics.Listen, Metrics: root.Metrics,
 		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners, RegistryCache: root.RegistryCache, DNS: root.DNS, rootCfg: root,
-		User: root.User, Network: root.Network, Limits: root.Limits, Host: root.Host}
+		User: root.User, Network: root.Network, Limits: root.Limits, Host: root.Host,
+		ConfigSource: root.ConfigSource}
 	var errs []error
 	if root.URL != "" || len(names) == 0 {
 		p := root.clone()

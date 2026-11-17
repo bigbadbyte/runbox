@@ -31,6 +31,8 @@ type daemon struct {
 	log                            *slog.Logger
 	checkOnly, killBusy, deleteSet bool
 	rec                            *metrics.Recorder // nil = metrics off
+	onSupervisor                   func(*supervisor) // config reload wiring (rfc GHA-029)
+	requestRestart                 func()            // graceful self-restart (rfc GHA-029 restart keys)
 	slices                         map[string]string // profile ID -> systemd slice for runners (nil = none)
 	gwy                            runnerGateway     // detected runner network (rfc GHA-020)
 	shared                                           // set up once by runAll, used by every profile
@@ -82,27 +84,14 @@ func (d *daemon) runAll(ctx context.Context) error {
 	running := countManaged(ctx, ready)
 	d.log.Info("runner bounds", "globalMin", d.res.GlobalMin, "globalMax", d.res.GlobalMax,
 		"profiles", strings.Join(d.res.Names(), ","), "alreadyRunning", running)
-	var wg sync.WaitGroup
-	errc := make(chan error, len(ready))
+	sup := newSupervisor(ctx, d)
 	for _, r := range ready {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			pm := d.rec.Profile(metricsID(r.p))
-			pm.Limits(r.p.MinRunners, r.p.MaxRunners)
-			pm.Runtime(r.rt.Name(), confinement(r.rt.Capabilities()))
-			if err := d.runProfile(ctx, r.rt, r, pm); err != nil && !errors.Is(err, context.Canceled) {
-				errc <- fmt.Errorf("profile %s: %w", r.p.ID, err)
-			}
-		}()
+		sup.launch(r)
 	}
-	wg.Wait()
-	close(errc)
-	var errs []error
-	for e := range errc {
-		errs = append(errs, e)
+	if d.onSupervisor != nil {
+		d.onSupervisor(sup)
 	}
-	return errors.Join(errs...)
+	return sup.wait()
 }
 
 // configureHostRuntime applies the root's runner.sandbox.host settings to
@@ -309,7 +298,9 @@ func prepare(ctx context.Context, rt runtime.Backend, p config.Profile, log *slo
 // system down, revoked credentials, rate limit), with backoff. Busy runners
 // keep exactly one budget slot across any number of reconnects (rfc GHA-004).
 // Errors only restart this profile's session and never affect other profiles.
-func (d *daemon) runProfile(ctx context.Context, dk runtime.Backend, r readyProfile, pm *metrics.Profile) error {
+// onScaler, if set, is told the profile's scaler once it runs (config
+// reload hands it new live values, rfc GHA-029).
+func (d *daemon) runProfile(ctx context.Context, dk runtime.Backend, r readyProfile, pm *metrics.Profile, onScaler func(*scaler.Scaler)) error {
 	if d.deleteSet {
 		return r.pool.Delete(ctx)
 	}
@@ -320,8 +311,11 @@ func (d *daemon) runProfile(ctx context.Context, dk runtime.Backend, r readyProf
 	if err := sc.Adopt(ctx); err != nil {
 		return err
 	}
-	d.gw.track(sc)
-	d.shared.res.track(metricsID(r.p), sc)
+	defer d.gw.track(sc)()
+	defer d.shared.res.track(metricsID(r.p), sc)()
+	if onScaler != nil {
+		onScaler(sc)
+	}
 	sc.CleanupStaleSlots()
 	defer sc.Shutdown(context.WithoutCancel(ctx), d.killBusy)
 	// Housekeeping runs for the whole profile lifetime: timeouts, pending

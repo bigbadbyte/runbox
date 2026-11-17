@@ -317,10 +317,10 @@ func TestRootPhaseNotRoot(t *testing.T) {
 	if sl, err := rootPhase(context.Background(), nil, res, discard(), false); sl != nil || err != nil {
 		t.Fatalf("not root: %v %v", sl, err)
 	}
-	if code, dropped := dropPrivileges(res, discard(), "x"); code != 0 || dropped {
+	if code, dropped := dropPrivileges(res, discard(), "x", nil); code != 0 || dropped {
 		t.Fatal("not root: no drop")
 	}
-	if code, dropped := dropPrivileges(&config.Resolved{}, discard(), "x"); code != 0 || dropped {
+	if code, dropped := dropPrivileges(&config.Resolved{}, discard(), "x", nil); code != 0 || dropped {
 		t.Fatal("no user: no drop")
 	}
 	if err := setupDirs(&config.Resolved{}); err != nil {

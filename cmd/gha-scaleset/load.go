@@ -12,6 +12,20 @@ import (
 // arguments after the subcommand (parsed into f). withoutSecrets: registry
 // cache modes never read the GitHub App key.
 func loadConfig(fsParse func([]string) error, f *cliFlags, args []string, withoutSecrets bool) (*config.Resolved, error) {
+	return loadWith(fsParse, f, args, withoutSecrets, nil)
+}
+
+// loadDocConfig resolves like loadConfig but takes the config document
+// itself instead of reading -config (config reload, rfc GHA-029).
+func loadDocConfig(fsParse func([]string) error, f *cliFlags, args []string, doc []byte) (*config.Resolved, error) {
+	if doc == nil {
+		doc = []byte{}
+	}
+	return loadWith(fsParse, f, args, false, doc)
+}
+
+// loadWith: doc nil = read -config; else use doc as its content.
+func loadWith(fsParse func([]string) error, f *cliFlags, args []string, withoutSecrets bool, doc []byte) (*config.Resolved, error) {
 	args = config.RenameDeprecatedArgs(args)
 	if err := config.CheckRemovedArgs(args); err != nil {
 		return nil, err
@@ -28,7 +42,7 @@ func loadConfig(fsParse func([]string) error, f *cliFlags, args []string, withou
 	if *f.showVersion || *f.printSchema {
 		return nil, nil // handled by the caller before any config is read
 	}
-	cfg, err := loadRoot(f, volFlags)
+	cfg, err := loadRoot(f, volFlags, doc)
 	if err != nil {
 		return nil, err
 	}
@@ -43,12 +57,17 @@ func loadConfig(fsParse func([]string) error, f *cliFlags, args []string, withou
 }
 
 // loadRoot: the root profile from file, env, flags and root volume overrides.
-func loadRoot(f *cliFlags, volFlags []config.AuxOverride) (*config.Config, error) {
-	if privdrop.IsChild() {
+func loadRoot(f *cliFlags, volFlags []config.AuxOverride, doc []byte) (*config.Config, error) {
+	if privdrop.IsChild() && config.Handed == nil {
 		config.Handed = privdrop.TakeHandoff()
 	}
 	cfg := config.Default()
-	if *f.cfgPath != "" {
+	switch {
+	case doc != nil:
+		if err := config.LoadBytes(cfg, doc, "config"); err != nil {
+			return nil, err
+		}
+	case *f.cfgPath != "":
 		if err := config.LoadFile(cfg, *f.cfgPath); err != nil {
 			return nil, err
 		}

@@ -50,6 +50,7 @@ type timeout struct{ name, which string }
 // timedOut: runners past lifetime, job or start (never booted); idle ones
 // past idle while more than minRunners are idle (the warm pool is kept).
 func (s *Scaler) timedOut(now time.Time) []timeout {
+	l := s.live()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	idle := 0
@@ -60,8 +61,8 @@ func (s *Scaler) timedOut(now time.Time) []timeout {
 	}
 	var out []timeout
 	for name, r := range s.runners {
-		which := s.limitPassed(r, now)
-		if which == "" && r.idle() && now.Sub(r.started) > s.o.IdleTimeout && idle > s.o.MinRunners {
+		which := limitPassed(r, now, l.Timeouts)
+		if which == "" && r.idle() && now.Sub(r.started) > l.Timeouts.IdleTimeout && idle > l.MinRunners {
 			which = "idle"
 		}
 		if which == "" {
@@ -76,14 +77,14 @@ func (s *Scaler) timedOut(now time.Time) []timeout {
 }
 
 // limitPassed: the hard limit r is past ("" = none).
-func (s *Scaler) limitPassed(r *runner, now time.Time) string {
+func limitPassed(r *runner, now time.Time, t Timeouts) string {
 	switch {
 	case r.pending || r.retiring: // already being removed
-	case now.Sub(r.started) > s.o.MaxLifetime:
+	case now.Sub(r.started) > t.MaxLifetime:
 		return "lifetime"
-	case s.o.JobTimeout > 0 && r.busy && !r.busySince.IsZero() && now.Sub(r.busySince) > s.o.JobTimeout:
+	case t.JobTimeout > 0 && r.busy && !r.busySince.IsZero() && now.Sub(r.busySince) > t.JobTimeout:
 		return "job"
-	case s.o.StartTimeout > 0 && !r.booted && !r.busy && now.Sub(r.started) > s.o.StartTimeout:
+	case t.StartTimeout > 0 && !r.booted && !r.busy && now.Sub(r.started) > t.StartTimeout:
 		return "start"
 	}
 	return ""
@@ -92,7 +93,7 @@ func (s *Scaler) limitPassed(r *runner, now time.Time) string {
 // checkBooted (start timeout on): reads the phases file of runners that
 // haven't reported runner_start yet; marks them booted once they have.
 func (s *Scaler) checkBooted(ctx context.Context) {
-	if s.o.StartTimeout <= 0 {
+	if s.live().Timeouts.StartTimeout <= 0 {
 		return
 	}
 	s.mu.Lock()
@@ -123,7 +124,7 @@ func (s *Scaler) checkBooted(ctx context.Context) {
 // resetSticky drops the profile's kept runner state (runner.sticky) after a
 // failure it may have caused; the next runner starts fresh.
 func (s *Scaler) resetSticky(ctx context.Context, why string) {
-	key := s.o.Template.Sticky
+	key := s.live().Template.Sticky
 	if key == "" {
 		return
 	}
@@ -146,8 +147,9 @@ const stickyRemoveTimeout = 10 * time.Minute
 // removeTimeout bounds one removal attempt (runner.timeouts.stop; longer
 // for sticky runners).
 func (s *Scaler) removeTimeout() time.Duration {
-	if s.o.Template.Sticky != "" {
-		return max(s.o.RemoveTimeout, stickyRemoveTimeout)
+	l := s.live()
+	if l.Template.Sticky != "" {
+		return max(l.Timeouts.RemoveTimeout, stickyRemoveTimeout)
 	}
-	return s.o.RemoveTimeout
+	return l.Timeouts.RemoveTimeout
 }

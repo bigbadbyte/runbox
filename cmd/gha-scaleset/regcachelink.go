@@ -62,13 +62,23 @@ func (g *cacheLink) registries(p config.Profile) []string {
 	return out
 }
 
-func (g *cacheLink) track(s *scaler.Scaler) {
+func (g *cacheLink) track(s *scaler.Scaler) (untrack func()) {
 	if g == nil {
-		return
+		return func() {}
 	}
 	g.mu.Lock()
 	g.scalers = append(g.scalers, s)
 	g.mu.Unlock()
+	return func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		for i, x := range g.scalers {
+			if x == s {
+				g.scalers = append(g.scalers[:i:i], g.scalers[i+1:]...)
+				return
+			}
+		}
+	}
 }
 
 // syncOnce pushes the full set of live runner tokens to the registry cache.

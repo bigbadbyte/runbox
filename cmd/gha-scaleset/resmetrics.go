@@ -90,11 +90,13 @@ func (m *resMetrics) lookupPid(rt runtime.Backend) func(context.Context, string)
 }
 
 // track adds a profile's scaler.
-func (m *resMetrics) track(id metrics.ProfileID, sc *scaler.Scaler) {
+func (m *resMetrics) track(id metrics.ProfileID, sc *scaler.Scaler) (untrack func()) {
 	if m == nil {
-		return
+		return func() {}
 	}
-	m.c.Add(scalerSource{id: id, sc: sc})
+	src := scalerSource{id: id, sc: sc}
+	m.c.Add(src)
+	return func() { m.c.Remove(src) }
 }
 
 // beforeRemove records the per-job summary and forgets the cached pid.

@@ -98,6 +98,14 @@ const EnvKeepCaps = "GHA_SCALESET_KEEP_CAPS"
 // fd 3. The child locks itself down at start (LockDownChild). serve's
 // return (the child closed its end) or the child's exit ends both.
 func ExecServe(name string, caps []uintptr, serve func(parent *os.File) error, extraEnv ...string) (int, error) {
+	return ExecWith(name, caps, serve, nil, extraEnv...)
+}
+
+// ExecWith is ExecServe plus onStart, called (in its own goroutine) with
+// a function signalling the child once it runs; the parent's config
+// watcher uses it (rfc GHA-029 §5). It stops being called when the child
+// exits.
+func ExecWith(name string, caps []uintptr, serve func(parent *os.File) error, onStart func(signal func(os.Signal) error), extraEnv ...string) (int, error) {
 	cmd, err := childCommand(name, caps, serve != nil, extraEnv)
 	if err != nil {
 		return 0, err
@@ -123,7 +131,10 @@ func ExecServe(name string, caps []uintptr, serve func(parent *os.File) error, e
 		cmd.ExtraFiles[0].Close() // only the child holds its end now
 		go serveChild(cmd, parentEnd, serve)
 	}
-	return waitChild(cmd)
+	if onStart != nil {
+		go onStart(cmd.Process.Signal)
+	}
+	return waitChild(cmd, onStart == nil)
 }
 
 // childCommand: this binary again, as user name, with the kept caps
@@ -172,10 +183,16 @@ func serveChild(cmd *exec.Cmd, parentEnd *os.File, serve func(*os.File) error) {
 	_ = cmd.Process.Signal(syscall.SIGTERM) // helper gone: the daemon can't work
 }
 
-// waitChild forwards SIGTERM/SIGINT/SIGHUP and returns the exit code.
-func waitChild(cmd *exec.Cmd) (int, error) {
+// waitChild forwards SIGTERM/SIGINT (and SIGHUP if forwardHUP: without a
+// config watcher in the parent, which handles SIGHUP itself) and returns
+// the exit code.
+func waitChild(cmd *exec.Cmd, forwardHUP bool) (int, error) {
 	sig := make(chan os.Signal, 4)
-	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	sigs := []os.Signal{syscall.SIGTERM, syscall.SIGINT}
+	if forwardHUP {
+		sigs = append(sigs, syscall.SIGHUP)
+	}
+	signal.Notify(sig, sigs...)
 	go func() {
 		for s := range sig {
 			_ = cmd.Process.Signal(s)

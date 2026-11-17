@@ -34,7 +34,8 @@ cfg.OnChange([]string{"pool.*"}, func(c configuration.Change) { resizePool(c.New
   runtime overrides (`Set`).
 - **Documents are patches.** A key present sets; `null` removes it (a
   scalar or a whole subtree; lower layers show again); an **absent key keeps
-  its previous value**. Explicitly empty is `[]`, `{}` or `""`, never `null`.
+  its previous value**. Explicitly empty is `[]`, `{}` or `""`, never `null`;
+  a non-empty map merges into the previous one, an empty map `{}` replaces it.
 - **`Set` survives reloads** until a source changes its own value for that
   key (edge-triggered): a source that keeps sending the same value never
   cancels it. `Remove` drops the override only. In memory only.
@@ -59,7 +60,8 @@ the smallest one you need. Typed reads: `configuration.Get[T]` and
 `encoding.TextUnmarshaler`, slices, maps, structs via YAML).
 
 Implementations: `Reloadable` (layers, sources, reload) and `Static` (fixed
-tree, for tests; `Set`/`Remove` notify like a reload).
+tree, for tests and derived configurations; `Set`/`Remove`/`Replace` notify
+like a reload: `Replace` publishes a whole computed tree in one step).
 
 ## Sources
 

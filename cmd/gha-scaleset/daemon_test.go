@@ -611,7 +611,7 @@ func TestLedgerMetrics(t *testing.T) {
 func TestRunProfileDelete(t *testing.T) {
 	pool := &stubPool{}
 	d := &daemon{log: discard(), deleteSet: true}
-	if err := d.runProfile(context.Background(), testutil.NewFake(), readyProfile{p: testProfile("a", "a"), pool: pool, log: discard()}, nil); err != nil || !pool.deleted {
+	if err := d.runProfile(context.Background(), testutil.NewFake(), readyProfile{p: testProfile("a", "a"), pool: pool, log: discard()}, nil, nil); err != nil || !pool.deleted {
 		t.Fatalf("delete: %v %v", err, pool.deleted)
 	}
 }
@@ -651,21 +651,21 @@ func TestRunAllAndDaemonWithoutDocker(t *testing.T) {
 		path, kill := "", false
 		return &cliFlags{cfgPath: &path, check: &check, killBusy: &kill, delete: &del}
 	}
-	if code := runDaemon(&config.Resolved{LogLevel: "error"}, f(true, false)); code != 0 {
+	if code := runDaemon(&config.Resolved{LogLevel: "error"}, f(true, false), nil); code != 0 {
 		t.Fatalf("-check without profiles: exit %d", code)
 	}
-	if code := runDaemon(res, f(true, false)); code != 1 {
+	if code := runDaemon(res, f(true, false), nil); code != 1 {
 		t.Fatalf("-check with failing preflight: exit %d", code)
 	}
-	if code := runDaemon(res, f(false, true)); code != 1 {
+	if code := runDaemon(res, f(false, true), nil); code != 1 {
 		t.Fatalf("-delete-scaleset with failing preflight: exit %d", code)
 	}
 	ok := &config.Resolved{MetricsListen: "127.0.0.1:0", LogLevel: "error"}
-	if code := runDaemon(ok, f(false, false)); code != 0 {
+	if code := runDaemon(ok, f(false, false), nil); code != 0 {
 		t.Fatalf("metrics + no profiles: exit %d", code)
 	}
 	bad := &config.Resolved{MetricsListen: "256.0.0.1:bad", LogLevel: "error"}
-	if code := runDaemon(bad, f(false, false)); code != 1 {
+	if code := runDaemon(bad, f(false, false), nil); code != 1 {
 		t.Fatalf("bad metrics listen: exit %d", code)
 	}
 }
@@ -680,14 +680,14 @@ func TestSetupNotRoot(t *testing.T) {
 	res.Limits.CPUs = 4
 	for _, check := range []bool{true, false} {
 		d := &daemon{res: res, log: discard(), checkOnly: check}
-		if code, done := d.setup(context.Background(), ""); code != 0 || done || d.slices != nil {
+		if code, done := d.setup(context.Background(), "", nil); code != 0 || done || d.slices != nil {
 			t.Fatalf("check=%v: not root must skip setup and not drop: %d %v %v", check, code, done, d.slices)
 		}
 	}
 	// the dropped child: slices were set up by the parent
 	t.Setenv("GHA_SCALESET_DROPPED", "1")
 	d := &daemon{res: res, log: discard()}
-	if code, done := d.setup(context.Background(), ""); code != 0 || done || d.slices["a"] != "gha-runners-a.slice" {
+	if code, done := d.setup(context.Background(), "", nil); code != 0 || done || d.slices["a"] != "gha-runners-a.slice" {
 		t.Fatalf("child: %d %v %v", code, done, d.slices)
 	}
 }

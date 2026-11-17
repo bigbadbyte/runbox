@@ -1,8 +1,8 @@
 ---
 id: GHA-029
 title: Config from a remote source (git first), kept in sync, reloaded in-process
-state: TODO
-owner: ""
+state: WIP
+owner: "dit-darius"
 priority: medium
 depends: [CFG-001, GHA-028]
 created: 2026-11-16
@@ -97,6 +97,27 @@ Facts the design must respect (code survey 2026-11-16):
   these reads.
 - **Running runners keep their template** (owner: OK). A changed image or
   resource limit applies to the next runner only.
+
+### 2.1 Implementation note (2026-11-17, during phase 2)
+
+The existing resolver (defaults < file < env < flags, aux overlays, bounded
+keys, cross-profile checks; `config.Resolve`) stays the **one** merge
+implementation, since it is semantic, battle-tested and documented.
+Re-implementing it as module layers would duplicate it. So:
+
+- The CFG-001 `Reloadable` holds the **document** layer: a source (file,
+  or git in phase 3), with patches and nulls. Its effective tree is the
+  document the resolver reads instead of `-config` (env and flags overlay
+  it as today).
+- After each document change the resolver runs, and the resolved result
+  is published as the **effective** tree into a CFG-001 `Static`
+  (`Replace`): `profiles.<id>.<key>` plus the root keys. Consumers read and
+  subscribe there (point of use, `OnChange`, as in §2 and §4).
+- Runtime `Set` (CFG-001) is not exposed by gha-scaleset yet; there is no
+  admin API (owner: not yet).
+- A resolve error (e.g. a cross-profile check) keeps the last good
+  effective tree. That is the existing validation, not new validation; the
+  shotgun rule (§1) still holds for everything the resolver accepts.
 
 ## 3. Profiles added, changed, removed
 

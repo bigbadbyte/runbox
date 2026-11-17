@@ -49,9 +49,9 @@ func TestPatch(t *testing.T) {
 	if _, ok := base["a"]; !ok {
 		t.Fatal("patch mutated its input")
 	}
-	// explicit empty is a value, not a removal
-	got = patch(base, doc(t, "list: []\nkeep: \"\"\n"))
-	if !reflect.DeepEqual(got["list"], []any{}) || got["keep"] != "" {
+	// explicit empty is a value, not a removal; an empty map replaces
+	got = patch(base, doc(t, "list: []\nkeep: \"\"\na: {}\n"))
+	if !reflect.DeepEqual(got["list"], []any{}) || got["keep"] != "" || !reflect.DeepEqual(got["a"], map[string]any{}) {
 		t.Fatalf("explicit empty: %#v", got)
 	}
 }

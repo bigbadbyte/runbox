@@ -31,10 +31,10 @@ func (s *Scaler) deferAdmission(r *Refusal, have, want int) {
 		}
 		s.o.Metrics.AdmissionDeferred(res)
 	}
-	if s.o.MaxWait > 0 && !s.overdue && now.Sub(s.waitSince) >= s.o.MaxWait {
+	if mw := s.live().MaxWait; mw > 0 && !s.overdue && now.Sub(s.waitSince) >= mw {
 		s.overdue = true
 		s.log.Warn("waiting for room longer than runner.resources.maxWait", "waiting", now.Sub(s.waitSince).Round(time.Second),
-			"maxWait", s.o.MaxWait, "need", r.Need.String(), "free", r.Free.String())
+			"maxWait", s.live().MaxWait, "need", r.Need.String(), "free", r.Free.String())
 		s.o.Metrics.AdmissionOverdue()
 	}
 }

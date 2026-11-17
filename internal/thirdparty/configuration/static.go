@@ -47,6 +47,21 @@ func (s *Static) Snapshot() Configuration                     { return s.snap() 
 func (s *Static) Sub(prefix string) Configuration             { return &sub{parent: s, prefix: prefix} }
 func (s *Static) OnChange(p []string, fn func(Change)) func() { return s.handlers.add(p, fn) }
 
+// Replace swaps the whole tree (a copy of tree) and notifies handlers of
+// every changed key: the way to publish a derived configuration (e.g. one
+// computed from another) in one step.
+func (s *Static) Replace(tree map[string]any) {
+	if tree == nil {
+		tree = map[string]any{}
+	}
+	next := &frozen{tree: patch(map[string]any{}, normalize(tree).(map[string]any))}
+	s.mu.Lock()
+	old := s.cur
+	s.cur = next
+	s.mu.Unlock()
+	s.handlers.notify(old, next)
+}
+
 // Set replaces the value at key and notifies.
 func (s *Static) Set(key string, v any) (any, error) {
 	return s.update(key, func(t map[string]any) { setPath(t, key, normalize(v)) })

@@ -80,7 +80,7 @@ func New(version string, opts ...Options) *Recorder {
 func (r *Recorder) coreCollectors() []prometheus.Collector {
 	g, c, j := &r.runnerGauges, &r.runnerCounters, &r.jobMetrics
 	return []prometheus.Collector{g.info, g.globalMax, g.globalUsed, g.desired, g.runners, g.minRunners, g.maxRunners,
-		g.listenerUp, g.runtimeInfo, g.dnsFirewallOK, c.started, c.removed, c.removeFails, g.pendingRemove, c.startFailures, j.jobsStarted, j.jobsCompleted, j.acquired, c.capDeferred,
+		g.listenerUp, g.runtimeInfo, g.dnsFirewallOK, c.configReloads, c.started, c.removed, c.removeFails, g.pendingRemove, c.startFailures, j.jobsStarted, j.jobsCompleted, j.acquired, c.capDeferred,
 		j.volAttach, c.restarts, j.startup, j.jobDuration, j.queueWait, j.prepPhase, j.prepTotal}
 }
 
@@ -181,6 +181,13 @@ func (r *Recorder) SetReady() {
 }
 
 // SetGlobalMax records the server-wide cap.
+// ConfigReload counts one config reload attempt by result (rfc GHA-029).
+func (r *Recorder) ConfigReload(result string) {
+	if r != nil {
+		r.configReloads.WithLabelValues(result).Inc()
+	}
+}
+
 func (r *Recorder) SetGlobalMax(n int) {
 	if r != nil {
 		r.globalMax.Set(float64(n))

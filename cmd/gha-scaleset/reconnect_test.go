@@ -79,7 +79,7 @@ func TestRunProfileReconnectsKeepBudget(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		d := &daemon{log: slog.New(slog.DiscardHandler), shared: shared{budget: budget}}
-		done <- d.runProfile(ctx, rt, readyProfile{p: p, pool: pool, log: d.log}, nil)
+		done <- d.runProfile(ctx, rt, readyProfile{p: p, pool: pool, log: d.log}, nil, nil)
 	}()
 	deadline := time.After(5 * time.Second)
 	for {

@@ -20,7 +20,7 @@ func Schema() []byte {
 	root["description"] = "Config file for gha-scaleset (GitHub Actions runner scale set on Docker + Sysbox). " +
 		"Every key can also be set with --<dotted.key> on the CLI or GHA_SCALESET_<KEY> in the environment " +
 		"(precedence: defaults < file < env < flags). url and either app.* or token are required, but may come from flags/env."
-	addOptions(root, func(option) bool { return true })
+	addOptions(root, func(o option) bool { return !o.cliOnlyKey }) // config.*: CLI/env only (rfc GHA-029)
 	root["$defs"] = map[string]any{
 		"profile": profileSchema(), "volume": volumeSchema(false), "extraVolume": volumeSchema(true),
 		"profileVolume": nullable(volumeSchema(false)), "profileExtraVolume": nullable(volumeSchema(true)),
@@ -142,7 +142,7 @@ func volumesSchema(defs string) map[string]any {
 		"type": "object",
 		"description": "Named host mounts. shared, repo and workflow are predefined, managed volumes; any other name is an extra volume. " +
 			"Profiles inherit every volume and may override single fields or add volumes. CLI: --volumes.<name>.<field>, env: GHA_SCALESET_VOLUMES_<NAME>_<FIELD>. " +
-			"{profile: free override}",
+			"{profile: free override} {reload: graceful daemon restart}",
 		"properties":           props,
 		"propertyNames":        map[string]any{"pattern": volumeNameRE.String()},
 		"additionalProperties": map[string]any{"$ref": extra},
@@ -176,7 +176,7 @@ func obj() map[string]any {
 func (o option) schema() map[string]any {
 	s := kindSchemas[o.kind]()
 	if o.kind != kRules {
-		s["description"] = o.desc + " " + o.profileRule()
+		s["description"] = o.desc + " " + o.profileRule() + " " + o.reloadRule()
 	}
 	if o.def != "" {
 		s["default"] = o.jsonDefault()

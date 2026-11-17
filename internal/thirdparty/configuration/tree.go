@@ -56,8 +56,9 @@ func normalize(v any) any {
 }
 
 // patch returns base with p applied: a value sets, an explicit nil removes
-// (a scalar or a whole subtree), an absent key stays. Maps merge
-// recursively; anything else replaces. Inputs are not modified.
+// (a scalar or a whole subtree), an absent key stays. Non-empty maps merge
+// recursively; an empty map is an explicit empty value and replaces;
+// anything else replaces. Inputs are not modified.
 func patch(base, p map[string]any) map[string]any {
 	out := clone(base)
 	for k, pv := range p {
@@ -67,7 +68,7 @@ func patch(base, p map[string]any) map[string]any {
 		}
 		pm, pIsMap := pv.(map[string]any)
 		bm, bIsMap := out[k].(map[string]any)
-		if pIsMap && bIsMap {
+		if pIsMap && bIsMap && len(pm) > 0 {
 			out[k] = patch(bm, pm)
 			continue
 		}
