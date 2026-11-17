@@ -170,13 +170,16 @@ func profileIDs(r *config.Resolved) map[string]bool {
 
 // run reloads on the interval and on SIGHUP (the unit's reload) while the
 // child lives; onStart is the hook privdrop.ExecWith calls.
+// The SIGHUP handler is registered here, before the child starts (privdrop
+// no longer forwards SIGHUP when it has an onStart hook), so a reload sent
+// at any time never hits Go's default action (exit).
 func (w *parentWatch) onStart(ctx context.Context, cs config.ConfigSource) func(func(os.Signal) error) {
+	ld := configuration.NewReloader(w.doc, cs.Interval.Duration, timeoutOr(cs))
+	onSIGHUP(ctx, ld.Trigger)
 	return func(sig func(os.Signal) error) {
 		w.mu.Lock()
 		w.signal = sig
 		w.mu.Unlock()
-		ld := configuration.NewReloader(w.doc, cs.Interval.Duration, timeoutOr(cs))
-		go onSIGHUP(ctx, ld.Trigger)
 		ld.Run(ctx)
 	}
 }

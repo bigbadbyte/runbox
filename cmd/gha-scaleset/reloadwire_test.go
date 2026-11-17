@@ -230,3 +230,20 @@ func TestReloadKeepsResolvedListen(t *testing.T) {
 		t.Fatal("no resolved listen: no gateway")
 	}
 }
+
+// A SIGHUP sent right after onSIGHUP returns must reach the trigger, never
+// Go's default action (exit). The 0.19.0 release CI died with "signal:
+// hangup" because the handler was registered in a goroutine that hadn't
+// run yet when the end-to-end test sent its first SIGHUP.
+func TestOnSIGHUPRegisteredOnReturn(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got := make(chan struct{}, 1)
+	onSIGHUP(ctx, func() { got <- struct{}{} })
+	_ = syscall.Kill(os.Getpid(), syscall.SIGHUP)
+	select {
+	case <-got:
+	case <-time.After(5 * time.Second):
+		t.Fatal("SIGHUP not delivered to the trigger")
+	}
+}

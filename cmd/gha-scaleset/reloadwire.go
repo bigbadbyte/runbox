@@ -75,8 +75,8 @@ func (d *daemon) startReload(ctx context.Context, cfgPath string, args []string,
 	rl := newReloader(doc, withGateway(docResolver(args), d.res), d.res, log)
 	rl.obs = d.rec
 	ld := configuration.NewReloader(loadFunc(rl.load), interval, timeoutOr(d.res.ConfigSource))
+	onSIGHUP(ctx, ld.Trigger) // registered before startReload returns
 	go ld.Run(ctx)
-	go onSIGHUP(ctx, ld.Trigger)
 	d.restartOnRootKeys(rl)
 	return rl
 }
@@ -167,17 +167,22 @@ func (loadFunc) Sub(string) configuration.Configuration               { return n
 func (loadFunc) Snapshot() configuration.Configuration                { return nil }
 func (loadFunc) OnChange([]string, func(configuration.Change)) func() { return func() {} }
 
-// onSIGHUP calls trigger on every SIGHUP (systemctl reload) until ctx ends.
+// onSIGHUP calls trigger on every SIGHUP (systemctl reload) until ctx
+// ends. The handler is registered before it returns (a SIGHUP arriving
+// right after must not hit Go's default action, which ends the process);
+// the loop runs in its own goroutine.
 func onSIGHUP(ctx context.Context, trigger func()) {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGHUP)
-	defer signal.Stop(ch)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ch:
-			trigger()
+	go func() {
+		defer signal.Stop(ch)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ch:
+				trigger()
+			}
 		}
-	}
+	}()
 }
