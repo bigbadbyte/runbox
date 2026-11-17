@@ -86,16 +86,24 @@ A change that breaks one of these is a bug even if every test passes.
 14. **Only the daemon knows the runner network**: services listen where it
     announces (`listen: auto`, the gateway IP); an explicit listen must be
     that IP or the daemon refuses to start (GHA-020).
+15. **Config reload never touches a running job.** A reloaded value applies
+    to the next decision or the next runner; running runners keep the
+    template they started with. Every option has a reload class (live,
+    profile, restart; test-enforced); restart-class keys restart gracefully
+    and busy runners are adopted. A config that doesn't resolve is not
+    applied. `config.*` (source, interval) is CLI/env only, the source's
+    secret never comes from a document, and the source URL can't leave
+    `config.src.origins` (GHA-029, CFG-001).
 
 ## Layout (ports and adapters)
 
 | Ring | Packages |
 |---|---|
 | Core policy | `internal/scaler` (scaling, budget, admission ledger, job lifecycle), `internal/ci` (driver port + registry) |
-| Config | `internal/config` (option table: single source for defaults, flags, env, schema, help) |
+| Config | `internal/config` (option table: single source for defaults, flags, env, schema, help; reload classes `reload.go`; effective tree `tree.go`) and the module [`libs/go/configuration`](../../libs/go/configuration) (document layer, reload, git source; rfc CFG-001) |
 | Privilege separation | `internal/privhelper` (closed command set, validation, socket-pair transport; served by `internal/runtime/host.Serve` in the root parent, rfc GHA-026) |
 | Adapters | `internal/driver/github`, `internal/runtime` (`Backend` port, registry, capabilities, `RunnerSpec`, optional abilities, rfc GHA-022) with backends `internal/runtime/docker` (`sysbox-runc`, confined `runc`) and `internal/runtime/host` (`host`: overlay root, holder netns, systemd unit, `sandbox` helper; rfc GHA-017), `internal/regcache`, `internal/dnsfwd` (runner DNS forwarder; `Exchanger` and `AAAAPolicy` strategies), `internal/rebind` (services bind where the daemon announces, rfc GHA-020), `internal/netfw`, `internal/slices`, `internal/diskimg`, `internal/privdrop`, `internal/resources`, `internal/metrics` |
-| Wiring | `cmd/gha-scaleset` (`daemon` struct: profiles, shared budget/ledger/cache link) |
+| Wiring | `cmd/gha-scaleset` (`daemon` struct: profiles, shared budget/ledger/cache link; config reload: `reload.go` resolve+publish, `supervisor.go` per-profile start/stop/live update, `reloadwire.go` triggers, `parentwatch.go` + `docsource.go` the source and the `user:` parent side, rfc GHA-029) |
 | Test fakes | `internal/testutil` (never imported by production code) |
 | Tools | `cmd/docker-credential-gha` (in the runner image), `cmd/sizecaps`, `cmd/covergate` (CI gates), `cmd/labelprobe`, `cmd/volprobe` (manual diagnostics) |
 | Other | `image/` runner image, `deploy/` install scripts + systemd units, `examples/` (validated by tests), `config.schema.json` (generated), `docs/spikes/` live-check scripts and results |
@@ -103,7 +111,9 @@ A change that breaks one of these is a bug even if every test passes.
 Extension points: a new CI system is a driver registering with `ci.Register`
 (GHA-002); a new runtime is a `runtime.Backend` package registering with
 `runtime.Register` and declaring its `Capabilities` (GHA-022, GHA-003); a new config
-key is one entry in its `internal/config/options_*.go` group.
+key is one entry in its `internal/config/options_*.go` group plus its reload
+class in `internal/config/reload.go` (a test fails until it has one); a new
+config source type registers with `configuration.RegisterSource` (CFG-001).
 
 ## Commands
 

@@ -51,6 +51,11 @@ cfg.OnChange([]string{"pool.*"}, func(c configuration.Change) { resizePool(c.New
   change set with the matching keys and old/new snapshots; handlers run in
   order; a panic is recovered and reported, the others still run.
 
+**Whole-document sources** (`WithWholeSource`): each fetch replaces that
+layer entirely and explicit nulls are kept as values (`Value` returns
+`nil, true`), for consumers that give `null` their own meaning. gha-scaleset
+uses this for its config file.
+
 ## Interfaces
 
 `Configuration` = `Reader` (`Get`, `Value`, `Has`, `Keys`) + `Writer` (`Set`,

@@ -161,6 +161,56 @@ has all three forms: `runner.resources.max.memoryMB` is
 Default labels are `[self-hosted, linux, x64]` plus the scale set name, so classic
 `runs-on: self-hosted` jobs land here.
 
+### Config reload and config from git (rfc GHA-029)
+
+The config is re-read every `config.interval` (default 5m) and on SIGHUP
+(`systemctl reload gha-scaleset`), and a change applies **without a
+restart** where it can. Each option's class is in `-h` (`{reload: ...}`) and
+the schema:
+
+| Class | Examples | What happens |
+|---|---|---|
+| live | `minRunners`, `runner.timeouts.*`, `runner.image`, `runner.imageAuth.*`, `runner.resources.max.*` (not `diskMB`), `runner.sandbox.*`, `logLevel`, root `maxRunners` | the next decision or the next runner uses it; **running runners keep theirs** (a running job's image or limits never change) |
+| profile | `maxRunners` (per profile), `url`, `name`, `labels`, `app.*`, `token`, `runner.runtime`, `runner.namePrefix` | only that profile's CI session and scaler restart; its runners keep running and are re-adopted. Profiles added under `aux:` start, profiles removed (`aux: {name: ~}` or deleted) stop: no new jobs, busy runners finish. |
+| restart | `user`, `network.*`, `limits.*`, `runner.resources.min.*`, `volumes.*`, `registryCache.*`, `dns.*`, `metrics.*`, `logFormat`, `runner.sandbox.host.*` | needs root (firewall, slices, privilege helper) or another service: a **graceful restart** (exit 75, systemd restarts it); busy runners keep running and are adopted |
+
+A change that doesn't resolve (e.g. `minRunners` > `maxRunners`) is not
+applied: the running config stays, one ERROR is logged and
+`gha_scaleset_config_reloads_total{result="invalid"}` counts it. Every
+applied change logs the per-key diff (secrets masked).
+
+**Config from git** (bootstrap with only the binary and env): the
+`config.*` options are command line / env only, never in a config file.
+
+```sh
+GHA_SCALESET_CONFIG_SRC_SECRET=github_pat_... \
+gha-scaleset -config /etc/gha-scaleset/config.yaml \
+  --config.src.type git --config.src.url https://github.com/bigbadbyte/infra \
+  --config.src.ref main --config.src.path hosts/bbb-invoices/gha-scaleset.yaml
+```
+
+- The document is fetched at start and on every reload (own git client:
+  HTTPS with a token, or SSH with a key and `--config.src.knownHosts`; no
+  git binary needed), written atomically to `-config` (0600, plus
+  `-config.src` with source, commit and time), and used from there. If the
+  repository is unreachable at start, the last copy is used (WARN); without
+  one, the start fails.
+- **Secrets never in the repository**: the fetched file references host
+  files (`app.privateKeyFile`, `runner.imageAuth.passwordFile`) or the
+  secrets come from env (`GHA_SCALESET_APP_PRIVATEKEY`,
+  `GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD`, `GHA_SCALESET_CONFIG_SRC_SECRET`;
+  per profile `GHA_SCALESET_AUX_<P>_...`).
+- **`config.src.origins`**: regular expressions (anchored, matched on the
+  normalized URL) of where the source may be; default exactly
+  `config.src.url`. The secret is only ever sent there.
+- With `user:` the root parent fetches (it holds the source secret) and
+  hands the daemon each new document; the daemon never sees the source.
+- Whoever can push to that file controls the runners (within the root's
+  `runner.allowedRuntimes`), like root on the host: protect the branch.
+- Unit file: [`deploy/gha-scaleset.service`](deploy/gha-scaleset.service)
+  (`ExecReload` sends SIGHUP); for git, add the options in a drop-in
+  (example in [`examples/18-config-from-git.sh`](examples/18-config-from-git.sh)).
+
 ## Examples
 
 Every file in [`examples/`](examples) is validated against the schema and the
@@ -185,6 +235,7 @@ loader by the tests; `99-advanced.yaml` must set every option (also enforced).
 | [`15-trusted-nested-runner.yaml`](examples/15-trusted-nested-runner.yaml) | Sysbox for everything plus a trusted `runc` scale set for bubblewrap-style jobs (`runner.allowedRuntimes`) |
 | [`16-host-runtime.yaml`](examples/16-host-runtime.yaml) | trusted jobs as sandboxed processes on the host (`runtime: host`) |
 | [`17-private-runner-image.yaml`](examples/17-private-runner-image.yaml) | the runner image in a private registry (`runner.imageAuth`) |
+| [`18-config-from-git.sh`](examples/18-config-from-git.sh) | config from a git repository, reloaded in-process; secrets in env; systemd drop-in |
 | [`99-advanced.yaml`](examples/99-advanced.yaml) | every option with reasoning: limits, unprivileged `user:`, a trusted `runc` profile, `network.allow`, per-runner disk/IO, registry cache, a full and a minimal client |
 
 ## Profiles: one server, several GitHub orgs/repos/clients
@@ -566,6 +617,7 @@ E.g. busy runners per driver: `sum by (driver) (gha_scaleset_runners{state="busy
 | `gha_scaleset_global_cap_deferrals_total` | counter | starts deferred by the server-wide cap |
 | `gha_scaleset_volume_attach_total{kind,result}` | counter | repo/workflow attachments, `ok`/`error` |
 | `gha_scaleset_profile_restarts_total` | counter | GitHub session reconnects after errors |
+| `gha_scaleset_config_reloads_total{result}` | counter | config reloads (rfc GHA-029): `applied`, `unchanged`, `invalid` (doesn't resolve; running config kept), `error` (fetch failed; running config kept). Alert on `invalid`/`error` |
 | `gha_scaleset_runner_startup_seconds` | histogram | container start until job start |
 | `gha_scaleset_job_duration_seconds` | histogram | job start until completion |
 | `gha_scaleset_job_queue_seconds` | histogram | queued until a runner was assigned (GitHub timestamps) |
@@ -1366,7 +1418,7 @@ everyday profile on one host:
 | live runners | `docker ps --filter label=io.bbb.gha-scaleset.managed=true` |
 | a runner's job log | `docker logs <container>` |
 | drain (finish running jobs, accept no new) | `systemctl stop gha-scaleset` (busy runners finish) |
-| change limits | edit config, `systemctl restart gha-scaleset` |
+| change config | edit `-config` (or push to `config.src`), then wait `config.interval` or `systemctl reload gha-scaleset`; see the log line `config reloaded` (diff) or `gha_scaleset_config_reloads_total`. Keys of class *restart* restart the daemon gracefully by themselves |
 | why a job waits for a runner (admission) | `journalctl -u gha-scaleset \| grep 'no room'`; `gha_scaleset_host_booked` vs `gha_scaleset_host_allocatable` |
 | upgrade runner version | bump `RUNNER_VERSION` in `image/Dockerfile`, rebuild, update `runner.image` |
 | remove scale set | `gha-scaleset -config ... -delete-scaleset` |
@@ -1374,7 +1426,7 @@ everyday profile on one host:
 | where the cache / DNS forwarder listen | `curl -s --unix-socket /run/gha-registry-cache/control.sock http://c/listen`, `curl -s --unix-socket /run/gha-dns/control.sock http://d/listen` |
 | DNS forwarder status | `systemctl status gha-dns`, `curl -s --unix-socket /run/gha-dns/control.sock http://d/stats`, `curl -s '127.0.0.1:9464/metrics?segments=dns'` |
 | which DNS a runner uses | `docker exec <runner> cat /etc/docker/daemon.json` (`dns`), `docker inspect -f '{{.HostConfig.Dns}}' <runner>` |
-| DNS back to Docker's default | `runner.dns.use: host`, `systemctl restart gha-scaleset` (new runners) |
+| DNS back to Docker's default | `runner.dns.use: host`, `systemctl reload gha-scaleset` (a graceful restart; new runners) |
 | registry cache routing in a job | `gha-registries show` (bypass: `sudo gha-registries off`) |
 | firewall as installed vs. config | `gha-scaleset -config ... -check` (logs `firewall ok summary=...`) |
 | what runs where, resource use | `curl -s 127.0.0.1:9464/metrics?segments=runners` |

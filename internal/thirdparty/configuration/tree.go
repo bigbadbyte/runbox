@@ -81,9 +81,21 @@ func patch(base, p map[string]any) map[string]any {
 	return out
 }
 
-// merge overlays high on low (no nulls in layers: they were applied as
-// removals when the layer was patched).
-func merge(low, high map[string]any) map[string]any { return patch(low, high) }
+// merge overlays high on low. Nulls in high (only whole-document layers
+// keep them) are kept as values, not removals: they override lower layers.
+func merge(low, high map[string]any) map[string]any {
+	out := clone(low)
+	for k, hv := range high {
+		hm, hIsMap := hv.(map[string]any)
+		lm, lIsMap := out[k].(map[string]any)
+		if hIsMap && lIsMap && len(hm) > 0 {
+			out[k] = merge(lm, hm)
+			continue
+		}
+		out[k] = cloneValue(hv)
+	}
+	return out
+}
 
 func clone(m map[string]any) map[string]any {
 	out := make(map[string]any, len(m))

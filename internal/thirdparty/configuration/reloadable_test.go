@@ -63,6 +63,21 @@ func TestDocumentIsPatch(t *testing.T) {
 	}
 }
 
+// A whole-document source replaces its layer and keeps explicit nulls as
+// values (for consumers that give null its own meaning).
+func TestWholeSourceKeepsNulls(t *testing.T) {
+	src := &DocSource{ID: "whole"}
+	r := NewReloadable(WithDefaults(map[string]any{"d": 1}), WithWholeSource(src))
+	load(t, r, src, "a: 1\nb: {c: ~}\n")
+	if v, ok := r.Value("b.c"); !ok || v != nil {
+		t.Fatalf("null kept as a value: %#v %v", v, ok)
+	}
+	load(t, r, src, "b: {c: 2}\n")
+	if r.Has("a") || r.Get("b.c") != "2" || r.Get("d") != "1" {
+		t.Fatalf("whole document replaces the layer: a=%v b.c=%s d=%s", r.Has("a"), r.Get("b.c"), r.Get("d"))
+	}
+}
+
 func TestUnchangedVersionNotReapplied(t *testing.T) {
 	r, src := newR(t)
 	load(t, r, src, "a: 1\n")

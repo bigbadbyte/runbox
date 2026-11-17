@@ -54,7 +54,7 @@ func reloadFixture(t *testing.T, body string) (*reloader, string, *obsCount) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	write := func(b string) { _ = os.WriteFile(path, []byte(strings.ReplaceAll(b, "KEY", key)), 0o600) }
 	write(body)
-	doc := configuration.NewReloadable(configuration.WithSource(fileSource(path)))
+	doc := configuration.NewReloadable(configuration.WithWholeSource(fileSource(path)))
 	if err := doc.Load(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -147,5 +147,31 @@ func TestEmptySource(t *testing.T) {
 	}
 	if _, ok := fileSource("/x").(configuration.FileSource); !ok {
 		t.Fatal("file source")
+	}
+}
+
+// The config file's `key: ~` keeps its meaning (aux: reset an inherited
+// value; root: the default) through the reload layer (rfc GHA-029 §7:
+// gha-scaleset documents are whole documents, not patches).
+func TestReloadKeepsNullSemantics(t *testing.T) {
+	r, path, _ := reloadFixture(t, reloadBase+"labels: [a, b]\n")
+	rewrite(t, path, reloadBase+"labels: [a, b]\naux:\n  t:\n    name: t\n    app: ~\n    token: tok\n    labels: ~\n")
+	if err := r.load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var aux *config.Profile
+	for _, p := range r.current().Profiles {
+		if p.ID == "t" {
+			aux = &p
+		}
+	}
+	if aux == nil || aux.App.ClientID != "" || aux.Token != "tok" || len(aux.Labels) != 0 {
+		t.Fatalf("aux nulls lost: %+v", aux)
+	}
+	// a key removed from the file falls back to its default (whole document)
+	rewrite(t, path, reloadBase)
+	_ = r.load(context.Background())
+	if l := r.current().Profiles[0].Labels; len(l) != 3 || l[0] != "self-hosted" {
+		t.Fatalf("removed key -> default: %v", l)
 	}
 }

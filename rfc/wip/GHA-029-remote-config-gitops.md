@@ -178,17 +178,19 @@ everything.
 - **Log:** the per-key diff on every apply (secrets masked), with the
   handlers it triggered.
 
-## 7. Breaking change: `null`
+## 7. `null`: no breaking change (revised during implementation, 2026-11-17)
 
-Today `runner.registries: ~` means "no registry cache for this profile".
-Under CFG-001 `null` means "unset" (fall back to the inherited value), so
-that line would now inherit the root's list. "Explicitly empty" becomes
-`runner.registries: []`. Same for any key where `~` meant "off" today.
-
-- Survey all such keys.
-- The loader warns on the old form.
-- Release notes and README updated.
-- Examples migrated.
+Planned: CFG-001's patch semantics (`null` = unset) for the config
+document, with a migration of `~`-means-off keys. **Not needed and not
+done.** gha-scaleset reads its document as a **whole document**
+(CFG-001 `WithWholeSource`: every fetch replaces the layer, explicit
+nulls are kept as values), so the existing resolver sees exactly the file
+as written: `key: ~` keeps today's meaning (aux: reset an inherited
+value; `runner.registries: ~`: no registry cache), and a key deleted from
+the file falls back to its default. Test: `TestReloadKeepsNullSemantics`.
+The patch semantics (absent keeps, `null` removes, edge-triggered `Set`)
+stay available in CFG-001 for consumers that layer partial documents;
+gha-scaleset has no runtime `Set` yet.
 
 ## 8. Phases
 

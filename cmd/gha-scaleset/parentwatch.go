@@ -53,7 +53,7 @@ func newParentWatch(ws watchSpec, first *config.Resolved, log *slog.Logger) (*pa
 		return nil, err
 	}
 	w := &parentWatch{docFile: ws.docFile, gid: ws.gid, resolve: ws.resolve, log: log, current: first}
-	w.doc = configuration.NewReloadable(configuration.WithSource(src), configuration.WithLogger(log))
+	w.doc = configuration.NewReloadable(configuration.WithWholeSource(src), configuration.WithLogger(log))
 	if err := w.doc.Load(context.Background()); err != nil {
 		log.Warn("config: initial read for the reload watcher failed; retried", "err", err)
 	}

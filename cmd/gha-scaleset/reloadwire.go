@@ -67,7 +67,7 @@ func (d *daemon) startReload(ctx context.Context, cfgPath string, args []string,
 		log.Error("config reload disabled: source", "err", err)
 		src = fileSource(cfgPath)
 	}
-	doc := configuration.NewReloadable(configuration.WithSource(src), configuration.WithLogger(log))
+	doc := configuration.NewReloadable(configuration.WithWholeSource(src), configuration.WithLogger(log))
 	if err := doc.Load(ctx); err != nil {
 		d.log.Warn("config reload: initial read failed; reloads retry", "err", err)
 	}

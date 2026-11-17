@@ -258,7 +258,7 @@
               ]
             },
             "namePrefix": {
-              "description": "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override} {reload: applied live}",
+              "description": "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override} {reload: restarts this profile's session}",
               "type": [
                 "string",
                 "null"
@@ -311,7 +311,7 @@
                     },
                     "diskMB": {
                       "default": 0,
-                      "description": "Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk). {profile: may only lower root value} {reload: applied live}",
+                      "description": "Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk). {profile: may only lower root value} {reload: restarts this profile's session}",
                       "minimum": 0,
                       "type": [
                         "integer",
@@ -1380,7 +1380,7 @@
           "type": "object"
         },
         "namePrefix": {
-          "description": "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override} {reload: applied live}",
+          "description": "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override} {reload: restarts this profile's session}",
           "type": "string"
         },
         "network": {
@@ -1423,7 +1423,7 @@
                 },
                 "diskMB": {
                   "default": 0,
-                  "description": "Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk). {profile: may only lower root value} {reload: applied live}",
+                  "description": "Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk). {profile: may only lower root value} {reload: restarts this profile's session}",
                   "minimum": 0,
                   "type": "integer"
                 },

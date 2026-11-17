@@ -25,9 +25,20 @@ func WithDefaults(tree map[string]any) Option {
 	return func(r *Reloadable) { r.defaults = patch(map[string]any{}, normalize(tree).(map[string]any)) }
 }
 
-// WithSource adds a source layer (order of options = layer order).
+// WithSource adds a source layer (order of options = layer order). Its
+// documents are patches (absent keeps, null removes).
 func WithSource(s Source) Option {
 	return func(r *Reloadable) { r.sources = append(r.sources, &layer{src: s, tree: map[string]any{}}) }
+}
+
+// WithWholeSource adds a source whose every document is the whole layer:
+// it replaces the previous one (an absent key is gone) and explicit nulls
+// are kept as values, for a consumer that gives null its own meaning
+// (e.g. "reset an inherited value"). Read them with Value (nil, true).
+func WithWholeSource(s Source) Option {
+	return func(r *Reloadable) {
+		r.sources = append(r.sources, &layer{src: s, tree: map[string]any{}, whole: true})
+	}
 }
 
 // WithEnv / WithFlags set the fixed layers above the sources (trees built
@@ -69,6 +80,7 @@ type layer struct {
 	src     Source
 	tree    map[string]any
 	version string
+	whole   bool // documents replace the layer; nulls kept (WithWholeSource)
 }
 
 // NewReloadable builds a Reloadable; call Load before reading.
@@ -142,6 +154,9 @@ func (r *Reloadable) loadLayer(ctx context.Context, l *layer) error {
 		return err
 	}
 	next := patch(l.tree, p)
+	if l.whole {
+		next = p
+	}
 	changed := changedKeys(l.tree, next)
 	for _, k := range changed {
 		r.dropOverridesAt(k)

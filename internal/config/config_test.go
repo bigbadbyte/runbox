@@ -454,7 +454,19 @@ func TestAdvancedExampleShowsEveryProfileKey(t *testing.T) {
 }
 
 func TestFlagsExampleUsesRealFlags(t *testing.T) {
-	b, err := os.ReadFile("../../examples/07-flags-and-env-only.sh")
+	scripts, _ := filepath.Glob("../../examples/*.sh")
+	if len(scripts) < 2 {
+		t.Fatalf("expected the flag examples, found %v", scripts)
+	}
+	for _, s := range scripts {
+		t.Run(filepath.Base(s), func(t *testing.T) { checkFlagsExample(t, s) })
+	}
+}
+
+// checkFlagsExample: every --flag and exported GHA_SCALESET_ env in a
+// shell example is a real option.
+func checkFlagsExample(t *testing.T, path string) {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}

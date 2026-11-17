@@ -19,7 +19,7 @@ func TestReloadClass(t *testing.T) {
 		"runner.imageAuth.password": ReloadLive, "runner.sandbox.tmpMB": ReloadLive,
 		"runner.sandbox.host.userns": ReloadRestart, "runner.resources.max.cpus": ReloadLive,
 		"runner.resources.min.cpus": ReloadRestart, "labels": ReloadProfile, "app.clientID": ReloadProfile,
-		"volumes.shared.hostPath": ReloadRestart, "user": ReloadRestart, "registryCache.enabled": ReloadRestart,
+		"volumes.shared.hostPath": ReloadRestart, "runner.namePrefix": ReloadProfile, "runner.resources.max.diskMB": ReloadProfile, "user": ReloadRestart, "registryCache.enabled": ReloadRestart,
 		"nope": "",
 	} {
 		if got := ReloadClass(k); got != want {
