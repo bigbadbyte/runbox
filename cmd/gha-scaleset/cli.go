@@ -49,7 +49,9 @@ func usage(fs *flag.FlagSet) {
 		"Old names (< 0.6.0) still work: gateway, gateway-config, gateway: in YAML, --gateway.*, GHA_SCALESET_GATEWAY_*.\n\n"+
 		"Every config key is also a flag (--<dotted.key>) and an env variable (GHA_SCALESET_<KEY>,\n"+
 		"dots -> underscores). Precedence: defaults < config file < env < flags.\n"+
-		"Schema: gha-scaleset -print-schema. Effective config: gha-scaleset -print-config ...\n\n", version)
+		"Schema: gha-scaleset -print-schema. Effective config: gha-scaleset -print-config ...\n"+
+		"Exception: config.* (where the config comes from, how often it is re-read) is flags/env only,\n"+
+		"never in a config file; with --config.src.type git the file is fetched into -config (rfc GHA-029).\n\n", version)
 	fmt.Fprint(out, config.ProfileRulesHelp())
 	fmt.Fprint(out, config.ReloadClassesHelp())
 	fmt.Fprint(out, "\n"+config.VolumesHelp())

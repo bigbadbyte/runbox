@@ -29,7 +29,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$W/state"; chown gha-scaleset "$W/state"; chmod 755 "$W"
 cfg() { # $1: base | live | noB | invalid | badimg | img2 | mirror | json
-  local min=0 b=1 fmt=text max=2 img=$IMAGE mirror= regs="[docker.io, ghcr.io]"
+  local min=0 b=1 fmt=text max=2 img=$IMAGE mirror="" regs="[docker.io, ghcr.io]"
   case $1 in live) min=1;; noB) min=1 b=0;; invalid) min=5 b=0;;
     badimg) min=1 b=0 img=ghcr.io/bigbadbyte/lib-devops/gha-runner:0.0.0-does-not-exist;;
     img2) min=1 b=0 img=$IMAGE2;; mirror) min=1 b=0 img=$IMAGE2 mirror=http://10.213.0.1:5099 regs="[]";;

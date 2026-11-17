@@ -103,6 +103,24 @@ Wrappers:
 backoff after errors, and `Trigger()` for an immediate load (map SIGHUP).
 `Observer` gets `Loaded` / `LoadFailed` / `HandlerPanicked` (map to metrics).
 
+## API at a glance
+
+| Symbol | What |
+|---|---|
+| `NewReloadable(opts...)` | the real implementation; options `WithDefaults`, `WithSource` (patch documents), `WithWholeSource` (whole documents, nulls kept), `WithEnv`, `WithFlags`, `WithLogger`, `WithObserver` |
+| `NewStatic(tree)`, `NewStaticYAML(doc)` | fixed configuration; `Set`/`Remove`/`Replace(tree)` notify |
+| `Get[T]`, `GetOr[T]` | typed reads |
+| `AnyKey` | `"**"`, every key in `OnChange` |
+| `Diff(old, new, mask)` | per-key diff lines (`+k: v`, `-k: v`, `k: a -> b`), masked keys as `***` |
+| `Source`, `RegisterSource`, `NewSource`, `SourceTypes` | source port and registry |
+| `FileSource{Path}`, `DocSource` | a local file; an in-memory document (`SetDoc`) |
+| `git.Source`, `git.FromSettings` | one file at a ref over HTTPS/SSH (package `git`, registers type `git`) |
+| `ManagedSource`, `NewOrigins`, `NormalizeURL`, `ErrOrigin` | source settings kept in the tree, limited to allowed origins |
+| `Mirror` | atomic copy of each fetched document + `.src`, fallback when unreachable |
+| `NewReloader(c, interval, timeout)`, `Trigger` | the reload loop |
+| `Observer` | `Loaded`, `LoadFailed`, `HandlerPanicked` hooks |
+| `ErrReadOnly` | `Set`/`Remove`/`Load` on a frozen view |
+
 ## Develop and release
 
 `make gate` (vet incl. darwin, race tests, size caps, coverage ≥ 80% per

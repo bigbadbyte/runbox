@@ -74,12 +74,13 @@ Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
 
 | Path | What |
 |---|---|
-| `cmd/gha-scaleset` | daemon: CLI, one goroutine per profile running its CI pool with independent backoff |
+| `cmd/gha-scaleset` | daemon: CLI, one goroutine per profile running its CI pool with independent backoff; config reload (`reload*.go`, `supervisor.go`: profiles started, stopped, updated live; `parentwatch.go`, `docsource.go`: the config source and the `user:` parent side; rfc GHA-029) |
+| [`libs/go/configuration`](../../libs/go/configuration) | reusable module (rfc CFG-001): layered, reloadable configuration, change notification, file and git sources (own git v2 client over HTTPS/SSH) |
 | `internal/ci` | CI-driver contract: `Driver`, `Pool`, neutral `Event`/`Job`/`Registration`, registry |
 | `internal/driver/github` | GitHub Actions driver: scale sets, JIT registrations, message sessions, label sync |
 | `cmd/labelprobe`, `cmd/volprobe` | diagnostics: GitHub label handling; live volume checks (modes, per-job attach, unsafe socket) on a host |
 | `internal/metrics` | Prometheus `/metrics`, `/healthz`, `/readyz` |
-| `internal/config` | option table (single source for defaults, flags, env, schema, help), profiles, validation |
+| `internal/config` | option table (single source for defaults, flags, env, schema, help), profiles, validation, reload classes (`reload.go`), effective config tree (`tree.go`) |
 | `internal/scaler` | CI-agnostic scaling: accept jobs, keep `min(max, min+assigned)` runners, global budget, timeouts, per-job volumes |
 | `internal/runtime` | Docker API (owner-labelled containers), runner network, repo-volume slots + ID-mapped mounts |
 | `internal/testutil` | fakes shared by tests (runtime, mounter); never imported by production code |
@@ -115,6 +116,10 @@ Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
   are kept too, because GitHub may already have assigned them a job that hasn't been
   reported yet. Each runner's repo/workflow/job is remembered across restarts
   (`/var/lib/gha-scaleset`). `-kill-busy-on-exit` removes everything on stop.
+- **Config change:** applied while running (see
+  [Config reload](#config-reload-and-config-from-git-rfc-gha-029)): running
+  runners keep their image and limits; a change that needs root restarts the
+  daemon as above; a profile's restart keeps its runners.
 - **GitHub session drops** (network, GitHub outage, rate limit): only the session is
   reconnected, with backoff. Runners, their capacity slots and housekeeping stay as they
   are; busy jobs keep running and keep exactly one slot. While the session is down no new
@@ -1438,7 +1443,24 @@ Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
 
-**Next release (unreleased; rfc GHA-026)**: new `runner.sticky`
+**0.19.0** (rfc GHA-028, GHA-029, CFG-001): no config change needed.
+- **Config reload in-process.** The config is re-read every
+  `config.interval` (default 5m) and on `systemctl reload gha-scaleset`
+  (the unit gains `ExecReload`: re-run `deploy/install.sh` or copy
+  `deploy/gha-scaleset.service`, then `systemctl daemon-reload`). Most
+  changes apply without a restart; keys that need root restart the daemon
+  gracefully by themselves (exit 75, `Restart=always`), busy runners are
+  adopted. See [Config reload and config from git](#config-reload-and-config-from-git-rfc-gha-029).
+  To keep the old behaviour (only at start): `--config.interval 0`
+  (SIGHUP still reloads). `key: ~` keeps its meaning.
+- **Config from git** (`--config.src.*`, CLI/env only; example 18).
+- **Private runner image**: `runner.imageAuth` (example 17).
+- `-h` and the schema show each option's reload class. New metric
+  `gha_scaleset_config_reloads_total{result}`.
+- Before, a SIGHUP to the daemon ended it (systemd restarted it); now it
+  means "reload the config".
+
+**0.17.0 (rfc GHA-026)**: new `runner.sticky`
 (state kept between jobs, `-sticky-reset`) and `runner.sandbox`
 (`tmpMB`, `tmpNoexec`, `shmMB`, `readOnly`, root-only `host.dir`,
 `host.runMB`); unset = unchanged runners. `user:` now works with `runtime:

@@ -5,6 +5,13 @@
 # Equivalent CLI flag for any key: --<dotted.key>, e.g. --runner.resources.max.memoryMB 16384
 # Equivalent env variable:          GHA_SCALESET_<KEY>, e.g. GHA_SCALESET_RUNNER_RESOURCES_MAX_MEMORYMB
 # Precedence: built-in defaults < this file < env < flags.
+#
+# Changes to this file apply while the daemon runs (rfc GHA-029): it is
+# re-read every config.interval and on `systemctl reload gha-scaleset`;
+# `-h` and the schema show per option whether a change is applied live, by
+# restarting one profile, or by a graceful daemon restart. Where the file
+# comes from (config.src.*, e.g. a git repository) and how often it is
+# re-read are command line / env only: see 18-config-from-git.sh.
 
 # --- registration --------------------------------------------------------------
 # CI system. Only "github" today; the runner image must declare the matching
