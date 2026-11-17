@@ -112,6 +112,34 @@ func TestRestartKeys(t *testing.T) {
 	}
 }
 
+// Removing (or adding) a profile is topology, never a restart, even though
+// its restart-class keys appear in the diff (found live, 2026-11-17).
+func TestRestartKeysIgnoreAddedRemovedProfiles(t *testing.T) {
+	key := writeTestKey(t)
+	base := "url: https://github.com/x\nname: a\napp: {clientID: Iv1, installationID: 1, privateKeyFile: " + key + "}\n"
+	withB := base + "aux:\n  b:\n    url: https://github.com/x\n    name: b\n    maxRunners: 1\n"
+	a, err := docResolver(nil)([]byte(withB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := docResolver(nil)([]byte(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k := restartKeys(a, b); len(k) != 0 {
+		t.Fatalf("removing aux b: %v", k)
+	}
+	if k := restartKeys(b, a); len(k) != 0 {
+		t.Fatalf("adding aux b: %v", k)
+	}
+	if k := restartOnly([]string{"profiles.a.limits.cpus", "user"}, map[string]bool{"a": true}, map[string]bool{"a": true}); len(k) != 2 {
+		t.Fatalf("existing profile's restart key still counts: %v", k)
+	}
+	if got := treeProfiles(configuration.NewStatic(a.Tree())); !got["b"] || !got["default"] {
+		t.Fatalf("treeProfiles: %v", got)
+	}
+}
+
 func TestLoadFuncAdapter(t *testing.T) {
 	var n int
 	l := loadFunc(func(context.Context) error { n++; return nil })

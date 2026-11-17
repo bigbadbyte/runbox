@@ -119,14 +119,40 @@ func (w *parentWatch) changed() {
 	}
 }
 
-// restartKeys: the changed effective keys of class restart.
+// restartKeys: the changed effective keys of class restart. Keys of a
+// profile that was added or removed as a whole are the supervisor's
+// (topology: start or stop that profile), not a restart.
 func restartKeys(a, b *config.Resolved) []string {
 	diff := configuration.Diff(configuration.NewStatic(a.Tree()), configuration.NewStatic(b.Tree()), config.IsSecretKey)
-	var out []string
+	keys := make([]string, 0, len(diff))
 	for _, d := range diff {
-		if k := diffKey(d); reloadClassOf(k) == config.ReloadRestart {
+		keys = append(keys, diffKey(d))
+	}
+	return restartOnly(keys, profileIDs(a), profileIDs(b))
+}
+
+// restartOnly filters changed keys to restart-class keys of profiles that
+// exist before and after (or root keys).
+func restartOnly(keys []string, before, after map[string]bool) []string {
+	var out []string
+	for _, k := range keys {
+		if rest, ok := strings.CutPrefix(k, "profiles."); ok {
+			id, _, _ := strings.Cut(rest, ".")
+			if !before[id] || !after[id] {
+				continue // added or removed profile: topology
+			}
+		}
+		if reloadClassOf(k) == config.ReloadRestart {
 			out = append(out, k)
 		}
+	}
+	return out
+}
+
+func profileIDs(r *config.Resolved) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range r.Profiles {
+		out[p.ID] = true
 	}
 	return out
 }

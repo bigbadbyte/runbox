@@ -97,18 +97,24 @@ func (d *daemon) wireReload(ctx context.Context, cfgPath string, args []string, 
 // this (possibly dropped) process: ask for a graceful restart.
 func (d *daemon) restartOnRootKeys(rl *reloader) {
 	rl.effective.OnChange([]string{configuration.AnyKey}, func(c configuration.Change) {
-		var keys []string
-		for _, k := range c.Keys {
-			if reloadClassOf(k) == config.ReloadRestart {
-				keys = append(keys, k)
-			}
-		}
+		keys := restartOnly(c.Keys, treeProfiles(c.Old), treeProfiles(c.New))
 		if len(keys) > 0 && d.requestRestart != nil {
 			d.log.Warn("config reload: these keys need a restart (root phase or another service); restarting gracefully, busy runners keep running",
 				"keys", strings.Join(keys, ","))
 			d.requestRestart()
 		}
 	})
+}
+
+// treeProfiles: the profile ids in an effective tree.
+func treeProfiles(c configuration.Reader) map[string]bool {
+	out := map[string]bool{}
+	for _, k := range c.Keys("profiles.*") {
+		rest := strings.TrimPrefix(k, "profiles.")
+		id, _, _ := strings.Cut(rest, ".")
+		out[id] = true
+	}
+	return out
 }
 
 // loadFunc adapts a load function to configuration.Configuration for the

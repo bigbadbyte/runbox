@@ -1,0 +1,42 @@
+rfc GHA-029 live checks, bbb-invoices, 2026-11-17. Binary from the GHA-029
+working tree (0.19.0-dev2), scratch scale sets, user: gha-scaleset (like
+prod), next to the prod daemon (unaffected, active throughout).
+
+probe.sh: in-process reload of a running daemon (two sysbox profiles
+gha-cr-a, gha-cr-b; config file edited, systemctl-style SIGHUP to the root
+parent, which owns the source and signals the child):
+
+CHECK 1:live-minRunners ok warm runner started        (minRunners 0 -> 1, live)
+CHECK 1:no-restart ok same parent/child pids
+CHECK 1:diff-logged ok                                (config reloaded ... diff)
+CHECK 2:profile-removed ok                            (aux b deleted from the file)
+CHECK 2:no-restart ok
+CHECK 2:a-untouched ok                                (a's runner kept)
+CHECK 3:invalid-not-applied ok                        (minRunners 5 > maxRunners 2)
+CHECK 3:still-running ok
+CHECK 4:restart-exit-75 ok                            (logFormat: restart class)
+CHECK 4:restart-logged ok
+CHECK 4:runner-survives ok adopted by the next start
+cleanup: scale sets deleted, containers=0
+
+First run found a bug: removing aux b produced a graceful restart (step 2
+FAIL), because b's restart-class keys (limits, volumes, ...) disappeared
+from the diff. Fixed: keys of a profile added or removed as a whole are
+topology (the supervisor starts/stops it), not a restart
+(restartOnly; TestRestartKeysIgnoreAddedRemovedProfiles). Second run above.
+
+git-bootstrap.sh: config.src git over HTTPS against github.com (public
+repository actions/checkout@v4.2.2, .github/dependabot.yml; no private
+config repository yet):
+
+CHECK 1:fetched-mirrored ok 539 bytes, 0600
+CHECK 1:src-sidecar ok version: "11bd71901bbe5b1630ceea73d27597364c9af683"
+CHECK 1:logged ok
+CHECK 1:content-matches-github ok                     (byte-identical to raw.githubusercontent.com)
+CHECK 2:origins-refused ok                            (url outside config.src.origins: nothing fetched)
+CHECK 3:fallback ok                                   (unreachable ref + existing -config: WARN, continues)
+CHECK 4:no-copy-refused ok                            (unreachable, no copy: clear error)
+
+Not covered live: a private repository (HTTPS token / SSH deploy key),
+pending owner credentials; SSH and auth errors are covered by the CFG-001
+integration tests against real git upload-pack.

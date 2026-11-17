@@ -210,37 +210,50 @@ Each phase is released separately with the gate and a live check.
 
 ## Acceptance criteria
 
+Status 2026-11-17 (evidence: tests named, live results in
+`tools/gha-scaleset/docs/spikes/config-reload-2026-11/results-bbb-invoices-2026-11-17.txt`).
+
 Phase 2:
-- [ ] Profile resolver publishes effective `profiles.<id>.*` (root
-      defaults, aux overrides, caps), matching today's `Resolve` for the
-      same input (golden test over all examples).
-- [ ] Every option is in the handler table or marked point-of-use (test).
-- [ ] Point-of-use reads replace the start-time copies; each `live` key
-      change affects the next decision (tests per key).
-- [ ] Running runners keep their template; new ones use the new values
-      (test, live).
-- [ ] Profile supervisor: add, change, remove (`aux: {id: null}`) at
-      runtime (tests, live); removal lets busy runners finish.
-- [ ] Self-restart keys: graceful restart, busy runners adopted (live).
-- [ ] SIGHUP reloads (no longer kills the child); local `-config` edit
-      reloads.
-- [ ] `null` migration: survey, warning, docs, examples.
-- [ ] Live: change `maxRunners`, `runner.image`, a timeout, and one aux
-      profile's labels while a job runs. Same PID; the job finishes; new
-      runners use the new values.
+- [x] Profile resolver publishes effective `profiles.<id>.*` (root
+      defaults, aux overrides, caps) from the unchanged `Resolve`
+      (`Resolved.Tree`, `TestResolvedTree`; one resolver, §2.1).
+- [x] Every option has a reload class (`TestEveryOptionHasReloadClass`);
+      shown per option in `-h` and the schema.
+- [x] Point-of-use reads: the scaler reads one `Live` snapshot per decision
+      (`TestUpdateAppliesToNextDecision`, `TestUpdateTimeoutsAndDefaults`).
+- [x] Running runners keep their template; new ones use the new values
+      (`TestUpdateAppliesToNextDecision`: old runners `img`, new `img:v2`).
+- [x] Profile supervisor: add, change (profile class: only that profile
+      restarts), remove at runtime (`TestSupervisorAddChangeRemove`; live
+      check 2); removal = stop as on shutdown (busy runners keep running).
+- [x] Self-restart keys: graceful restart, exit 75, runner adopted (live
+      check 4); `user:` parent decides (`TestParentWatch`).
+- [x] SIGHUP reloads (the parent no longer forwards it to the child; the
+      child reloads from the parent's copy); a local `-config` edit reloads
+      (`TestStartReloadEndToEnd`; live checks 1-4).
+- [x] `null`: no migration needed (§7 revised; `TestReloadKeepsNullSemantics`).
+- [ ] Live, with a job running: change `maxRunners`, `runner.image`, a
+      timeout and one profile's labels. Live checks 1-4 covered live,
+      topology, invalid and restart without a running job; **a job in
+      flight across a reload** is still to do on a bench branch.
 
 Phase 3:
-- [ ] Bootstrap from a private GitHub repository over HTTPS (fine-grained
-      token) and SSH (deploy key), with only the binary and env secrets
-      (live).
-- [ ] `origins` enforced; a document can't change the origin outside it or
-      widen it (tests via CFG-001; one live attempt).
-- [ ] `user:`: the parent fetches, the child never has the source secret
-      (test).
-- [ ] Start fallback to `-config` when git is unreachable (live: block
-      egress to the git host).
+- [ ] Bootstrap from a **private** GitHub repository over HTTPS (token) and
+      SSH (deploy key): needs owner credentials. Done live against a
+      **public** github.com repository over HTTPS (fetch, mirror 0600, `.src`
+      with commit, content byte-identical); SSH and auth errors covered by
+      the CFG-001 integration tests against real `git upload-pack`.
+- [x] `origins` enforced (CFG-001 bypass tests; live: a URL outside the
+      origins is refused at start, nothing fetched). `config.*` is refused
+      in a document (`TestConfigKeysRefusedInFile`), so a document can't
+      widen them.
+- [x] `user:`: the parent owns the source and secret; the child reads only
+      the parent's document copy (`TestParentWatch`, `TestDocSourceForChild`).
+- [x] Start fallback to `-config` when the source is unreachable, and a
+      clear error without a copy (`TestFetchAtStart`; live checks 3 and 4).
 
-All phases: `make gate`, README, examples, `-h`.
+All phases: `make gate` passes; README ("Config reload and config from
+git"), example 18, `-h`, schema, unit `ExecReload`, PROJECT.md invariant 15.
 
 ## Decisions (owner, 2026-11-16)
 
