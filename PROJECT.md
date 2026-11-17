@@ -26,7 +26,9 @@ GitHub (scale set API)                               host (Docker + Sysbox)
 One daemon serves several profiles (GitHub orgs/repos), each a scale set and a
 CI session. The registry cache is a separate service (`gha-scaleset
 registry-cache`) that runners reach over the runner bridge. The daemon has host
-Docker access and the GitHub App key; it never runs job code.
+Docker access, the GitHub App key and optional runner-image registry
+credentials (`runner.imageAuth`, rfc GHA-028: only for its own pull of
+`runner.image`); it never runs job code.
 
 ## Domain invariants
 

@@ -1255,7 +1255,7 @@
     "Owner": "",
     "Profile": "",
     "ScaleSet": "",
-    "Image": "ghcr.io/bigbadbyte/lib-devops/gha-runner:0.18.0",
+    "Image": "ghcr.io/bigbadbyte/lib-devops/gha-runner:0.19.0",
     "Network": "gha-ci",
     "CPUs": 4,
     "MemoryMB": 10240,

@@ -15,6 +15,9 @@
 # Validate config + docker + GitHub credentials: ... -check
 
 export GHA_SCALESET_APP_PRIVATEKEYFILE=/etc/gha-scaleset/app.pem
+# A private runner image (rfc GHA-028): the secret from env, never on the CLI
+# (the process list). Add: --runner.imageAuth.username <user>
+# export GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD=ghp_...
 
 exec gha-scaleset \
   --url https://github.com/bigbadbyte \

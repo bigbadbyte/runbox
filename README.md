@@ -1246,8 +1246,9 @@ The daemon starts as root and does all privileged setup itself:
    | no volumes, no `runner.resources.max.diskMB` | none |
    | volumes or `runner.resources.max.diskMB` | `sys_admin` (mounts), `sys_ptrace` (ID-mapped attach into a runner's user namespace), `dac_override` + `chown` (dirs owned by runner uid 1001) |
 
-   Root-only files (config, App key) are read by the root parent and handed
-   over; the unprivileged daemon can't read them from disk. The root parent
+   Root-only files (config, App keys, `runner.imageAuth.passwordFile`) are
+   read by the root parent and handed over; the unprivileged daemon can't
+   read them from disk. The root parent
    only waits and forwards signals - unless a profile uses `runtime: host`
    (rfc GHA-026): then the parent keeps root and serves the daemon over a
    socket pair it created before starting it (fd 3 in the daemon; no socket
@@ -1510,8 +1511,10 @@ device, `/sys` and resource protection and survive accidents like
 deliberately reach the host: give them trusted repositories only, on their
 own labels ([Runtimes](#runtimes-runnerruntime)).
 
-The daemon itself has the host Docker socket (root-equivalent) and the GitHub App key;
-it never runs job code. The registry cache holds relayed job registry
+The daemon itself has the host Docker socket (root-equivalent), the GitHub App key
+and, if configured, the runner image's registry credentials (`runner.imageAuth`,
+used for its own pull of the runner image only, never passed to a runner); it
+never runs job code. The registry cache holds relayed job registry
 credentials in memory (per runner, dropped when the runner is gone) and parses
 input from every runner, so it runs as its own unprivileged, sandboxed user
 without Docker access. A runner can only get cached content that the upstream
