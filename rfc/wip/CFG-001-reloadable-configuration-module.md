@@ -254,8 +254,11 @@ keep the next poll working and stop credentials from leaking:
         is present;
   - [x] live against GitHub, public repository over HTTPS (default
         branch, branch, annotated tag, missing path), 2026-11-16.
-  - [ ] live against GitHub, **private** repository (fine-grained token over
-        HTTPS, deploy key over SSH): needs a token/key from the owner.
+  - [x] live against a **private** repository (scratch Gitea in docker,
+        2026-11-17; owner had no GitHub credentials): read-only token
+        over HTTP(S), read-only deploy key over SSH, refusals for
+        anonymous, wrong token, wrong key, host-key mismatch
+        (`tools/gha-scaleset/docs/spikes/config-reload-2026-11/`).
 - [x] Origins: anchored regex over the normalized URL; bootstrap must match;
       default = bootstrap URL only; `origins` and secrets not settable from a
       document; trial fetch before applying source changes (tests,

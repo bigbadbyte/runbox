@@ -41,6 +41,9 @@ func TestResolvedTree(t *testing.T) {
 	if !IsSecretKey("profiles.default.runner.imageAuth.password") || !IsSecretKey("token") || IsSecretKey("profiles.b.maxRunners") {
 		t.Fatal("IsSecretKey")
 	}
+	if _, ok := tr["config"]; ok {
+		t.Fatal("config.* (the source settings) must not be in the effective tree")
+	}
 	if itoa(-12) != "-12" || itoa(0) != "0" {
 		t.Fatal("itoa")
 	}

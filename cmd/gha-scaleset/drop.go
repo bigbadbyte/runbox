@@ -35,6 +35,7 @@ func dropPrivileges(res *config.Resolved, log *slog.Logger, cfgPath string, args
 	if w != nil {
 		env = append(env, envDocFile+"="+w.docFile)
 	}
+	scrubSourceSecret() // the watcher holds it; the child must never see it
 	var serve func(*os.File) error
 	if usesHostRuntime(res) {
 		// rfc GHA-026 §4: the parent stays root and serves the host
@@ -67,6 +68,10 @@ func binaryReachable(user string, log *slog.Logger) bool {
 	}
 	return true
 }
+
+// scrubSourceSecret removes the config source secret from this process's
+// environment before the child is started (it inherits the environment).
+func scrubSourceSecret() { _ = os.Unsetenv(config.EnvName("config.src.secret")) }
 
 // handoffEnv: root-only files (config, App keys, registry passwords) read
 // here and handed to the dropped child.

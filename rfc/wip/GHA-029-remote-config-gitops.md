@@ -238,11 +238,14 @@ Phase 2:
       flight across a reload** is still to do on a bench branch.
 
 Phase 3:
-- [ ] Bootstrap from a **private** GitHub repository over HTTPS (token) and
-      SSH (deploy key): needs owner credentials. Done live against a
-      **public** github.com repository over HTTPS (fetch, mirror 0600, `.src`
-      with commit, content byte-identical); SSH and auth errors covered by
-      the CFG-001 integration tests against real `git upload-pack`.
+- [x] Bootstrap from a **private** repository over HTTPS (token) and SSH
+      (deploy key), with only the binary and env secrets (live,
+      2026-11-17). Owner had no private repository or credentials, so: a
+      scratch private Gitea in docker (read-only token, read-only deploy
+      key). Also live: a `git push` applied in-process (same pids), the
+      child never sees the source secret, the secret is not on disk.
+      Public github.com over HTTPS checked separately. Not checked:
+      github.com with a private repository specifically.
 - [x] `origins` enforced (CFG-001 bypass tests; live: a URL outside the
       origins is refused at start, nothing fetched). `config.*` is refused
       in a document (`TestConfigKeysRefusedInFile`), so a document can't

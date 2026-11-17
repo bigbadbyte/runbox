@@ -161,3 +161,11 @@ func TestLoadFuncAdapter(t *testing.T) {
 	}
 	_ = configuration.AnyKey
 }
+
+func TestScrubSourceSecret(t *testing.T) {
+	t.Setenv("GHA_SCALESET_CONFIG_SRC_SECRET", "tok")
+	scrubSourceSecret()
+	if _, ok := os.LookupEnv("GHA_SCALESET_CONFIG_SRC_SECRET"); ok {
+		t.Fatal("secret still in the environment the child inherits")
+	}
+}

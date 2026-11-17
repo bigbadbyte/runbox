@@ -40,3 +40,34 @@ CHECK 4:no-copy-refused ok                            (unreachable, no copy: cle
 Not covered live: a private repository (HTTPS token / SSH deploy key),
 pending owner credentials; SSH and auth errors are covered by the CFG-001
 integration tests against real git upload-pack.
+
+private-git.sh (owner: no private repository/credentials available, so a
+scratch PRIVATE git server: Gitea 1.24 in docker on bbb-invoices, private
+repository, read-only token (scope read:repository), read-only deploy key):
+
+CHECK setup:gitea ok private repo, token (read:repository), read-only deploy key
+CHECK setup:private ok anonymous HTTP 401
+CHECK A1:http-token ok fetched + resolved                 (token from env GHA_SCALESET_CONFIG_SRC_SECRET)
+CHECK A2:http-anonymous-refused ok authentication failed (HTTP 401)
+CHECK A3:http-wrong-token ok refused, token not echoed
+CHECK A4:ssh-deploy-key ok                                (secretFile + knownHosts)
+CHECK A5:ssh-wrong-key ok                                 (authentication failed)
+CHECK A6:ssh-host-key-mismatch ok
+CHECK A7:scp-form info                                    (git@host:path implies port 22; Gitea listens on 2299)
+CHECK B1:bootstrap-from-private-repo ok version=7055bca57e72   (no config file on disk before start)
+CHECK B2:mirror-0600 ok
+CHECK B3:child-never-sees-secret ok                       (/proc/<child>/environ: no token)
+CHECK B4:secret-not-on-disk ok                            (state dir incl. the child's document copy)
+CHECK B5:push-applied-live ok warm runner after the push  (git push minRunners 0 -> 1; config.interval 10s)
+CHECK B6:no-restart ok
+CHECK B7:mirror-updated ok
+config reloaded ... classes=live diff="global.minRunners: 0 -> 1; profiles.default.minRunners: 0 -> 1"
+cleanup: scale set deleted, containers=0, gitea=0
+
+First private run: the probe scanned only ed25519 host keys (Gitea's
+built-in SSH server has RSA), so A4/A5 saw "host not in knownHosts" (the
+correct refusal); the probe now scans every type. Found by B3 design
+review before the run: the source secret was still in the environment
+the child inherits; the parent now unsets it before starting the child
+(scrubSourceSecret, test). The child's document copy moved into the
+daemon's state dir (two daemons on a host don't share it).

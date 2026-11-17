@@ -32,8 +32,14 @@ type parentWatch struct {
 	restart bool                  // a restart-class change stopped the child
 }
 
-// docFileFor: the child's copy of the document.
-func docFileFor() string { return filepath.Join(stageDir, "..", "config", "document.yaml") }
+// docFileFor: the child's copy of the document, in this daemon's state
+// dir (per daemon: two daemons on one host don't share it), else /run.
+func docFileFor() string {
+	if d := stateDir(); d != "" {
+		return filepath.Join(d, "config-document.yaml")
+	}
+	return filepath.Join("/run/gha-scaleset", "config-document.yaml")
+}
 
 // watchSpec: what the parent watcher needs.
 type watchSpec struct {
@@ -46,7 +52,7 @@ type watchSpec struct {
 
 func newParentWatch(ws watchSpec, first *config.Resolved, log *slog.Logger) (*parentWatch, error) {
 	if ws.docFile == "" {
-		ws.docFile = filepath.Clean(docFileFor())
+		ws.docFile = docFileFor()
 	}
 	src, _, err := ownedDocSource(ws.src, ws.cfgPath, log)
 	if err != nil {
@@ -73,7 +79,6 @@ func (w *parentWatch) writeDoc() error {
 	if err := os.MkdirAll(filepath.Dir(w.docFile), 0o750); err != nil {
 		return err
 	}
-	_ = os.Chown(filepath.Dir(w.docFile), 0, w.gid)
 	tmp := w.docFile + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o640); err != nil {
 		return err

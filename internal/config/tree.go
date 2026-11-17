@@ -16,7 +16,7 @@ func (r *Resolved) Tree() map[string]any {
 	t := map[string]any{"global": map[string]any{"minRunners": itoa(r.GlobalMin), "maxRunners": itoa(r.GlobalMax)}}
 	if r.rootCfg != nil {
 		for _, o := range options {
-			if o.rootOnly {
+			if o.rootOnly && !o.cliOnlyKey { // config.*: the source, not the config (rfc GHA-029)
 				setDotted(t, o.key, treeValue(o, r.rootCfg))
 			}
 		}
