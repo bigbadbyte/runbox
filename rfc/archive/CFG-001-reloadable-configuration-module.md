@@ -1,7 +1,7 @@
 ---
 id: CFG-001
 title: Reusable Go configuration module (layered, reloadable, observable, remote sources)
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: medium
 depends: []
@@ -267,8 +267,11 @@ keep the next poll working and stop credentials from leaking:
 - [x] Secrets never in argv, logs, errors, `Diff` or the mirror file's `.src`.
 - [x] Mirror to disk: atomic, 0600, `.src` sidecar; usable as the start
       fallback.
-- [ ] Released as `libs/go/configuration/v0.1.0`; consumable with
-      `GOPRIVATE`.
+- [x] Released as `libs/go/configuration/v0.1.0` (tag on 914a089).
+      **Untested:** consuming it from outside this repo with `GOPRIVATE`
+      (`go get ...@v0.1.0` could not authenticate from the agent's
+      environment; owner accepted it as untested, 2026-11-17). Nothing
+      depends on it yet: gha-scaleset uses a local `replace`.
 
 ## Decisions (owner, 2026-11-16)
 
@@ -283,6 +286,9 @@ keep the next poll working and stop credentials from leaking:
 
 ## Completion
 
-- Commit/PR:
-- Date:
-- Notes:
+- Commit/PR: released with gha-scaleset 0.19.0 (914a089); tag
+  `libs/go/configuration/v0.1.0`. Consumed by gha-scaleset 0.19.0-0.19.2.
+- Date: 2026-11-17
+- Notes: live through GHA-029 (reload, git over HTTPS and SSH against a
+  private Gitea, public github.com). Untested: `go get` with `GOPRIVATE`
+  from another module (see the last criterion).

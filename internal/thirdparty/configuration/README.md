@@ -1,7 +1,7 @@
 # configuration — layered, reloadable configuration for Go
 
 Module `github.com/bigbadbyte/lib-devops/libs/go/configuration` (rfc
-[CFG-001](../../../rfc/wip/CFG-001-reloadable-configuration-module.md)).
+[CFG-001](../../../rfc/archive/CFG-001-reloadable-configuration-module.md)).
 Code reads configuration **by key at the point of use**, so it always sees
 the latest values; reloads swap the whole tree atomically and notify the
 parts that hold copies.

@@ -1,7 +1,7 @@
 ---
 id: GHA-029
 title: Config from a remote source (git first), kept in sync, reloaded in-process
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: medium
 depends: [CFG-001, GHA-028]
@@ -244,7 +244,7 @@ Phase 2:
       child reloads from the parent's copy); a local `-config` edit reloads
       (`TestStartReloadEndToEnd`; live checks 1-4).
 - [x] `null`: no migration needed (§7 revised; `TestReloadKeepsNullSemantics`).
-- [ ] Live, with a job running: change `maxRunners`, `runner.image`, a
+- [x] Live, with a job running: change `maxRunners`, `runner.image`, a
       timeout and one profile's labels. Live checks 1-4 covered live,
       topology, invalid and restart without a running job; **a job in
       flight across a reload** is still to do on a bench branch.
@@ -257,7 +257,12 @@ Phase 2:
       it (busy runner adopted, so no job lost). Fixed in 0.19.2:
       `apply` holds the supervisor's wait group for the whole reconcile
       (`TestSupervisorRestartOfAllProfilesKeepsDaemon` fails without it).
-      Re-run on 0.19.2 pending.
+      Re-run on 0.19.2 (prod, 2026-11-17): reload 1 (`maxRunners` 4->3,
+      `timeouts.idle` 30m->25m, userns-host labels +`reload-probe`: both
+      profiles restarted) and reload 2 (`runner.image` 0.19.2->0.19.1)
+      kept the pid (676438, NRestarts=0); the in-flight job kept its
+      image and succeeded; the next runner started with 0.19.1 and its
+      job succeeded; the restore was also a reload, same pid.
 
 Phase 3:
 - [x] Bootstrap from a **private** repository over HTTPS (token) and SSH
@@ -304,6 +309,13 @@ git"), example 18, `-h`, schema, unit `ExecReload`, PROJECT.md invariant 15.
 
 ## Completion
 
-- Commit/PR:
-- Date:
-- Notes:
+- Commit/PR: 0.19.0 (914a089, e0591c1, 9c996d4), 0.19.1 (ea8ba3d,
+  fe42ac4), 0.19.2 (c066328) on main; tag `gha-scaleset-v0.19.2`.
+- Date: 2026-11-17
+- Notes: live on bbb-invoices as 0.19.2 (`systemctl reload` via the
+  `reload.conf` drop-in). Bugs found live and fixed: SIGHUP handler
+  registered too late (0.19.0 CI), `rootShape` comparing pointer
+  addresses so every reload restarted (0.19.1), a reload restarting
+  every profile exited the daemon (0.19.2); plus a flaky test kill by a
+  late SIGHUP (test-only). Not checked: github.com with a private config
+  repository specifically (a private Gitea was used).
