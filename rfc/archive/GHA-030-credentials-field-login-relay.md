@@ -1,7 +1,7 @@
 ---
 id: GHA-030
 title: Relay container:/services: credentials: logins to the registry cache so private job images are cached
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: medium
 depends: []
@@ -165,13 +165,14 @@ authorized (`anon=false`) through the cache.
 - [x] The race is measured and the chosen mitigation implemented.
       (glob watch ~200 ms + `CredsGrace` 3 s cache-side;
       `TestPrivateManifestWaitsForRelayedCreds`, `TestPrivateManifestGraceExpires`)
-- [ ] Probe (`tools-gha-scaleset-logins.yaml`, `credentials-field` job) on
+- [x] Probe (`tools-gha-scaleset-logins.yaml`, `credentials-field` job) on
       bbb-invoices: **zero cache refusals for that job**, manifest/blob hits
       > 0 for its private image, and a second run served from cache
       (repeat-pull check after `rmi` equivalent for job images).
+      (three consecutive clean runs on 0.18.5, see results doc)
 - [x] New probe case: `services:` with a private image + `credentials:`,
-      same expectations. (added to the workflow; live result pending)
-- [ ] All previously covered login paths still pass the probe (no
+      same expectations. (in the workflow since 0.18.0; green in all 3 runs)
+- [x] All previously covered login paths still pass the probe (no
       regression in the other cases).
 - [x] README login table updated (limitation removed, race behavior noted),
       GHA-021 cross-referenced; `make gate` green; VERSION bumped (minor).
@@ -187,6 +188,13 @@ authorized (`anon=false`) through the cache.
   exist anywhere.
 
 ## Completion
-- Commit/PR:
-- Date:
-- Notes:
+- Commit/PR: 0.18.0–0.18.5 on main (714f473, fc9167c, 42a0681, 1ae328b,
+  bed6068, c953be1); tag `gha-scaleset-v0.18.5`.
+- Date: 2026-11-16
+- Notes: three consecutive clean probe runs on bbb-invoices (zero refusals,
+  all checks green). Root causes fixed along the way: root-written
+  job-home config (watcher now root), deletion races (one union of all
+  watched configs). Results:
+  `tools/gha-scaleset/docs/spikes/docker-logins-2026-11/results-bbb-invoices-2026-11-16.md`.
+  Deployed on bbb-invoices (binary + `gha-runner:0.18.5`). Other hosts need
+  the same upgrade for `credentials:` caching to exist there.
