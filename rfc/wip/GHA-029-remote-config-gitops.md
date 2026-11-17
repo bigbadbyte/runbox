@@ -230,7 +230,12 @@ Phase 2:
       checks 5, 6); `user:` parent decides (`TestParentWatch`). Beyond the
       per-key class, a change of what the root phase was built from (a
       per-profile mirror port, the first host-runtime profile, volumes)
-      restarts too (`rootShape`).
+      restarts too (`rootShape`). Found on the 0.19.0 prod deploy: the
+      shape was rendered with `%+v`, which prints pointer addresses, so a
+      `registryCache` with `rules` (pointer fields) differed on every read
+      and **every reload restarted**. Fixed in 0.19.1 (compared by value;
+      `TestRootShapeStableWithPointers` fails with the old rendering;
+      live: a copy of the prod config reloaded in-process, same pid).
 - [x] A reloaded `runner.image` is pulled and checked before use; a bad one
       keeps the previous settings (live check 4).
 - [x] A removed profile's scale set is deleted once its runners are gone

@@ -247,3 +247,23 @@ func TestOnSIGHUPRegisteredOnReturn(t *testing.T) {
 		t.Fatal("SIGHUP not delivered to the trigger")
 	}
 }
+
+// Config with pointer fields (registryCache.rules) resolved twice must not
+// read as a root change (0.19.0 prod: every reload restarted).
+func TestRootShapeStableWithPointers(t *testing.T) {
+	key := writeTestKey(t)
+	doc := "url: https://github.com/x\nname: a\napp: {clientID: Iv1, installationID: 1, privateKeyFile: " + key + "}\n" +
+		"registryCache: {enabled: true, listen: \"10.213.0.1:5500\", dir: /srv/x, storage: {limit: 1GiB, cap: hard}, " +
+		"rules: [{match: '^ghcr\\.io/', eviction: {maxAge: 14d}, staleOnError: true}]}\nrunner: {registries: [ghcr.io]}\n"
+	a, err := docResolver(nil)([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := docResolver(nil)([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k := rootShapeChanged(a, b); len(k) != 0 {
+		t.Fatalf("same config read twice differs: %v", k)
+	}
+}

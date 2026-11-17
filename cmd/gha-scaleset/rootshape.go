@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -20,13 +21,13 @@ func rootShape(res *config.Resolved) string {
 	var b strings.Builder
 	w := func(k string, v any) { fmt.Fprintf(&b, "%s=%v\n", k, v) }
 	w("user", res.User)
-	w("network", fmt.Sprintf("%+v", res.Network))
-	w("limits", fmt.Sprintf("%+v", res.Limits))
-	w("host", fmt.Sprintf("%+v", res.Host))
-	w("registryCache", fmt.Sprintf("%+v", res.RegistryCache))
-	w("dns", fmt.Sprintf("%+v", res.DNS))
+	w("network", value(res.Network))
+	w("limits", value(res.Limits))
+	w("host", value(res.Host))
+	w("registryCache", value(res.RegistryCache))
+	w("dns", value(res.DNS))
 	w("logFormat", res.LogFormat)
-	w("metrics", fmt.Sprintf("%+v", res.Metrics))
+	w("metrics", value(res.Metrics))
 	w("hostPorts", fmt.Sprintf("%v", hostPorts(res, "")))
 	w("slices", sortedMap(profileSlices(res)))
 	w("volumeCaps", needsVolumeCaps(res))
@@ -35,9 +36,9 @@ func rootShape(res *config.Resolved) string {
 	for _, p := range res.Profiles {
 		w("profile."+p.ID+".network", p.Run.Network)
 		w("profile."+p.ID+".allowedRuntimes", p.Run.AllowedRuntimes)
-		w("profile."+p.ID+".hostSandbox", fmt.Sprintf("%+v", p.Run.Sandbox.Host))
-		w("profile."+p.ID+".resourcesMin", fmt.Sprintf("%+v", p.Run.Resources.Min))
-		w("profile."+p.ID+".limits", fmt.Sprintf("%+v", p.Limits))
+		w("profile."+p.ID+".hostSandbox", value(p.Run.Sandbox.Host))
+		w("profile."+p.ID+".resourcesMin", value(p.Run.Resources.Min))
+		w("profile."+p.ID+".limits", value(p.Limits))
 		w("profile."+p.ID+".volumes", volumeShape(p))
 	}
 	return b.String()
@@ -85,6 +86,17 @@ func shapeLines(s string, keep map[string]bool) map[string]string {
 	return out
 }
 
+// value renders v by value (JSON follows pointers, so two equal configs
+// read twice compare equal; %+v would print pointer addresses: found on
+// the 0.19.0 prod deploy, registryCache.rules made every reload restart).
+func value(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprintf("%#v", v)
+	}
+	return string(b)
+}
+
 func sortedMap(m map[string]string) string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -106,7 +118,7 @@ func volumeShape(p config.Profile) string {
 	sort.Strings(names)
 	var b strings.Builder
 	for _, n := range names {
-		fmt.Fprintf(&b, "%s:%+v;", n, p.Volumes[n])
+		fmt.Fprintf(&b, "%s:%s;", n, value(p.Volumes[n]))
 	}
 	return b.String()
 }
