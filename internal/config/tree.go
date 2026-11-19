@@ -3,6 +3,7 @@ package config
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"strings"
 )
 
@@ -31,7 +32,14 @@ func (r *Resolved) Tree() map[string]any {
 		}
 		vols := map[string]any{}
 		for n, v := range p.Volumes {
-			vols[n] = map[string]any{"hostPath": v.HostPath, "mountPath": v.MountPath, "mode": v.Mode, "unsafe": boolText(v.Unsafe)}
+			e := map[string]any{"hostPath": v.HostPath, "mountPath": v.MountPath, "mode": v.Mode, "unsafe": boolText(v.Unsafe)}
+			if c := v.Source.Clone; c != nil { // rfc GHA-032
+				w, _ := json.Marshal(c.Refresh)
+				e["maxSize"] = v.MaxSize
+				e["source"] = map[string]any{"clone": map[string]any{"backend": c.Backend, "uri": c.URI,
+					"maxSize": c.MaxSize, "refresh": string(w)}}
+			}
+			vols[n] = e
 		}
 		pt["volumes"] = vols
 		profiles[p.ID] = pt

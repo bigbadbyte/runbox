@@ -138,6 +138,7 @@ func volumesSchema(defs string) map[string]any {
 		props[n] = map[string]any{"allOf": []any{map[string]any{"$ref": vol}}, "description": desc[n],
 			"properties": map[string]any{"mountPath": map[string]any{"default": predefinedMount[n]}}}
 	}
+	props[VolDocker] = dockerVolumeSchema(defs == "profile")
 	return map[string]any{
 		"type": "object",
 		"description": "Named host mounts. shared, repo and workflow are predefined, managed volumes; any other name is an extra volume. " +
@@ -147,6 +148,58 @@ func volumesSchema(defs string) map[string]any {
 		"propertyNames":        map[string]any{"pattern": volumeNameRE.String()},
 		"additionalProperties": map[string]any{"$ref": extra},
 	}
+}
+
+// dockerVolumeSchema: the cloned /var/lib/docker volume (rfc GHA-032).
+func dockerVolumeSchema(profile bool) map[string]any {
+	v := obj()
+	v["description"] = "Cloned volume (rfc GHA-032): every runner gets a writable copy-on-write clone of a shared base at " + DockerMountPath +
+		"; selected finished jobs refresh the base. Configure source.clone; hostPath is not used."
+	p := v["properties"].(map[string]any)
+	p["mountPath"] = map[string]any{"type": "string", "const": DockerMountPath, "description": "Fixed."}
+	p["mode"] = map[string]any{"type": "string", "pattern": "^([0-7]|[-rwx]{1,3})$", "default": "rwx"}
+	p["maxSize"] = sizeSchema("Per-runner limit: base + its own growth (quota on the clone). Empty = unlimited.")
+	src, clone := obj(), obj()
+	src["description"] = "Exactly one source type."
+	src["properties"].(map[string]any)["clone"] = clone
+	src["required"] = []string{"clone"}
+	c := clone["properties"].(map[string]any)
+	clone["required"] = []string{"uri"}
+	c["backend"] = map[string]any{"type": "string", "enum": CloneBackends, "default": "btrfs", "description": "Copy-on-write provider."}
+	c["uri"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Host directory on a btrfs filesystem holding the base slots (active, latest, previous) and the live clones. Empty base at first."}
+	c["maxSize"] = sizeSchema("A base never exceeds this: a larger prepared clone is not promoted (logged, counted). Smaller than volumes.docker.maxSize. Empty = unlimited.")
+	c["refresh"] = refreshSchema()
+	p["source"] = src
+	if profile {
+		return nullable(v)
+	}
+	return v
+}
+
+func sizeSchema(desc string) map[string]any {
+	return map[string]any{"type": "string", "pattern": "^([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)?$", "description": desc + " E.g. 80GiB."}
+}
+
+func refreshSchema() map[string]any {
+	r := obj()
+	r["description"] = "Which finished jobs may become the next base. A matching, finished runner's clone is prepared and staged as latest; " +
+		"latest replaces active no sooner than interval. Without when the base is never refreshed."
+	p := r["properties"].(map[string]any)
+	p["interval"] = map[string]any{"type": "string", "default": DefaultRefreshInterval.String(), "description": "New data becomes visible no sooner than this (>= 1m)."}
+	rule := obj()
+	rule["description"] = "All set fields must match; rules are ORed. Facts come from the CI driver only. Patterns are anchored regexps."
+	rp := rule["properties"].(map[string]any)
+	rp["repo"] = map[string]any{"type": "string", "description": "owner/repo pattern."}
+	rp["workflows"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Workflow file patterns (e.g. build\\.ya?ml)."}
+	rp["events"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Triggering events (push, schedule, ...). A fork PR is never push."}
+	rp["result"] = map[string]any{"type": "string", "description": "Job result, e.g. succeeded."}
+	p["when"] = map[string]any{"type": "array", "items": rule}
+	step := obj()
+	sp := step["properties"].(map[string]any)
+	sp["type"] = map[string]any{"type": "string", "enum": []string{"files"}, "default": "files"}
+	sp["delete"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Path patterns (relative to the volume) removed before promotion."}
+	p["prepare"] = map[string]any{"type": "array", "items": step, "description": "Applied in order to the finished clone before it is staged."}
+	return r
 }
 
 // nullable lets every value in an object schema (recursively) be null, and the

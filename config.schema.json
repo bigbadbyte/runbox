@@ -603,6 +603,172 @@
           },
           "description": "Named host mounts. shared, repo and workflow are predefined, managed volumes; any other name is an extra volume. Profiles inherit every volume and may override single fields or add volumes. CLI: --volumes.<name>.<field>, env: GHA_SCALESET_VOLUMES_<NAME>_<FIELD>. {profile: free override} {reload: graceful daemon restart}",
           "properties": {
+            "docker": {
+              "additionalProperties": false,
+              "description": "Cloned volume (rfc GHA-032): every runner gets a writable copy-on-write clone of a shared base at /var/lib/docker; selected finished jobs refresh the base. Configure source.clone; hostPath is not used.",
+              "properties": {
+                "maxSize": {
+                  "description": "Per-runner limit: base + its own growth (quota on the clone). Empty = unlimited. E.g. 80GiB.",
+                  "pattern": "^([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)?$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "mode": {
+                  "default": "rwx",
+                  "pattern": "^([0-7]|[-rwx]{1,3})$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "mountPath": {
+                  "const": "/var/lib/docker",
+                  "description": "Fixed.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source": {
+                  "additionalProperties": false,
+                  "description": "Exactly one source type.",
+                  "properties": {
+                    "clone": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "backend": {
+                          "default": "btrfs",
+                          "description": "Copy-on-write provider.",
+                          "enum": [
+                            "btrfs"
+                          ],
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "maxSize": {
+                          "description": "A base never exceeds this: a larger prepared clone is not promoted (logged, counted). Smaller than volumes.docker.maxSize. Empty = unlimited. E.g. 80GiB.",
+                          "pattern": "^([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)?$",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "refresh": {
+                          "additionalProperties": false,
+                          "description": "Which finished jobs may become the next base. A matching, finished runner's clone is prepared and staged as latest; latest replaces active no sooner than interval. Without when the base is never refreshed.",
+                          "properties": {
+                            "interval": {
+                              "default": "10m0s",
+                              "description": "New data becomes visible no sooner than this (>= 1m).",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "prepare": {
+                              "description": "Applied in order to the finished clone before it is staged.",
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "delete": {
+                                    "description": "Path patterns (relative to the volume) removed before promotion.",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "type": {
+                                    "default": "files",
+                                    "enum": [
+                                      "files"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "when": {
+                              "items": {
+                                "additionalProperties": false,
+                                "description": "All set fields must match; rules are ORed. Facts come from the CI driver only. Patterns are anchored regexps.",
+                                "properties": {
+                                  "events": {
+                                    "description": "Triggering events (push, schedule, ...). A fork PR is never push.",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "repo": {
+                                    "description": "owner/repo pattern.",
+                                    "type": "string"
+                                  },
+                                  "result": {
+                                    "description": "Job result, e.g. succeeded.",
+                                    "type": "string"
+                                  },
+                                  "workflows": {
+                                    "description": "Workflow file patterns (e.g. build\\.ya?ml).",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            }
+                          },
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "uri": {
+                          "description": "Host directory on a btrfs filesystem holding the base slots (active, latest, previous) and the live clones. Empty base at first.",
+                          "pattern": "^/.+",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "uri"
+                      ],
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "clone"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
             "repo": {
               "allOf": [
                 {
@@ -1646,6 +1812,133 @@
       },
       "description": "Named host mounts. shared, repo and workflow are predefined, managed volumes; any other name is an extra volume. Profiles inherit every volume and may override single fields or add volumes. CLI: --volumes.<name>.<field>, env: GHA_SCALESET_VOLUMES_<NAME>_<FIELD>. {profile: free override} {reload: graceful daemon restart}",
       "properties": {
+        "docker": {
+          "additionalProperties": false,
+          "description": "Cloned volume (rfc GHA-032): every runner gets a writable copy-on-write clone of a shared base at /var/lib/docker; selected finished jobs refresh the base. Configure source.clone; hostPath is not used.",
+          "properties": {
+            "maxSize": {
+              "description": "Per-runner limit: base + its own growth (quota on the clone). Empty = unlimited. E.g. 80GiB.",
+              "pattern": "^([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)?$",
+              "type": "string"
+            },
+            "mode": {
+              "default": "rwx",
+              "pattern": "^([0-7]|[-rwx]{1,3})$",
+              "type": "string"
+            },
+            "mountPath": {
+              "const": "/var/lib/docker",
+              "description": "Fixed.",
+              "type": "string"
+            },
+            "source": {
+              "additionalProperties": false,
+              "description": "Exactly one source type.",
+              "properties": {
+                "clone": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "backend": {
+                      "default": "btrfs",
+                      "description": "Copy-on-write provider.",
+                      "enum": [
+                        "btrfs"
+                      ],
+                      "type": "string"
+                    },
+                    "maxSize": {
+                      "description": "A base never exceeds this: a larger prepared clone is not promoted (logged, counted). Smaller than volumes.docker.maxSize. Empty = unlimited. E.g. 80GiB.",
+                      "pattern": "^([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)?$",
+                      "type": "string"
+                    },
+                    "refresh": {
+                      "additionalProperties": false,
+                      "description": "Which finished jobs may become the next base. A matching, finished runner's clone is prepared and staged as latest; latest replaces active no sooner than interval. Without when the base is never refreshed.",
+                      "properties": {
+                        "interval": {
+                          "default": "10m0s",
+                          "description": "New data becomes visible no sooner than this (>= 1m).",
+                          "type": "string"
+                        },
+                        "prepare": {
+                          "description": "Applied in order to the finished clone before it is staged.",
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "delete": {
+                                "description": "Path patterns (relative to the volume) removed before promotion.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "type": {
+                                "default": "files",
+                                "enum": [
+                                  "files"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "when": {
+                          "items": {
+                            "additionalProperties": false,
+                            "description": "All set fields must match; rules are ORed. Facts come from the CI driver only. Patterns are anchored regexps.",
+                            "properties": {
+                              "events": {
+                                "description": "Triggering events (push, schedule, ...). A fork PR is never push.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "repo": {
+                                "description": "owner/repo pattern.",
+                                "type": "string"
+                              },
+                              "result": {
+                                "description": "Job result, e.g. succeeded.",
+                                "type": "string"
+                              },
+                              "workflows": {
+                                "description": "Workflow file patterns (e.g. build\\.ya?ml).",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "uri": {
+                      "description": "Host directory on a btrfs filesystem holding the base slots (active, latest, previous) and the live clones. Empty base at first.",
+                      "pattern": "^/.+",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "uri"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "clone"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
         "repo": {
           "allOf": [
             {
