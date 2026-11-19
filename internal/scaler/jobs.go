@@ -75,6 +75,12 @@ func (s *Scaler) setResult(name, result string) {
 		r.job.Result = result
 		s.o.Jobs.put(name, r.job)
 	}
+	if ch, ok := s.results[name]; ok { // already gone, its disk waits (awaitResult)
+		select {
+		case ch <- result:
+		default:
+		}
+	}
 }
 
 // workflowFile extracts "ci.yml" from "owner/repo/.github/workflows/ci.yml@refs/heads/main".

@@ -192,6 +192,9 @@ type Scaler struct {
 	// ctx for watcher goroutines; cancelled by Shutdown.
 	bg     context.Context
 	cancel context.CancelFunc
+	// results: runners already gone whose disk waits for their job's
+	// result (rfc GHA-032 refresh), by name.
+	results map[string]chan string
 	admissionWait
 }
 
