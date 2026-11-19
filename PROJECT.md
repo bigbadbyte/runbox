@@ -97,7 +97,8 @@ A change that breaks one of these is a bug even if every test passes.
 16. **A cloned volume's base changes only from trusted, finished jobs.**
     Every runner writes only to its own clone; a clone becomes the next base
     only when its job's completion was reported, it matches a `refresh.when`
-    rule evaluated on driver facts (never job-supplied data), and its
+    rule evaluated on driver facts (never job-supplied data; ref facts come
+    from the CI system's API, and an unknown fact never matches), and its
     container is confirmed gone. A new base becomes visible no sooner than
     `refresh.interval`; running runners keep the clone they started with
     (GHA-032).
@@ -109,7 +110,7 @@ A change that breaks one of these is a bug even if every test passes.
 | Core policy | `internal/scaler` (scaling, budget, admission ledger, job lifecycle), `internal/ci` (driver port + registry) |
 | Config | `internal/config` (option table: single source for defaults, flags, env, schema, help; reload classes `reload.go`; effective tree `tree.go`) and the module [`libs/go/configuration`](../../libs/go/configuration) (document layer, reload, git source; rfc CFG-001) |
 | Privilege separation | `internal/privhelper` (closed command set, validation, socket-pair transport; served by `internal/runtime/host.Serve` in the root parent, rfc GHA-026) |
-| Adapters | `internal/driver/github`, `internal/runtime` (`Backend` port, registry, capabilities, `RunnerSpec`, optional abilities, rfc GHA-022) with backends `internal/runtime/docker` (`sysbox-runc`, confined `runc`) and `internal/runtime/host` (`host`: overlay root, holder netns, systemd unit, `sandbox` helper; rfc GHA-017), `internal/regcache`, `internal/dnsfwd` (runner DNS forwarder; `Exchanger` and `AAAAPolicy` strategies), `internal/rebind` (services bind where the daemon announces, rfc GHA-020), `internal/netfw`, `internal/slices`, `internal/diskimg`, `internal/clonevol` (cloned volumes: base slots, clones, promotion; `Backend` = `Snapshotter` + `Accounting`, btrfs; rfc GHA-032), `internal/privdrop`, `internal/resources`, `internal/metrics` |
+| Adapters | `internal/driver/github`, `internal/runtime` (`Backend` port, registry, capabilities, `RunnerSpec`, optional abilities, rfc GHA-022) with backends `internal/runtime/docker` (`sysbox-runc`, confined `runc`) and `internal/runtime/host` (`host`: overlay root, holder netns, systemd unit, `sandbox` helper; rfc GHA-017), `internal/regcache`, `internal/dnsfwd` (runner DNS forwarder; `Exchanger` and `AAAAPolicy` strategies), `internal/rebind` (services bind where the daemon announces, rfc GHA-020), `internal/netfw`, `internal/slices`, `internal/diskimg`, `internal/clonevol` (cloned volumes: base slots, clones, promotion; `Backend` = `Snapshotter` + `Accounting`, btrfs and zfs; rfc GHA-032), `internal/privdrop`, `internal/resources`, `internal/metrics` |
 | Wiring | `cmd/gha-scaleset` (`daemon` struct: profiles, shared budget/ledger/cache link; config reload: `reload.go` resolve+publish, `supervisor.go` per-profile start/stop/live update, `reloadwire.go` triggers, `parentwatch.go` + `docsource.go` the source and the `user:` parent side, rfc GHA-029) |
 | Test fakes | `internal/testutil` (never imported by production code) |
 | Tools | `cmd/docker-credential-gha` (in the runner image), `cmd/sizecaps`, `cmd/covergate` (CI gates), `cmd/labelprobe`, `cmd/volprobe` (manual diagnostics) |

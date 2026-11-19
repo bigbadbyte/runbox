@@ -233,15 +233,17 @@ Status 2026-11-19, branch `feat/gha-032-cloned-volumes`.
       identical). Deviation: no general `source` union yet; `source` takes
       only `clone`, and other volumes keep `hostPath` (see Implementation
       notes).
-- [x] `clone` source with the `btrfs` backend behind the port
-      (`clonevol.Backend` = `Snapshotter` + `Accounting`); `FakeClone` in
-      `internal/testutil`.
+- [x] `clone` source with the `btrfs` and `zfs` backends behind the port
+      (`clonevol.Backend` = `Snapshotter` + `Accounting`, optional
+      `Renamer`, `Freezer`, `ReferencedLimit`); `FakeClone` in
+      `internal/testutil`. Both pass the same live cycle (2026-11-20).
 - [x] Two-slot refresh (`latest` -> `active` no sooner than `interval`,
       `previous` kept); running runners keep their clones;
       `-volume-rollback`.
 - [x] `when` rules on driver facts only; a non-matching job (fork PR,
-      other repo, other event) never changes `latest` (tests). Deviation:
-      `refs`/`protectedRef` refused, see Implementation notes.
+      other repo, other event) never changes `latest` (tests). `refs` /
+      `protectedRef` read from the GitHub REST API at job end (2026-11-20),
+      see Implementation notes.
 - [x] `files` prepare step; no Docker-specific logic in the volume code.
 - [x] Size limits as in the table; skip-on-too-large with log and metric;
       free-space reserve (5 GiB); config-load checks (incl. exclusive with
@@ -252,18 +254,30 @@ Status 2026-11-19, branch `feat/gha-032-cloned-volumes`.
       GitHub jobs; burst of 6: 45 s with clones vs 659 s empty.
 - [x] README (Volumes: "Cloned docker volume"), example 19, PROJECT.md
       (layout, invariant 16).
+- [ ] A successful `refs`/`protectedRef` lookup on real GitHub (the
+      production App lacks *Actions: Read* / *Contents: Read*; the start
+      check against the real API reports exactly that).
 - [ ] Owner review, merge, release, and a production rollout decision
-      (needs a native btrfs filesystem on the host).
+      (needs a btrfs or zfs filesystem on the host).
 
 ## Implementation notes (2026-11-19)
 
-- **`refs` and `protectedRef` refused** (QUESTIONS.md Q8). The GitHub
-  scale-set job messages carry no git ref and no protection flag; the
-  job's own `GITHUB_REF` is job-supplied and can't be trusted. Shipped
-  rules: `repo`, `workflows`, `events`, `result`. `events: [push]` is the
-  practical stand-in (a fork PR is never `push`).
-- **`uri` must already be on btrfs** (QUESTIONS.md Q9); the daemon does not
-  create a loop image (the spike measured ~45 MB/s writes on one).
+- **`refs` and `protectedRef` from the REST API** (QUESTIONS.md Q8). The
+  scale-set job messages carry no git ref and no protection flag, and the
+  job's own `GITHUB_REF` can't be trusted. The GitHub driver implements an
+  optional `ci.RefFacts`: `GET .../actions/runs/{run}` (+ `.../branches/{b}`
+  for `protectedRef`) with the pool's credentials, only for rules whose
+  other fields matched. Fork and PR runs never match; a failed lookup never
+  promotes. App permissions *Actions: Read*, *Contents: Read*, checked at
+  start (2026-11-20; first version refused the fields).
+- **`uri` must already be on btrfs or a zfs dataset** (QUESTIONS.md Q9);
+  the daemon creates no filesystem, image or loop device. README section
+  "Filesystem for the cloned volume" explains it and compares with the
+  registry cache's loop image.
+- **zfs backend** (QUESTIONS.md Q10): bases are independent copies (`zfs
+  send | receive`), not clones, because a zfs clone pins its origin;
+  replaced bases still in use are retired and collected later; `refquota`
+  caps base + growth. Needs `zfs allow` delegation.
 - **Sizes** (QUESTIONS.md Q10): with simple quotas a snapshot's qgroup
   counts only what it wrote (a promoted 4.2 GB base read as 16 KiB). Base
   sizes come from `btrfs filesystem du` once per generation (cached); the

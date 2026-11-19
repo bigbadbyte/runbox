@@ -405,14 +405,16 @@ volumes:
     maxSize: 80GiB                 # per runner: base + its own growth; empty = unlimited
     source:
       clone:
-        uri: /srv/gha/docker       # a directory on btrfs
+        backend: btrfs             # or zfs
+        uri: /srv/gha/docker       # MUST already be on btrfs (zfs: a dataset's mountpoint), see below
         maxSize: 50GiB             # a base never exceeds this; empty = unlimited
         refresh:
           interval: 10m            # new data visible no sooner than this
           when:                    # rules ORed, fields ANDed, anchored patterns
             - repo: 'org/app'
               workflows: ['build\.ya?ml']
-              events: [push]       # a fork PR is never push
+              refs: ['refs/heads/main']
+              protectedRef: true   # needs App permissions Actions + Contents: Read
               result: succeeded
           prepare:                 # applied before a clone may become the base
             - {delete: ['containers/.*', 'volumes/[0-9a-f]{64}']}
@@ -430,10 +432,13 @@ How it works, in `uri`:
 1. **Refresh.** When a runner's job completes and matches a `when` rule, its
    clone (dockerd stopped, container gone) is copied, the `prepare` steps run on
    the copy, and it becomes `latest`. Jobs that don't match (fork PRs included)
-   still *use* the base, but never change it. Rules use facts the GitHub driver
-   reports: `repo`, `workflows` (workflow file name), `events`, `result`. Git
-   refs and branch protection are not reported by GitHub to scale sets, so they
-   can't be used yet.
+   still *use* the base, but never change it. Rules use facts from GitHub, never
+   from the job: `repo`, `workflows` (workflow file name), `events` and `result`
+   come with the job; `refs` and `protectedRef` are read from the GitHub REST API
+   when the job ends (see [permissions](#cloned-volume-github-permissions)). A
+   rule with `refs`/`protectedRef` never matches a fork or pull-request run, and
+   a failed lookup never promotes (`gha_scaleset_volume_refresh_total{result=
+   "skipped",reason="ref_lookup"}`, logged with the missing permission).
 2. **Nothing Docker-specific is pruned.** Images and build cache are what the
    base is for; use `prepare` deletes for leftovers (stopped containers, named
    volumes) and the size limits to bound growth.
@@ -444,14 +449,62 @@ How it works, in `uri`:
    at base + growth = `maxSize`. Below 5 GiB free on the filesystem, nothing is
    promoted and runners get an empty plain `/var/lib/docker` (logged), so the
    filesystem never fills.
-4. **Needs btrfs** at `uri` (quotas are enabled automatically). `-check` and
-   startup refuse anything else. Use a native btrfs filesystem: a btrfs image
-   on a loop device works, but writes are slow. Exclusive with
+4. **`uri` must already be on the backend's filesystem;** see
+   [Filesystem for the cloned volume](#filesystem-for-the-cloned-volume).
+   `-check` and startup refuse anything else. Exclusive with
    `runner.resources.max.diskMB` (both provide `/var/lib/docker`); runtime
    `host` is not supported.
 5. **Per-workflow bases** need a scale set per heavy workflow (routed by
    `runs-on`), because a GitHub job is bound to a runner only after the runner
    started. Profiles with the same `uri` share one base.
+
+#### Filesystem for the cloned volume
+
+**gha-scaleset does not create a filesystem, a disk image or a loop device for
+`uri`.** Copy-on-write clones need a filesystem that can make them (btrfs or
+zfs). Most hosts' root filesystem is ext4 or xfs, so you have to provide one:
+
+| Backend | What `uri` must be | Setup (root, once) |
+|---|---|---|
+| `btrfs` (default) | any directory on a btrfs mount | `mkfs.btrfs /dev/sdX && mount /dev/sdX /srv/gha/docker` (+ fstab), `chown gha-scaleset: /srv/gha/docker`. Quotas are enabled by the daemon. |
+| `zfs` | the mountpoint of a zfs dataset | `zfs create -o mountpoint=/srv/gha/docker tank/gha-docker`, `chown gha-scaleset: /srv/gha/docker`, and delegate: `zfs allow -u gha-scaleset create,clone,destroy,snapshot,mount,promote,rename,send,receive,hold,readonly,mountpoint,canmount,refquota tank/gha-docker` |
+
+Use a **spare disk or partition**. Rather than repartitioning the root disk, you
+*can* put a btrfs (or zfs) on an image file on a loop device (`truncate -s 200G
+/srv/gha/docker.img && mkfs.btrfs` it and `mount -o loop` it; zfs: `zpool create
+<pool> /srv/...img`). That is what the registry cache's `storage.cap: hard`
+already does with an ext4 image (`/srv/gha/registry-cache.img`). It works,
+but writes go through two filesystems. Measured on bbb-invoices (2026-11-20),
+writing the `node:22` file tree (27k files, 1.2 GB) plus `sync`: about the same
+as native in small-file-heavy work (13–20 s either way); in big sequential
+writes ext4-in-image was ~260 MB/s with direct I/O and ~130 MB/s without, vs.
+~420 MB/s native. The registry cache's image runs without direct I/O today, so
+its big blob writes get about a third of native speed (turning direct I/O on
+in `internal/diskimg` would roughly double it; not done here). For a cloned volume the difference matters
+less than it seems: the point of the base is that runners write little.
+
+The zfs backend differs from btrfs in one way you will see: a new base is a full
+copy (`zfs send | receive`, ~30 s for a 1.6 GB base), because a zfs clone
+depends on what it was cloned from. Clones of the base are still instant
+(~0.4 s). A replaced base that runners still use is kept under the name
+`retired-*` (unmounted) and destroyed when its last runner ends.
+
+#### Cloned volume: GitHub permissions
+
+| Rule field | Where it comes from | GitHub App permission | PAT |
+|---|---|---|---|
+| `repo`, `workflows`, `events`, `result` | the scale-set job messages | none beyond *Self-hosted runners* | none extra |
+| `refs` | `GET /repos/{o}/{r}/actions/runs/{run}` | **Repository → Actions: Read** | classic: `repo`; fine-grained: *Actions: Read* |
+| `protectedRef` | the run above + `GET /repos/{o}/{r}/branches/{branch}` | **Repository → Actions: Read** and **Contents: Read** | classic: `repo`; fine-grained: *Actions: Read*, *Contents: Read* |
+
+The App must be installed on (or have access to) the repositories the rules
+name. On start, every rule with `refs`/`protectedRef` and a literal `repo` is
+checked against the API: a missing permission fails the start and names it
+(`read workflow runs of org/app (App permission Actions: Read): ... (needs
+actions=read)`). Rules with a repo pattern can't be checked up front; a
+missing permission then shows up as `reason="ref_lookup"` skips. Costs one or
+two API calls per finished job whose other rule fields matched (installation
+token limit: 5000/h).
 
 Metrics: `gha_scaleset_volume_refresh_total{result,reason}`,
 `gha_scaleset_volume_clone_seconds`, and in segment `clonevol`:
@@ -1061,7 +1114,7 @@ job. GHCR: a token with `read:packages`. See
 
 | Method | Config | Notes |
 |---|---|---|
-| **GitHub App** (recommended) | `app.clientID` (or numeric App ID), `app.installationID`, and the key as `app.privateKeyFile` **or** inline `app.privateKey` | Org permission *Self-hosted runners: Read & write*. Short-lived installation tokens, rotatable key, not tied to a person. |
+| **GitHub App** (recommended) | `app.clientID` (or numeric App ID), `app.installationID`, and the key as `app.privateKeyFile` **or** inline `app.privateKey` | Org permission *Self-hosted runners: Read & write*. Cloned volume rules on `refs`/`protectedRef` also need repository *Actions: Read* (+ *Contents: Read* for `protectedRef`), see [permissions](#cloned-volume-github-permissions). Short-lived installation tokens, rotatable key, not tied to a person. |
 | Personal access token | `token` (prefer env `GHA_SCALESET_TOKEN`) | Org: classic PAT with `admin:org` (an org owner's); repo-level: fine-grained PAT with *Administration: Read & write* on the repo. Tied to a user; expires. |
 
 The private key: set exactly one of `app.privateKeyFile` (path, read at startup)
@@ -1283,7 +1336,9 @@ Prereqs already on the host: Docker 29 with `live-restore`, Sysbox 0.7.1 (`sysbo
 **Nothing below restarts Docker.**
 
 1. **GitHub App** (org `bigbadbyte`): Settings → Developer settings → GitHub Apps → New.
-   Permissions: *Organization → Self-hosted runners: Read & write* (nothing else). Install it
+   Permissions: *Organization → Self-hosted runners: Read & write* (nothing else; add
+   *Repository → Actions: Read* and *Contents: Read* only for a cloned volume with
+   `refs`/`protectedRef` rules). Install it
    on the org. Note the **Client ID** (or App ID), the **Installation ID** (URL of the
    installation page), and generate a **private key**.
 2. Build locally and copy:
