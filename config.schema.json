@@ -640,9 +640,10 @@
                       "properties": {
                         "backend": {
                           "default": "btrfs",
-                          "description": "Copy-on-write provider.",
+                          "description": "Copy-on-write provider: btrfs (subvolume snapshots, qgroup quota) or zfs (datasets, clones, refquota; needs zfs allow delegation). uri must already be on that filesystem.",
                           "enum": [
-                            "btrfs"
+                            "btrfs",
+                            "zfs"
                           ],
                           "type": [
                             "string",
@@ -699,10 +700,21 @@
                             "when": {
                               "items": {
                                 "additionalProperties": false,
-                                "description": "All set fields must match; rules are ORed. Facts come from the CI driver only. Patterns are anchored regexps.",
+                                "description": "All set fields must match; rules are ORed. Facts come from the CI driver only, never from the job. Patterns are anchored regexps. refs/protectedRef cost one API lookup per finished job that the other fields matched; a failed lookup never promotes.",
                                 "properties": {
                                   "events": {
                                     "description": "Triggering events (push, schedule, ...). A fork PR is never push.",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "protectedRef": {
+                                    "description": "true: the run's branch is protected (GitHub REST API at job end; GitHub App: Actions: Read and Contents: Read). Fork and PR runs never match.",
+                                    "type": "boolean"
+                                  },
+                                  "refs": {
+                                    "description": "Git ref patterns, e.g. refs/heads/main, refs/tags/v.+. Read from the GitHub REST API at job end (GitHub App: Actions: Read). Fork and PR runs never match.",
                                     "items": {
                                       "type": "string"
                                     },
@@ -738,7 +750,7 @@
                           ]
                         },
                         "uri": {
-                          "description": "Host directory on a btrfs filesystem holding the base slots (active, latest, previous) and the live clones. Empty base at first.",
+                          "description": "Existing host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset). gha-scaleset does not create the filesystem, a disk image or a loop device. Holds the base slots (active, latest, previous) and the live clones. Empty base at first.",
                           "pattern": "^/.+",
                           "type": [
                             "string",
@@ -1840,9 +1852,10 @@
                   "properties": {
                     "backend": {
                       "default": "btrfs",
-                      "description": "Copy-on-write provider.",
+                      "description": "Copy-on-write provider: btrfs (subvolume snapshots, qgroup quota) or zfs (datasets, clones, refquota; needs zfs allow delegation). uri must already be on that filesystem.",
                       "enum": [
-                        "btrfs"
+                        "btrfs",
+                        "zfs"
                       ],
                       "type": "string"
                     },
@@ -1887,10 +1900,21 @@
                         "when": {
                           "items": {
                             "additionalProperties": false,
-                            "description": "All set fields must match; rules are ORed. Facts come from the CI driver only. Patterns are anchored regexps.",
+                            "description": "All set fields must match; rules are ORed. Facts come from the CI driver only, never from the job. Patterns are anchored regexps. refs/protectedRef cost one API lookup per finished job that the other fields matched; a failed lookup never promotes.",
                             "properties": {
                               "events": {
                                 "description": "Triggering events (push, schedule, ...). A fork PR is never push.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "protectedRef": {
+                                "description": "true: the run's branch is protected (GitHub REST API at job end; GitHub App: Actions: Read and Contents: Read). Fork and PR runs never match.",
+                                "type": "boolean"
+                              },
+                              "refs": {
+                                "description": "Git ref patterns, e.g. refs/heads/main, refs/tags/v.+. Read from the GitHub REST API at job end (GitHub App: Actions: Read). Fork and PR runs never match.",
                                 "items": {
                                   "type": "string"
                                 },
@@ -1920,7 +1944,7 @@
                       "type": "object"
                     },
                     "uri": {
-                      "description": "Host directory on a btrfs filesystem holding the base slots (active, latest, previous) and the live clones. Empty base at first.",
+                      "description": "Existing host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset). gha-scaleset does not create the filesystem, a disk image or a loop device. Holds the base slots (active, latest, previous) and the live clones. Empty base at first.",
                       "pattern": "^/.+",
                       "type": "string"
                     }

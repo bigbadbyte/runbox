@@ -57,6 +57,9 @@ type Pool struct {
 	mu      sync.Mutex
 	set     *scaleset.RunnerScaleSet
 	session *scaleset.MessageSessionClient
+
+	restOnce sync.Once // run ref facts (rfc GHA-032): REST client, created on first use
+	rest     *restClient
 }
 
 // WithLogger sets the pool's logger.

@@ -33,6 +33,8 @@ func read(p string) string { b, _ := os.ReadFile(p); return string(b) }
 type rule struct{ repo string }
 
 func (r rule) Matches(repo, _, _, _ string) bool { return repo == r.repo }
+func (rule) NeedsRef() bool                      { return false }
+func (rule) MatchesRef(string, bool, bool) bool  { return true }
 
 type events struct {
 	promo []string
@@ -66,7 +68,7 @@ func TestCloneRefreshCycle(t *testing.T) {
 		t.Fatal("no base yet: the first clone is empty")
 	}
 	put(t, filepath.Join(c1, "image", "layer"), "warm")
-	if ok, why := p.Eligible(Facts{Repo: "org/app"}); !ok {
+	if ok, why := p.Eligible(context.Background(), Facts{Repo: "org/app"}); !ok {
 		t.Fatalf("eligible: %s", why)
 	}
 	if r, err := p.Promote(ctx, "r1"); err != nil || r != "promoted" {
@@ -118,11 +120,11 @@ func errOf(_ string, err error) error { return err }
 
 func TestEligible(t *testing.T) {
 	p, _, _, _ := newPool(t, nil)
-	if ok, why := p.Eligible(Facts{Repo: "evil/fork"}); ok || why != "rule" {
+	if ok, why := p.Eligible(context.Background(), Facts{Repo: "evil/fork"}); ok || why != "rule" {
 		t.Fatalf("non-matching job: %v %s", ok, why)
 	}
 	p2, _, _, _ := newPool(t, func(o *Options) { o.Rules = nil })
-	if ok, _ := p2.Eligible(Facts{Repo: "org/app"}); ok {
+	if ok, _ := p2.Eligible(context.Background(), Facts{Repo: "org/app"}); ok {
 		t.Fatal("no rules: never refresh")
 	}
 }
@@ -283,5 +285,46 @@ func TestSizesCached(t *testing.T) {
 	mustDo(t, err)
 	if s := p2.Stats(); s.ActiveBytes != 4 {
 		t.Fatalf("reopened pool knows its base: %+v", s)
+	}
+}
+
+// refRule needs the run's ref: main only.
+type refRule struct{}
+
+func (refRule) Matches(repo, _, _, _ string) bool { return repo == "org/app" }
+func (refRule) NeedsRef() bool                    { return true }
+func (refRule) MatchesRef(ref string, prot, fork bool) bool {
+	return !fork && ref == "refs/heads/main" && prot
+}
+
+// The ref lookup runs only when a ref rule is a candidate; unknown facts
+// (lookup error, no lookup) never promote.
+func TestEligibleRefs(t *testing.T) {
+	p, _, _, _ := newPool(t, func(o *Options) { o.Rules = []Rule{refRule{}} })
+	ctx := context.Background()
+	calls := 0
+	look := func(ref string, prot, fork bool, err error) func(context.Context) (string, bool, bool, error) {
+		return func(context.Context) (string, bool, bool, error) { calls++; return ref, prot, fork, err }
+	}
+	if ok, _ := p.Eligible(ctx, Facts{Repo: "other/x", RefLookup: look("refs/heads/main", true, false, nil)}); ok || calls != 0 {
+		t.Fatal("no candidate rule: no lookup")
+	}
+	if ok, why := p.Eligible(ctx, Facts{Repo: "org/app", RefLookup: look("refs/heads/main", true, false, nil)}); !ok || why != "" {
+		t.Fatalf("protected main: %s", why)
+	}
+	if ok, why := p.Eligible(ctx, Facts{Repo: "org/app", RefLookup: look("refs/heads/main", true, true, nil)}); ok || why != "rule" {
+		t.Fatalf("fork: %v %s", ok, why)
+	}
+	if ok, why := p.Eligible(ctx, Facts{Repo: "org/app", RefLookup: look("", false, false, errors.New("403"))}); ok || why != "ref_lookup" {
+		t.Fatalf("lookup error: %v %s", ok, why)
+	}
+	if ok, why := p.Eligible(ctx, Facts{Repo: "org/app"}); ok || why != "ref_lookup" {
+		t.Fatalf("no lookup available: %v %s", ok, why)
+	}
+	// a plain rule that matches wins without any lookup
+	p2, _, _, _ := newPool(t, func(o *Options) { o.Rules = []Rule{refRule{}, rule{"org/app"}} })
+	calls = 0
+	if ok, _ := p2.Eligible(ctx, Facts{Repo: "org/app", RefLookup: look("x", false, false, nil)}); !ok || calls != 0 {
+		t.Fatalf("plain rule: ok=%v calls=%d", ok, calls)
 	}
 }

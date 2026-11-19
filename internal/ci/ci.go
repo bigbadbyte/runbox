@@ -100,6 +100,25 @@ type Pool interface {
 	Delete(ctx context.Context) error
 }
 
+// RefFacts is an optional Pool ability (rfc GHA-032): the trusted git facts
+// of a workflow run, read from the CI system's API (never from the job).
+// Drivers without it can't serve refresh rules on refs.
+type RefFacts interface {
+	// RunRef returns the run's ref facts. owner/repo identify the
+	// repository the job ran in; runID is Job.RunID.
+	RunRef(ctx context.Context, owner, repo, runID string) (RunRef, error)
+	// CheckRefAccess fails, naming the missing permission, when RunRef
+	// can't work for owner/repo (preflight).
+	CheckRefAccess(ctx context.Context, owner, repo string) error
+}
+
+// RunRef: a run's git ref facts.
+type RunRef struct {
+	Ref       string // refs/heads/<branch> or refs/tags/<tag>; "" if unknown
+	Protected bool   // the branch is protected (false for tags and forks)
+	Fork      bool   // the run's head is in another repository (fork PR)
+}
+
 // PoolInfo describes a pool.
 type PoolInfo struct {
 	Driver string   // e.g. "github"
