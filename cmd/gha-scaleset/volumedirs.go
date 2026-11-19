@@ -12,6 +12,9 @@ import (
 // checkVolumeDirs: every configured volume's host dir must exist; warn
 // about weaker isolation (no nosuid/nodev off Linux, unsafe volumes).
 func checkVolumeDirs(p config.Profile) error {
+	if err := checkClonePool(p); err != nil {
+		return err
+	}
 	for _, name := range config.PredefinedVolumes {
 		v := p.Volumes.Get(name)
 		if v.HostPath == "" {

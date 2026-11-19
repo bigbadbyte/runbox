@@ -311,11 +311,14 @@ func newLeveledLogger(lvl *slog.LevelVar, level, format string) *slog.Logger {
 // oneShot handles the flags that act on profiles and exit
 // (-delete-scaleset runs through the daemon; -sticky-reset here).
 func oneShot(res *config.Resolved, f *cliFlags) {
-	if (*f.delete || *f.stickyReset) && *f.only == "" {
-		fatalConfig(errors.New("-delete-scaleset and -sticky-reset need an explicit -profile list"))
+	if (*f.delete || *f.stickyReset || *f.volumeRollback) && *f.only == "" {
+		fatalConfig(errors.New("-delete-scaleset, -sticky-reset and -volume-rollback need an explicit -profile list"))
 	}
 	if *f.stickyReset {
 		os.Exit(stickyReset(res))
+	}
+	if *f.volumeRollback {
+		os.Exit(volumeRollback(res, os.Stderr))
 	}
 }
 
