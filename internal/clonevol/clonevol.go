@@ -91,6 +91,9 @@ type Pool struct {
 	activeAt  time.Time
 	stagedAt  time.Time
 	refreshes int
+	// sizes of the read-only slots, measured once per generation (Total
+	// walks the tree on btrfs): -1 = unknown.
+	activeSize, latestSize, previousSize int64
 }
 
 // Slot paths.
@@ -125,11 +128,24 @@ func Open(be Backend, o Options) (*Pool, error) {
 			return nil, err
 		}
 	}
-	p := &Pool{o: o, be: be}
+	p := &Pool{o: o, be: be, activeSize: -1, latestSize: -1, previousSize: -1}
 	if st, err := os.Stat(p.path("active")); err == nil {
 		p.activeAt = st.ModTime()
+		p.activeSize = p.measure(p.path("active"))
+	}
+	if exists(p.path("latest")) {
+		p.latestSize = p.measure(p.path("latest"))
 	}
 	return p, nil
+}
+
+// measure: a read-only slot's size (-1 = unknown).
+func (p *Pool) measure(path string) int64 {
+	v, err := p.be.Total(path)
+	if err != nil {
+		return -1
+	}
+	return v
 }
 
 func exists(path string) bool {
@@ -181,9 +197,11 @@ func (p *Pool) limit(base, dst string) error {
 	}
 	room := p.o.MaxRunner
 	if base != "" {
-		sz, err := p.be.Total(base)
-		if err != nil {
-			return fmt.Errorf("base size: %w", err)
+		p.mu.Lock()
+		sz := p.activeSize
+		p.mu.Unlock()
+		if sz < 0 {
+			return errors.New("base size unknown")
 		}
 		room -= sz
 	}
@@ -244,22 +262,21 @@ func (p *Pool) Promote(ctx context.Context, runner string) (string, error) {
 		p.o.OnPromotion("failed", "")
 		return "failed", err
 	}
-	if p.o.MaxBase > 0 {
-		sz, err := p.be.Total(work)
-		if err != nil {
-			p.o.OnPromotion("failed", "")
-			return "failed", err
-		}
-		if sz > p.o.MaxBase {
-			p.o.OnPromotion("skipped", "too_large")
-			return "skipped", fmt.Errorf("prepared clone is %d bytes, above the base limit %d: not promoted", sz, p.o.MaxBase)
-		}
+	sz, err := p.be.Total(work)
+	if err != nil {
+		p.o.OnPromotion("failed", "")
+		return "failed", err
 	}
-	return p.stage(work)
+	if p.o.MaxBase > 0 && sz > p.o.MaxBase {
+		p.o.OnPromotion("skipped", "too_large")
+		return "skipped", fmt.Errorf("prepared clone is %d bytes, above the base limit %d: not promoted", sz, p.o.MaxBase)
+	}
+	return p.stage(work, sz)
 }
 
-// stage freezes work as the new latest (replacing an older staged one).
-func (p *Pool) stage(work string) (string, error) {
+// stage freezes work (size bytes) as the new latest (replacing an older
+// staged one).
+func (p *Pool) stage(work string, size int64) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	next := p.path("latest.new")
@@ -275,7 +292,7 @@ func (p *Pool) stage(work string) (string, error) {
 		p.o.OnPromotion("failed", "")
 		return "failed", err
 	}
-	p.stagedAt = p.o.Now()
+	p.stagedAt, p.latestSize = p.o.Now(), size
 	p.refreshes++
 	p.o.OnPromotion("promoted", "")
 	return "promoted", nil
@@ -308,6 +325,7 @@ func (p *Pool) Swap() (bool, error) {
 		return false, err
 	}
 	p.lastSwap, p.activeAt = now, now
+	p.previousSize, p.activeSize, p.latestSize = p.activeSize, p.latestSize, -1
 	return true, nil
 }
 
@@ -327,7 +345,10 @@ func (p *Pool) Rollback() error {
 	if err := os.Rename(p.path("previous"), p.path("active")); err != nil {
 		return err
 	}
-	p.activeAt = p.o.Now()
+	p.activeAt, p.activeSize, p.previousSize = p.o.Now(), p.previousSize, -1
+	if p.activeSize < 0 {
+		p.activeSize = p.measure(p.path("active"))
+	}
 	return nil
 }
 
@@ -365,36 +386,39 @@ type Stats struct {
 	Clones                   map[string][2]int64 // runner -> {own, total}
 }
 
-// Stats reads sizes (unknown values are left out, not reported as zero).
+// Stats is cheap: base sizes are the cached per-generation values; per
+// clone only its own growth (exclusive bytes; total = base + own).
+// Unknown values are -1 / left out, never reported as zero.
 func (p *Pool) Stats() Stats {
-	var s Stats
-	s.ActiveBytes, s.LatestBytes, s.FreeBytes = -1, -1, -1
-	if exists(p.path("active")) {
-		if v, err := p.be.Total(p.path("active")); err == nil {
-			s.ActiveBytes = v
-		}
-		p.mu.Lock()
-		if !p.activeAt.IsZero() {
-			s.ActiveAge = p.o.Now().Sub(p.activeAt)
-		}
-		p.mu.Unlock()
+	p.mu.Lock()
+	s := Stats{ActiveBytes: p.activeSize, LatestBytes: p.latestSize, FreeBytes: -1}
+	if !exists(p.path("active")) {
+		s.ActiveBytes = -1
+	} else if !p.activeAt.IsZero() {
+		s.ActiveAge = p.o.Now().Sub(p.activeAt)
 	}
-	if exists(p.path("latest")) {
-		if v, err := p.be.Total(p.path("latest")); err == nil {
-			s.LatestBytes = v
-		}
+	if !exists(p.path("latest")) {
+		s.LatestBytes = -1
 	}
+	p.mu.Unlock()
 	if v, err := p.be.Free(p.o.Dir); err == nil {
 		s.FreeBytes = v
 	}
 	s.Clones = map[string][2]int64{}
 	es, _ := os.ReadDir(p.path("clones"))
 	for _, e := range es {
-		own, err1 := p.be.Exclusive(p.path("clones", e.Name()))
-		tot, err2 := p.be.Total(p.path("clones", e.Name()))
-		if err1 == nil && err2 == nil {
-			s.Clones[e.Name()] = [2]int64{own, tot}
+		own, err := p.be.Exclusive(p.path("clones", e.Name()))
+		if err != nil {
+			continue
 		}
+		tot := int64(-1)
+		if s.ActiveBytes >= 0 {
+			tot = s.ActiveBytes + own // clones made from an older base: approximate
+		}
+		s.Clones[e.Name()] = [2]int64{own, tot}
 	}
 	return s
 }
+
+// ClonePath is where runner's clone lives (it may not exist).
+func (p *Pool) ClonePath(runner string) string { return p.path("clones", runner) }

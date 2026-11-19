@@ -3,6 +3,7 @@ package clonevol
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -241,5 +242,46 @@ func TestOpenChecksDir(t *testing.T) {
 	put(t, f, "x")
 	if _, err := Open(be, Options{Dir: filepath.Join(f, "sub")}); err == nil {
 		t.Fatal("pool under a file must fail")
+	}
+}
+
+// countingBackend counts Total calls (a tree walk on btrfs).
+type countingBackend struct {
+	*testutil.FakeClone
+	totals int
+}
+
+func (c *countingBackend) Total(path string) (int64, error) {
+	c.totals++
+	return c.FakeClone.Total(path)
+}
+
+// Base sizes are measured once per generation, not per scrape or clone;
+// a reopened pool (daemon restart) measures its existing slots once.
+func TestSizesCached(t *testing.T) {
+	be := &countingBackend{FakeClone: testutil.NewFakeClone()}
+	dir := t.TempDir()
+	p, err := Open(be, Options{Dir: dir, Interval: time.Minute, MaxRunner: 1 << 30, Rules: []Rule{rule{"org/app"}}})
+	mustDo(t, err)
+	ctx := context.Background()
+	c, _ := p.Clone(ctx, "r1")
+	put(t, filepath.Join(c, "f"), "1234")
+	mustDo(t, errOf(p.Promote(ctx, "r1")))
+	_, _ = p.Swap()
+	before := be.totals
+	for i := 0; i < 5; i++ {
+		_ = p.Stats()
+		_, _ = p.Clone(ctx, fmt.Sprintf("x%d", i))
+	}
+	if be.totals != before {
+		t.Fatalf("Stats/Clone walked the tree %d times", be.totals-before)
+	}
+	if be.Limits[filepath.Join(dir, "clones", "x0")] != 1<<30-4 {
+		t.Fatalf("limit from the cached base size: %d", be.Limits[filepath.Join(dir, "clones", "x0")])
+	}
+	p2, err := Open(be, Options{Dir: dir, Interval: time.Minute})
+	mustDo(t, err)
+	if s := p2.Stats(); s.ActiveBytes != 4 {
+		t.Fatalf("reopened pool knows its base: %+v", s)
 	}
 }

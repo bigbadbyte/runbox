@@ -14,6 +14,9 @@ const EnvChild = "GHA_SCALESET_DROPPED"
 // VolumeCaps is empty off Linux (no per-job volumes there).
 var VolumeCaps []uintptr
 
+// CloneCaps is empty off Linux (no cloned volumes there).
+var CloneCaps []uintptr
+
 // IsChild is always false off Linux.
 func IsChild() bool { return false }
 

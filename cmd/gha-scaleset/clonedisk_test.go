@@ -11,6 +11,7 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/clonevol"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
 )
@@ -185,5 +186,22 @@ func TestCheckClonePoolAndRollback(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(uri, "active", "f")); string(b) != "one" {
 		t.Fatalf("rollback restores the first base, got %q", b)
+	}
+}
+
+func TestKeptCaps(t *testing.T) {
+	none := &config.Resolved{Profiles: []config.Profile{supProfile("a", 1)}}
+	if keptCaps(none) != nil {
+		t.Fatal("nothing privileged: no caps")
+	}
+	vol := supProfile("v", 1)
+	vol.Config.Volumes = config.VolumesConfig{"shared": {HostPath: "/s"}}
+	if got := capNames(keptCaps(&config.Resolved{Profiles: []config.Profile{vol}})); got != capNames(privdrop.VolumeCaps) {
+		t.Fatalf("volumes: %s", got)
+	}
+	cl := supProfile("c", 1)
+	cl.Config.Volumes = config.VolumesConfig{config.VolDocker: cloneVolume("/c")}
+	if got := capNames(keptCaps(&config.Resolved{Profiles: []config.Profile{vol, cl}})); got != capNames(privdrop.CloneCaps) {
+		t.Fatalf("cloned volume: %s", got)
 	}
 }
