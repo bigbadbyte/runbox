@@ -7,6 +7,7 @@ package scaler
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -547,5 +548,70 @@ func TestLifecycleObserver(t *testing.T) {
 	defer l.mu.Unlock()
 	if len(l.gone) != 1 || l.gone[0] != l.started[0] {
 		t.Fatalf("gone %v", l.gone)
+	}
+}
+
+// refreshDisk records the order of Finished and Release (rfc GHA-032).
+type refreshDisk struct {
+	fakeDisk
+	order []string
+	jobs  map[string]JobInfo
+}
+
+func (d *refreshDisk) Finished(_ context.Context, name string, j JobInfo) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.order = append(d.order, "finished:"+name)
+	d.jobs[name] = j
+}
+
+func (d *refreshDisk) Release(name string) error {
+	d.mu.Lock()
+	d.order = append(d.order, "release:"+name)
+	d.mu.Unlock()
+	return d.fakeDisk.Release(name)
+}
+
+// A finished runner is offered to the volume (with its job facts and
+// result) after its container is gone and before Release; never-busy
+// runners and failed removals are not.
+func TestRefresherOrdering(t *testing.T) {
+	rt := &flakyRT{Fake: testutil.NewFake()}
+	d := &refreshDisk{fakeDisk: fakeDisk{prepared: map[string]bool{}}, jobs: map[string]JobInfo{}}
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, RemoveRetry: time.Minute, Disk: d}, &fakePool{}, rt)
+	t.Cleanup(func() { rt.setFail(false); s.Shutdown(context.Background(), true) })
+	ctx := context.Background()
+	_ = s.HandleEvent(ctx, ev(stats(2)))
+	busy, idle := rt.Started[0].Name, rt.Started[1].Name
+	m := stats(2)
+	m.JobStartedMessages = []*scaleset.JobStarted{{RunnerName: busy, JobMessageBase: scaleset.JobMessageBase{
+		OwnerName: "org", RepositoryName: "app", JobWorkflowRef: "org/app/.github/workflows/build.yml@refs/heads/main", EventName: "push"}}}
+	_ = s.HandleEvent(ctx, ev(m))
+
+	rt.setFail(true) // removal fails: no promotion, no release yet
+	done := stats(1)
+	done.JobCompletedMessages = []*scaleset.JobCompleted{{RunnerName: busy, Result: "succeeded"}}
+	_ = s.HandleEvent(ctx, ev(done))
+	if len(d.order) != 0 {
+		t.Fatalf("container not confirmed gone: nothing may happen yet: %v", d.order)
+	}
+	rt.setFail(false)
+	s.retryPendingRemovals(ctx)
+	for i := 0; i < 50 && len(d.order) < 2; i++ {
+		time.Sleep(10 * time.Millisecond)
+		s.o.Now = func() time.Time { return time.Now().Add(time.Hour) }
+		s.retryPendingRemovals(ctx)
+	}
+	if got := strings.Join(d.order, ","); got != "finished:"+busy+",release:"+busy {
+		t.Fatalf("order %s", got)
+	}
+	j := d.jobs[busy]
+	if j.Repo != "org/app" || j.Workflow != "build.yml" || j.Event != "push" || j.Result != "succeeded" {
+		t.Fatalf("facts %+v", j)
+	}
+	s.retire(ctx, idle, "idle timeout")
+	if strings.Contains(strings.Join(d.order, ","), "finished:"+idle) {
+		t.Fatal("a runner that never ran a job is not offered")
 	}
 }

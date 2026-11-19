@@ -135,3 +135,10 @@ func mustResolve(t *testing.T, path string) *Resolved {
 	}
 	return r
 }
+
+func TestCloneVolumeExclusions(t *testing.T) {
+	_, err := Load(write(t, volBase+cloneVol+"runner: {resources: {max: {diskMB: 10000}}}\n"))
+	if err == nil || !strings.Contains(err.Error(), "both provide /var/lib/docker") {
+		t.Fatalf("clone + disk cap: %v", err)
+	}
+}

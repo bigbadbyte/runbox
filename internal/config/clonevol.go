@@ -235,5 +235,12 @@ func contains(xs []string, s string) bool {
 	return false
 }
 
-// errNoClone: the docker volume isn't a cloned one.
-var errNoClone = errors.New("no clone source")
+// checkCloneDisk: a cloned /var/lib/docker and the per-runner disk image
+// (runner.resources.max.diskMB, which also holds /var/lib/docker) are
+// exclusive; volumes.docker.maxSize is the cloned volume's limit instead.
+func checkCloneDisk(c *Config) error {
+	if c.Volumes.Clone() != nil && (c.Run.Resources.Max.DiskMB > 0 || c.Run.Resources.Min.DiskMB > 0) {
+		return errors.New("volumes.docker (cloned) and runner.resources.max/min.diskMB both provide /var/lib/docker: use one (volumes.docker.maxSize limits the clone)")
+	}
+	return nil
+}

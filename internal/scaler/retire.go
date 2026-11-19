@@ -41,6 +41,7 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 	}
 	h, regID, neverBusy, cacheToken := r.h, r.regID, !r.busy, r.cacheToken
 	info := RunnerInfo{Name: r.name, Container: r.h.ID, Busy: r.busy, Started: r.started, Job: r.job}
+	job := r.job
 	first := r.attempts == 0
 	s.mu.Unlock()
 	if first && s.o.BeforeRemove != nil {
@@ -70,6 +71,9 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 	s.mu.Unlock()
 	if why == "start timeout" || why == "job timeout" {
 		s.resetSticky(ctx, why) // the kept state may be what broke it
+	}
+	if rf, ok := s.o.Disk.(Refresher); ok && !neverBusy {
+		rf.Finished(ctx, name, job) // before Release: the clone still exists, the container is gone
 	}
 	s.released(ctx, name, regID, cacheToken, neverBusy)
 	if s.o.Lifecycle != nil {

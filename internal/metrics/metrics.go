@@ -32,6 +32,7 @@ type Recorder struct {
 	runnerCounters
 	jobMetrics
 	admissionMetrics
+	cloneEvents
 
 	opts Options
 
@@ -63,7 +64,11 @@ func New(version string, opts ...Options) *Recorder {
 		runnerCounters:   newRunnerCounters(),
 		jobMetrics:       newJobMetrics(o),
 		admissionMetrics: newAdmissionMetrics(o),
+		cloneEvents:      newCloneEvents(o),
 		opts:             o,
+	}
+	for _, c := range r.cloneEvents.collectors() {
+		reg.MustRegister(c)
 	}
 	for _, c := range r.admissionMetrics.collectors() {
 		reg.MustRegister(c)
