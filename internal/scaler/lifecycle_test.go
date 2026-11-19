@@ -615,3 +615,55 @@ func TestRefresherOrdering(t *testing.T) {
 		t.Fatal("a runner that never ran a job is not offered")
 	}
 }
+
+// Found live (rfc GHA-032): the container usually exits before GitHub
+// reports the job's result. Capacity is released at once; the disk waits
+// for the result and is then offered with it; without a result in time it
+// is released unpromoted.
+func TestRefresherWaitsForResult(t *testing.T) {
+	prev := resultWait
+	resultWait = 200 * time.Millisecond
+	t.Cleanup(func() { resultWait = prev })
+	rt := testutil.NewFake()
+	b := NewBudget(2)
+	d := &refreshDisk{fakeDisk: fakeDisk{prepared: map[string]bool{}}, jobs: map[string]JobInfo{}}
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, RemoveRetry: time.Minute, Disk: d, Budget: b}, &fakePool{}, rt)
+	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
+	ctx := context.Background()
+	_ = s.HandleEvent(ctx, ev(stats(2)))
+	early, never := rt.Started[0].Name, rt.Started[1].Name
+	m := stats(2)
+	base := scaleset.JobMessageBase{OwnerName: "org", RepositoryName: "app", JobWorkflowRef: "org/app/.github/workflows/b.yml@x", EventName: "push"}
+	m.JobStartedMessages = []*scaleset.JobStarted{{RunnerName: early, JobMessageBase: base}, {RunnerName: never, JobMessageBase: base}}
+	_ = s.HandleEvent(ctx, ev(m))
+
+	s.retire(ctx, early, "container exited") // exit before the completion message
+	if b.Used() != 1 || s.Count() != 1 {
+		t.Fatalf("capacity released at once: used=%d count=%d", b.Used(), s.Count())
+	}
+	d.mu.Lock()
+	released := len(d.released)
+	d.mu.Unlock()
+	if released != 0 {
+		t.Fatal("the disk waits for the result")
+	}
+	done := stats(1)
+	done.JobCompletedMessages = []*scaleset.JobCompleted{{RunnerName: early, Result: "succeeded", JobMessageBase: base}}
+	_ = s.HandleEvent(ctx, ev(done))
+	waitFor(t, func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.released) == 1 })
+	d.mu.Lock()
+	got, j := strings.Join(d.order, ","), d.jobs[early]
+	d.mu.Unlock()
+	if got != "finished:"+early+",release:"+early || j.Result != "succeeded" || j.Repo != "org/app" {
+		t.Fatalf("order %s facts %+v", got, j)
+	}
+
+	s.retire(ctx, never, "container exited") // no result ever comes
+	waitFor(t, func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.released) == 2 })
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if strings.Contains(strings.Join(d.order, ","), "finished:"+never) {
+		t.Fatal("no result in time: released without being offered")
+	}
+}
