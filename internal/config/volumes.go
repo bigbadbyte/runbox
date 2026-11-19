@@ -48,7 +48,7 @@ var predefinedMount = map[string]string{VolShared: "/mnt/shared", VolRepo: "/mnt
 
 func isPredefined(name string) bool {
 	_, ok := predefinedMount[name]
-	return ok
+	return ok || name == VolDocker
 }
 
 var volumeNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -62,6 +62,12 @@ type Volume struct {
 	// Unsafe acknowledges an extra volume that breaks isolation (docker socket,
 	// /proc, /sys, /dev, /, /var/lib/docker, ...). Not allowed on predefined volumes.
 	Unsafe bool `yaml:"unsafe,omitempty"`
+	// MaxSize: per-runner limit (cloned volumes: base + its own growth;
+	// "" = unlimited). rfc GHA-032.
+	MaxSize string `yaml:"maxSize,omitempty"`
+	// Source: only for the docker volume (source.clone, rfc GHA-032); every
+	// other volume is a directory given by hostPath.
+	Source VolumeSource `yaml:"source,omitempty"`
 }
 
 // VolumesConfig maps volume name -> volume. YAML merges per name and field, so a
@@ -124,6 +130,12 @@ func (v *VolumesConfig) UnmarshalYAML(n *yaml.Node) error {
 func (v VolumesConfig) clone() VolumesConfig {
 	out := make(VolumesConfig, len(v))
 	for k, x := range v {
+		if x.Source.Clone != nil {
+			c := *x.Source.Clone
+			c.Refresh.When = append([]RefreshRule(nil), c.Refresh.When...)
+			c.Refresh.Prepare = append([]PrepareStep(nil), c.Refresh.Prepare...)
+			x.Source.Clone = &c
+		}
 		out[k] = x
 	}
 	return out
@@ -132,6 +144,19 @@ func (v VolumesConfig) clone() VolumesConfig {
 // applyVolumeDefaults fills mountPath and mode defaults.
 func (v VolumesConfig) applyDefaults() {
 	for n, x := range v {
+		if n == VolDocker {
+			if x.Source.Clone != nil {
+				x.Source.Clone.applyDefaults()
+				if x.MountPath == "" {
+					x.MountPath = DockerMountPath
+				}
+			}
+			if x.Mode == "" {
+				x.Mode = "rwx"
+			}
+			v[n] = x
+			continue
+		}
 		if x.MountPath == "" {
 			if mp, ok := predefinedMount[n]; ok {
 				x.MountPath = mp
@@ -241,6 +266,10 @@ func (v VolumesConfig) validate() []error {
 	sort.Strings(names)
 	var errs []error
 	for _, n := range names {
+		if n == VolDocker {
+			errs = append(errs, validateDockerVolume(v[n])...)
+			continue
+		}
 		errs = append(errs, validateVolume(n, v[n])...)
 	}
 	return append(errs, v.validateOverlaps(names)...)
@@ -256,6 +285,12 @@ func validateVolume(n string, x Volume) []error {
 	var errs []error
 	if _, err := ParseMode(x.Mode); err != nil {
 		errs = append(errs, fmt.Errorf("%s.%w", key, err))
+	}
+	if x.Source.Clone != nil {
+		errs = append(errs, fmt.Errorf("%s.source: only volumes.%s can be a cloned volume", key, VolDocker))
+	}
+	if x.MaxSize != "" {
+		errs = append(errs, fmt.Errorf("%s.maxSize: only for volumes.%s", key, VolDocker))
 	}
 	if x.HostPath == "" {
 		return errs
@@ -310,6 +345,7 @@ func (v VolumesConfig) validateOverlaps(names []string) []error {
 }
 
 func overlap(na, nb string, a, b Volume) []error {
+	a, b = a.effective(), b.effective()
 	if a.HostPath == "" || b.HostPath == "" {
 		return nil
 	}
@@ -324,6 +360,14 @@ func overlap(na, nb string, a, b Volume) []error {
 		errs = append(errs, fmt.Errorf("%s.hostPath and %s.hostPath must not contain each other (%s, %s)", an, bn, ah, bh))
 	}
 	return errs
+}
+
+// effective: for overlap checks a cloned volume occupies its uri on the host.
+func (x Volume) effective() Volume {
+	if x.Source.Clone != nil {
+		x.HostPath, x.MountPath = x.Source.Clone.URI, DockerMountPath
+	}
+	return x
 }
 
 // --- dynamic keys: flags and env ---------------------------------------------
@@ -423,5 +467,18 @@ func VolumesHelp() string {
   CLI:  --volumes.<name>.<field> value   (--aux.<p>.volumes.<name>.<field> for a profile)
   Env:  GHA_SCALESET_VOLUMES_<NAME>_<FIELD>   (GHA_SCALESET_AUX_<P>_VOLUMES_<NAME>_<FIELD>)
   Profiles inherit every volume from the root and may override any field or add volumes.
+  Cloned volume (rfc GHA-032, config file only): volumes.docker gives every runner a
+  writable copy-on-write clone of a shared base at /var/lib/docker (images, build
+  cache already there). Selected finished jobs refresh the base:
+    docker:
+      maxSize: 80GiB                  # per runner, base + growth (quota); empty = unlimited
+      source:
+        clone:
+          uri: /srv/gha/docker        # a directory on btrfs: base slots + live clones
+          maxSize: 50GiB              # a base never exceeds this
+          refresh:
+            interval: 10m             # new data visible no sooner than this
+            when: [{repo: org/app, workflows: ['build\.ya?ml'], events: [push], result: succeeded}]
+            prepare: [{delete: ['tmp/.*']}]
 `
 }
