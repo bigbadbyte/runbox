@@ -62,11 +62,12 @@ func TestBtrfsSnapshotCommands(t *testing.T) {
 }
 
 func TestBtrfsSizesAndLimit(t *testing.T) {
-	r := &recExec{out: map[string]string{"btrfs subvolume show": showOut, "btrfs qgroup show": qgroupOut}}
+	r := &recExec{out: map[string]string{"btrfs subvolume show": showOut, "btrfs qgroup show": qgroupOut,
+		"btrfs filesystem du": "     Total   Exclusive  Set shared  Filename\n4317704192  4317704192           0  /p/clones/c1\n"}}
 	b := Btrfs{X: r.run}
 	tot, err1 := b.Total("/p/clones/c1")
 	exc, err2 := b.Exclusive("/p/clones/c1")
-	if err1 != nil || err2 != nil || tot != 4508876800 || exc != 172032 {
+	if err1 != nil || err2 != nil || tot != 4317704192 || exc != 172032 {
 		t.Fatalf("sizes %d %d %v %v", tot, exc, err1, err2)
 	}
 	r.calls = nil
@@ -80,12 +81,20 @@ func TestBtrfsSizesAndLimit(t *testing.T) {
 
 func TestBtrfsErrors(t *testing.T) {
 	b := Btrfs{X: (&recExec{out: map[string]string{"btrfs subvolume show": "nothing useful\n"}}).run}
-	if _, err := b.Total("/p/x"); err == nil || !strings.Contains(err.Error(), "no subvolume ID") {
+	if _, err := b.Exclusive("/p/x"); err == nil || !strings.Contains(err.Error(), "no subvolume ID") {
 		t.Fatalf("missing id: %v", err)
 	}
 	b = Btrfs{X: (&recExec{out: map[string]string{"btrfs subvolume show": showOut, "btrfs qgroup show": "0/5 1 1\n"}}).run}
-	if _, err := b.Total("/p/x"); err == nil || !strings.Contains(err.Error(), "not found") {
+	if _, err := b.Exclusive("/p/x"); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("missing qgroup: %v", err)
+	}
+	b = Btrfs{X: (&recExec{out: map[string]string{"btrfs filesystem du": "\n"}}).run}
+	if _, err := b.Total("/p/x"); err == nil {
+		t.Fatal("empty du output")
+	}
+	b = Btrfs{X: (&recExec{out: map[string]string{"btrfs filesystem du": "Total\nlots of bytes\n"}}).run}
+	if _, err := b.Total("/p/x"); err == nil {
+		t.Fatal("non-numeric du output")
 	}
 	b = Btrfs{X: (&recExec{out: map[string]string{"btrfs subvolume show": showOut, "btrfs qgroup show": "0/263 x y\n"}}).run}
 	if _, err := b.Exclusive("/p/x"); err == nil || !strings.Contains(err.Error(), "unparsable") {

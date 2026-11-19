@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"syscall"
 	"time"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/clonevol"
@@ -66,7 +67,7 @@ func (c *cloneDisk) Finished(ctx context.Context, name string, j scaler.JobInfo)
 	case err != nil && res == "skipped":
 		c.log.Warn("clone not promoted", "runner", name, "err", err)
 	case err != nil:
-		c.log.Error("clone promotion failed", "runner", name, "err", err)
+		c.log.Error("clone promotion failed", "runner", name, "err", err, "state", cloneState(c.pool.ClonePath(name)))
 	case res == "promoted":
 		c.log.Info("clone staged as the next base", "runner", name, "repo", j.Repo, "workflow", j.Workflow,
 			"took", time.Since(start).Round(time.Millisecond))
@@ -249,4 +250,21 @@ func checkClonePool(p config.Profile) error {
 			"uri", cs.URI, "freeBytes", free, "reserveBytes", int64(freeReserve))
 	}
 	return nil
+}
+
+// cloneState describes a clone directory for a failure log line: owner,
+// mode, and whether this process can list it.
+func cloneState(dir string) string {
+	st, err := os.Stat(dir)
+	if err != nil {
+		return "stat: " + err.Error()
+	}
+	s := fmt.Sprintf("mode=%v", st.Mode())
+	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
+		s += fmt.Sprintf(" owner=%d:%d", sys.Uid, sys.Gid)
+	}
+	if _, err := os.ReadDir(dir); err != nil {
+		s += " list=" + err.Error()
+	}
+	return s
 }

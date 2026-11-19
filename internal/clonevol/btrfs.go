@@ -95,7 +95,8 @@ func (b Btrfs) qgroup(path string) (string, error) {
 	return "", fmt.Errorf("no subvolume ID for %s", path)
 }
 
-// sizes returns {referenced, exclusive} bytes of path's qgroup.
+// sizes returns {referenced, exclusive} bytes of path's qgroup (with simple
+// quotas: what the subvolume itself wrote).
 func (b Btrfs) sizes(path string) (int64, int64, error) {
 	qg, err := b.qgroup(path)
 	if err != nil {
@@ -119,10 +120,21 @@ func (b Btrfs) sizes(path string) (int64, int64, error) {
 	return 0, 0, errors.New("qgroup " + qg + " not found (quotas disabled?)")
 }
 
-// Total: bytes the subvolume references.
+// Total: bytes the subvolume references, shared extents included. Simple
+// quotas count only what a subvolume wrote itself (a snapshot's shared base
+// reads as ~0), so this walks the tree with `btrfs filesystem du` (QUESTIONS
+// Q10). Callers cache it; it is not for per-scrape use on large trees.
 func (b Btrfs) Total(path string) (int64, error) {
-	r, _, err := b.sizes(path)
-	return r, err
+	out, err := b.X("btrfs", "filesystem", "du", "-s", "--raw", path)
+	if err != nil {
+		return 0, err
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	f := strings.Fields(lines[len(lines)-1])
+	if len(f) < 1 {
+		return 0, fmt.Errorf("btrfs filesystem du %s: unparsable %q", path, out)
+	}
+	return strconv.ParseInt(f[0], 10, 64)
 }
 
 // Exclusive: bytes only this subvolume holds.
