@@ -5,13 +5,23 @@
 # Every runner gets a writable copy-on-write clone of a shared base: the
 # images and build cache a previous job pulled are already extracted, so a
 # burst of jobs doesn't pull, decompress and write the same layers N times.
-# Successful pushes of the build workflow refresh the base; everything else
-# (pull requests, forks, other repos) only uses it.
+# Successful runs of the build workflow on the protected main branch refresh
+# the base; everything else (pull requests, forks, other branches and repos)
+# only uses it.
 #
-# One-time host setup (a dedicated disk or partition; btrfs is required):
+# uri MUST already be on btrfs (or, with backend: zfs, be a dataset's
+# mountpoint). gha-scaleset creates no filesystem, disk image or loop device.
+# One-time host setup (a dedicated disk or partition):
 #   mkfs.btrfs /dev/sdb && mkdir -p /srv/gha/docker
 #   echo '/dev/sdb /srv/gha/docker btrfs noatime 0 0' >> /etc/fstab && mount /srv/gha/docker
 # The daemon enables quotas on it and hands the directory to user: at start.
+# zfs instead:
+#   zfs create -o mountpoint=/srv/gha/docker tank/gha-docker
+#   zfs allow -u gha-scaleset create,clone,destroy,snapshot,mount,promote,rename,send,receive,hold,readonly,mountpoint,canmount,refquota tank/gha-docker
+#
+# GitHub App permissions: Organization -> Self-hosted runners: Read & write,
+# and for refs/protectedRef below: Repository -> Actions: Read, Contents: Read
+# (checked at start; a missing one fails the start and is named).
 #
 # Roll back a bad base:  gha-scaleset -config ... -volume-rollback -profile default
 
@@ -39,7 +49,8 @@ volumes:
           when:
             - repo: 'bigbadbyte/arx-nodes-monorepo'
               workflows: ['build\.ya?ml']
-              events: [push]
+              refs: ['refs/heads/main']
+              protectedRef: true
               result: succeeded
           prepare:
             # stopped containers and anonymous volumes a job left behind
