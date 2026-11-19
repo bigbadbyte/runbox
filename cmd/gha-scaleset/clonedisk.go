@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -191,4 +192,61 @@ func cloneStatsOf(p *clonevol.Pool, uri, backend string, vol, base int64) metric
 func plainDockerDir(name string) (string, error) {
 	dir := filepath.Join(diskRoot, "plain-"+name)
 	return dir, os.MkdirAll(dir, 0o710)
+}
+
+// volumeRollback: -volume-rollback, the previous base becomes active again
+// for each selected profile's cloned volume (each uri once).
+func volumeRollback(res *config.Resolved, out io.Writer) int {
+	code, done := 0, map[string]bool{}
+	for _, p := range res.Profiles {
+		x := p.Config.Volumes.Get(config.VolDocker)
+		if x.Source.Clone == nil {
+			fmt.Fprintf(out, "profile %s: volumes.docker is not a cloned volume\n", p.ID)
+			continue
+		}
+		if done[x.Source.Clone.URI] {
+			continue
+		}
+		done[x.Source.Clone.URI] = true
+		be, err := cloneBackendOf(x.Source.Clone.Backend)
+		var pool *clonevol.Pool
+		if err == nil {
+			pool, err = openPool(be, x, nil, nil)
+		}
+		if err == nil {
+			err = pool.Rollback()
+		}
+		if err != nil {
+			fmt.Fprintf(out, "profile %s: %v\n", p.ID, err)
+			code = 1
+			continue
+		}
+		fmt.Fprintf(out, "profile %s: previous base of %s is active again\n", p.ID, x.Source.Clone.URI)
+	}
+	return code
+}
+
+// checkClonePool (preflight, -check): the cloned volume's uri is a
+// directory on a filesystem its backend handles, with room above the
+// free-space reserve.
+func checkClonePool(p config.Profile) error {
+	cs := p.Config.Volumes.Clone()
+	if cs == nil {
+		return nil
+	}
+	be, err := cloneBackendOf(cs.Backend)
+	if err != nil {
+		return fmt.Errorf("volumes.docker.source.clone: %w", err)
+	}
+	if st, err := os.Stat(cs.URI); err != nil || !st.IsDir() {
+		return fmt.Errorf("volumes.docker.source.clone.uri %s must be an existing directory on %s", cs.URI, cs.Backend)
+	}
+	if err := be.Check(cs.URI); err != nil {
+		return fmt.Errorf("volumes.docker.source.clone.uri: %w", err)
+	}
+	if free, err := be.Free(cs.URI); err == nil && free < freeReserve {
+		slog.Warn("cloned volume filesystem below its free-space reserve: runners get empty /var/lib/docker dirs and nothing is promoted until space is freed",
+			"uri", cs.URI, "freeBytes", free, "reserveBytes", int64(freeReserve))
+	}
+	return nil
 }

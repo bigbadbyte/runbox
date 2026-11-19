@@ -128,3 +128,62 @@ func TestPlainDockerDir(t *testing.T) {
 		t.Fatal("plain dirs live under the disk root")
 	}
 }
+
+func TestCheckClonePoolAndRollback(t *testing.T) {
+	prev := cloneBackendOf
+	be := testutil.NewFakeClone()
+	cloneBackendOf = func(string) (clonevol.Backend, error) { return be, nil }
+	t.Cleanup(func() { cloneBackendOf = prev })
+	uri := t.TempDir()
+	p := supProfile("a", 1)
+	p.Config.Volumes = config.VolumesConfig{config.VolDocker: cloneVolume(uri)}
+	if err := checkClonePool(p); err != nil {
+		t.Fatal(err)
+	}
+	be.SetFree(1) // warns, doesn't fail
+	if err := checkClonePool(p); err != nil {
+		t.Fatal(err)
+	}
+	missing := supProfile("b", 1)
+	missing.Config.Volumes = config.VolumesConfig{config.VolDocker: cloneVolume(filepath.Join(uri, "nope"))}
+	if err := checkClonePool(missing); err == nil || !strings.Contains(err.Error(), "must be an existing directory") {
+		t.Fatalf("missing uri: %v", err)
+	}
+	if checkClonePool(supProfile("plain", 1)) != nil {
+		t.Fatal("no cloned volume, nothing to check")
+	}
+	// rollback: nothing to roll back to yet, then one level
+	var out strings.Builder
+	res := &config.Resolved{Profiles: []config.Profile{p, supProfile("plain", 1)}}
+	if volumeRollback(res, &out) != 1 || !strings.Contains(out.String(), "no previous base") || !strings.Contains(out.String(), "not a cloned volume") {
+		t.Fatalf("rollback without previous: %s", out.String())
+	}
+	be.SetFree(1 << 40)
+	promote := func(content string) { // one generation: stage and make it active
+		pool, err := openPool(be, cloneVolume(uri), nil, nil) // fresh pool: no interval pending
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, _ := pool.Clone(context.Background(), "gen")
+		_ = os.WriteFile(filepath.Join(d, "f"), []byte(content), 0o644)
+		if _, err := pool.Promote(context.Background(), "gen"); err != nil {
+			t.Fatal(err)
+		}
+		_ = pool.Release("gen")
+		if ok, err := pool.Swap(); !ok || err != nil {
+			t.Fatalf("swap: %v %v", ok, err)
+		}
+	}
+	promote("one")
+	promote("two")
+	if b, _ := os.ReadFile(filepath.Join(uri, "active", "f")); string(b) != "two" {
+		t.Fatalf("active before rollback: %q", b)
+	}
+	out.Reset()
+	if code := volumeRollback(&config.Resolved{Profiles: []config.Profile{p}}, &out); code != 0 {
+		t.Fatalf("rollback: %s", out.String())
+	}
+	if b, _ := os.ReadFile(filepath.Join(uri, "active", "f")); string(b) != "one" {
+		t.Fatalf("rollback restores the first base, got %q", b)
+	}
+}
