@@ -1,8 +1,8 @@
 ---
 id: GHA-032
 title: Cloned volumes - each runner gets a writable CoW clone of a shared base that trusted jobs refresh (pre-warmed /var/lib/docker)
-state: TODO
-owner: ""
+state: WIP
+owner: "dit-darius"
 priority: high
 depends: []
 created: 2026-11-19
@@ -224,24 +224,61 @@ Results go into `docs/spikes/cloned-volumes-2026-11/`.
 
 ## Acceptance criteria
 
-- [ ] Spike items 1-5 done, results recorded, and no blocker (else this
-      ticket is revised before implementation).
-- [ ] `source` union in config, schema and `-h`; existing volume configs
-      resolve to `directory` unchanged (`-print-config` golden identical).
-- [ ] `clone` source with the `btrfs` backend behind the `CloneBackend` port;
-      a fake backend in `internal/testutil` for unit tests.
-- [ ] Two-slot refresh: `latest` written by a matching job, swapped into
-      `active` no sooner than `interval`; running runners unaffected; rollback
-      command.
-- [ ] `when` rules on driver-set facts only; a non-matching job (including a
-      fork PR) never changes `latest` (test).
-- [ ] `files` prepare step; no Docker-specific logic in the volume code.
-- [ ] Size limits as in the table; skip-on-too-large with log and metric;
-      free-space reserve; config-load checks.
-- [ ] Metrics as listed, with tests.
-- [ ] Live on bbb-invoices: a profile with a cloned `/var/lib/docker`; burst
-      bench shows the gain against an empty one; numbers recorded.
-- [ ] README (volumes section), example config, PROJECT.md updated.
+Status 2026-11-19, branch `feat/gha-032-cloned-volumes`.
+
+- [x] Spike items 1-5 done, results recorded, no blocker
+      (`docs/spikes/cloned-volumes-2026-11/`).
+- [x] Config: `volumes.docker` with `source.clone` in config, schema and
+      `-h`; existing volume configs unchanged (`-print-config` golden
+      identical). Deviation: no general `source` union yet; `source` takes
+      only `clone`, and other volumes keep `hostPath` (see Implementation
+      notes).
+- [x] `clone` source with the `btrfs` backend behind the port
+      (`clonevol.Backend` = `Snapshotter` + `Accounting`); `FakeClone` in
+      `internal/testutil`.
+- [x] Two-slot refresh (`latest` -> `active` no sooner than `interval`,
+      `previous` kept); running runners keep their clones;
+      `-volume-rollback`.
+- [x] `when` rules on driver facts only; a non-matching job (fork PR,
+      other repo, other event) never changes `latest` (tests). Deviation:
+      `refs`/`protectedRef` refused, see Implementation notes.
+- [x] `files` prepare step; no Docker-specific logic in the volume code.
+- [x] Size limits as in the table; skip-on-too-large with log and metric;
+      free-space reserve (5 GiB); config-load checks (incl. exclusive with
+      `runner.resources.*.diskMB`, not on runtime `host`).
+- [x] Metrics as listed, with tests.
+- [x] Live on bbb-invoices: scratch profile (own scale set) with a cloned
+      `/var/lib/docker` on a btrfs pool; refresh cycle verified with real
+      GitHub jobs; burst of 6: 45 s with clones vs 659 s empty.
+- [x] README (Volumes: "Cloned docker volume"), example 19, PROJECT.md
+      (layout, invariant 16).
+- [ ] Owner review, merge, release, and a production rollout decision
+      (needs a native btrfs filesystem on the host).
+
+## Implementation notes (2026-11-19)
+
+- **`refs` and `protectedRef` refused** (QUESTIONS.md Q8). The GitHub
+  scale-set job messages carry no git ref and no protection flag; the
+  job's own `GITHUB_REF` is job-supplied and can't be trusted. Shipped
+  rules: `repo`, `workflows`, `events`, `result`. `events: [push]` is the
+  practical stand-in (a fork PR is never `push`).
+- **`uri` must already be on btrfs** (QUESTIONS.md Q9); the daemon does not
+  create a loop image (the spike measured ~45 MB/s writes on one).
+- **Sizes** (QUESTIONS.md Q10): with simple quotas a snapshot's qgroup
+  counts only what it wrote (a promoted 4.2 GB base read as 16 KiB). Base
+  sizes come from `btrfs filesystem du` once per generation (cached); the
+  per-runner quota stays a qgroup limit on exclusive bytes, set to
+  `maxSize - base`.
+- **CAP_FOWNER** (found live): a runner's dockerd leaves its clone owned
+  by root; btrfs snapshots only for the owner or with CAP_FOWNER. The
+  dropped daemon keeps it when a cloned volume is configured.
+- **Result ordering** (found live): containers usually exit before
+  GitHub's job-completed message. Capacity is released at once; the
+  clone waits up to 2 min for the result, then is offered with it or
+  released unpromoted.
+- **Source union**: only `clone` exists, so the RFC's general union
+  (`directory`, `loop`, `device`, ...) is not introduced yet; adding a
+  type later is a new field in `VolumeSource`.
 
 ## Related
 

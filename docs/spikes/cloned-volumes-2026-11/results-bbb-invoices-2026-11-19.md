@@ -49,3 +49,30 @@ ratio is the point: the work that scales with N is gone.
 - A loop-mounted pool is slow for writes; production should put the pool on
   a native btrfs filesystem (or a fast disk) where possible. The daemon may
   still create a loop image when `uri` isn't on btrfs.
+
+## Implementation run (same day, gha-scaleset 0.20.0-rc5)
+
+A scratch profile (own scale set `gha-cv`, own metrics port; production
+untouched) with `volumes.docker.source.clone` on an 80 GB btrfs pool (loop
+image), refreshed by a bench workflow (`events: [push]`), real GitHub jobs.
+
+Found and fixed on the way (QUESTIONS.md Q10, RFC Implementation notes):
+- promotion EPERM: the dropped daemon needed CAP_FOWNER (the runner's dockerd
+  leaves its clone owned by root);
+- simple quotas under-count a snapshot's shared bytes: base sizes from
+  `btrfs filesystem du`;
+- containers exit before GitHub reports the job result: the clone now waits
+  for it.
+
+Seed job: promoted, swapped in after the interval; `gha_scaleset_volume_*`
+metrics as designed (`base_bytes{slot="active"}` 4.32 GB, clone time ~0.1 s).
+Burst of 6 real jobs: all 6 promoted with their results.
+
+Burst of 6 runners started at once on the real pool, each pulling the same
+3 images (4.3 GB) **through the production registry cache** (page cache
+dropped first):
+
+| mode | wall | pull time per runner (ms) |
+|---|---|---|
+| clone of the active base | **45.5 s** | 16 610 - 24 309 |
+| empty `/var/lib/docker` | **658.7 s** | 530 938 - 625 418 |
