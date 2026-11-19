@@ -44,6 +44,37 @@ type Snapshotter interface {
 	Delete(path string) error
 }
 
+// Renamer is an optional backend ability: moving a slot (active ->
+// previous, latest -> active). Default: os.Rename (btrfs subvolumes move
+// like directories; zfs datasets need zfs rename).
+type Renamer interface {
+	Rename(from, to string) error
+}
+
+// ReferencedLimit is an optional backend marker: Limit caps the clone's
+// referenced bytes (base + growth, zfs refquota) instead of its own growth
+// (btrfs qgroup on exclusive bytes).
+type ReferencedLimit interface {
+	CapsReferenced() bool
+}
+
+// Freezer is an optional backend ability: make dst an independent,
+// read-only copy of src, with no dependency on it (zfs: send | receive;
+// zfs clones depend on their origin, so a clone-based base would pin the
+// runner's clone). Default: Snapshot(src, dst, true) (btrfs snapshots are
+// independent already).
+type Freezer interface {
+	Freeze(src, dst string) error
+}
+
+// rename moves a slot through the backend when it can.
+func (p *Pool) rename(from, to string) error {
+	if r, ok := p.be.(Renamer); ok {
+		return r.Rename(from, to)
+	}
+	return os.Rename(from, to)
+}
+
 // Accounting reads sizes and enforces the per-clone limit.
 type Accounting interface {
 	// Exclusive: bytes owned only by path (its growth past what it shares).
@@ -57,14 +88,18 @@ type Accounting interface {
 }
 
 // Facts are the trusted job facts a refresh rule is evaluated on (set by
-// the CI driver, never by the job).
+// the CI driver, never by the job). Ref facts are looked up only when a
+// rule needs them (RefLookup).
 type Facts struct {
 	Repo, Workflow, Event, Result string
+	RefLookup                     func(context.Context) (ref string, protected, fork bool, err error)
 }
 
-// Rule: a promotion rule; Matches decides (config.RefreshRule implements it).
+// Rule: a promotion rule (config.RefreshRule implements it).
 type Rule interface {
 	Matches(repo, workflow, event, result string) bool
+	NeedsRef() bool
+	MatchesRef(ref string, protected, fork bool) bool
 }
 
 // Options configures a Pool.
@@ -129,6 +164,7 @@ func Open(be Backend, o Options) (*Pool, error) {
 		}
 	}
 	p := &Pool{o: o, be: be, activeSize: -1, latestSize: -1, previousSize: -1}
+	p.dropUnfinished()
 	if st, err := os.Stat(p.path("active")); err == nil {
 		p.activeAt = st.ModTime()
 		p.activeSize = p.measure(p.path("active"))
@@ -137,6 +173,16 @@ func Open(be Backend, o Options) (*Pool, error) {
 		p.latestSize = p.measure(p.path("latest"))
 	}
 	return p, nil
+}
+
+// dropUnfinished deletes copies of promotions interrupted by a restart
+// (stage/<r>, latest.new.<r>): never a base, never a runner's clone.
+func (p *Pool) dropUnfinished() {
+	half, _ := filepath.Glob(p.path("latest.new.*"))
+	stages, _ := filepath.Glob(p.path("stage", "*"))
+	for _, d := range append(half, stages...) {
+		_ = p.be.Delete(d)
+	}
 }
 
 // measure: a read-only slot's size (-1 = unknown).
@@ -196,6 +242,9 @@ func (p *Pool) limit(base, dst string) error {
 		return nil
 	}
 	room := p.o.MaxRunner
+	if rl, ok := p.be.(ReferencedLimit); ok && rl.CapsReferenced() {
+		return p.be.Limit(dst, room) // the backend caps base + growth itself
+	}
 	if base != "" {
 		p.mu.Lock()
 		sz := p.activeSize
@@ -221,21 +270,35 @@ func (p *Pool) Release(runner string) error {
 }
 
 // Eligible reports whether a finished job may refresh the base; reason
-// explains a "no" (rule, interval).
-func (p *Pool) Eligible(f Facts) (bool, string) {
-	if !anyRule(p.o.Rules, f) {
+// explains a "no": rule (nothing matches), ref_lookup (a rule needs the
+// run's ref and the lookup failed: never promote on unknown facts).
+func (p *Pool) Eligible(ctx context.Context, f Facts) (bool, string) {
+	var cand []Rule
+	for _, r := range p.o.Rules {
+		if !r.Matches(f.Repo, f.Workflow, f.Event, f.Result) {
+			continue
+		}
+		if !r.NeedsRef() {
+			return true, ""
+		}
+		cand = append(cand, r)
+	}
+	if len(cand) == 0 {
 		return false, "rule"
 	}
-	return true, ""
-}
-
-func anyRule(rs []Rule, f Facts) bool {
-	for _, r := range rs {
-		if r.Matches(f.Repo, f.Workflow, f.Event, f.Result) {
-			return true
+	if f.RefLookup == nil {
+		return false, "ref_lookup"
+	}
+	ref, prot, fork, err := f.RefLookup(ctx)
+	if err != nil {
+		return false, "ref_lookup"
+	}
+	for _, r := range cand {
+		if r.MatchesRef(ref, prot, fork) {
+			return true, ""
 		}
 	}
-	return false
+	return false, "rule"
 }
 
 // Promote stages runner's finished clone as latest: snapshot it, apply the
@@ -271,24 +334,39 @@ func (p *Pool) Promote(ctx context.Context, runner string) (string, error) {
 		p.o.OnPromotion("skipped", "too_large")
 		return "skipped", fmt.Errorf("prepared clone is %d bytes, above the base limit %d: not promoted", sz, p.o.MaxBase)
 	}
-	return p.stage(work, sz)
-}
-
-// stage freezes work (size bytes) as the new latest (replacing an older
-// staged one).
-func (p *Pool) stage(work string, size int64) (string, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	next := p.path("latest.new")
+	// freeze outside the lock (a zfs copy takes seconds to minutes; new
+	// runners must keep cloning meanwhile); per-runner name, so concurrent
+	// promotions don't collide
+	next := p.path("latest.new." + runner)
 	_ = p.be.Delete(next)
-	if err := p.be.Snapshot(work, next, true); err != nil {
+	if err := p.freeze(work, next); err != nil {
+		_ = p.be.Delete(next)
 		p.o.OnPromotion("failed", "")
 		return "failed", err
 	}
-	if exists(p.path("latest")) {
-		_ = p.be.Delete(p.path("latest"))
+	return p.stage(next, sz)
+}
+
+func (p *Pool) freeze(src, dst string) error {
+	if f, ok := p.be.(Freezer); ok {
+		return f.Freeze(src, dst)
 	}
-	if err := os.Rename(next, p.path("latest")); err != nil {
+	return p.be.Snapshot(src, dst, true)
+}
+
+// stage makes the frozen copy next (size bytes) the new latest (replacing
+// an older staged one).
+func (p *Pool) stage(next string, size int64) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if exists(p.path("latest")) {
+		if err := p.be.Delete(p.path("latest")); err != nil {
+			_ = p.be.Delete(next)
+			p.o.OnPromotion("failed", "")
+			return "failed", err
+		}
+	}
+	if err := p.rename(next, p.path("latest")); err != nil {
 		p.o.OnPromotion("failed", "")
 		return "failed", err
 	}
@@ -317,11 +395,11 @@ func (p *Pool) Swap() (bool, error) {
 				return false, err
 			}
 		}
-		if err := os.Rename(p.path("active"), p.path("previous")); err != nil {
+		if err := p.rename(p.path("active"), p.path("previous")); err != nil {
 			return false, err
 		}
 	}
-	if err := os.Rename(p.path("latest"), p.path("active")); err != nil {
+	if err := p.rename(p.path("latest"), p.path("active")); err != nil {
 		return false, err
 	}
 	p.lastSwap, p.activeAt = now, now
@@ -342,7 +420,7 @@ func (p *Pool) Rollback() error {
 			return err
 		}
 	}
-	if err := os.Rename(p.path("previous"), p.path("active")); err != nil {
+	if err := p.rename(p.path("previous"), p.path("active")); err != nil {
 		return err
 	}
 	p.activeAt, p.activeSize, p.previousSize = p.o.Now(), p.previousSize, -1

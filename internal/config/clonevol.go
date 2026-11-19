@@ -21,7 +21,7 @@ const VolDocker = "docker"
 const DockerMountPath = "/var/lib/docker"
 
 // CloneBackends: copy-on-write providers (internal/clonevol registry).
-var CloneBackends = []string{"btrfs"}
+var CloneBackends = []string{"btrfs", "zfs"}
 
 // VolumeSource is a volume's source: exactly one type (rfc GHA-032).
 // Only clone is configurable; hostPath is the directory shorthand.
@@ -47,12 +47,14 @@ type RefreshPolicy struct {
 // RefreshRule: all set fields must match (rules are ORed). Facts come from
 // the CI driver only (rfc GHA-023 §10.2). Patterns are anchored.
 type RefreshRule struct {
-	Repo         string   `yaml:"repo,omitempty"`
-	Workflows    []string `yaml:"workflows,omitempty"`
-	Events       []string `yaml:"events,omitempty"`
-	Result       string   `yaml:"result,omitempty"`
-	Refs         []string `yaml:"refs,omitempty"`         // refused: not a driver fact (QUESTIONS Q8)
-	ProtectedRef *bool    `yaml:"protectedRef,omitempty"` // refused: not a driver fact (QUESTIONS Q8)
+	Repo      string   `yaml:"repo,omitempty"`
+	Workflows []string `yaml:"workflows,omitempty"`
+	Events    []string `yaml:"events,omitempty"`
+	Result    string   `yaml:"result,omitempty"`
+	// Refs and ProtectedRef come from the CI system's API at job end (one
+	// lookup per finished job that the other fields already matched).
+	Refs         []string `yaml:"refs,omitempty"`
+	ProtectedRef *bool    `yaml:"protectedRef,omitempty"`
 }
 
 // PrepareStep: one step applied to a finished clone before it may become
@@ -159,14 +161,10 @@ func validateCloneSizes(key string, x Volume) []error {
 
 func (r RefreshRule) validate(key string) []error {
 	var errs []error
-	if r.Refs != nil || r.ProtectedRef != nil {
-		errs = append(errs, fmt.Errorf("%s: refs and protectedRef are not available from the GitHub driver yet (no trusted source for them); "+
-			"use events: [push] with repo/workflows", key))
+	if r.Repo == "" && len(r.Workflows) == 0 && len(r.Events) == 0 && r.Result == "" && len(r.Refs) == 0 && r.ProtectedRef == nil {
+		errs = append(errs, fmt.Errorf("%s: empty rule would match every job; set at least one of repo, workflows, events, result, refs, protectedRef", key))
 	}
-	if r.Repo == "" && len(r.Workflows) == 0 && len(r.Events) == 0 && r.Result == "" {
-		errs = append(errs, fmt.Errorf("%s: empty rule would match every job; set at least one of repo, workflows, events, result", key))
-	}
-	for _, p := range append([]string{r.Repo}, r.Workflows...) {
+	for _, p := range append(append([]string{r.Repo}, r.Workflows...), r.Refs...) {
 		if _, err := anchored(p); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %q: %w", key, p, err))
 		}
@@ -198,7 +196,21 @@ func anchored(p string) (*regexp.Regexp, error) {
 	return regexp.Compile("^(?:" + p + ")$")
 }
 
-// Matches: every set field of r matches the job facts.
+// NeedsRef: the rule tests the run's ref facts (an API lookup).
+func (r RefreshRule) NeedsRef() bool { return len(r.Refs) > 0 || r.ProtectedRef != nil }
+
+// MatchesRef: the ref fields of r match (fork runs never match a ref).
+func (r RefreshRule) MatchesRef(ref string, protected, fork bool) bool {
+	if fork && r.NeedsRef() {
+		return false
+	}
+	if len(r.Refs) > 0 && !anyMatch(r.Refs, ref) {
+		return false
+	}
+	return r.ProtectedRef == nil || *r.ProtectedRef == protected
+}
+
+// Matches: every set field of r except the ref ones matches the job facts.
 func (r RefreshRule) Matches(repo, workflow, event, result string) bool {
 	if r.Repo != "" && !matchAnchored(r.Repo, repo) {
 		return false

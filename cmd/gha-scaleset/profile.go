@@ -302,6 +302,9 @@ func prepare(ctx context.Context, rt runtime.Backend, p config.Profile, log *slo
 	if lp, ok := pool.(interface{ WithLogger(*slog.Logger) }); ok {
 		lp.WithLogger(log)
 	}
+	if err := checkRefRules(ctx, p, pool, log); err != nil {
+		return nil, err
+	}
 	return pool, nil
 }
 
@@ -462,7 +465,8 @@ func (d *daemon) newScaler(r readyProfile, dk runtime.Backend, pm *metrics.Profi
 	if mx := cfg.Run.Resources.Max; mx.DiskMB > 0 {
 		disk = runnerDisk{sizeMB: mx.DiskMB, x: diskimg.System}
 	}
-	if cd, err := d.cloneDiskOf(p, pm, r.log); err != nil {
+	refs, _ := r.pool.(ci.RefFacts)
+	if cd, err := d.cloneDiskOf(p, pm, r.log, refs); err != nil {
 		return nil, err
 	} else if cd != nil {
 		disk = cd // rfc GHA-032: the clone replaces the disk image (config load rejects both)

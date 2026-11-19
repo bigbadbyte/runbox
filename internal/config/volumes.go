@@ -469,11 +469,15 @@ func VolumesHelp() string {
       maxSize: 80GiB                  # per runner, base + growth (quota); empty = unlimited
       source:
         clone:
-          uri: /srv/gha/docker        # a directory on btrfs: base slots + live clones
+          backend: btrfs              # or zfs
+          uri: /srv/gha/docker        # MUST already be on btrfs (or a zfs dataset mountpoint);
+                                      # gha-scaleset creates no filesystem, image or loop device
           maxSize: 50GiB              # a base never exceeds this
           refresh:
             interval: 10m             # new data visible no sooner than this
-            when: [{repo: org/app, workflows: ['build\.ya?ml'], events: [push], result: succeeded}]
+            when: [{repo: org/app, refs: [refs/heads/main], protectedRef: true, result: succeeded}]
             prepare: [{delete: ['tmp/.*']}]
+  refs/protectedRef are read from the GitHub REST API: the App needs Actions: Read and
+  Contents: Read (repository permissions) besides Self-hosted runners; checked at start.
 `
 }

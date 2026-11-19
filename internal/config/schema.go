@@ -165,8 +165,8 @@ func dockerVolumeSchema(profile bool) map[string]any {
 	src["required"] = []string{"clone"}
 	c := clone["properties"].(map[string]any)
 	clone["required"] = []string{"uri"}
-	c["backend"] = map[string]any{"type": "string", "enum": CloneBackends, "default": "btrfs", "description": "Copy-on-write provider."}
-	c["uri"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Host directory on a btrfs filesystem holding the base slots (active, latest, previous) and the live clones. Empty base at first."}
+	c["backend"] = map[string]any{"type": "string", "enum": CloneBackends, "default": "btrfs", "description": "Copy-on-write provider: btrfs (subvolume snapshots, qgroup quota) or zfs (datasets, clones, refquota; needs zfs allow delegation). uri must already be on that filesystem."}
+	c["uri"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Existing host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset). gha-scaleset does not create the filesystem, a disk image or a loop device. Holds the base slots (active, latest, previous) and the live clones. Empty base at first."}
 	c["maxSize"] = sizeSchema("A base never exceeds this: a larger prepared clone is not promoted (logged, counted). Smaller than volumes.docker.maxSize. Empty = unlimited.")
 	c["refresh"] = refreshSchema()
 	p["source"] = src
@@ -187,12 +187,14 @@ func refreshSchema() map[string]any {
 	p := r["properties"].(map[string]any)
 	p["interval"] = map[string]any{"type": "string", "default": DefaultRefreshInterval.String(), "description": "New data becomes visible no sooner than this (>= 1m)."}
 	rule := obj()
-	rule["description"] = "All set fields must match; rules are ORed. Facts come from the CI driver only. Patterns are anchored regexps."
+	rule["description"] = "All set fields must match; rules are ORed. Facts come from the CI driver only, never from the job. Patterns are anchored regexps. refs/protectedRef cost one API lookup per finished job that the other fields matched; a failed lookup never promotes."
 	rp := rule["properties"].(map[string]any)
 	rp["repo"] = map[string]any{"type": "string", "description": "owner/repo pattern."}
 	rp["workflows"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Workflow file patterns (e.g. build\\.ya?ml)."}
 	rp["events"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Triggering events (push, schedule, ...). A fork PR is never push."}
 	rp["result"] = map[string]any{"type": "string", "description": "Job result, e.g. succeeded."}
+	rp["refs"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Git ref patterns, e.g. refs/heads/main, refs/tags/v.+. Read from the GitHub REST API at job end (GitHub App: Actions: Read). Fork and PR runs never match."}
+	rp["protectedRef"] = map[string]any{"type": "boolean", "description": "true: the run's branch is protected (GitHub REST API at job end; GitHub App: Actions: Read and Contents: Read). Fork and PR runs never match."}
 	p["when"] = map[string]any{"type": "array", "items": rule}
 	step := obj()
 	sp := step["properties"].(map[string]any)

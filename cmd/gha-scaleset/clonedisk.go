@@ -15,9 +15,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/clonevol"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
@@ -25,12 +27,18 @@ import (
 )
 
 // cloneDisk adapts a clonevol.Pool to scaler.RunnerDisk + scaler.Refresher.
+// One per profile; profiles with the same uri share the pool.
 type cloneDisk struct {
 	pool *clonevol.Pool
 	log  *slog.Logger
 	// fallback: on a refused clone (low space) the runner gets a plain
 	// directory instead, so it still starts (logged).
 	fallback func(name string) (string, error)
+	// refs: the profile's CI pool, for rules on refs (nil: lookups fail,
+	// so such rules never promote).
+	refs ci.RefFacts
+	// onSkip counts a refusal for unknown facts (metrics).
+	onSkip func(reason string)
 }
 
 var (
@@ -56,9 +64,12 @@ func (c *cloneDisk) Release(name string) error {
 
 // Finished promotes the finished runner's clone when its job matches.
 func (c *cloneDisk) Finished(ctx context.Context, name string, j scaler.JobInfo) {
-	f := clonevol.Facts{Repo: j.Repo, Workflow: j.Workflow, Event: j.Event, Result: j.Result}
-	if ok, why := c.pool.Eligible(f); !ok {
+	f := clonevol.Facts{Repo: j.Repo, Workflow: j.Workflow, Event: j.Event, Result: j.Result, RefLookup: c.refLookup(j)}
+	if ok, why := c.pool.Eligible(ctx, f); !ok {
 		c.log.Debug("clone not promoted", "runner", name, "reason", why, "repo", j.Repo, "workflow", j.Workflow, "event", j.Event, "result", j.Result)
+		if why == "ref_lookup" && c.onSkip != nil { // unknown facts: count it (a "rule" miss is the normal case)
+			c.onSkip(why)
+		}
 		return
 	}
 	start := time.Now()
@@ -73,6 +84,22 @@ func (c *cloneDisk) Finished(ctx context.Context, name string, j scaler.JobInfo)
 			"took", time.Since(start).Round(time.Millisecond))
 	default:
 		c.log.Warn("clone not promoted", "runner", name, "result", res)
+	}
+}
+
+// refLookup reads the job's run ref from the CI system (rfc GHA-032).
+func (c *cloneDisk) refLookup(j scaler.JobInfo) func(context.Context) (string, bool, bool, error) {
+	return func(ctx context.Context) (string, bool, bool, error) {
+		if c.refs == nil {
+			return "", false, false, errors.New("the CI driver can't report run refs")
+		}
+		owner, repo, _ := strings.Cut(j.Repo, "/")
+		rr, err := c.refs.RunRef(ctx, owner, repo, j.WorkflowRunID)
+		if err != nil {
+			c.log.Warn("run ref lookup failed: clone not promoted (rules on refs never match unknown facts)",
+				"repo", j.Repo, "run", j.WorkflowRunID, "err", err)
+		}
+		return rr.Ref, rr.Protected, rr.Fork, err
 	}
 }
 
@@ -124,8 +151,11 @@ const freeReserve = 5 << 30
 // cloneBackendOf maps config.CloneBackends to implementations (a variable
 // so tests can use the fake).
 var cloneBackendOf = func(name string) (clonevol.Backend, error) {
-	if name == "btrfs" {
+	switch name {
+	case "btrfs":
 		return clonevol.Btrfs{X: clonevol.System}, nil
+	case "zfs":
+		return &clonevol.ZFS{X: clonevol.System}, nil
 	}
 	return nil, fmt.Errorf("clone backend %q is not available", name)
 }
@@ -144,11 +174,23 @@ func clonePoolDirs(res *config.Resolved) []string {
 
 // cloneDiskOf returns the profile's cloneDisk (nil without volumes.docker
 // source.clone), opening its pool once per URI (profiles may share one).
-func (d *daemon) cloneDiskOf(p config.Profile, pm *metrics.Profile, log *slog.Logger) (*cloneDisk, error) {
+func (d *daemon) cloneDiskOf(p config.Profile, pm *metrics.Profile, log *slog.Logger, refs ci.RefFacts) (*cloneDisk, error) {
 	x := p.Config.Volumes.Get(config.VolDocker)
 	if x.Source.Clone == nil {
 		return nil, nil
 	}
+	shared, err := d.sharedClone(x, pm, log)
+	if err != nil {
+		return nil, err
+	}
+	cd := *shared // this profile's view: same pool, its own CI pool for refs
+	cd.refs = refs
+	cd.onSkip = func(why string) { pm.ClonePromotion("skipped", why) }
+	return &cd, nil
+}
+
+// sharedClone opens a uri's pool once (profiles may share it).
+func (d *daemon) sharedClone(x config.Volume, pm *metrics.Profile, log *slog.Logger) (*cloneDisk, error) {
 	d.clonesMu.Lock()
 	defer d.clonesMu.Unlock()
 	if cd, ok := d.clones[x.Source.Clone.URI]; ok {
@@ -267,4 +309,38 @@ func cloneState(dir string) string {
 		s += " list=" + err.Error()
 	}
 	return s
+}
+
+// plainRepoRE: a rule's repo pattern that is a literal owner/repo.
+var plainRepoRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
+// checkRefRules (preflight): refresh rules on refs need a driver that can
+// look runs up, and its credentials need read access to runs and branches.
+// Checked for every literal repo a ref rule names; rules with a repo regex
+// are only reported (no repository to probe).
+func checkRefRules(ctx context.Context, p config.Profile, pool ci.Pool, log *slog.Logger) error {
+	cs := p.Config.Volumes.Clone()
+	if cs == nil {
+		return nil
+	}
+	rf, can := pool.(ci.RefFacts)
+	for i, r := range cs.Refresh.When {
+		if !r.NeedsRef() {
+			continue
+		}
+		key := fmt.Sprintf("volumes.docker.source.clone.refresh.when[%d]", i)
+		if !can {
+			return fmt.Errorf("%s: driver %s can't report run refs (refs, protectedRef)", key, p.Driver)
+		}
+		if !plainRepoRE.MatchString(strings.ReplaceAll(r.Repo, `\.`, ".")) {
+			log.Warn(key+": refs/protectedRef with a repo pattern: read access to runs and branches is only checked for literal owner/repo",
+				"repo", r.Repo)
+			continue
+		}
+		owner, repo, _ := strings.Cut(strings.ReplaceAll(r.Repo, `\.`, "."), "/")
+		if err := rf.CheckRefAccess(ctx, owner, repo); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	return nil
 }

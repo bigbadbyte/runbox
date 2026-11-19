@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/clonevol"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
@@ -102,15 +104,15 @@ func TestCloneDiskOfDaemon(t *testing.T) {
 	d := &daemon{log: discard(), rec: metrics.New("t")}
 	d.cloneCtx, d.cloneStats = ctx, metrics.NewCloneCollector()
 	pm := d.rec.Profile(metrics.ProfileID{Profile: "a", ScaleSet: "a", Driver: "github"})
-	a, err := d.cloneDiskOf(p, pm, discard())
+	a, err := d.cloneDiskOf(p, pm, discard(), nil)
 	if err != nil || a == nil {
 		t.Fatalf("cloneDiskOf: %v", err)
 	}
-	b, _ := d.cloneDiskOf(p, pm, discard())
-	if a != b {
+	b, _ := d.cloneDiskOf(p, pm, discard(), nil)
+	if a.pool != b.pool {
 		t.Fatal("same URI, same pool")
 	}
-	none, err := d.cloneDiskOf(supProfile("plain", 1), pm, discard())
+	none, err := d.cloneDiskOf(supProfile("plain", 1), pm, discard(), nil)
 	if none != nil || err != nil {
 		t.Fatal("no cloned volume: no cloneDisk")
 	}
@@ -203,5 +205,62 @@ func TestKeptCaps(t *testing.T) {
 	cl.Config.Volumes = config.VolumesConfig{config.VolDocker: cloneVolume("/c")}
 	if got := capNames(keptCaps(&config.Resolved{Profiles: []config.Profile{vol, cl}})); got != capNames(privdrop.CloneCaps) {
 		t.Fatalf("cloned volume: %s", got)
+	}
+}
+
+type refPoolFake struct {
+	ci.Pool
+	checked []string
+	err     error
+	ref     ci.RunRef
+}
+
+func (f *refPoolFake) RunRef(context.Context, string, string, string) (ci.RunRef, error) {
+	return f.ref, f.err
+}
+func (f *refPoolFake) CheckRefAccess(_ context.Context, o, r string) error {
+	f.checked = append(f.checked, o+"/"+r)
+	return f.err
+}
+
+func TestCheckRefRules(t *testing.T) {
+	yes := true
+	p := supProfile("a", 1)
+	v := cloneVolume("/c")
+	v.Source.Clone.Refresh.When = []config.RefreshRule{
+		{Repo: `org/app\.web`, ProtectedRef: &yes},
+		{Repo: "org/.*", Refs: []string{"refs/heads/main"}},
+		{Repo: "org/plain"}, // no ref fields: not checked
+	}
+	p.Config.Volumes = config.VolumesConfig{config.VolDocker: v}
+	f := &refPoolFake{}
+	if err := checkRefRules(context.Background(), p, f, discard()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(f.checked, ",") != "org/app.web" {
+		t.Fatalf("checked %v (literal repos with ref rules only)", f.checked)
+	}
+	f.err = errors.New("read workflow runs (App permission Actions: Read): 404")
+	if err := checkRefRules(context.Background(), p, f, discard()); err == nil || !strings.Contains(err.Error(), "when[0]") {
+		t.Fatalf("missing permission fails preflight: %v", err)
+	}
+	if err := checkRefRules(context.Background(), p, &idlePool{}, discard()); err == nil || !strings.Contains(err.Error(), "can't report run refs") {
+		t.Fatalf("driver without RefFacts: %v", err)
+	}
+	if checkRefRules(context.Background(), supProfile("plain", 1), &idlePool{}, discard()) != nil {
+		t.Fatal("no cloned volume: nothing to check")
+	}
+}
+
+// The ref lookup goes to the profile's CI pool with the job's run id.
+func TestCloneDiskRefLookup(t *testing.T) {
+	f := &refPoolFake{ref: ci.RunRef{Ref: "refs/heads/main", Protected: true}}
+	cd := &cloneDisk{log: discard(), refs: f}
+	ref, prot, fork, err := cd.refLookup(scaler.JobInfo{Repo: "org/app", WorkflowRunID: "42"})(context.Background())
+	if err != nil || ref != "refs/heads/main" || !prot || fork {
+		t.Fatalf("%s %v %v %v", ref, prot, fork, err)
+	}
+	if _, _, _, err := (&cloneDisk{log: discard()}).refLookup(scaler.JobInfo{})(context.Background()); err == nil {
+		t.Fatal("no ref source: error (never promote on unknown facts)")
 	}
 }

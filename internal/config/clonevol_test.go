@@ -56,8 +56,7 @@ func TestCloneVolumeValidation(t *testing.T) {
 		"bad size":          {`volumes: {docker: {maxSize: lots, source: {clone: {uri: /srv/c}}}}`, "maxSize"},
 		"interval":          {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {interval: 10s}}}}}`, "at least 1m"},
 		"empty rule":        {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {when: [{}]}}}}}`, "would match every job"},
-		"refs not trusted":  {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {when: [{refs: [main]}]}}}}}`, "not available from the GitHub driver"},
-		"protected":         {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {when: [{protectedRef: true}]}}}}}`, "not available"},
+		"bad ref regexp":    {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {when: [{refs: ["refs/heads/("]}]}}}}}`, "missing closing"},
 		"bad regexp":        {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {when: [{repo: "("}]}}}}}`, "missing closing"},
 		"prepare type":      {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {prepare: [{type: docker}]}}}}}`, "not one of [files]"},
 		"prepare empty":     {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {prepare: [{type: files}]}}}}}`, "at least one path"},
@@ -140,5 +139,39 @@ func TestCloneVolumeExclusions(t *testing.T) {
 	_, err := Load(write(t, volBase+cloneVol+"runner: {resources: {max: {diskMB: 10000}}}\n"))
 	if err == nil || !strings.Contains(err.Error(), "both provide /var/lib/docker") {
 		t.Fatalf("clone + disk cap: %v", err)
+	}
+}
+
+// refs/protectedRef: anchored ref patterns, protected flag; fork runs never
+// match a rule on refs.
+func TestRefreshRuleRefs(t *testing.T) {
+	yes := true
+	r := RefreshRule{Repo: "org/app", Refs: []string{`refs/heads/(main|release/.+)`}, ProtectedRef: &yes}
+	if !r.NeedsRef() || (RefreshRule{Repo: "x"}).NeedsRef() {
+		t.Fatal("NeedsRef")
+	}
+	for _, c := range []struct {
+		ref       string
+		prot, frk bool
+		want      bool
+	}{
+		{"refs/heads/main", true, false, true},
+		{"refs/heads/release/1.2", true, false, true},
+		{"refs/heads/main", false, false, false},       // not protected
+		{"refs/heads/maintenance", true, false, false}, // anchored
+		{"refs/heads/main", true, true, false},         // fork
+		{"refs/tags/v1", true, false, false},
+	} {
+		if got := r.MatchesRef(c.ref, c.prot, c.frk); got != c.want {
+			t.Errorf("%+v: got %v", c, got)
+		}
+	}
+	if (RefreshRule{Repo: "org/app"}).MatchesRef("", false, true) != true {
+		t.Fatal("a rule without ref fields ignores the ref facts")
+	}
+	_, err := Load(write(t, volBase+`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {when: [{refs: ['refs/heads/main'], protectedRef: true}]}}}}}
+`))
+	if err != nil {
+		t.Fatalf("refs and protectedRef are valid: %v", err)
 	}
 }
