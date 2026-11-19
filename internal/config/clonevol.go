@@ -106,6 +106,18 @@ func validateDockerVolume(x Volume) []error {
 	return append(errs, validateCloneSizes(key, x)...)
 }
 
+// cloneOnlyFields: source and maxSize belong to volumes.docker only.
+func cloneOnlyFields(key string, x Volume) []error {
+	var errs []error
+	if x.Source.Clone != nil {
+		errs = append(errs, fmt.Errorf("%s.source: only volumes.%s can be a cloned volume", key, VolDocker))
+	}
+	if x.MaxSize != "" {
+		errs = append(errs, fmt.Errorf("%s.maxSize: only for volumes.%s", key, VolDocker))
+	}
+	return errs
+}
+
 func (c *CloneSource) validate(key string) []error {
 	var errs []error
 	if !contains(CloneBackends, c.Backend) {

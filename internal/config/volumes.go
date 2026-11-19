@@ -286,12 +286,7 @@ func validateVolume(n string, x Volume) []error {
 	if _, err := ParseMode(x.Mode); err != nil {
 		errs = append(errs, fmt.Errorf("%s.%w", key, err))
 	}
-	if x.Source.Clone != nil {
-		errs = append(errs, fmt.Errorf("%s.source: only volumes.%s can be a cloned volume", key, VolDocker))
-	}
-	if x.MaxSize != "" {
-		errs = append(errs, fmt.Errorf("%s.maxSize: only for volumes.%s", key, VolDocker))
-	}
+	errs = append(errs, cloneOnlyFields(key, x)...)
 	if x.HostPath == "" {
 		return errs
 	}
