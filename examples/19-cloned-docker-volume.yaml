@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=../config.schema.json
+#
+# 19 - Pre-warmed /var/lib/docker for bursts (rfc GHA-032).
+#
+# Every runner gets a writable copy-on-write clone of a shared base: the
+# images and build cache a previous job pulled are already extracted, so a
+# burst of jobs doesn't pull, decompress and write the same layers N times.
+# Successful pushes of the build workflow refresh the base; everything else
+# (pull requests, forks, other repos) only uses it.
+#
+# One-time host setup (a dedicated disk or partition; btrfs is required):
+#   mkfs.btrfs /dev/sdb && mkdir -p /srv/gha/docker
+#   echo '/dev/sdb /srv/gha/docker btrfs noatime 0 0' >> /etc/fstab && mount /srv/gha/docker
+# The daemon enables quotas on it and hands the directory to user: at start.
+#
+# Roll back a bad base:  gha-scaleset -config ... -volume-rollback -profile default
+
+url: https://github.com/bigbadbyte
+name: bbb-ci
+labels: [self-hosted, linux, x64]
+maxRunners: 8
+
+app:
+  clientID: Iv23liExample
+  installationID: 12345678
+  privateKeyFile: /etc/gha-scaleset/app.pem
+
+user: gha-scaleset
+
+volumes:
+  docker:
+    maxSize: 80GiB                 # per runner: base + its own growth
+    source:
+      clone:
+        uri: /srv/gha/docker
+        maxSize: 50GiB             # never promote a base larger than this
+        refresh:
+          interval: 10m
+          when:
+            - repo: 'bigbadbyte/arx-nodes-monorepo'
+              workflows: ['build\.ya?ml']
+              events: [push]
+              result: succeeded
+          prepare:
+            # stopped containers and anonymous volumes a job left behind
+            - {delete: ['containers/.*', 'volumes/[0-9a-f]{64}']}

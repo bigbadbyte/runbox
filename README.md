@@ -374,14 +374,90 @@ Things to know:
    nest in each other.
 4. **Not for Docker images.** Each runner's `dockerd` keeps images in its own
    container storage, deleted with the runner. Use the
-   [registry cache](#registry-cache-caching-public-and-private-images) for pulls
-   and BuildKit caches for layers, e.g.
-   `--cache-to type=local,dest=$RUNNER_REPO_DIR/bk,mode=max`.
+   [registry cache](#registry-cache-caching-public-and-private-images) for pulls,
+   the [cloned docker volume](#cloned-docker-volume-pre-warmed-varlibdocker) to
+   start runners with images already extracted, and BuildKit caches for layers,
+   e.g. `--cache-to type=local,dest=$RUNNER_REPO_DIR/bk,mode=max`.
 5. **No size limit or eviction.** Add a timer such as
    `find /srv/gha -xdev -path '*/.slots' -prune -o -type f -atime +14 -print -delete`,
    or put them on their own filesystem.
 6. **Not an artifact store.** Use `actions/upload-artifact` / `download-artifact`
    to pass data between jobs of one run.
+
+### Cloned docker volume (pre-warmed `/var/lib/docker`)
+
+rfc GHA-032. Even with a warm registry cache, every runner's own `dockerd`
+pulls, decompresses and writes each image again. A burst of N jobs does that N
+times. With `volumes.docker`, each runner instead gets a **writable
+copy-on-write clone of a shared base** as its `/var/lib/docker`: images and
+build cache are already there, the clone takes ~0.1 s and no disk until the job
+writes. Selected finished jobs **refresh** the base, so it follows what jobs
+actually use; there is no image list to maintain.
+
+Measured on bbb-invoices (6 runners at once pulling `node:22`, `python:3.12`,
+`golang:1.25`, ~4.3 GB, through the registry cache): **45 s** with clones of a
+warm base, **659 s** with empty `/var/lib/docker` dirs
+([results](docs/spikes/cloned-volumes-2026-11/results-bbb-invoices-2026-11-19.md)).
+
+```yaml
+volumes:
+  docker:
+    maxSize: 80GiB                 # per runner: base + its own growth; empty = unlimited
+    source:
+      clone:
+        uri: /srv/gha/docker       # a directory on btrfs
+        maxSize: 50GiB             # a base never exceeds this; empty = unlimited
+        refresh:
+          interval: 10m            # new data visible no sooner than this
+          when:                    # rules ORed, fields ANDed, anchored patterns
+            - repo: 'org/app'
+              workflows: ['build\.ya?ml']
+              events: [push]       # a fork PR is never push
+              result: succeeded
+          prepare:                 # applied before a clone may become the base
+            - {delete: ['containers/.*', 'volumes/[0-9a-f]{64}']}
+```
+
+How it works, in `uri`:
+
+| Slot | What |
+|---|---|
+| `active` | read-only base every new runner clones (absent at first: runners start empty, as without the volume) |
+| `latest` | read-only, staged by a refresh; replaces `active` no sooner than `interval` |
+| `previous` | the active base before the last swap; `-volume-rollback -profile <p>` makes it active again |
+| `clones/<runner>` | the runner's writable clone, deleted with the runner |
+
+1. **Refresh.** When a runner's job completes and matches a `when` rule, its
+   clone (dockerd stopped, container gone) is copied, the `prepare` steps run on
+   the copy, and it becomes `latest`. Jobs that don't match (fork PRs included)
+   still *use* the base, but never change it. Rules use facts the GitHub driver
+   reports: `repo`, `workflows` (workflow file name), `events`, `result`. Git
+   refs and branch protection are not reported by GitHub to scale sets, so they
+   can't be used yet.
+2. **Nothing Docker-specific is pruned.** Images and build cache are what the
+   base is for; use `prepare` deletes for leftovers (stopped containers, named
+   volumes) and the size limits to bound growth.
+3. **Limits.** `source.clone.maxSize`: a prepared clone above it is not
+   promoted (logged, `gha_scaleset_volume_refresh_total{result="skipped",
+   reason="too_large"}`); the current base stays. `maxSize`: a quota on each
+   clone's growth, set to `maxSize - base`, so a job sees "disk quota exceeded"
+   at base + growth = `maxSize`. Below 5 GiB free on the filesystem, nothing is
+   promoted and runners get an empty plain `/var/lib/docker` (logged), so the
+   filesystem never fills.
+4. **Needs btrfs** at `uri` (quotas are enabled automatically). `-check` and
+   startup refuse anything else. Use a native btrfs filesystem: a btrfs image
+   on a loop device works, but writes are slow. Exclusive with
+   `runner.resources.max.diskMB` (both provide `/var/lib/docker`); runtime
+   `host` is not supported.
+5. **Per-workflow bases** need a scale set per heavy workflow (routed by
+   `runs-on`), because a GitHub job is bound to a runner only after the runner
+   started. Profiles with the same `uri` share one base.
+
+Metrics: `gha_scaleset_volume_refresh_total{result,reason}`,
+`gha_scaleset_volume_clone_seconds`, and in segment `clonevol`:
+`gha_scaleset_volume_base_bytes{slot}`, `_base_age_seconds`,
+`_fs_free_bytes`, `_size_limit_bytes{kind}`, `_clone_bytes{runner,kind}`. See
+[`examples/19-cloned-docker-volume.yaml`](examples/19-cloned-docker-volume.yaml).
 
 ## Metrics
 
