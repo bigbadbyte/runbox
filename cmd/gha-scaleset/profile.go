@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,6 +14,7 @@ import (
 
 	dockerbackend "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
 	hostrt "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
@@ -47,6 +47,12 @@ type shared struct {
 	dns    *dnsLink       // DNS forwarder link; nil = off (rfc GHA-018)
 	// hostDNS: the host's upstream DNS (runners' fallback after the forwarder)
 	hostDNS []netip.Addr
+	// clones: cloned volume pools by URI (rfc GHA-032), opened on first use;
+	// cloneCtx bounds their swap loops; cloneStats reports them.
+	clonesMu   sync.Mutex
+	clones     map[string]*cloneDisk
+	cloneCtx   context.Context
+	cloneStats *metrics.CloneCollector
 }
 
 // readyProfile passed preflight.
@@ -239,6 +245,13 @@ func (d *daemon) preflight(ctx context.Context) ([]readyProfile, error) {
 // dk is only used for per-runner pid lookups (runtime.Backend so tests can
 // pass a fake; production passes *runtime.Docker).
 func (d *daemon) setupShared(ctx context.Context, dk runtime.Backend) error {
+	d.cloneCtx = ctx
+	if d.rec != nil && len(clonePoolDirs(d.res)) > 0 {
+		d.cloneStats = metrics.NewCloneCollector()
+		reg := prometheus.NewRegistry()
+		reg.MustRegister(d.cloneStats)
+		d.rec.AddSegment("clonevol", reg)
+	}
 	d.gw = newCacheLink(d.res, d.log)
 	if d.gw != nil {
 		go d.gw.syncLoop(ctx)
@@ -449,6 +462,11 @@ func (d *daemon) newScaler(r readyProfile, dk runtime.Backend, pm *metrics.Profi
 	if mx := cfg.Run.Resources.Max; mx.DiskMB > 0 {
 		disk = runnerDisk{sizeMB: mx.DiskMB, x: diskimg.System}
 	}
+	if cd, err := d.cloneDiskOf(p, pm, r.log); err != nil {
+		return nil, err
+	} else if cd != nil {
+		disk = cd // rfc GHA-032: the clone replaces the disk image (config load rejects both)
+	}
 	rec := d.rec
 	o := scaler.Options{}
 	o.Identity = scaler.Identity{Profile: p.ID, ScaleSetName: cfg.Name, NamePrefix: cfg.Run.NamePrefix, Template: tmpl,
@@ -558,31 +576,4 @@ func floors(r config.Resources, admission bool) (cpuShares int64, ioWeight uint1
 		ioWeight = uint16(min(1000, max(10, int64(c*100+0.5))))
 	}
 	return cpuShares, ioWeight, r.Min.MemoryMB
-}
-
-// checkVolumeDirs: every configured volume's host dir must exist; warn
-// about weaker isolation (no nosuid/nodev off Linux, unsafe volumes).
-func checkVolumeDirs(p config.Profile) error {
-	for _, name := range config.PredefinedVolumes {
-		v := p.Volumes.Get(name)
-		if v.HostPath == "" {
-			continue
-		}
-		if st, err := os.Stat(v.HostPath); err != nil || !st.IsDir() {
-			return fmt.Errorf("volumes.%s.hostPath %s must be an existing directory (owned by %d:%d)", name, v.HostPath, runtime.RunnerUID, runtime.RunnerGID)
-		}
-	}
-	if caps := config.HostCapabilities(); !caps.StagedMounts && p.Volumes.Shared().HostPath != "" {
-		slog.Warn("volumes.shared is mounted WITHOUT nosuid,nodev on this OS (Linux-only hardening)", "os", caps.OS, "profile", p.ID)
-	}
-	for _, x := range p.Volumes.Extra() {
-		if _, err := os.Stat(x.HostPath); err != nil {
-			return fmt.Errorf("volumes.%s.hostPath: %w", x.Name, err)
-		}
-		if x.Unsafe {
-			slog.Warn("UNSAFE volume: runners get host access through it", "profile", p.ID, "volume", x.Name,
-				"hostPath", x.HostPath, "mountPath", x.MountPath, "mode", x.Mode)
-		}
-	}
-	return nil
 }

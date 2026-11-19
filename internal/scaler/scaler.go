@@ -32,6 +32,8 @@ type JobInfo struct {
 	// Backend: the runtime backend the runner ran on (job store, rfc
 	// GHA-022); "" in stores written before it = the default backend.
 	Backend string `json:",omitempty"`
+	// Result: the job's result once completed (rfc GHA-032 refresh rules).
+	Result string `json:",omitempty"`
 }
 
 // RunnerInfo is a snapshot of one tracked runner (for resource metrics).
@@ -145,12 +147,6 @@ type Resources struct {
 	// Prepare before start (host dirs for /var/lib/docker and the work dir),
 	// Release after the container is confirmed gone (rfc GHA-009).
 	Disk RunnerDisk
-}
-
-// RunnerDisk provisions per-runner disk images.
-type RunnerDisk interface {
-	Prepare(name string) (dockerDir, workDir string, err error)
-	Release(name string) error
 }
 
 type runner struct {
@@ -349,6 +345,7 @@ func (s *Scaler) HandleEvent(ctx context.Context, ev ci.Event) error {
 	for _, j := range ev.Completed {
 		s.log.Info("job completed", "runner", j.Runner, "job", j.Job.Name, "repo", j.Job.Repository, "result", j.Result)
 		s.recordJobCompleted(j)
+		s.setResult(j.Runner, j.Result)
 		s.retire(ctx, j.Runner, "job completed")
 	}
 	if ev.Demand >= 0 {

@@ -67,6 +67,16 @@ func (s *Scaler) setJob(j ci.RunnerJob) {
 	}
 }
 
+// setResult records a completed job's result (refresh rules, rfc GHA-032).
+func (s *Scaler) setResult(name, result string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.runners[name]; ok {
+		r.job.Result = result
+		s.o.Jobs.put(name, r.job)
+	}
+}
+
 // workflowFile extracts "ci.yml" from "owner/repo/.github/workflows/ci.yml@refs/heads/main".
 func workflowFile(ref string) string {
 	ref, _, _ = strings.Cut(ref, "@")
