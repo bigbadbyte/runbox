@@ -32,6 +32,8 @@ type JobInfo struct {
 	// Backend: the runtime backend the runner ran on (job store, rfc
 	// GHA-022); "" in stores written before it = the default backend.
 	Backend string `json:",omitempty"`
+	// Result: the job's result once completed (rfc GHA-032 refresh rules).
+	Result string `json:",omitempty"`
 }
 
 // RunnerInfo is a snapshot of one tracked runner (for resource metrics).
@@ -145,12 +147,10 @@ type Resources struct {
 	// Prepare before start (host dirs for /var/lib/docker and the work dir),
 	// Release after the container is confirmed gone (rfc GHA-009).
 	Disk RunnerDisk
-}
-
-// RunnerDisk provisions per-runner disk images.
-type RunnerDisk interface {
-	Prepare(name string) (dockerDir, workDir string, err error)
-	Release(name string) error
+	// Volumes are prepared per runner before start and mounted like any
+	// start volume (rfc GHA-032: cloned volumes); released after the
+	// container is confirmed gone.
+	Volumes []RunnerVolume
 }
 
 type runner struct {
@@ -196,6 +196,9 @@ type Scaler struct {
 	// ctx for watcher goroutines; cancelled by Shutdown.
 	bg     context.Context
 	cancel context.CancelFunc
+	// results: runners already gone whose disk waits for their job's
+	// result (rfc GHA-032 refresh), by name.
+	results map[string]chan string
 	admissionWait
 }
 
@@ -349,6 +352,7 @@ func (s *Scaler) HandleEvent(ctx context.Context, ev ci.Event) error {
 	for _, j := range ev.Completed {
 		s.log.Info("job completed", "runner", j.Runner, "job", j.Job.Name, "repo", j.Job.Repository, "result", j.Result)
 		s.recordJobCompleted(j)
+		s.setResult(j.Runner, j.Result)
 		s.retire(ctx, j.Runner, "job completed")
 	}
 	if ev.Demand >= 0 {
@@ -386,6 +390,12 @@ func (s *Scaler) reconcile(ctx context.Context) error {
 				s.noteAdmitted()
 				s.setQueue(0, "")
 			}
+			return nil
+		}
+		if ok, reason := s.volumesOpen(); !ok {
+			// A volume's storage can't take another runner (rfc GHA-032:
+			// below its free-space reserve): GitHub keeps the job queued.
+			s.setQueue(want-have, reason)
 			return nil
 		}
 		name := s.o.NamePrefix + randHex(4)
@@ -484,6 +494,9 @@ func (s *Scaler) prepareSpec(ctx context.Context, name string, reg ci.Registrati
 				s.log.Warn("release runner disk", "name", name, "err", err)
 			}
 		})
+	}
+	if err := s.prepareVolumes(name, &spec, undo); err != nil {
+		return spec, "", err
 	}
 	if !s.cacheEnabled() {
 		return spec, "", nil

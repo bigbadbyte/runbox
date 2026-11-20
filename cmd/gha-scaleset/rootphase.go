@@ -54,6 +54,9 @@ func rootPhase(ctx context.Context, dk *dockerbackend.Docker, res *config.Resolv
 	if err != nil {
 		return nil, err
 	}
+	if err := setupCloneImages(res, log); err != nil { // before setupDirs chowns uri
+		return nil, err
+	}
 	if err := setupDirs(res); err != nil {
 		return nil, err
 	}
@@ -270,7 +273,7 @@ func setupDirs(res *config.Resolved) error {
 	if err != nil {
 		return err
 	}
-	for _, d := range []string{stageDir, "/var/lib/gha-scaleset", diskRoot} {
+	for _, d := range append([]string{stageDir, "/var/lib/gha-scaleset", diskRoot}, clonePoolDirs(res)...) {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return err
 		}
@@ -304,7 +307,7 @@ func usesHostRuntime(res *config.Resolved) bool {
 // the only privileged operations after setup.
 func needsVolumeCaps(res *config.Resolved) bool {
 	for _, p := range res.Profiles {
-		if len(jobVolumes(p.Config)) > 0 || p.Config.Run.Resources.Max.DiskMB > 0 {
+		if len(jobVolumes(p.Config)) > 0 || p.Config.Run.Resources.Max.DiskMB > 0 || len(p.Config.Volumes.Clones()) > 0 {
 			return true
 		}
 		if v := p.Config.Volumes; v.Shared().HostPath != "" || len(v.Extra()) > 0 {

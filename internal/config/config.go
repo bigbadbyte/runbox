@@ -459,6 +459,9 @@ func (c *Config) Validate() error {
 	for _, check := range []func() []error{c.validateIdentity, c.App.validate(c.Token), c.validateRunner, c.Volumes.validate} {
 		errs = append(errs, check()...)
 	}
+	if err := checkCloneDisk(c); err != nil {
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...) // global keys: validateGlobal
 }
 

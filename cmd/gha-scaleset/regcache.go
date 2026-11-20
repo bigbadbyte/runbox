@@ -327,7 +327,11 @@ func prepareCacheStorage(res *config.Resolved, log *slog.Logger, owner string) e
 		return err
 	}
 	_ = os.RemoveAll(filepath.Join(g.Dir, "lost+found"))
-	log.Info("registry cache storage: disk image "+action, "image", img, "dir", g.Dir, "sizeMB", sizeMB, "preallocate", g.Storage.Preallocate)
+	dio, derr := diskimg.DirectIO(g.Dir) // also switches a device attached by an older version
+	log.Info("registry cache storage: disk image "+action, "image", img, "dir", g.Dir, "sizeMB", sizeMB, "preallocate", g.Storage.Preallocate, "directIO", dio)
+	if !dio {
+		log.Warn("registry cache image: loop device without direct I/O (writes are cached twice, slower); the kernel refused it for this backing file system", "dir", g.Dir, "err", derr)
+	}
 	return nil
 }
 
@@ -409,8 +413,11 @@ func chownTree(root string, uid, gid int) error {
 	})
 }
 
+// mountinfoPath is /proc/self/mountinfo (a variable for tests).
+var mountinfoPath = "/proc/self/mountinfo"
+
 func isMountpoint(dir string) bool {
-	b, err := os.ReadFile("/proc/self/mountinfo")
+	b, err := os.ReadFile(mountinfoPath)
 	if err != nil {
 		return false
 	}

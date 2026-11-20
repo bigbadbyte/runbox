@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"sort"
@@ -456,6 +457,29 @@ func dumpVolumes(b *strings.Builder, vs VolumesConfig) {
 		x := vs[n]
 		fmt.Fprintf(b, "volumes.%s.hostPath=%s\nvolumes.%s.mountPath=%s\nvolumes.%s.mode=%s\nvolumes.%s.unsafe=%t\n",
 			n, x.HostPath, n, x.MountPath, n, x.Mode, n, x.Unsafe)
+		if len(x.Flags) > 0 { // only when set: existing output unchanged
+			fmt.Fprintf(b, "volumes.%s.flags=%s\n", n, strings.Join(x.Flags, ","))
+		}
+		dumpClone(b, n, x) // rfc GHA-032; only when configured
+	}
+}
+
+// dumpClone prints a cloned volume's settings (nothing for other volumes,
+// so existing -print-config output is unchanged).
+func dumpClone(b *strings.Builder, n string, x Volume) {
+	c := x.Source.Clone
+	if c == nil {
+		return
+	}
+	p := "volumes." + n
+	fmt.Fprintf(b, "%s.maxSize=%s\n%s.source.clone.backend=%s\n%s.source.clone.uri=%s\n%s.source.clone.maxSize=%s\n%s.source.clone.refresh.interval=%s\n",
+		p, x.MaxSize, p, c.Backend, p, c.URI, p, c.MaxSize, p, c.Refresh.Interval.Duration)
+	w, _ := json.Marshal(c.Refresh.When)
+	pr, _ := json.Marshal(c.Refresh.Prepare)
+	fmt.Fprintf(b, "%s.source.clone.refresh.when=%s\n%s.source.clone.refresh.prepare=%s\n", p, w, p, pr)
+	if c.Managed() {
+		fmt.Fprintf(b, "%s.source.clone.image.size=%s\n%s.source.clone.image.file=%s\n%s.source.clone.image.preallocate=%t\n",
+			p, c.Image.Size, p, c.ImageFile(), p, c.Image.Preallocate)
 	}
 }
 

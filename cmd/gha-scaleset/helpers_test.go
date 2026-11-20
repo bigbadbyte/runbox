@@ -280,6 +280,9 @@ func TestRootPhaseHelpers(t *testing.T) {
 		"shared": func(p *config.Profile) { p.Config.Volumes = config.VolumesConfig{"shared": {HostPath: "/s"}} },
 		"extra":  func(p *config.Profile) { p.Config.Volumes = config.VolumesConfig{"tools": {HostPath: "/t"}} },
 		"disk":   func(p *config.Profile) { p.Config.Run.Resources.Max.DiskMB = 10 },
+		"clone": func(p *config.Profile) {
+			p.Config.Volumes = config.VolumesConfig{"dockerdata": {MountPath: "/var/lib/docker", Source: config.VolumeSource{Clone: &config.CloneSource{URI: "/c"}}}}
+		},
 	} {
 		p := testProfile("a", "a")
 		v(&p)
@@ -293,6 +296,11 @@ func TestRootPhaseHelpers(t *testing.T) {
 	if goos() == "linux" {
 		if got := capNames(privdrop.VolumeCaps); got != "chown,dac_override,sys_ptrace,sys_admin" {
 			t.Fatalf("cap names %s", got)
+		}
+		// rfc GHA-032: snapshotting a root-owned clone needs CAP_FOWNER
+		// (found live on bbb-invoices: EPERM from BTRFS_IOC_SNAP_CREATE_V2)
+		if got := capNames(privdrop.CloneCaps); got != "chown,dac_override,fowner,sys_ptrace,sys_admin" {
+			t.Fatalf("clone cap names %s", got)
 		}
 	}
 	if got := strings.Join(dedupe([]string{"a", "", "b", "a", "c", "b"}), ","); got != "a,b,c" {

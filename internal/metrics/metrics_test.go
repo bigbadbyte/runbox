@@ -90,6 +90,7 @@ func TestEndpointsAndSeries(t *testing.T) {
 		`gha_scaleset_volume_attach_seconds_count{driver="github",kind="repo",phase="mount",profile="gloss",scale_set="gloss-ci"} 1`,
 		`gha_scaleset_queue_length{driver="github",profile="gloss",reason="memory",scale_set="gloss-ci"} 3`,
 		`gha_scaleset_queue_length{driver="github",profile="gloss",reason="slots",scale_set="gloss-ci"} 0`,
+		`gha_scaleset_queue_length{driver="github",profile="gloss",reason="space",scale_set="gloss-ci"} 0`,
 		`gha_scaleset_global_cap_deferrals_total{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
 		`gha_scaleset_profile_restarts_total{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
 		`gha_scaleset_runner_start_failures_total{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
