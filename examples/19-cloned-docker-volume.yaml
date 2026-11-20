@@ -74,6 +74,10 @@ volumes:
               refs: ['refs/heads/main']
               protectedRef: true
               result: success      # also: succeeded, failure/failed, cancelled/canceled, skipped
+            - repo: 'bigbadbyte/arx-nodes-monorepo'   # pull requests too, but only from branches
+              events: [pull_request]                 # of this repository: a fork PR never matches
+              fork: false
+              result: success
           prepare:
             # stopped containers and anonymous volumes a job left behind
             - type: files

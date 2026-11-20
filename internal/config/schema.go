@@ -210,6 +210,7 @@ func refreshSchema() map[string]any {
 	rp["result"] = map[string]any{"type": "string", "description": "Job result, e.g. succeeded."}
 	rp["refs"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Git ref patterns, e.g. refs/heads/main, refs/tags/v.+. Read from the GitHub REST API at job end (GitHub App: Actions: Read). Fork and PR runs never match."}
 	rp["protectedRef"] = map[string]any{"type": "boolean", "description": "true: the run's branch is protected (GitHub REST API at job end; GitHub App: Actions: Read and Contents: Read). Fork and PR runs never match."}
+	rp["fork"] = map[string]any{"type": "boolean", "description": "false: only runs whose head is in the same repository (pull requests from branches of the repo, never from forks); true: only fork runs. Read from the GitHub REST API at job end (App: Actions: Read); an unknown head repository counts as a fork. Unset: rules with refs/protectedRef never match a fork run."}
 	p["when"] = map[string]any{"type": "array", "items": rule}
 	step := obj()
 	sp := step["properties"].(map[string]any)

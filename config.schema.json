@@ -138,6 +138,10 @@
                             },
                             "type": "array"
                           },
+                          "fork": {
+                            "description": "false: only runs whose head is in the same repository (pull requests from branches of the repo, never from forks); true: only fork runs. Read from the GitHub REST API at job end (App: Actions: Read); an unknown head repository counts as a fork. Unset: rules with refs/protectedRef never match a fork run.",
+                            "type": "boolean"
+                          },
                           "protectedRef": {
                             "description": "true: the run's branch is protected (GitHub REST API at job end; GitHub App: Actions: Read and Contents: Read). Fork and PR runs never match.",
                             "type": "boolean"
@@ -1026,6 +1030,10 @@
                               "type": "string"
                             },
                             "type": "array"
+                          },
+                          "fork": {
+                            "description": "false: only runs whose head is in the same repository (pull requests from branches of the repo, never from forks); true: only fork runs. Read from the GitHub REST API at job end (App: Actions: Read); an unknown head repository counts as a fork. Unset: rules with refs/protectedRef never match a fork run.",
+                            "type": "boolean"
                           },
                           "protectedRef": {
                             "description": "true: the run's branch is protected (GitHub REST API at job end; GitHub App: Actions: Read and Contents: Read). Fork and PR runs never match.",

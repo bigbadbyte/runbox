@@ -543,7 +543,7 @@ var cloneVolumeKeys = []string{"mountPath", "mode", "flags", "maxSize", "source.
 	"source.clone.image.size", "source.clone.image.file", "source.clone.image.preallocate",
 	"source.clone.space.slack", "source.clone.space.reserve", "source.clone.space.warn",
 	"source.clone.refresh.interval", "source.clone.refresh.when.repo", "source.clone.refresh.when.workflows",
-	"source.clone.refresh.when.events", "source.clone.refresh.when.refs", "source.clone.refresh.when.protectedRef",
+	"source.clone.refresh.when.events", "source.clone.refresh.when.refs", "source.clone.refresh.when.protectedRef", "source.clone.refresh.when.fork",
 	"source.clone.refresh.when.result", "source.clone.refresh.prepare.type", "source.clone.refresh.prepare.delete"}
 
 func TestCloneExampleCoversEveryField(t *testing.T) {

@@ -330,3 +330,27 @@ func TestRefreshRuleExplicitAnchors(t *testing.T) {
 		t.Fatal("still anchored")
 	}
 }
+
+// fork: false admits same-repo runs (incl. pull requests from branches of
+// the repo) and never fork runs; unset keeps "a ref rule never matches a
+// fork run".
+func TestRefreshRuleFork(t *testing.T) {
+	no, yes := false, true
+	sameRepo := RefreshRule{Repo: "org/app", Events: []string{"pull_request"}, Fork: &no}
+	if !sameRepo.NeedsRef() {
+		t.Fatal("fork needs the run lookup")
+	}
+	if !sameRepo.MatchesRef("", false, false) || sameRepo.MatchesRef("", false, true) {
+		t.Fatal("fork: false = same repo only")
+	}
+	if !(RefreshRule{Fork: &yes}).MatchesRef("", false, true) || (RefreshRule{Fork: &yes}).MatchesRef("", false, false) {
+		t.Fatal("fork: true = forks only")
+	}
+	if (RefreshRule{Refs: []string{".*"}}).MatchesRef("refs/heads/x", false, true) {
+		t.Fatal("without fork, a ref rule never matches a fork run")
+	}
+	if _, err := Load(write(t, volBase+`volumes: {d: {mountPath: /var/lib/docker, source: {clone: {uri: /srv/c, refresh: {when: [{fork: false}]}}}}}
+`)); err != nil {
+		t.Fatalf("fork alone is a rule: %v", err)
+	}
+}

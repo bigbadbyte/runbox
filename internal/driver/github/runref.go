@@ -51,7 +51,9 @@ func (p *Pool) RunRef(ctx context.Context, owner, repo, runID string) (ci.RunRef
 	if err := a.get(ctx, fmt.Sprintf("/repos/%s/%s/actions/runs/%s", url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(runID)), &run); err != nil {
 		return ci.RunRef{}, err
 	}
-	fork := run.HeadRepository.FullName != "" && !strings.EqualFold(run.HeadRepository.FullName, run.Repository.FullName)
+	// unknown head repository (deleted fork, missing field) counts as a
+	// fork: a rule admitting same-repo pull requests must never admit it
+	fork := run.HeadRepository.FullName == "" || !strings.EqualFold(run.HeadRepository.FullName, run.Repository.FullName)
 	out := ci.RunRef{Fork: fork}
 	if run.HeadBranch == "" || fork || strings.HasPrefix(run.Event, "pull_request") {
 		// a PR's head branch is the contributor's, not a ref of this repo

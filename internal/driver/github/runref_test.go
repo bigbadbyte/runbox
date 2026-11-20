@@ -25,6 +25,7 @@ func fakeAPI(t *testing.T, tokens *atomic.Int32, noPerm bool) *httptest.Server {
 		"3": `{"head_branch":"main","event":"pull_request","head_repository":{"full_name":"evil/app"},"repository":{"full_name":"org/app"}}`,
 		"4": `{"head_branch":"v1.2.0","event":"push","head_repository":{"full_name":"org/app"},"repository":{"full_name":"org/app"}}`,
 		"5": `{"head_branch":"main","event":"pull_request","head_repository":{"full_name":"org/app"},"repository":{"full_name":"org/app"}}`,
+		"6": `{"head_branch":"x","event":"pull_request","head_repository":null,"repository":{"full_name":"org/app"}}`,
 	}
 	branches := map[string]bool{"main": true, "feature": false}
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -89,6 +90,7 @@ func TestRunRef(t *testing.T) {
 		"3": {Fork: true},              // fork PR: no ref of this repo, never protected
 		"4": {Ref: "refs/tags/v1.2.0"}, // tag push: no such branch
 		"5": {},                        // same-repo PR: head branch is not what runs
+		"6": {Fork: true},              // head repository unknown (deleted fork): a fork
 	} {
 		got, err := p.RunRef(ctx, "org", "app", id)
 		if err != nil || got != want {

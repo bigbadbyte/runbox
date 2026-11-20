@@ -495,6 +495,7 @@ func VolumesHelp() string {
             when:                     # rules ORed, fields ANDed, anchored regexps
               - {repo: org/app, workflows: ['build\.ya?ml'], events: [push],
                  refs: [refs/heads/main], protectedRef: true, result: success}
+              - {repo: org/app, events: [pull_request], fork: false, result: success}   # same-repo PRs
             prepare: [{type: files, delete: ['containers/.*']}]
   Without image, uri must already be on the backend's file system (gha-scaleset creates
   none). refs/protectedRef are read from the GitHub REST API: the App needs repository
