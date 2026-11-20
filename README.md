@@ -456,7 +456,12 @@ How it works, in `uri`:
    [permissions](#cloned-volume-github-permissions)). A rule with
    `refs`/`protectedRef` never matches a fork or pull-request run, and a failed
    lookup never promotes (`gha_scaleset_volume_refresh_total{result="skipped",
-   reason="ref_lookup"}`, logged with the missing permission). `result`
+   reason="ref_lookup"}`, logged with the missing permission). To let pull
+   requests refresh the base, set `fork: false` with `events: [pull_request]`:
+   only pull requests from branches of the same repository match, never from
+   forks (a fork PR runs as the base repo, so only the run's head repository
+   tells them apart; read from the API like `refs`, and an unknown head
+   repository counts as a fork). `result`
    accepts `success`, `failure`, `cancelled`, `skipped` and their aliases
    (`succeeded`, `failed`, `canceled`, ...); GitHub's spelling is matched the
    same way.
@@ -568,6 +573,7 @@ depends on what it was cloned from. Clones of the base are still instant
 | `repo`, `workflows`, `events`, `result` | the scale-set job messages | none beyond *Self-hosted runners* | none extra |
 | `refs` | `GET /repos/{o}/{r}/actions/runs/{run}` | **Repository → Actions: Read** | classic: `repo`; fine-grained: *Actions: Read* |
 | `protectedRef` | the run above + `GET /repos/{o}/{r}/branches/{branch}` | **Repository → Actions: Read** and **Contents: Read** | classic: `repo`; fine-grained: *Actions: Read*, *Contents: Read* |
+| `fork` | the run above (`head_repository`) | **Repository → Actions: Read** | classic: `repo`; fine-grained: *Actions: Read* |
 
 The App must be installed on (or have access to) the repositories the rules
 name. On start, every rule with `refs`/`protectedRef` and a literal `repo` is

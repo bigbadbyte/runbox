@@ -95,6 +95,10 @@ type RefreshRule struct {
 	// lookup per finished job that the other fields already matched).
 	Refs         []string `yaml:"refs,omitempty"`
 	ProtectedRef *bool    `yaml:"protectedRef,omitempty"`
+	// Fork: false = only runs whose head is in the same repository (a pull
+	// request from a branch of the repo, not from a fork); true = only fork
+	// runs. Read from the CI system's API at job end, like Refs.
+	Fork *bool `yaml:"fork,omitempty"`
 }
 
 // PrepareStep: one step applied to a finished clone before it may become
@@ -245,7 +249,7 @@ func (r RefreshRule) validate(key string) []error {
 	if r.Result != "" && NormalizeResult(r.Result) == "" {
 		errs = append(errs, fmt.Errorf("%s.result: %q is not a job result (success, failure, cancelled, skipped and their aliases)", key, r.Result))
 	}
-	if r.Repo == "" && len(r.Workflows) == 0 && len(r.Events) == 0 && r.Result == "" && len(r.Refs) == 0 && r.ProtectedRef == nil {
+	if r.Repo == "" && len(r.Workflows) == 0 && len(r.Events) == 0 && r.Result == "" && len(r.Refs) == 0 && r.ProtectedRef == nil && r.Fork == nil {
 		errs = append(errs, fmt.Errorf("%s: empty rule would match every job; set at least one of repo, workflows, events, result, refs, protectedRef", key))
 	}
 	for _, p := range append(append([]string{r.Repo}, r.Workflows...), r.Refs...) {
@@ -281,11 +285,18 @@ func anchored(p string) (*regexp.Regexp, error) {
 }
 
 // NeedsRef: the rule tests the run's ref facts (an API lookup).
-func (r RefreshRule) NeedsRef() bool { return len(r.Refs) > 0 || r.ProtectedRef != nil }
+func (r RefreshRule) NeedsRef() bool {
+	return len(r.Refs) > 0 || r.ProtectedRef != nil || r.Fork != nil
+}
 
-// MatchesRef: the ref fields of r match (fork runs never match a ref).
+// MatchesRef: the ref fields of r match. fork set: it must equal the run's;
+// otherwise a fork run never matches a rule on refs.
 func (r RefreshRule) MatchesRef(ref string, protected, fork bool) bool {
-	if fork && r.NeedsRef() {
+	if r.Fork != nil {
+		if *r.Fork != fork {
+			return false
+		}
+	} else if fork && r.NeedsRef() {
 		return false
 	}
 	if len(r.Refs) > 0 && !anyMatch(r.Refs, ref) {

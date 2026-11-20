@@ -163,6 +163,13 @@ rule are ANDed.
   *Actions: Read*, *Contents: Read*, checked at start), only for rules whose
   other fields matched. Fork and pull-request runs never match a ref rule; a
   failed lookup never promotes.
+- `fork` (owner 2026-11-20: "allow PRs to refresh the snapshot too, the
+  same ones that run normally"): `false` admits only runs whose head is in
+  the same repository, so with `events: [pull_request]` pull requests from
+  the repo's own branches refresh the base, fork pull requests never do (a
+  fork PR runs as the base repo; only the run's head repository tells them
+  apart). Same API lookup as `refs`; an unknown head repository counts as a
+  fork.
 - Facts come only from the CI driver, never from job-supplied configuration
   (GHA-023 §10.2). Jobs that don't match still **use** the base (they write
   only to their own clone) but never refresh it. Fork PRs therefore consume a
