@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestSysLoopDevOf(t *testing.T) {
@@ -60,7 +62,7 @@ func TestSysHelpersFailUnprivileged(t *testing.T) {
 		t.Log("loop-control is accessible: skipping sysMountLoop (would allocate a real loop device)")
 		return
 	}
-	if err := sysMountLoop(reg, dir, "ext4", "", true); err == nil || !strings.Contains(err.Error(), "/dev/loop-control") {
+	if err := sysMountLoop(reg, dir, FS{Name: "ext4"}, true); err == nil || !strings.Contains(err.Error(), "/dev/loop-control") {
 		t.Fatalf("sysMountLoop: %v", err)
 	}
 }
@@ -110,5 +112,15 @@ func TestSysNoCOWElsewhere(t *testing.T) {
 	}
 	if err := sysNoCOW(f + ".missing"); err == nil {
 		t.Fatal("missing file")
+	}
+}
+
+func TestMountFlags(t *testing.T) {
+	base := uintptr(unix.MS_NODEV | unix.MS_NOSUID)
+	if mountFlags(FS{}, false) != base {
+		t.Fatal("nodev,nosuid always")
+	}
+	if mountFlags(FS{NoAtime: true}, true) != base|unix.MS_NOEXEC|unix.MS_NOATIME {
+		t.Fatal("noexec + noatime")
 	}
 }

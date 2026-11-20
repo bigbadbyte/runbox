@@ -470,7 +470,7 @@ hosts' root filesystem is ext4 or xfs. Three ways to get one at `uri`:
 
 | | When | Setup |
 |---|---|---|
-| **Managed image** (`image.size`) | no spare disk (the usual case) | Nothing but `btrfs-progs`. At start, as root, the daemon creates the sparse file `image.file` (default `<uri>.img`), formats it btrfs and loop-mounts it at `uri` with direct I/O and `discard=async`. Raising `image.size` grows it online at the next start; shrinking is refused. btrfs only. |
+| **Managed image** (`image.size`) | no spare disk (the usual case) | Nothing but `btrfs-progs`. At start, as root, the daemon creates the sparse file `image.file` (default `<uri>.img`), formats it btrfs and loop-mounts it at `uri` with direct I/O and `discard=async`. Raising `image.size` grows it **on config reload** (`systemctl reload gha-scaleset`, or the next `config.interval`), in the running daemon, with runners kept; shrinking is refused and logged. Changing `image.file` or `preallocate`, or adding an image, restarts the daemon gracefully (root phase). btrfs only. |
 | **Own btrfs** (no `image`) | a spare disk or partition | `mkfs.btrfs /dev/sdX && mount /dev/sdX /srv/gha/docker` (+ fstab). The daemon enables quotas and hands `uri` to `user:`. |
 | **Own zfs** (`backend: zfs`, no `image`) | a zfs pool exists | `zfs create -o mountpoint=/srv/gha/docker tank/gha-docker` and delegate: `zfs allow -u gha-scaleset create,clone,destroy,snapshot,mount,promote,rename,send,receive,hold,readonly,mountpoint,canmount,refquota tank/gha-docker` |
 
@@ -485,13 +485,17 @@ also growing it). The registry cache's `storage.cap: hard` works the same way
 with an ext4 image (`/srv/gha/registry-cache.img`). Both now use **direct I/O**
 on the loop device: without it, data is cached twice (inside the image and
 again as the host's cached image file) and flushed twice. Measured on
-bbb-invoices (2026-11-20, QEMU disk, single runs):
+bbb-invoices (2026-11-20, QEMU disk, 3 GB, three runs each,
+[results](docs/spikes/cloned-volumes-2026-11/results-bbb-invoices-2026-11-19.md)):
 
-| Big sequential writes | MB/s |
+| Big writes, ordinary (buffered) writer + fsync | MB/s |
 |---|---|
-| native ext4 | ~420 |
-| ext4 in an image, direct I/O / buffered | ~260 / ~130 |
-| btrfs in an image, direct I/O / buffered | ~143 / ~114 |
+| native ext4 | 319–330 |
+| ext4 in an image, direct-I/O loop | 273–310 |
+| ext4 in an image, buffered loop (before) | 52–233 |
+
+A writer that already uses O_DIRECT saw no reliable difference (~200–300
+MB/s either way).
 
 Extracting the `node:22` file tree (27k files) plus `sync` was within noise of
 native either way (13–20 s). For a cloned volume the gap matters less than the
@@ -1030,8 +1034,9 @@ cache itself also never stores beyond the limit. This needs an explicit
 limit (the free-space default would change the image size). A larger limit
 grows the image online; a smaller one is refused. `storage.image: none`
 keeps a plain directory; `cap: soft` lets the sweeper enforce the limit. The
-loop device uses direct I/O (about twice the buffered write speed; an image
-mounted by an older version is switched online at the next start; see
+loop device uses direct I/O (big writes close to native and steady instead
+of 52–233 MB/s; an image mounted by an older version is switched online,
+without a remount, when `gha-registry-cache-storage` next runs; see
 [what a managed image costs](#filesystem-for-the-cloned-volume)).
 
 **Eviction**: the sweeper runs every `sweepInterval`, and right away when

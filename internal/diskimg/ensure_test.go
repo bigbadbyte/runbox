@@ -82,7 +82,7 @@ func TestEnsureAlreadyMountedIsNotRemounted(t *testing.T) {
 	if _, err := Ensure(f.run, im); err != nil {
 		t.Fatal(err)
 	}
-	mountLoop = func(string, string, string, string, bool) error { t.Fatal("remounted a mounted image"); return nil }
+	mountLoop = func(string, string, FS, bool) error { t.Fatal("remounted a mounted image"); return nil }
 	im.SizeMB = 96
 	if a, err := Ensure(f.run, im); err != nil || a != "grown" {
 		t.Fatalf("grow mounted: %s %v", a, err)
@@ -117,7 +117,7 @@ func TestEnsureUnmountedExistingImageIsMounted(t *testing.T) {
 
 func TestEnsureMountFailure(t *testing.T) {
 	_, im := setup(t)
-	mountLoop = func(string, string, string, string, bool) error { return errors.New("no loop") }
+	mountLoop = func(string, string, FS, bool) error { return errors.New("no loop") }
 	if _, err := Ensure(func(string, ...string) (string, error) { return "", nil }, im); err == nil || err.Error() != "no loop" {
 		t.Fatalf("err = %v", err)
 	}

@@ -17,7 +17,7 @@ import (
 // Needs CAP_SYS_ADMIN (mount, LOOP_*) and access to /dev/loop* (root:disk
 // 0660: CAP_DAC_OVERRIDE).
 
-func sysMountLoop(file, dir, fstype, data string, noexec bool) error {
+func sysMountLoop(file, dir string, fs FS, noexec bool) error {
 	ctl, err := os.OpenFile("/dev/loop-control", os.O_RDWR, 0)
 	if err != nil {
 		return fmt.Errorf("open /dev/loop-control: %w", err)
@@ -56,11 +56,7 @@ func sysMountLoop(file, dir, fstype, data string, noexec bool) error {
 			lf.Close()
 			return fmt.Errorf("configure %s: %w", dev, err)
 		}
-		flags := uintptr(unix.MS_NODEV | unix.MS_NOSUID)
-		if noexec {
-			flags |= unix.MS_NOEXEC
-		}
-		err = unix.Mount(dev, dir, fstype, flags, data)
+		err = unix.Mount(dev, dir, fs.Name, mountFlags(fs, noexec), fs.MountData)
 		lf.Close() // autoclear: the mount keeps the device bound
 		if err != nil {
 			return fmt.Errorf("mount %s on %s: %w", dev, dir, err)
@@ -157,4 +153,16 @@ func sysRefreshCapacity(dev string) error {
 		return e
 	}
 	return nil
+}
+
+// mountFlags: the VFS flags of an image mount (nodev,nosuid always).
+func mountFlags(fs FS, noexec bool) uintptr {
+	flags := uintptr(unix.MS_NODEV | unix.MS_NOSUID)
+	if noexec {
+		flags |= unix.MS_NOEXEC
+	}
+	if fs.NoAtime {
+		flags |= unix.MS_NOATIME
+	}
+	return flags
 }

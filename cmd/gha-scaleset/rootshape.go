@@ -118,7 +118,21 @@ func volumeShape(p config.Profile) string {
 	sort.Strings(names)
 	var b strings.Builder
 	for _, n := range names {
-		fmt.Fprintf(&b, "%s:%s;", n, value(p.Volumes[n]))
+		fmt.Fprintf(&b, "%s:%s;", n, value(shapeOfVolume(p.Volumes[n])))
 	}
 	return b.String()
+}
+
+// shapeOfVolume: a volume as the root phase sees it. A cloned volume's
+// managed image size is applied live (growCloneImages), so it is not part
+// of the shape; whether there is an image at all, and where, is.
+func shapeOfVolume(v config.Volume) config.Volume {
+	c := v.Source.Clone
+	if c == nil || !c.Managed() {
+		return v
+	}
+	cp := *c
+	cp.Image.Size = "managed"
+	v.Source.Clone = &cp
+	return v
 }

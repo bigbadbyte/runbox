@@ -49,6 +49,10 @@ var reloadByPrefix = map[string]string{
 	"runner.resources.min": ReloadRestart, "limits": ReloadRestart, "host": ReloadRestart,
 	"registryCache": ReloadRestart, "dns": ReloadRestart, "logFormat": ReloadRestart,
 	"metrics": ReloadRestart, "volumes": ReloadRestart,
+	// a mounted managed image grows online in the running daemon (it keeps
+	// CAP_SYS_ADMIN for a cloned volume); creating one, moving it or
+	// switching preallocate is the root phase's (the other image keys)
+	"volumes.docker.source.clone.image.size": ReloadLive,
 	// CLI/env only: changed only by a restart with other arguments; the
 	// source's ref/path/url from a fetched document are handled by the
 	// source itself (rfc GHA-029 §1, CFG-001 §6)
@@ -85,6 +89,11 @@ func ReloadClassesHelp() string {
 	for _, o := range options {
 		c := ReloadClass(o.key)
 		by[c] = append(by[c], o.key)
+	}
+	// volumes are a map, not options: name their classes once
+	for _, k := range []string{"volumes.<name>.*", "volumes.docker.source.clone.image.size"} {
+		c := ReloadClass(strings.ReplaceAll(strings.TrimSuffix(k, ".*"), "<name>", "x"))
+		by[c] = append(by[c], k)
 	}
 	var b strings.Builder
 	b.WriteString(reloadIntroHelp)

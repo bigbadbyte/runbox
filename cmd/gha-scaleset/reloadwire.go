@@ -91,6 +91,11 @@ func (d *daemon) wireReload(ctx context.Context, cfgPath string, args []string, 
 		rl.effective.OnChange([]string{"logLevel"}, func(configuration.Change) {
 			_ = lvl.UnmarshalText([]byte(rl.current().LogLevel))
 		})
+		rl.effective.OnChange([]string{"profiles"}, func(c configuration.Change) {
+			if changedImageSize(c.Keys) {
+				growCloneImages(rl.current(), d.log)
+			}
+		})
 	}
 }
 
@@ -185,4 +190,14 @@ func onSIGHUP(ctx context.Context, trigger func()) {
 			}
 		}
 	}()
+}
+
+// changedImageSize: a reload changed some profile's cloned-volume image size.
+func changedImageSize(keys []string) bool {
+	for _, k := range keys {
+		if strings.HasSuffix(k, ".volumes.docker.source.clone.image.size") {
+			return true
+		}
+	}
+	return false
 }

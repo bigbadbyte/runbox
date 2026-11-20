@@ -15,8 +15,12 @@ type FS struct {
 	// Grow: the command growing the mounted file system online to the
 	// loop device's new size (argv).
 	Grow func(dev, mount string) []string
-	// MountData: file-system specific mount options ("" = none).
+	// MountData: file-system specific mount options passed to mount(2) as
+	// data ("" = none). Never VFS flags such as noatime: those are flags
+	// (NoAtime), and the kernel rejects them here with EINVAL (found live).
 	MountData string
+	// NoAtime: mount with MS_NOATIME.
+	NoAtime bool
 }
 
 var (
@@ -58,7 +62,7 @@ func init() {
 		Grow: func(dev, _ string) []string { return []string{"resize2fs", dev} }})
 	// btrfs: a cloned volume's pool (rfc GHA-032). discard=async: deleted
 	// clones punch holes in the sparse image instead of keeping it full.
-	RegisterFS(FS{Name: "btrfs", MountData: "noatime,discard=async",
+	RegisterFS(FS{Name: "btrfs", MountData: "discard=async", NoAtime: true,
 		Mkfs: func(f string) []string { return []string{"mkfs.btrfs", "-q", "-f", f} },
 		Grow: func(_, mount string) []string { return []string{"btrfs", "filesystem", "resize", "max", mount} }})
 }

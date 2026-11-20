@@ -15,6 +15,7 @@ import (
 	"github.com/bigbadbyte/lib-devops/libs/go/configuration"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/diskimg"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
 )
@@ -266,4 +267,43 @@ func TestRootShapeStableWithPointers(t *testing.T) {
 	if k := rootShapeChanged(a, b); len(k) != 0 {
 		t.Fatalf("same config read twice differs: %v", k)
 	}
+}
+
+// A raised volumes.docker.source.clone.image.size grows the image in the
+// running daemon (no restart); moving the image asks for a restart.
+func TestReloadGrowsCloneImage(t *testing.T) {
+	key := writeTestKey(t)
+	vol := func(size, file string) string {
+		return "volumes:\n  docker:\n    source:\n      clone:\n        uri: /srv/gha/docker\n        image: {size: " + size + ", file: " + file + "}\n"
+	}
+	base := "url: https://github.com/x\nname: ci\napp: {clientID: Iv1, installationID: 1, privateKeyFile: " + key + "}\nmaxRunners: 2\n"
+	cfg := filepath.Join(t.TempDir(), "config.yaml")
+	_ = os.WriteFile(cfg, []byte(base+vol("10GiB", "/srv/gha/docker.img")), 0o600)
+	args := []string{"-config", cfg}
+	res, err := docResolver(args)([]byte(base + vol("10GiB", "/srv/gha/docker.img")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := growImage
+	t.Cleanup(func() { growImage = prev })
+	var grown atomic.Int64
+	growImage = func(im diskimg.Image) (string, error) { grown.Store(im.SizeMB); return "grown", nil }
+	var restarts atomic.Int32
+	d := &daemon{res: res, log: discard(), rec: metrics.New("t")}
+	d.budget = scaler.NewBudget(5)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	d.wireReload(ctx, cfg, args, new(slog.LevelVar), func() { restarts.Add(1) })
+	d.onSupervisor(newSupervisor(ctx, d))
+	write := func(b string) {
+		_ = os.WriteFile(cfg, []byte(b), 0o600)
+		_ = syscall.Kill(os.Getpid(), syscall.SIGHUP)
+	}
+	write(base + vol("30GiB", "/srv/gha/docker.img"))
+	waitUntil(t, func() bool { return grown.Load() == 30<<10 })
+	if restarts.Load() != 0 {
+		t.Fatal("a size change must not restart")
+	}
+	write(base + vol("30GiB", "/srv/gha/moved.img"))
+	waitUntil(t, func() bool { return restarts.Load() == 1 })
 }

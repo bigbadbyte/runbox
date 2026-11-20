@@ -50,7 +50,7 @@ volumes:
         uri: /srv/gha/docker
         maxSize: 50GiB             # never promote a base larger than this; <= half of image.size
         image:                     # (a) above; omit for (b) and (c)
-          size: 200GiB             # sparse: takes only what is written; grows online when raised
+          size: 200GiB             # sparse; raise it + systemctl reload gha-scaleset = grown live
           file: /srv/gha/docker.img   # default: <uri>.img; not inside uri
           preallocate: false       # true: reserve all 200 GiB now (fallocate)
         refresh:

@@ -20,9 +20,12 @@ buffered (`LO_FLAGS_AUTOCLEAR` only): every write was cached twice, in the
 file system inside the image and again as the host's page cache of the image
 file, and flushed twice.
 
-Measured on bbb-invoices 2026-11-20 (QEMU disk, 4 GB `dd oflag=direct`,
-single runs): native ext4 ~420 MB/s; ext4 in an image ~130 MB/s buffered,
-~260 MB/s direct; btrfs in an image ~114 / ~143 MB/s. Small-file work
+Measured on bbb-invoices 2026-11-20 (QEMU disk, 3 GB, three runs per
+mode; [results](../../tools/gha-scaleset/docs/spikes/cloned-volumes-2026-11/results-bbb-invoices-2026-11-19.md)):
+an ordinary buffered writer + fsync got 52-233 MB/s through a buffered
+loop, 273-310 MB/s through a direct-I/O loop, 319-330 MB/s native. A writer
+that already uses O_DIRECT saw no reliable difference (an earlier single
+run, 130 vs 260 MB/s, was within that noise). Small-file work
 (extracting the `node:22` tree, 27k files, plus `sync`) was within noise of
 native in every mode (13-20 s). Production: `/dev/loop0`
 (`/srv/gha/registry-cache.img`) has `dio=0`.
@@ -58,9 +61,11 @@ on spinning disks). Durability is unchanged: flushes pass through either way.
       Unit tests (`internal/diskimg`, `cmd/gha-scaleset`).
 - [x] README: registry cache storage, runner disk table, "what a managed
       image costs".
-- [ ] Live: registry cache restart on a host, `losetup -l -O NAME,DIO`
-      shows `1`, cache keeps serving. **Production change: owner approval
-      first.**
+- [x] Live, scratch (bbb-invoices 2026-11-20): new devices attach with
+      `dio=1`; a mounted buffered device switched online `0 -> 1`.
+- [ ] Production registry cache (`/dev/loop0`, `dio=0`): rollout with the
+      next release (`gha-registry-cache-storage` run), verify `dio=1` and
+      the cache keeps serving. **Production change: with the release.**
 
 ## Validation
 

@@ -36,8 +36,11 @@ func (r *Resolved) Tree() map[string]any {
 			if c := v.Source.Clone; c != nil { // rfc GHA-032
 				w, _ := json.Marshal(c.Refresh)
 				e["maxSize"] = v.MaxSize
-				e["source"] = map[string]any{"clone": map[string]any{"backend": c.Backend, "uri": c.URI,
-					"maxSize": c.MaxSize, "refresh": string(w)}}
+				cl := map[string]any{"backend": c.Backend, "uri": c.URI, "maxSize": c.MaxSize, "refresh": string(w)}
+				if c.Managed() {
+					cl["image"] = map[string]any{"size": c.Image.Size, "file": c.ImageFile(), "preallocate": boolText(c.Image.Preallocate)}
+				}
+				e["source"] = map[string]any{"clone": cl}
 			}
 			vols[n] = e
 		}

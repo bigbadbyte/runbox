@@ -80,7 +80,7 @@ func Ensure(x Exec, im Image) (string, error) {
 		return "", err
 	}
 	if !mounted(im.Mount) {
-		if err := mountLoop(im.File, im.Mount, fs.Name, fs.MountData, im.NoExec); err != nil {
+		if err := mountLoop(im.File, im.Mount, fs, im.NoExec); err != nil {
 			return "", err
 		}
 	}
@@ -213,4 +213,46 @@ func mounted(dir string) bool {
 		}
 	}
 	return false
+}
+
+// Grow grows a mounted image online to im.SizeMB (a running daemon's
+// config reload; rfc GHA-032). Unlike Ensure it never creates or mounts:
+// the image must exist and be mounted at im.Mount. Returns "grown" or
+// "kept"; a smaller size is refused (shrinking is not supported).
+// Needs CAP_SYS_ADMIN (loop capacity, resize) and write access to the file.
+func Grow(x Exec, im Image) (string, error) {
+	fs, err := lookupFS(im.fs())
+	if err != nil {
+		return "", err
+	}
+	st, err := os.Stat(im.File)
+	if err != nil {
+		return "", fmt.Errorf("diskimg grow %s: %w", im.File, err)
+	}
+	if !mounted(im.Mount) {
+		return "", fmt.Errorf("diskimg grow %s: not mounted at %s", im.File, im.Mount)
+	}
+	want := im.SizeMB << 20
+	switch {
+	case st.Size() == want:
+		return "kept", nil
+	case st.Size() > want:
+		return "", fmt.Errorf("diskimg %s: is %d MB, configured %d MB: shrinking is not supported", im.File, st.Size()>>20, im.SizeMB)
+	}
+	if err := extend(x, im, want); err != nil {
+		return "", err
+	}
+	if err := growFS(x, im.Mount, fs); err != nil {
+		return "", err
+	}
+	return "grown", nil
+}
+
+// extend makes the file want bytes (fallocated with Preallocate).
+func extend(x Exec, im Image, want int64) error {
+	if im.Preallocate {
+		_, err := x("fallocate", "-l", strconv.FormatInt(want, 10), im.File)
+		return err
+	}
+	return os.Truncate(im.File, want)
 }

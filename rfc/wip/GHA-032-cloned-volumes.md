@@ -257,14 +257,20 @@ amendment) and fold back here once accepted.
       GitHub jobs; burst of 6: 45 s with clones vs 659 s empty.
 - [x] Managed image for hosts without a spare disk
       (`source.clone.image`, btrfs, direct I/O, `discard=async`): config,
-      schema, `-h`, root-phase setup, tests. **Not yet run live.**
+      schema, `-h`, root-phase setup, tests. `image.size` is applied on
+      config reload (grown online by the running daemon, runners kept);
+      the other image keys restart gracefully.
 - [x] README (Volumes: "Cloned docker volume", "Filesystem for the cloned
       volume", "GitHub permissions"), example 19 (every field, tested by
       `TestCloneExampleCoversEveryField`), `-h` snippet (loads and validates,
       `TestVolumesHelpCloneSnippetLoads`), schema, PROJECT.md (layout,
       invariant 16).
-- [ ] Live run of the managed image (create, mount, burst, grow).
-      Production host or scratch VM: owner decides.
+- [x] Live run of the managed image, scratch on bbb-invoices
+      (2026-11-20, owner-approved): create, mount, Sysbox clone cycle,
+      online grow as the dropped user with a busy runner, shrink refused,
+      discard returns space, remount after restart. Found and fixed: `noatime`
+      passed as mount data (EINVAL). Results in
+      `docs/spikes/cloned-volumes-2026-11/`.
 - [ ] GHA-033 accepted and folded back into this text.
 - [ ] A successful `refs`/`protectedRef` lookup on real GitHub (the
       production App lacks *Actions: Read* / *Contents: Read*; the start
