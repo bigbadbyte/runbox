@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestSysLoopDevOf(t *testing.T) {
@@ -60,7 +62,7 @@ func TestSysHelpersFailUnprivileged(t *testing.T) {
 		t.Log("loop-control is accessible: skipping sysMountLoop (would allocate a real loop device)")
 		return
 	}
-	if err := sysMountLoop(reg, dir, true); err == nil || !strings.Contains(err.Error(), "/dev/loop-control") {
+	if err := sysMountLoop(reg, dir, FS{Name: "ext4"}, true); err == nil || !strings.Contains(err.Error(), "/dev/loop-control") {
 		t.Fatalf("sysMountLoop: %v", err)
 	}
 }
@@ -73,5 +75,52 @@ func TestSystem(t *testing.T) {
 	out, err = System("sh", "-c", "echo oops; exit 3")
 	if err == nil || out != "oops\n" || !strings.Contains(err.Error(), "sh -c echo oops; exit 3") || !strings.Contains(err.Error(), ": oops") {
 		t.Fatalf("%q %v", out, err)
+	}
+}
+
+func TestSysLoopDirectIO(t *testing.T) {
+	d := t.TempDir()
+	prev := sysBlock
+	sysBlock = d
+	t.Cleanup(func() { sysBlock = prev })
+	if err := os.MkdirAll(filepath.Join(d, "loop3", "loop"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for v, want := range map[string]bool{"1\n": true, "0\n": false} {
+		_ = os.WriteFile(filepath.Join(d, "loop3", "loop", "dio"), []byte(v), 0o644)
+		if got, err := sysLoopDirectIO("/dev/loop3"); err != nil || got != want {
+			t.Fatalf("%q: %v %v", v, got, err)
+		}
+	}
+	if _, err := sysLoopDirectIO("/dev/loop4"); err == nil {
+		t.Fatal("missing device")
+	}
+	if err := sysSetLoopDirectIO(filepath.Join(d, "nope")); err == nil {
+		t.Fatal("missing device node")
+	}
+}
+
+// No_COW only applies on btrfs; on other file systems (tmp: usually ext4
+// or tmpfs) it is a no-op, not an error.
+func TestSysNoCOWElsewhere(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "x.img")
+	if err := os.WriteFile(f, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := sysNoCOW(f); err != nil {
+		t.Fatalf("non-btrfs: %v", err)
+	}
+	if err := sysNoCOW(f + ".missing"); err == nil {
+		t.Fatal("missing file")
+	}
+}
+
+func TestMountFlags(t *testing.T) {
+	base := uintptr(unix.MS_NODEV | unix.MS_NOSUID)
+	if mountFlags(FS{}, false) != base {
+		t.Fatal("nodev,nosuid always")
+	}
+	if mountFlags(FS{NoAtime: true}, true) != base|unix.MS_NOEXEC|unix.MS_NOATIME {
+		t.Fatal("noexec + noatime")
 	}
 }

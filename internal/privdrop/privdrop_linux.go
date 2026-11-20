@@ -39,6 +39,12 @@ const EnvChild = "GHA_SCALESET_DROPPED"
 // Caps the daemon keeps when it manages per-job volumes.
 var VolumeCaps = []uintptr{unix.CAP_SYS_ADMIN, unix.CAP_SYS_PTRACE, unix.CAP_DAC_OVERRIDE, unix.CAP_CHOWN}
 
+// CloneCaps: VolumeCaps plus CAP_FOWNER, for cloned volumes (rfc GHA-032):
+// btrfs snapshots a subvolume only for its owner or with CAP_FOWNER
+// (inode_owner_or_capable in btrfs_mksnapshot), and a runner's dockerd
+// leaves its clone owned by root.
+var CloneCaps = append(append([]uintptr{}, VolumeCaps...), unix.CAP_FOWNER)
+
 // Test seams. These exist only so tests can observe what Exec and lockDown
 // would do without being root; production code never reassigns them and they
 // default to the real calls.

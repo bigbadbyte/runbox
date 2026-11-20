@@ -38,7 +38,7 @@ func init() {
 		// a fresh tmpfs (bwrap); see rfc GHA-017.
 		NestedNamespaces: false,
 		LiveVolumes:      true, StartVolumes: true, NoexecVolumes: true,
-		DiskCap: true, Floors: true, IOLimits: true, Stats: true, Sticky: true,
+		DiskCap: true, ClonedVolumes: true, Floors: true, IOLimits: true, Stats: true, Sticky: true,
 	}))
 	// Confined (Variant): the runner's dockerd and bwrap work, host devices,
 	// /sys and module loading stay out of reach; no user namespace, so no
@@ -47,7 +47,7 @@ func init() {
 	runtime.Register(NewBackend(RuncName, Variant{OCIRuntime: "runc", Confined: true, DockerVolume: true}, runtime.Capabilities{
 		Isolation: runtime.IsolationContainer, HostKernel: true, NestedDocker: true, NestedNamespaces: true,
 		LiveVolumes: false, StartVolumes: true, NoexecVolumes: true,
-		DiskCap: true, Floors: true, IOLimits: true, Stats: true, Sticky: true,
+		DiskCap: true, ClonedVolumes: true, Floors: true, IOLimits: true, Stats: true, Sticky: true,
 	}))
 }
 

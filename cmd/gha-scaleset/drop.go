@@ -16,10 +16,7 @@ func dropPrivileges(res *config.Resolved, log *slog.Logger, cfgPath string, args
 	if res.User == "" || privdrop.IsChild() || os.Geteuid() != 0 {
 		return 0, false
 	}
-	var caps []uintptr
-	if needsVolumeCaps(res) {
-		caps = privdrop.VolumeCaps
-	}
+	caps := keptCaps(res)
 	if !binaryReachable(res.User, log) {
 		return 1, true
 	}
@@ -53,6 +50,18 @@ func dropPrivileges(res *config.Resolved, log *slog.Logger, cfgPath string, args
 		return restartCode, true
 	}
 	return code, true
+}
+
+// keptCaps: what the dropped daemon keeps. Cloned volumes also need
+// CAP_FOWNER (rfc GHA-032: snapshot root-owned clones).
+func keptCaps(res *config.Resolved) []uintptr {
+	switch {
+	case len(clonePoolDirs(res)) > 0:
+		return privdrop.CloneCaps
+	case needsVolumeCaps(res):
+		return privdrop.VolumeCaps
+	}
+	return nil
 }
 
 // binaryReachable: the dropped user can execute this binary (logs why not).

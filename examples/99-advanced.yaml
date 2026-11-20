@@ -183,6 +183,29 @@ volumes:
     hostPath: /srv/models/tokenizer.json
     mountPath: /etc/ci/tokenizer.json
     mode: r
+  # Cloned volume (rfc GHA-032): every runner gets its own copy-on-write clone
+  # of a shared base, refreshed by trusted finished jobs. Any name, any path:
+  # here the tool cache (a cloned /var/lib/docker would collide with the root's
+  # runner.resources.max.diskMB above, which mounts its own dir there; every
+  # clone field and the /var/lib/docker case: examples/19).
+  toolcache:
+    mountPath: /opt/hostedtoolcache
+    mode: rwx
+    flags: [nosuid, nodev, noexec]   # restricting flags; suid/dev would need unsafe: true
+    maxSize: 20GiB                   # per runner: base + its own growth
+    source:
+      clone:
+        backend: btrfs
+        uri: /srv/gha/toolcache
+        maxSize: 10GiB
+        image: {size: 40GiB, file: /srv/gha/toolcache.img, preallocate: true}
+        space: {slack: 1GiB, reserve: 10%, warn: 25%}
+        refresh:
+          interval: 30m
+          when:
+            - {repo: 'bigbadbyte/.*', workflows: ['tools\.ya?ml'], events: [push, schedule], refs: ['refs/heads/main'], protectedRef: true, result: success}
+          prepare:
+            - {type: files, delete: ['.*\.lock']}
   # Host Docker socket: jobs control the HOST daemon (= root on the host).
   # Isolation-breaking paths need unsafe: true. Only for trusted repos;
   # here disabled at the root and enabled for no profile.
@@ -442,3 +465,4 @@ aux:
       shared: {hostPath: /srv/gha/shared-nested}   # caches not shared with Sysbox runners
       repo: {hostPath: ""}
       workflow: {hostPath: ""}
+

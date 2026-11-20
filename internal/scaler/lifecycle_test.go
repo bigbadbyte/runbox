@@ -7,6 +7,7 @@ package scaler
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -547,5 +548,230 @@ func TestLifecycleObserver(t *testing.T) {
 	defer l.mu.Unlock()
 	if len(l.gone) != 1 || l.gone[0] != l.started[0] {
 		t.Fatalf("gone %v", l.gone)
+	}
+}
+
+// refreshDisk records the order of Finished and Release (rfc GHA-032).
+// refreshVol is a RunnerVolume + Refresher (+ optional Gate) recording
+// the order of calls.
+type refreshVol struct {
+	mu       sync.Mutex
+	order    []string
+	jobs     map[string]JobInfo
+	released []string
+	closed   string // Gate: non-empty = closed with this reason
+}
+
+func newRefreshVol() *refreshVol { return &refreshVol{jobs: map[string]JobInfo{}} }
+
+func (v *refreshVol) Name() string { return "data" }
+
+func (v *refreshVol) Prepare(name string) (runtime.VolumeMount, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.order = append(v.order, "prepare:"+name)
+	return runtime.VolumeMount{Source: "/pool/clones/" + name, Target: "/var/lib/docker"}, nil
+}
+
+func (v *refreshVol) Finished(_ context.Context, name string, j JobInfo) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.order = append(v.order, "finished:"+name)
+	v.jobs[name] = j
+}
+
+func (v *refreshVol) Release(name string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.order = append(v.order, "release:"+name)
+	v.released = append(v.released, name)
+	return nil
+}
+
+func (v *refreshVol) Open() (bool, string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.closed == "", v.closed
+}
+
+// after: the calls recorded after (and excluding) the prepares.
+func (v *refreshVol) after() string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	var out []string
+	for _, o := range v.order {
+		if !strings.HasPrefix(o, "prepare:") {
+			out = append(out, o)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+// A finished runner is offered to the volume (with its job facts and
+// result) after its container is gone and before Release; never-busy
+// runners and failed removals are not.
+func TestRefresherOrdering(t *testing.T) {
+	rt := &flakyRT{Fake: testutil.NewFake()}
+	d := newRefreshVol()
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, RemoveRetry: time.Minute, Volumes: []RunnerVolume{d}}, &fakePool{}, rt)
+	t.Cleanup(func() { rt.setFail(false); s.Shutdown(context.Background(), true) })
+	ctx := context.Background()
+	_ = s.HandleEvent(ctx, ev(stats(2)))
+	busy, idle := rt.Started[0].Name, rt.Started[1].Name
+	m := stats(2)
+	m.JobStartedMessages = []*scaleset.JobStarted{{RunnerName: busy, JobMessageBase: scaleset.JobMessageBase{
+		OwnerName: "org", RepositoryName: "app", JobWorkflowRef: "org/app/.github/workflows/build.yml@refs/heads/main", EventName: "push"}}}
+	_ = s.HandleEvent(ctx, ev(m))
+
+	rt.setFail(true) // removal fails: no promotion, no release yet
+	done := stats(1)
+	done.JobCompletedMessages = []*scaleset.JobCompleted{{RunnerName: busy, Result: "succeeded"}}
+	_ = s.HandleEvent(ctx, ev(done))
+	if d.after() != "" {
+		t.Fatalf("container not confirmed gone: nothing may happen yet: %v", d.after())
+	}
+	rt.setFail(false)
+	s.retryPendingRemovals(ctx)
+	for i := 0; i < 50 && !strings.Contains(d.after(), "release:"+busy); i++ {
+		time.Sleep(10 * time.Millisecond)
+		s.o.Now = func() time.Time { return time.Now().Add(time.Hour) }
+		s.retryPendingRemovals(ctx)
+	}
+	if got := d.after(); got != "finished:"+busy+",release:"+busy {
+		t.Fatalf("order %s", got)
+	}
+	j := d.jobs[busy]
+	if j.Repo != "org/app" || j.Workflow != "build.yml" || j.Event != "push" || j.Result != "succeeded" {
+		t.Fatalf("facts %+v", j)
+	}
+	s.retire(ctx, idle, "idle timeout")
+	if strings.Contains(d.after(), "finished:"+idle) {
+		t.Fatal("a runner that never ran a job is not offered")
+	}
+}
+
+// Found live (rfc GHA-032): the container usually exits before GitHub
+// reports the job's result. Capacity is released at once; the disk waits
+// for the result and is then offered with it; without a result in time it
+// is released unpromoted.
+func TestRefresherWaitsForResult(t *testing.T) {
+	prev := resultWait
+	resultWait = 200 * time.Millisecond
+	t.Cleanup(func() { resultWait = prev })
+	rt := testutil.NewFake()
+	b := NewBudget(2)
+	d := newRefreshVol()
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, RemoveRetry: time.Minute, Volumes: []RunnerVolume{d}, Budget: b}, &fakePool{}, rt)
+	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
+	ctx := context.Background()
+	_ = s.HandleEvent(ctx, ev(stats(2)))
+	early, never := rt.Started[0].Name, rt.Started[1].Name
+	m := stats(2)
+	base := scaleset.JobMessageBase{OwnerName: "org", RepositoryName: "app", JobWorkflowRef: "org/app/.github/workflows/b.yml@x", EventName: "push"}
+	m.JobStartedMessages = []*scaleset.JobStarted{{RunnerName: early, JobMessageBase: base}, {RunnerName: never, JobMessageBase: base}}
+	_ = s.HandleEvent(ctx, ev(m))
+
+	s.retire(ctx, early, "container exited") // exit before the completion message
+	if b.Used() != 1 || s.Count() != 1 {
+		t.Fatalf("capacity released at once: used=%d count=%d", b.Used(), s.Count())
+	}
+	d.mu.Lock()
+	released := len(d.released)
+	d.mu.Unlock()
+	if released != 0 {
+		t.Fatal("the volume waits for the result")
+	}
+	done := stats(1)
+	done.JobCompletedMessages = []*scaleset.JobCompleted{{RunnerName: early, Result: "succeeded", JobMessageBase: base}}
+	_ = s.HandleEvent(ctx, ev(done))
+	waitFor(t, func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.released) == 1 })
+	got := d.after()
+	d.mu.Lock()
+	j := d.jobs[early]
+	d.mu.Unlock()
+	if got != "finished:"+early+",release:"+early || j.Result != "succeeded" || j.Repo != "org/app" {
+		t.Fatalf("order %s facts %+v", got, j)
+	}
+
+	s.retire(ctx, never, "container exited") // no result ever comes
+	waitFor(t, func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.released) == 2 })
+	if strings.Contains(d.after(), "finished:"+never) {
+		t.Fatal("no result in time: released without being offered")
+	}
+}
+
+// A RunnerVolume's mount is added to the runner's spec like any start
+// volume; it is prepared before the container starts.
+func TestRunnerVolumeMounted(t *testing.T) {
+	rt := testutil.NewFake()
+	v := newRefreshVol()
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Volumes: []RunnerVolume{v}}, &fakePool{}, rt)
+	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
+	_ = s.HandleEvent(context.Background(), ev(stats(1)))
+	if len(rt.Started) != 1 {
+		t.Fatal("runner started")
+	}
+	sp := rt.Started[0]
+	found := false
+	for _, m := range sp.Mounts {
+		if m.Target == "/var/lib/docker" && m.Source == "/pool/clones/"+sp.Name {
+			found = true
+		}
+	}
+	if !found || sp.DiskDocker != "" {
+		t.Fatalf("mounts %+v diskDocker %q", sp.Mounts, sp.DiskDocker)
+	}
+}
+
+// A closed Gate holds every new runner back (jobs stay queued, reason in
+// queue_length); opening it lets them start.
+func TestRunnerVolumeGate(t *testing.T) {
+	rt := testutil.NewFake()
+	v := newRefreshVol()
+	v.closed = "space"
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Volumes: []RunnerVolume{v}}, &fakePool{}, rt)
+	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
+	ctx := context.Background()
+	_ = s.HandleEvent(ctx, ev(stats(2)))
+	if len(rt.Started) != 0 {
+		t.Fatal("closed gate: nothing starts")
+	}
+	s.mu.Lock()
+	n, reason := s.queueN, s.queueReason
+	s.mu.Unlock()
+	if n != 2 || reason != "space" {
+		t.Fatalf("queue %d %q", n, reason)
+	}
+	v.mu.Lock()
+	v.closed = ""
+	v.mu.Unlock()
+	_ = s.HandleEvent(ctx, ev(stats(2)))
+	if len(rt.Started) != 2 {
+		t.Fatalf("open gate: started %d", len(rt.Started))
+	}
+}
+
+func (v *refreshVol) Runners() ([]string, error) {
+	return []string{"gha-default-live", "gha-default-stale", "other-profile-x"}, nil
+}
+
+// After a crash: clones of runners this scaler doesn't know (its prefix
+// only) are released; live and other profiles' are kept.
+func TestCleanupStaleVolumes(t *testing.T) {
+	rt := testutil.NewFake()
+	v := newRefreshVol()
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Volumes: []RunnerVolume{v}}, &fakePool{}, rt)
+	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
+	s.mu.Lock()
+	s.runners["gha-default-live"] = &runner{name: "gha-default-live"}
+	s.mu.Unlock()
+	s.CleanupStaleSlots()
+	if got := strings.Join(v.released, ","); got != "gha-default-stale" {
+		t.Fatalf("released %s", got)
 	}
 }

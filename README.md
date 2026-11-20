@@ -90,7 +90,7 @@ Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
 | `cmd/docker-credential-gha` | in the runner image: `watch` relays the job's `docker login`s (plain Docker config) to the registry cache; the credential helper protocol stays for old configs |
 | `internal/netfw` | runner firewall: detection (subnet, bridge, DNS) + rules, `network.allow`, gap-free apply, check |
 | `internal/privdrop` | root setup then re-exec as `user:` with exact capabilities |
-| `internal/diskimg` | ext4 disk images (loop mounts via syscalls): registry cache, `runner.resources.max.diskMB` |
+| `internal/diskimg` | disk images on loop devices (syscalls, direct I/O; file systems registered: ext4, btrfs): registry cache, `runner.resources.max.diskMB`, a cloned volume's managed image |
 | `internal/slices` | systemd slices for `limits.*` (all runners, per profile) |
 | `internal/resources` | per-runner cgroup v2 / netns / disk readings for metrics |
 | `config.schema.json` | JSON Schema of the config file (generated; CI fails if stale) |
@@ -270,14 +270,17 @@ Root values are limits, not just defaults:
 
 ## Volumes
 
-`volumes` is a map of named host mounts. Every volume has the same fields:
+`volumes` is a map of named mounts. Every volume has the same fields:
 
 | Field | Meaning |
 |---|---|
 | `hostPath` | host path; empty disables the volume |
 | `mountPath` | path inside the runner |
 | `mode` | `r`/`w`/`x` letters or one octal digit: `rwx`/`7`, `rx`/`5`, `r`/`4`. No `w` = read-only, no `x` = noexec. Read is required. |
-| `unsafe` | extra volumes only: required for host paths that break isolation |
+| `flags` | extra mount flags: `ro`, `noexec`, `nosuid`, `nodev` (restricting, always allowed); `suid`, `dev` (lift the `nosuid,nodev` default of managed and cloned volumes; need `unsafe: true`) |
+| `unsafe` | extra volumes only: required for host paths that break isolation and for the loosening flags |
+| `source` | where the data comes from. Unset: the directory `hostPath`. `clone`: a per-runner copy-on-write clone, see [Cloned volumes](#cloned-volumes-eg-a-pre-warmed-varlibdocker) |
+| `maxSize` | cloned volumes only: each runner's limit, base + own growth |
 
 **Predefined, managed volumes** (directories owned by uid/gid 1001, the in-container
 `runner` user; Sysbox ID-maps them; default mode `rwx`; always `nosuid,nodev`):
@@ -289,8 +292,10 @@ Root values are limits, not just defaults:
 | Visible to | every job of the profile, all repos | jobs of that repository | jobs of that workflow file in that repository (all runs, branches, matrix legs) |
 | Mounted | at container start | when the job starts | when the job starts |
 
-**Extra volumes**: any other name. The host path (directory, file, socket or
-device) is bind-mounted as-is at container start, default mode `rx`. They are not
+**Extra volumes**: any other name. With `hostPath`, the host path (directory,
+file, socket or device) is bind-mounted as-is at container start, default mode
+`rx`; with `source.clone`, the runner gets its own clone instead (default mode
+`rwx`, `nosuid,nodev`). They are not
 managed: no per-repo split, no ownership changes, so files keep their host
 uid/gid. Host paths that give runners access to the host (docker/containerd
 sockets, `/`, `/proc`, `/sys`, `/dev`, `/etc`, `/root`, `/home`,
@@ -299,8 +304,8 @@ daemon logs a warning for each unsafe volume at startup. Mounting the host Docke
 socket in particular gives every job root on the server and bypasses Sysbox; see
 [`examples/10-extra-volumes.yaml`](examples/10-extra-volumes.yaml).
 
-How `mode` is enforced: `ro` via the bind mount; `noexec` (and `nosuid,nodev` for
-managed volumes) via a host-side staging mount under `/run/gha-scaleset/stage`
+How `mode` and `flags` are enforced: `ro` via the bind mount; `noexec` (and `nosuid,nodev` for
+managed and cloned volumes) via a host-side staging mount under `/run/gha-scaleset/stage`
 that the container then binds. Inside the Sysbox container these flags are
 locked: root in the job can neither remount them nor re-bind the path without
 them (verified with `cmd/volprobe`). For `repo`/`workflow` the flags are set on
@@ -374,14 +379,220 @@ Things to know:
    nest in each other.
 4. **Not for Docker images.** Each runner's `dockerd` keeps images in its own
    container storage, deleted with the runner. Use the
-   [registry cache](#registry-cache-caching-public-and-private-images) for pulls
-   and BuildKit caches for layers, e.g.
-   `--cache-to type=local,dest=$RUNNER_REPO_DIR/bk,mode=max`.
+   [registry cache](#registry-cache-caching-public-and-private-images) for pulls,
+   a [cloned volume](#cloned-volumes-eg-a-pre-warmed-varlibdocker) at `/var/lib/docker` to
+   start runners with images already extracted, and BuildKit caches for layers,
+   e.g. `--cache-to type=local,dest=$RUNNER_REPO_DIR/bk,mode=max`.
 5. **No size limit or eviction.** Add a timer such as
    `find /srv/gha -xdev -path '*/.slots' -prune -o -type f -atime +14 -print -delete`,
    or put them on their own filesystem.
 6. **Not an artifact store.** Use `actions/upload-artifact` / `download-artifact`
    to pass data between jobs of one run.
+
+### Cloned volumes (e.g. a pre-warmed `/var/lib/docker`)
+
+rfc GHA-032. Even with a warm registry cache, every runner's own `dockerd`
+pulls, decompresses and writes each image again. A burst of N jobs does that N
+times. A **cloned volume** gives each runner instead a **writable copy-on-write
+clone of a shared base**: the clone takes ~0.1 s and no disk until the job
+writes. Selected finished jobs **refresh** the base, so it follows what jobs
+actually use; there is no image list to maintain.
+
+A cloned volume is an ordinary volume with `source.clone`: any name, any
+`mountPath`, any number per runner. Nothing in gha-scaleset knows what it
+holds. Mounted at `/var/lib/docker` it is the runner's Docker state (images
+and build cache already there); at `/opt/hostedtoolcache` a tool cache.
+
+Measured on bbb-invoices (6 runners at once pulling `node:22`, `python:3.12`,
+`golang:1.25`, ~4.3 GB, through the registry cache): **45 s** with clones of a
+warm base, **659 s** with empty `/var/lib/docker` dirs
+([results](docs/spikes/cloned-volumes-2026-11/results-bbb-invoices-2026-11-19.md)).
+
+```yaml
+volumes:
+  dockerdata:                      # any name
+    mountPath: /var/lib/docker     # this path makes it Docker's state
+    maxSize: 80GiB                 # per runner: base + its own growth; empty = unlimited
+    source:
+      clone:
+        backend: btrfs             # or zfs
+        uri: /srv/gha/docker       # where the base lives, see "Filesystem" below
+        image: {size: 200GiB, preallocate: true}   # no spare disk: the daemon mounts a btrfs image at uri
+        maxSize: 50GiB             # a base never exceeds this; empty = unlimited
+        refresh:
+          interval: 10m            # new data visible no sooner than this
+          when:                    # rules ORed, fields ANDed, anchored patterns
+            - repo: 'org/app'
+              workflows: ['build\.ya?ml']
+              events: [push]
+              refs: ['refs/heads/main']
+              protectedRef: true   # needs App permissions Actions + Contents: Read
+              result: success      # or succeeded, failure/failed, cancelled/canceled, skipped
+          prepare:                 # applied before a clone may become the base
+            - {type: files, delete: ['containers/.*', 'volumes/[0-9a-f]{64}']}
+  toolcache:                       # a second cloned volume on the same runners
+    mountPath: /opt/hostedtoolcache
+    source: {clone: {uri: /srv/gha/tools, refresh: {when: [{repo: 'org/app', result: success}]}}}
+```
+
+Every field, with comments: [`examples/19-cloned-docker-volume.yaml`](examples/19-cloned-docker-volume.yaml).
+
+How it works, in `uri`:
+
+| Slot | What |
+|---|---|
+| `active` | read-only base every new runner clones (absent at first: runners start empty, as without the volume) |
+| `latest` | read-only, staged by a refresh; replaces `active` no sooner than `interval` |
+| `previous` | the active base before the last swap; `-volume-rollback <volume> -profile <p>` makes it active again |
+| `clones/<runner>` | the runner's writable clone, deleted with the runner |
+
+1. **Refresh.** When a runner's job completes and matches a `when` rule, its
+   clone (container gone, so nothing writes to it) is copied, the `prepare`
+   steps run on the copy, and it becomes `latest`. Jobs that don't match (fork
+   PRs included) still *use* the base, but never change it. Rules use facts
+   from GitHub, never from the job: `repo`, `workflows` (workflow file name),
+   `events` and `result` come with the job; `refs` and `protectedRef` are read
+   from the GitHub REST API when the job ends (see
+   [permissions](#cloned-volume-github-permissions)). A rule with
+   `refs`/`protectedRef` never matches a fork or pull-request run, and a failed
+   lookup never promotes (`gha_scaleset_volume_refresh_total{result="skipped",
+   reason="ref_lookup"}`, logged with the missing permission). To let pull
+   requests refresh the base, set `fork: false` with `events: [pull_request]`:
+   only pull requests from branches of the same repository match, never from
+   forks (a fork PR runs as the base repo, so only the run's head repository
+   tells them apart; read from the API like `refs`, and an unknown head
+   repository counts as a fork). `result`
+   accepts `success`, `failure`, `cancelled`, `skipped` and their aliases
+   (`succeeded`, `failed`, `canceled`, ...); GitHub's spelling is matched the
+   same way.
+2. **Nothing content-specific is pruned.** Images and build cache are what a
+   Docker base is for; use `prepare` deletes for leftovers (stopped
+   containers, named volumes) and the size limits to bound growth.
+3. **Size limits.** `source.clone.maxSize`: a prepared clone above it is not
+   promoted (logged, `reason="too_large"`); the current base stays.
+   `maxSize`: each runner's limit, base + its own growth; a job sees "disk
+   quota exceeded" beyond it. The two backends count it slightly differently
+   when a job *deletes* base data:
+
+   | | What counts | Job deletes 30G of a 40G base, then writes 60G, maxSize 80G |
+   |---|---|---|
+   | btrfs (simple quotas) | what the runner wrote: at most `maxSize - base` | refused after 40G |
+   | zfs (`refquota`) | what the runner sees | allowed (10 + 60 = 70G) |
+
+   btrfs could count like zfs (full qgroups), but on bbb-invoices that made
+   other runners' writes stall for up to 7 s for over 3 minutes after a
+   batch of clones was deleted, so btrfs keeps simple quotas. The difference
+   is always the safe one: btrfs refuses earlier, never later.
+4. **Free space.** The daemon watches every file system the volume can fill:
+   the pool's and, for a sparse managed image, also the host file system
+   holding the image file. Levels per file system, all counted on top of the
+   slack (`source.clone.space`, each a size or a percentage of that file
+   system):
+
+   | Level | Default | Below it |
+   |---|---|---|
+   | `slack` | 1 GiB | never used: room to log in and repair a full host |
+   | `reserve` | min(5 GiB, 20%) | no clone is made and nothing is promoted; profiles mounting the volume start no runner, their jobs stay queued (`gha_scaleset_queue_length{reason="space"}`); others keep running. Resumes once free is back above 1.5 x the reserve |
+   | `warn` | 20% | alarm only (log line, `gha_scaleset_volume_fs_below{level="warn"}`) |
+
+   Measured live: the gate closed at the reserve, refused the next clone,
+   skipped the promotion and reopened once space came back above the resume
+   level ([results](docs/spikes/cloned-volumes-2026-11/results-bbb-invoices-2026-11-20-space.md)).
+   Runners already running keep writing (each up to its `maxSize`), so with a
+   sparse image set `image.preallocate: true` where you can: then the image can
+   never grow into the host disk.
+5. **Mount flags.** Like every managed volume, a clone is mounted `nosuid,nodev`;
+   `mode` and `flags` work as for other volumes (`flags: [noexec]`; `suid`,
+   `dev` need `unsafe: true`). Nested Docker works with all of them, `noexec`
+   included: overlayfs mounts the image layers afresh, so the flags don't reach
+   nested containers (setuid `sudo` and `ping` in them work; measured live).
+6. **`uri` must be on the backend's filesystem:** your own disk, or an image
+   the daemon creates (`image.size`); see
+   [Filesystem for the cloned volume](#filesystem-for-the-cloned-volume).
+   `-check` and startup refuse anything else. A volume mounted where
+   `runner.resources.max.diskMB` puts its directories (`/var/lib/docker`,
+   `/home/runner/_work`) collides with it and is refused; runtime `host` can't
+   mount cloned volumes.
+7. **Per-workflow bases** need a scale set per heavy workflow (routed by
+   `runs-on`), because a GitHub job is bound to a runner only after the runner
+   started. Volumes and profiles with the same `uri` share one base.
+
+#### Filesystem for the cloned volume
+
+Copy-on-write clones need a filesystem that can make them (btrfs or zfs); most
+hosts' root filesystem is ext4 or xfs. Three ways to get one at `uri`:
+
+| | When | Setup |
+|---|---|---|
+| **Managed image** (`image.size`) | no spare disk (the usual case) | Nothing but `btrfs-progs`. At start, as root, the daemon creates the sparse file `image.file` (default `<uri>.img`), formats it btrfs and loop-mounts it at `uri` with direct I/O and `discard=async`. Raising `image.size` grows it **on config reload** (`systemctl reload gha-scaleset`, or the next `config.interval`), in the running daemon, with runners kept; shrinking is refused and logged. Changing `image.file` or `preallocate`, or adding an image, restarts the daemon gracefully (root phase). btrfs only. |
+| **Own btrfs** (no `image`) | a spare disk or partition | `mkfs.btrfs /dev/sdX && mount /dev/sdX /srv/gha/docker` (+ fstab). The daemon enables quotas and hands `uri` to `user:`. |
+| **Own zfs** (`backend: zfs`, no `image`) | a zfs pool exists | `zfs create -o mountpoint=/srv/gha/docker tank/gha-docker` and delegate: `zfs allow -u gha-scaleset create,clone,destroy,snapshot,mount,promote,rename,send,receive,hold,readonly,mountpoint,canmount,refquota tank/gha-docker` |
+
+Without `image`, gha-scaleset creates no filesystem: `-check` and startup
+refuse a `uri` that isn't on the backend's filesystem, and the message says how
+to fix it.
+
+**What a managed image costs.** A loop device turns a file into a block device,
+so every write passes through two filesystems: btrfs inside the image, then the
+host's ext4 holding the file (block allocation, journal, and with a sparse file
+also growing it). The registry cache's `storage.cap: hard` works the same way
+with an ext4 image (`/srv/gha/registry-cache.img`). Both now use **direct I/O**
+on the loop device: without it, data is cached twice (inside the image and
+again as the host's cached image file) and flushed twice. Measured on
+bbb-invoices (2026-11-20, QEMU disk, 3 GB, three runs each,
+[results](docs/spikes/cloned-volumes-2026-11/results-bbb-invoices-2026-11-19.md)):
+
+| Big writes, ordinary (buffered) writer + fsync | MB/s |
+|---|---|
+| native ext4 | 319–330 |
+| ext4 in an image, direct-I/O loop | 273–310 |
+| ext4 in an image, buffered loop (before) | 52–233 |
+
+A writer that already uses O_DIRECT saw no reliable difference (~200–300
+MB/s either way).
+
+Extracting the `node:22` file tree (27k files) plus `sync` was within noise of
+native either way (13–20 s). For a cloned volume the gap matters less than the
+numbers suggest: the point of the base is that runners write little, and the
+6-runner burst above (45 s vs 659 s) ran on such an image. `discard=async`
+returns the space of deleted clones to the host; without it the sparse file
+would only ever grow. The kernel silently stays buffered where the host
+filesystem can't do direct I/O; the start log says `directIO=false` then.
+A spare disk is still faster where you have one.
+
+The zfs backend differs from btrfs in one way you will see: a new base is a full
+copy (`zfs send | receive`, ~30 s for a 1.6 GB base), because a zfs clone
+depends on what it was cloned from. Clones of the base are still instant
+(~0.4 s). A replaced base that runners still use is kept under the name
+`retired-*` (unmounted) and destroyed when its last runner ends.
+
+#### Cloned volume: GitHub permissions
+
+| Rule field | Where it comes from | GitHub App permission | PAT |
+|---|---|---|---|
+| `repo`, `workflows`, `events`, `result` | the scale-set job messages | none beyond *Self-hosted runners* | none extra |
+| `refs` | `GET /repos/{o}/{r}/actions/runs/{run}` | **Repository → Actions: Read** | classic: `repo`; fine-grained: *Actions: Read* |
+| `protectedRef` | the run above + `GET /repos/{o}/{r}/branches/{branch}` | **Repository → Actions: Read** and **Contents: Read** | classic: `repo`; fine-grained: *Actions: Read*, *Contents: Read* |
+| `fork` | the run above (`head_repository`) | **Repository → Actions: Read** | classic: `repo`; fine-grained: *Actions: Read* |
+
+The App must be installed on (or have access to) the repositories the rules
+name. On start, every rule with `refs`/`protectedRef` and a literal `repo` is
+checked against the API: a missing permission fails the start and names it
+(`read workflow runs of org/app (App permission Actions: Read): ... (needs
+actions=read)`). Rules with a repo pattern can't be checked up front; a
+missing permission then shows up as `reason="ref_lookup"` skips. Costs one or
+two API calls per finished job whose other rule fields matched (installation
+token limit: 5000/h).
+
+Metrics (label `volume` on all of them): `gha_scaleset_volume_refresh_total{result,reason}`,
+`gha_scaleset_volume_clone_seconds`, and in segment `clonevol`:
+`gha_scaleset_volume_base_bytes{slot}`, `_base_age_seconds`,
+`_size_limit_bytes` (the volume's `maxSize`), `_clone_size_limit_bytes`
+(`source.clone.maxSize`), `_clone_bytes{runner,kind}`, and per file system
+(`layer` = `pool` or `host`): `_fs_used_bytes`, `_fs_free_bytes`,
+`_fs_level_bytes{level}` (warn, reserve, slack), `_fs_below{level}` (1 while
+below warn / reserve). Alert on `gha_scaleset_volume_fs_below{level="warn"} == 1`.
+See [`examples/19-cloned-docker-volume.yaml`](examples/19-cloned-docker-volume.yaml).
 
 ## Metrics
 
@@ -617,7 +828,7 @@ E.g. busy runners per driver: `sum by (driver) (gha_scaleset_runners{state="busy
 | `gha_scaleset_runners_removed_total{reason}` | counter | confirmed removals: `job_completed`, `exited`, `timeout` (lifetime, idle), `start_timeout`, `job_timeout`, `shutdown`, `other` |
 | `gha_scaleset_runner_remove_failures_total` | counter | failed removal attempts (retried) |
 | `gha_scaleset_runners_pending_removal` | gauge | runners waiting for a retried removal (still hold a slot) |
-| `gha_scaleset_queue_length{reason}` | gauge | jobs assigned to this profile with no runner yet, by why they wait: `slots` (maxRunners reached), `cpus`/`memory`/`disk`/`memAvailable` (the runner's min didn't fit, rfc GHA-011), `reserved` (room kept for a higher-priority profile); 0 for reasons that don't apply (rfc GHA-035) |
+| `gha_scaleset_queue_length{reason}` | gauge | jobs assigned to this profile with no runner yet, by why they wait: `slots` (maxRunners reached), `cpus`/`memory`/`disk`/`memAvailable` (the runner's min didn't fit, rfc GHA-011), `reserved` (room kept for a higher-priority profile), `space` (a cloned volume's storage is below its free-space reserve, rfc GHA-032); 0 for reasons that don't apply (rfc GHA-035) |
 | `gha_scaleset_jobs_acquired_total`, `gha_scaleset_jobs_started_total` | counter | |
 | `gha_scaleset_jobs_completed_total{result}` | counter | GitHub job result |
 | `gha_scaleset_global_cap_deferrals_total` | counter | starts deferred by the server-wide cap |
@@ -881,7 +1092,11 @@ by `gha-registry-cache-storage.service`, so it can never use more disk; the
 cache itself also never stores beyond the limit. This needs an explicit
 limit (the free-space default would change the image size). A larger limit
 grows the image online; a smaller one is refused. `storage.image: none`
-keeps a plain directory; `cap: soft` lets the sweeper enforce the limit.
+keeps a plain directory; `cap: soft` lets the sweeper enforce the limit. The
+loop device uses direct I/O (big writes close to native and steady instead
+of 52–233 MB/s; an image mounted by an older version is switched online,
+without a remount, when `gha-registry-cache-storage` next runs; see
+[what a managed image costs](#filesystem-for-the-cloned-volume)).
 
 **Eviction**: the sweeper runs every `sweepInterval`, and right away when
 the hard cap refuses a write (at most every 10 s). It works on **whole
@@ -985,7 +1200,7 @@ job. GHCR: a token with `read:packages`. See
 
 | Method | Config | Notes |
 |---|---|---|
-| **GitHub App** (recommended) | `app.clientID` (or numeric App ID), `app.installationID`, and the key as `app.privateKeyFile` **or** inline `app.privateKey` | Org permission *Self-hosted runners: Read & write*. Short-lived installation tokens, rotatable key, not tied to a person. |
+| **GitHub App** (recommended) | `app.clientID` (or numeric App ID), `app.installationID`, and the key as `app.privateKeyFile` **or** inline `app.privateKey` | Org permission *Self-hosted runners: Read & write*. Cloned volume rules on `refs`/`protectedRef` also need repository *Actions: Read* (+ *Contents: Read* for `protectedRef`), see [permissions](#cloned-volume-github-permissions). Short-lived installation tokens, rotatable key, not tied to a person. |
 | Personal access token | `token` (prefer env `GHA_SCALESET_TOKEN`) | Org: classic PAT with `admin:org` (an org owner's); repo-level: fine-grained PAT with *Administration: Read & write* on the repo. Tied to a user; expires. |
 
 The private key: set exactly one of `app.privateKeyFile` (path, read at startup)
@@ -1204,10 +1419,14 @@ To release: bump `VERSION` in the PR, merge.
 ## Deploy (bbb-invoices)
 
 Prereqs already on the host: Docker 29 with `live-restore`, Sysbox 0.7.1 (`sysbox-runc`).
+For a cloned volume also `btrfs-progs` (or `zfsutils-linux` with
+`backend: zfs`); see [Filesystem for the cloned volume](#filesystem-for-the-cloned-volume).
 **Nothing below restarts Docker.**
 
 1. **GitHub App** (org `bigbadbyte`): Settings → Developer settings → GitHub Apps → New.
-   Permissions: *Organization → Self-hosted runners: Read & write* (nothing else). Install it
+   Permissions: *Organization → Self-hosted runners: Read & write* (nothing else; add
+   *Repository → Actions: Read* and *Contents: Read* only for a cloned volume with
+   `refs`/`protectedRef` rules). Install it
    on the org. Note the **Client ID** (or App ID), the **Installation ID** (URL of the
    installation page), and generate a **private key**.
 2. Build locally and copy:
@@ -1330,7 +1549,7 @@ The daemon starts as root and does all privileged setup itself:
 | Key | Effect |
 |---|---|
 | `cpus`, `memoryMB`, `pids` | CFS quota, `memory.max` (no extra swap), process limit |
-| `diskMB` | the runner's own disk (its `/var/lib/docker` and `/home/runner/_work`) is an ext4 image of exactly this size, created at start and deleted with the runner; a job filling it gets "No space left" instead of filling the host |
+| `diskMB` | the runner's own disk (its `/var/lib/docker` and `/home/runner/_work`) is an ext4 image of exactly this size (loop device with direct I/O), created at start and deleted with the runner; a job filling it gets "No space left" instead of filling the host |
 | `ioReadMBps`, `ioWriteMBps` | bandwidth caps on the disk holding runner data (cgroup `io.max`) |
 | `ioReadIOPS`, `ioWriteIOPS` | operations/s caps on that disk (cgroup `io.max` riops/wiops) |
 

@@ -98,6 +98,11 @@ func (caps Capabilities) backendVolumeGaps(rc runtime.Capabilities, vs VolumesCo
 			out = append(out, "volumes."+n+": per-job volumes are")
 		}
 	}
+	for _, x := range vs.Clones() {
+		if !rc.ClonedVolumes {
+			out = append(out, "volumes."+x.Name+": cloned volumes are")
+		}
+	}
 	for _, n := range startVolumeNames(vs) {
 		switch {
 		case !rc.StartVolumes:

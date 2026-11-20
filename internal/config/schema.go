@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/clonevol"
 )
 
 // SchemaID is the $id of the generated schema.
@@ -107,11 +109,16 @@ func volumeSchema(extra bool) map[string]any {
 	p["mountPath"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Path inside the runner."}
 	p["mode"] = map[string]any{"type": "string", "pattern": "^([0-7]|[-rwx]{1,3})$",
 		"description": "Access: r, w, x letters or one octal digit (rwx/7, rx/5, r/4). Without w the mount is read-only, without x noexec. Read is required."}
+	p["flags"] = map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": MountFlagNames()},
+		"description": "Extra mount flags in the runner. Restricting (ro, noexec, nosuid, nodev): always allowed. Loosening (suid, dev): lift the nosuid,nodev default of managed and cloned volumes, need unsafe: true."}
 	if extra {
-		v["description"] = "Extra volume: any host path (dir, file, socket, device) bind-mounted as-is at container start. Default mode rx."
+		v["description"] = "Extra volume: a host path (dir, file, socket, device) bind-mounted as-is at container start (default mode rx), " +
+			"or with source.clone a per-runner copy-on-write clone (no hostPath; mountPath required; default mode rwx; nosuid,nodev unless flags lift them)."
 		p["mode"].(map[string]any)["default"] = "rx"
 		p["unsafe"] = map[string]any{"type": "boolean", "default": false,
-			"description": "Required to mount host paths that break isolation: docker/containerd sockets, /, /proc, /sys, /dev, /etc, /var/lib/docker, ..."}
+			"description": "Required to mount host paths that break isolation (docker/containerd sockets, /, /proc, /sys, /dev, /etc, /var/lib/docker, ...) and for loosening flags (suid, dev)."}
+		p["maxSize"] = sizeSchema("Cloned volume only: per-runner limit, base + its own growth (quota on the clone). Empty = unlimited.")
+		p["source"] = cloneSourceSchema()
 		v["if"] = map[string]any{"required": []string{"hostPath"}, "properties": map[string]any{"hostPath": map[string]any{"minLength": 1}}}
 		v["then"] = map[string]any{"required": []string{"mountPath"}}
 	} else {
@@ -140,13 +147,77 @@ func volumesSchema(defs string) map[string]any {
 	}
 	return map[string]any{
 		"type": "object",
-		"description": "Named host mounts. shared, repo and workflow are predefined, managed volumes; any other name is an extra volume. " +
+		"description": "Named mounts. shared, repo and workflow are predefined, managed volumes; any other name is an extra volume: a host path (hostPath) or a cloned volume (source.clone). " +
 			"Profiles inherit every volume and may override single fields or add volumes. CLI: --volumes.<name>.<field>, env: GHA_SCALESET_VOLUMES_<NAME>_<FIELD>. " +
 			"{profile: free override} {reload: graceful daemon restart}",
 		"properties":           props,
 		"propertyNames":        map[string]any{"pattern": volumeNameRE.String()},
 		"additionalProperties": map[string]any{"$ref": extra},
 	}
+}
+
+// cloneSourceSchema: source.clone of a cloned volume (rfc GHA-032).
+func cloneSourceSchema() map[string]any {
+	src, clone := obj(), obj()
+	src["description"] = "Where the volume's data comes from: exactly one type. Unset: the directory hostPath. " +
+		"clone: every runner gets a writable copy-on-write clone of a shared base at mountPath; selected finished jobs refresh the base (rfc GHA-032). " +
+		"Nothing is specific to what the volume holds: mountPath /var/lib/docker makes it Docker's state."
+	src["properties"].(map[string]any)["clone"] = clone
+	src["required"] = []string{"clone"}
+	c := clone["properties"].(map[string]any)
+	clone["required"] = []string{"uri"}
+	c["backend"] = map[string]any{"type": "string", "enum": clonevol.Names(), "default": "btrfs", "description": "Copy-on-write provider. " + cloneBackendSummary() + ". uri must be on that backend's file system (or use image)."}
+	c["uri"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset), holding the base slots (active, latest, previous) and the live clones. Without image, it must already be on that filesystem (gha-scaleset creates none); with image.size the daemon mounts a btrfs image here. Empty base at first. Volumes with the same uri share one base."}
+	c["maxSize"] = sizeSchema("A base never exceeds this: a larger prepared clone is not promoted (logged, counted). Smaller than the volume's maxSize. Empty = unlimited.")
+	img := obj()
+	img["description"] = "Daemon-managed btrfs image for hosts without a spare disk: at start (as root) the daemon creates a sparse image file, formats it btrfs and loop-mounts it at uri (direct I/O, discard=async so deleted clones free space in the file). Slower than a real disk; backend btrfs only. Off unless size is set."
+	ip := img["properties"].(map[string]any)
+	ip["size"] = sizeSchema("File system size, e.g. 200GiB (>= 1GiB, at least twice source.clone.maxSize). The file is sparse: it takes only what is written. Raising it grows the mounted image on config reload, without a restart; shrinking is refused.")
+	ip["file"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Image file. Default: <uri>.img. Must not be inside uri."}
+	ip["preallocate"] = map[string]any{"type": "boolean", "default": false, "description": "Reserve the whole size on disk up front (fallocate) instead of a sparse file. Recommended in production: the image can then never grow into the host file system."}
+	c["image"] = img
+	sp := obj()
+	sp["description"] = "Free-space levels for every file system the volume can fill: the pool's, and for a sparse image also the host file system holding it. " +
+		"Each a size (5GiB) or a percentage of that file system (20%); all counted on top of slack."
+	spp := sp["properties"].(map[string]any)
+	lvl := func(d string) map[string]any {
+		return map[string]any{"type": "string", "pattern": "^(([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)|([0-9]+(\\.[0-9]+)?\\s*%))?$", "description": d}
+	}
+	spp["slack"] = lvl("Never used by gha-scaleset: room to log in and repair a full host. Default 1GiB.")
+	spp["reserve"] = lvl("Below it no clone is made and nothing is promoted; profiles mounting the volume start no runner (jobs stay queued, queue_length reason space); resumes above 1.5 x. Default min(5GiB, 20%).")
+	spp["warn"] = lvl("Below it: alarm only (log line, gha_scaleset_volume_fs_below{level=warn}). Default 20%.")
+	c["space"] = sp
+	c["refresh"] = refreshSchema()
+	return src
+}
+
+func sizeSchema(desc string) map[string]any {
+	return map[string]any{"type": "string", "pattern": "^([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)?$", "description": desc + " E.g. 80GiB."}
+}
+
+func refreshSchema() map[string]any {
+	r := obj()
+	r["description"] = "Which finished jobs may become the next base. A matching, finished runner's clone is prepared and staged as latest; " +
+		"latest replaces active no sooner than interval. Without when the base is never refreshed."
+	p := r["properties"].(map[string]any)
+	p["interval"] = map[string]any{"type": "string", "default": DefaultRefreshInterval.String(), "description": "New data becomes visible no sooner than this (>= 1m)."}
+	rule := obj()
+	rule["description"] = "All set fields must match; rules are ORed. Facts come from the CI driver only, never from the job. Patterns are anchored regexps. refs/protectedRef cost one API lookup per finished job that the other fields matched; a failed lookup never promotes."
+	rp := rule["properties"].(map[string]any)
+	rp["repo"] = map[string]any{"type": "string", "description": "owner/repo pattern."}
+	rp["workflows"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Workflow file patterns (e.g. build\\.ya?ml)."}
+	rp["events"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Triggering events (push, schedule, ...). A fork PR is never push."}
+	rp["result"] = map[string]any{"type": "string", "description": "Job result, e.g. succeeded."}
+	rp["refs"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Git ref patterns, e.g. refs/heads/main, refs/tags/v.+. Read from the GitHub REST API at job end (GitHub App: Actions: Read). Fork and PR runs never match."}
+	rp["protectedRef"] = map[string]any{"type": "boolean", "description": "true: the run's branch is protected (GitHub REST API at job end; GitHub App: Actions: Read and Contents: Read). Fork and PR runs never match."}
+	rp["fork"] = map[string]any{"type": "boolean", "description": "false: only runs whose head is in the same repository (pull requests from branches of the repo, never from forks); true: only fork runs. Read from the GitHub REST API at job end (App: Actions: Read); an unknown head repository counts as a fork. Unset: rules with refs/protectedRef never match a fork run."}
+	p["when"] = map[string]any{"type": "array", "items": rule}
+	step := obj()
+	sp := step["properties"].(map[string]any)
+	sp["type"] = map[string]any{"type": "string", "enum": []string{"files"}, "default": "files"}
+	sp["delete"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Path patterns (relative to the volume) removed before promotion."}
+	p["prepare"] = map[string]any{"type": "array", "items": step, "description": "Applied in order to the finished clone before it is staged."}
+	return r
 }
 
 // nullable lets every value in an object schema (recursively) be null, and the
@@ -278,3 +349,13 @@ func rulesSchema() map[string]any {
 
 // durationPattern: Go durations plus a leading days part ("7d", "1d12h", "36h").
 const durationPattern = `^(([0-9]+(\.[0-9]+)?d)([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$`
+
+// cloneBackendSummary: "name: summary" of every registered clone backend.
+func cloneBackendSummary() string {
+	var parts []string
+	for _, n := range clonevol.Names() {
+		i, _ := clonevol.Lookup(n)
+		parts = append(parts, n+": "+i.Summary)
+	}
+	return strings.Join(parts, "; ")
+}

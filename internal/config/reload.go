@@ -49,6 +49,10 @@ var reloadByPrefix = map[string]string{
 	"runner.resources.min": ReloadRestart, "limits": ReloadRestart, "host": ReloadRestart,
 	"registryCache": ReloadRestart, "dns": ReloadRestart, "logFormat": ReloadRestart,
 	"metrics": ReloadRestart, "volumes": ReloadRestart,
+	// a mounted managed image grows online in the running daemon (it keeps
+	// CAP_SYS_ADMIN for a cloned volume); creating one, moving it or
+	// switching preallocate is the root phase's (the other image keys)
+	"volumes.*.source.clone.image.size": ReloadLive,
 	// CLI/env only: changed only by a restart with other arguments; the
 	// source's ref/path/url from a fetched document are handled by the
 	// source itself (rfc GHA-029 §1, CFG-001 §6)
@@ -56,13 +60,22 @@ var reloadByPrefix = map[string]string{
 }
 
 // ReloadClass returns the reload class of a config key ("" = unknown key).
-// Keys below an option (volumes.<name>.<field>) take the option's class.
+// Keys below an option (volumes.<name>.<field>) take the option's class;
+// "volumes.*" in a prefix matches any volume name.
 func ReloadClass(key string) string {
 	best := ""
 	class := ""
+	k := key
+	if rest, ok := strings.CutPrefix(key, "volumes."); ok {
+		if _, field, ok := strings.Cut(rest, "."); ok {
+			k = "volumes.*." + field
+		}
+	}
 	for p, c := range reloadByPrefix {
-		if (key == p || strings.HasPrefix(key, p+".")) && len(p) > len(best) {
-			best, class = p, c
+		for _, cand := range []string{key, k} {
+			if (cand == p || strings.HasPrefix(cand, p+".")) && len(p) > len(best) {
+				best, class = p, c
+			}
 		}
 	}
 	return class
@@ -85,6 +98,11 @@ func ReloadClassesHelp() string {
 	for _, o := range options {
 		c := ReloadClass(o.key)
 		by[c] = append(by[c], o.key)
+	}
+	// volumes are a map, not options: name their classes once
+	for _, k := range []string{"volumes.<name>.*", "volumes.<name>.source.clone.image.size"} {
+		c := ReloadClass(strings.ReplaceAll(strings.TrimSuffix(k, ".*"), "<name>", "x"))
+		by[c] = append(by[c], k)
 	}
 	var b strings.Builder
 	b.WriteString(reloadIntroHelp)

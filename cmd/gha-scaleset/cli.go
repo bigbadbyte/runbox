@@ -14,6 +14,7 @@ type cliFlags struct {
 	check, killBusy, delete *bool
 	printSchema, printCfg   *bool
 	stickyReset             *bool
+	volumeRollback          *string
 	showVersion             *bool
 	only                    *string
 	apply                   func(*config.Config) error // config keys given as flags
@@ -29,6 +30,8 @@ func newFlagSet() (*flag.FlagSet, *cliFlags) {
 		printSchema: fs.Bool("print-schema", false, "print the config JSON Schema and exit"),
 		stickyReset: fs.Bool("sticky-reset", false, "drop the kept runner state (runner.sticky) of the selected profiles and exit (requires -profile; a runner that is up keeps its state until removed)"),
 		printCfg:    fs.Bool("print-config", false, "print the effective per-profile config and exit"),
+		volumeRollback: fs.String("volume-rollback", "", "make the previous base of the named cloned volume (volumes.<name> with source.clone) active again and exit, "+
+			"e.g. -volume-rollback dockerdata -profile default (requires -profile; every volume and profile sharing its uri sees it; running runners keep their clones; rfc GHA-032)"),
 		showVersion: fs.Bool("version", false, "print version and exit"),
 		only:        fs.String("profile", "", "comma-separated profiles to act on (default: all active). Profiles: \"default\" (root) and aux.<name>"),
 	}

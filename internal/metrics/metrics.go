@@ -32,6 +32,7 @@ type Recorder struct {
 	runnerCounters
 	jobMetrics
 	admissionMetrics
+	cloneEvents
 
 	opts Options
 
@@ -63,7 +64,11 @@ func New(version string, opts ...Options) *Recorder {
 		runnerCounters:   newRunnerCounters(),
 		jobMetrics:       newJobMetrics(o),
 		admissionMetrics: newAdmissionMetrics(o),
+		cloneEvents:      newCloneEvents(o),
 		opts:             o,
+	}
+	for _, c := range r.cloneEvents.collectors() {
+		reg.MustRegister(c)
 	}
 	for _, c := range r.admissionMetrics.collectors() {
 		reg.MustRegister(c)
@@ -285,7 +290,7 @@ func (p *Profile) State(desired, idle, busy int) {
 
 // queueReasons are every reason label of queue_length, so each publish can
 // zero the ones that don't apply (no stale non-zero series).
-var queueReasons = []string{"slots", "cpus", "memory", "disk", "memAvailable", "reserved"}
+var queueReasons = []string{"slots", "cpus", "memory", "disk", "memAvailable", "reserved", "space"}
 
 // QueueLength sets the waiting-job count for one reason and zeroes the
 // others, so only the current blocker shows a non-zero value (rfc GHA-035).

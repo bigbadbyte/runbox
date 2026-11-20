@@ -136,6 +136,12 @@ func TestRuncVariant(t *testing.T) {
 	if len(capped.Mounts) != 1 || capped.Mounts[0].Type != "bind" || capped.Mounts[0].Source != "/d/docker" {
 		t.Fatalf("capped runc must bind the disk image only: %+v", capped.Mounts)
 	}
+	// a configured volume at /var/lib/docker (e.g. a cloned one) replaces
+	// the anonymous volume too: nothing about Docker, just "already mounted"
+	vol := hostConfig(v, runtime.RunnerSpec{Network: "n", Mounts: []runtime.VolumeMount{{Source: "/stage/clone-d-r1", Target: "/var/lib/docker/"}}})
+	if len(vol.Mounts) != 1 || vol.Mounts[0].Type != "bind" || vol.Mounts[0].Source != "/stage/clone-d-r1" {
+		t.Fatalf("a volume at /var/lib/docker: %+v", vol.Mounts)
+	}
 	if sb := hostConfig(Variant{OCIRuntime: "sysbox-runc"}, runtime.RunnerSpec{Network: "n"}); sb.Privileged || len(sb.Mounts) != 0 || sb.CapAdd != nil || sb.SecurityOpt != nil {
 		t.Fatalf("sysbox host config changed: %+v", sb)
 	}
