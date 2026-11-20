@@ -41,15 +41,18 @@ func setup(t *testing.T) (*fakeX, Image) {
 	f := &fakeX{mi: filepath.Join(d, "mountinfo")}
 	_ = os.WriteFile(f.mi, nil, 0o644)
 	mountsFile = f.mi
-	mountLoop = func(file, dir, fstype, data string, noexec bool) error {
+	mountLoop = func(file, dir string, fs FS, noexec bool) error {
 		o := "nodev,nosuid"
 		if noexec {
 			o += ",noexec"
 		}
-		if data != "" {
-			o += "," + data
+		if fs.NoAtime {
+			o += ",noatime"
 		}
-		_, err := f.run("mount", "-t", fstype, "-o", "loop,"+o, file, dir)
+		if fs.MountData != "" {
+			o += "," + fs.MountData
+		}
+		_, err := f.run("mount", "-t", fs.Name, "-o", "loop,"+o, file, dir)
 		return err
 	}
 	unmount = func(dir string) error { _, err := f.run("umount", dir); return err }
@@ -202,4 +205,66 @@ func TestFSRegistry(t *testing.T) {
 		}
 	}()
 	RegisterFS(FS{Name: "ext4"})
+}
+
+// Grow: only a mounted, existing image; grows file + loop + file system;
+// equal = kept; smaller refused; never creates or mounts.
+func TestGrow(t *testing.T) {
+	f, im := setup(t)
+	im.FS = "btrfs"
+	noCOW = func(string) error { return nil }
+	if _, err := Grow(f.run, im); err == nil {
+		t.Fatal("missing image")
+	}
+	if _, err := Ensure(f.run, im); err != nil {
+		t.Fatal(err)
+	}
+	f.calls = nil
+	if a, err := Grow(f.run, im); err != nil || a != "kept" || len(f.calls) != 0 {
+		t.Fatalf("same size: %s %v %v", a, err, f.calls)
+	}
+	im.SizeMB = 256
+	if a, err := Grow(f.run, im); err != nil || a != "grown" {
+		t.Fatalf("grow: %s %v", a, err)
+	}
+	if st, _ := os.Stat(im.File); st.Size() != 256<<20 {
+		t.Fatalf("file %d", st.Size())
+	}
+	if j := strings.Join(f.calls, "\n"); !strings.Contains(j, "losetup -c /dev/loop9") || !strings.Contains(j, "btrfs filesystem resize max") || strings.Contains(j, "mount") {
+		t.Fatalf("calls:\n%s", j)
+	}
+	im.SizeMB, im.Preallocate = 512, true
+	f.calls = nil
+	if _, err := Grow(f.run, im); err != nil || !strings.Contains(strings.Join(f.calls, "\n"), "fallocate -l 536870912") {
+		t.Fatalf("preallocate: %v %v", err, f.calls)
+	}
+	im.SizeMB = 64
+	if _, err := Grow(f.run, im); err == nil || !strings.Contains(err.Error(), "shrinking") {
+		t.Fatalf("shrink: %v", err)
+	}
+	im.SizeMB = 1024
+	_ = unmount(im.Mount)
+	if _, err := Grow(f.run, im); err == nil || !strings.Contains(err.Error(), "not mounted") {
+		t.Fatalf("unmounted: %v", err)
+	}
+	im.FS = "xfs"
+	if _, err := Grow(f.run, im); err == nil {
+		t.Fatal("unknown fs")
+	}
+}
+
+// Regression (live, bbb-invoices 2026-11-20): "noatime" in the btrfs mount
+// data made mount(2) fail with EINVAL; VFS flags go into the flags word.
+func TestMountDataHasNoVFSFlags(t *testing.T) {
+	vfs := []string{"noatime", "nodiratime", "relatime", "ro", "rw", "noexec", "nosuid", "nodev", "sync", "remount", "bind"}
+	for _, n := range []string{"ext4", "btrfs"} {
+		fs, _ := lookupFS(n)
+		for _, o := range strings.Split(fs.MountData, ",") {
+			for _, v := range vfs {
+				if o == v {
+					t.Errorf("%s: VFS flag %q in mount data", n, o)
+				}
+			}
+		}
+	}
 }

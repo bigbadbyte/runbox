@@ -472,7 +472,7 @@ func VolumesHelp() string {
           backend: btrfs              # or zfs
           uri: /srv/gha/docker        # on btrfs (or a zfs dataset mountpoint), or:
           image:                      # no spare disk: the daemon (root) mounts a btrfs image at uri
-            size: 200GiB              # sparse; grows online when raised; >= 2x clone.maxSize
+            size: 200GiB              # sparse; raise + reload = grown live; >= 2x clone.maxSize
             file: /srv/gha/docker.img # default <uri>.img
             preallocate: false        # true: fallocate the whole size now
           maxSize: 50GiB              # a base never exceeds this

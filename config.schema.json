@@ -671,7 +671,7 @@
                               ]
                             },
                             "size": {
-                              "description": "File system size, e.g. 200GiB (>= 1GiB, at least twice source.clone.maxSize). The file is sparse: it takes only what is written. Grows online when raised; shrinking is refused. E.g. 80GiB.",
+                              "description": "File system size, e.g. 200GiB (>= 1GiB, at least twice source.clone.maxSize). The file is sparse: it takes only what is written. Raising it grows the mounted image on config reload, without a restart; shrinking is refused. E.g. 80GiB.",
                               "pattern": "^([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)?$",
                               "type": [
                                 "string",
@@ -1908,7 +1908,7 @@
                           "type": "boolean"
                         },
                         "size": {
-                          "description": "File system size, e.g. 200GiB (>= 1GiB, at least twice source.clone.maxSize). The file is sparse: it takes only what is written. Grows online when raised; shrinking is refused. E.g. 80GiB.",
+                          "description": "File system size, e.g. 200GiB (>= 1GiB, at least twice source.clone.maxSize). The file is sparse: it takes only what is written. Raising it grows the mounted image on config reload, without a restart; shrinking is refused. E.g. 80GiB.",
                           "pattern": "^([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)?$",
                           "type": "string"
                         }

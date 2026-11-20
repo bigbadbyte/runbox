@@ -173,7 +173,7 @@ func dockerVolumeSchema(profile bool) map[string]any {
 	img := obj()
 	img["description"] = "Daemon-managed btrfs image for hosts without a spare disk: at start (as root) the daemon creates a sparse image file, formats it btrfs and loop-mounts it at uri (direct I/O, discard=async so deleted clones free space in the file). Slower than a real disk; backend btrfs only. Off unless size is set."
 	ip := img["properties"].(map[string]any)
-	ip["size"] = sizeSchema("File system size, e.g. 200GiB (>= 1GiB, at least twice source.clone.maxSize). The file is sparse: it takes only what is written. Grows online when raised; shrinking is refused.")
+	ip["size"] = sizeSchema("File system size, e.g. 200GiB (>= 1GiB, at least twice source.clone.maxSize). The file is sparse: it takes only what is written. Raising it grows the mounted image on config reload, without a restart; shrinking is refused.")
 	ip["file"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Image file. Default: <uri>.img. Must not be inside uri."}
 	ip["preallocate"] = map[string]any{"type": "boolean", "default": false, "description": "Reserve the whole size on disk up front (fallocate) instead of a sparse file."}
 	c["image"] = img

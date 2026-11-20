@@ -88,3 +88,68 @@ func TestCloneImagesUnsupportedBackend(t *testing.T) {
 		t.Fatal("zfs has no managed image")
 	}
 }
+
+// image.size is applied live: its reload class, the root shape ignores it
+// (no restart), the other image keys still need the root phase.
+func TestImageSizeIsLive(t *testing.T) {
+	if c := reloadClassOf("profiles.a.volumes.docker.source.clone.image.size"); c != config.ReloadLive {
+		t.Fatalf("image.size class %s", c)
+	}
+	if c := reloadClassOf("profiles.a.volumes.docker.source.clone.image.file"); c != config.ReloadRestart {
+		t.Fatalf("image.file class %s", c)
+	}
+	a := &config.Resolved{Profiles: []config.Profile{managedProfile("a", "/srv/c", "10GiB")}}
+	b := &config.Resolved{Profiles: []config.Profile{managedProfile("a", "/srv/c", "20GiB")}}
+	if k := rootShapeChanged(a, b); len(k) != 0 {
+		t.Fatalf("size change needs no restart: %v", k)
+	}
+	c := &config.Resolved{Profiles: []config.Profile{managedProfile("a", "/srv/c", "10GiB")}}
+	c.Profiles[0].Config.Volumes[config.VolDocker].Source.Clone.Image.File = "/srv/other.img"
+	if k := rootShapeChanged(a, c); len(k) == 0 {
+		t.Fatal("a moved image needs the root phase")
+	}
+	plain := &config.Resolved{Profiles: []config.Profile{managedProfile("a", "/srv/c", "")}}
+	if k := rootShapeChanged(plain, a); len(k) == 0 {
+		t.Fatal("adding an image needs the root phase")
+	}
+	if !changedImageSize([]string{"profiles.a.volumes.docker.source.clone.image.size"}) || changedImageSize([]string{"profiles.a.minRunners"}) {
+		t.Fatal("changedImageSize")
+	}
+}
+
+// growCloneImages: grows each managed image; errors are logged, not fatal.
+func TestGrowCloneImages(t *testing.T) {
+	prev := growImage
+	t.Cleanup(func() { growImage = prev })
+	var got []diskimg.Image
+	growImage = func(im diskimg.Image) (string, error) { got = append(got, im); return "grown", nil }
+	res := &config.Resolved{Profiles: []config.Profile{managedProfile("a", "/srv/c", "20GiB"), supProfile("plain", 1)}}
+	growCloneImages(res, discard())
+	if len(got) != 1 || got[0].SizeMB != 20<<10 || got[0].FS != "btrfs" {
+		t.Fatalf("%+v", got)
+	}
+	growImage = func(diskimg.Image) (string, error) { return "", errors.New("shrinking is not supported") }
+	growCloneImages(res, discard()) // logged
+	bad := managedProfile("a", "/srv/c", "20GiB")
+	bad.Config.Volumes[config.VolDocker].Source.Clone.Backend = "zfs"
+	growCloneImages(&config.Resolved{Profiles: []config.Profile{bad}}, discard()) // logged
+}
+
+func TestChownImageWithoutUser(t *testing.T) {
+	if err := chownImage(&config.Resolved{}, "/nonexistent"); err != nil {
+		t.Fatal("no user: nothing to do")
+	}
+	if err := chownImage(&config.Resolved{User: "no-such-user-gha"}, "/nonexistent"); err == nil {
+		t.Fatal("unknown user")
+	}
+}
+
+// With user: the root parent decides restarts (restartKeys): a size change
+// goes to the child as a reload, not a restart.
+func TestParentTreatsImageSizeAsReload(t *testing.T) {
+	a := &config.Resolved{Profiles: []config.Profile{managedProfile("a", "/srv/c", "10GiB")}}
+	b := &config.Resolved{Profiles: []config.Profile{managedProfile("a", "/srv/c", "20GiB")}}
+	if k := restartKeys(a, b); len(k) != 0 {
+		t.Fatalf("restart keys %v", k)
+	}
+}

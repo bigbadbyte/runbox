@@ -76,3 +76,36 @@ dropped first):
 |---|---|---|
 | clone of the active base | **45.5 s** | 16 610 - 24 309 |
 | empty `/var/lib/docker` | **658.7 s** | 530 938 - 625 418 |
+
+## Managed image and direct I/O (2026-11-20, scratch only)
+
+On bbb-invoices (kernel 6.8, btrfs-progs 6.6.3), scratch image
+`/srv/gha-imgtest/docker.img` (20 GiB), no production profile or device
+touched (`/dev/loop0`, the registry cache, stayed `dio=0`). Probes called
+`internal/diskimg` and `internal/clonevol` directly, pool operations and the
+online grow as the dropped user (uid gha-scaleset, the daemon's capability
+set).
+
+| # | step | result |
+|---|---|---|
+| 1 | create + mount (root) | **first run failed: `mount: invalid argument`** (kernel: `btrfs: Unknown parameter 'noatime'`): `noatime` was passed as mount data; it is a VFS flag (`MS_NOATIME`). Fixed with a regression test. Then: sparse file (4.6 MB used), `nosuid,nodev,noexec,noatime,discard=async`, `dio=1` |
+| 2 | second start | `kept`, one mount |
+| 3 | clone cycle, Sysbox runner | clone 41 ms; cold runner pulling `node:22` 125 s; promote 2.9 s; next runner on the new base 12 s, `node:22` present, nested `docker run` works |
+| 4 | grow 20 -> 30 GiB online (dropped user, a runner busy on a clone) | `grown`; btrfs and `df` show 30 GiB; the busy runner's dockerd unaffected |
+| 5 | shrink 30 -> 20 GiB | refused: `shrinking is not supported` |
+| 6 | same size | `kept`, no command run |
+| 7 | `discard=async` | image used 1659 MiB on the host; +3000 MiB in a clone -> 4669; clone deleted -> 1936 MiB after ~60 s (space returned) |
+| 8 | online direct-I/O switch on a mounted, buffered ext4 image | `dio` 0 -> 1 while mounted, no remount |
+| 9 | restart (image unmounted) | remounted, base and slots intact, options kept |
+
+Write speed through a loop device, 3000 MB per run, three runs per mode
+(ext4 image on the host's ext4; native host ext4 319-330 MB/s):
+
+| writer | buffered loop | direct-I/O loop |
+|---|---|---|
+| `dd conv=fsync` (buffered writer, like most programs) | 52, 160, 233 MB/s | 289, 273, 310 MB/s |
+| `dd oflag=direct` | 197, 275, 307 MB/s | 204, 234, 207 MB/s |
+
+For ordinary buffered writers direct I/O on the loop is close to native and
+much steadier; for writers that already use O_DIRECT it makes no reliable
+difference (the earlier single-run 130 vs 260 MB/s was within this noise).
