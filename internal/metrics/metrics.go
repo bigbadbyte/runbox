@@ -80,8 +80,8 @@ func New(version string, opts ...Options) *Recorder {
 func (r *Recorder) coreCollectors() []prometheus.Collector {
 	g, c, j := &r.runnerGauges, &r.runnerCounters, &r.jobMetrics
 	return []prometheus.Collector{g.info, g.globalMax, g.globalUsed, g.desired, g.runners, g.minRunners, g.maxRunners,
-		g.listenerUp, g.runtimeInfo, g.dnsFirewallOK, c.configReloads, c.started, c.removed, c.removeFails, g.pendingRemove, c.startFailures, j.jobsStarted, j.jobsCompleted, j.acquired, c.capDeferred,
-		j.volAttach, c.restarts, j.startup, j.jobDuration, j.queueWait, j.prepPhase, j.prepTotal}
+		g.listenerUp, g.runtimeInfo, g.dnsFirewallOK, g.queueLength, c.configReloads, c.started, c.removed, c.removeFails, g.pendingRemove, c.startFailures, j.jobsStarted, j.jobsCompleted, j.acquired, c.capDeferred,
+		j.volAttach, j.volAttachTime, c.restarts, j.startup, j.jobDuration, j.queueWait, j.prepPhase, j.prepTotal}
 }
 
 // AddSegment registers an extra metrics segment (e.g. "registry_cache",
@@ -281,6 +281,37 @@ func (p *Profile) State(desired, idle, busy int) {
 	p.r.desired.With(p.l).Set(float64(desired))
 	p.r.runners.With(p.with("state", "idle")).Set(float64(idle))
 	p.r.runners.With(p.with("state", "busy")).Set(float64(busy))
+}
+
+// queueReasons are every reason label of queue_length, so each publish can
+// zero the ones that don't apply (no stale non-zero series).
+var queueReasons = []string{"slots", "cpus", "memory", "disk", "memAvailable", "reserved"}
+
+// QueueLength sets the waiting-job count for one reason and zeroes the
+// others, so only the current blocker shows a non-zero value (rfc GHA-035).
+// reason "" or n <= 0 zeroes them all.
+func (p *Profile) QueueLength(n int, reason string) {
+	if p == nil {
+		return
+	}
+	for _, r := range queueReasons {
+		v := 0.0
+		if n > 0 && r == reason {
+			v = float64(n)
+		}
+		p.r.queueLength.With(p.with("reason", r)).Set(v)
+	}
+}
+
+// VolumeAttachTime records a per-job volume attach latency for one phase
+// ("scheduled" or "mount") (rfc GHA-035).
+func (p *Profile) VolumeAttachTime(kind, phase string, d time.Duration) {
+	if p == nil {
+		return
+	}
+	l := p.with("kind", kind)
+	l["phase"] = phase
+	p.r.volAttachTime.With(l).Observe(d.Seconds())
 }
 
 // RunnerStarted counts a started runner container.

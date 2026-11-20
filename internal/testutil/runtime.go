@@ -208,6 +208,9 @@ type FakeMounter struct {
 	Opts     map[string][2]bool // dst -> {readOnly, noExec}
 	Detached []string
 	Err      error
+	// Block, if non-nil, is received from at the start of every
+	// AttachIDMapped so a test can stall an attach on purpose.
+	Block chan struct{}
 }
 
 func (m *FakeMounter) EnsureShared(dir string) error {
@@ -218,6 +221,12 @@ func (m *FakeMounter) EnsureShared(dir string) error {
 }
 
 func (m *FakeMounter) AttachIDMapped(src, dst string, pid int, readOnly, noExec bool) error {
+	m.mu.Lock()
+	blk := m.Block
+	m.mu.Unlock()
+	if blk != nil {
+		<-blk
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.Err != nil {

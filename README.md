@@ -617,10 +617,12 @@ E.g. busy runners per driver: `sum by (driver) (gha_scaleset_runners{state="busy
 | `gha_scaleset_runners_removed_total{reason}` | counter | confirmed removals: `job_completed`, `exited`, `timeout` (lifetime, idle), `start_timeout`, `job_timeout`, `shutdown`, `other` |
 | `gha_scaleset_runner_remove_failures_total` | counter | failed removal attempts (retried) |
 | `gha_scaleset_runners_pending_removal` | gauge | runners waiting for a retried removal (still hold a slot) |
+| `gha_scaleset_queue_length{reason}` | gauge | jobs assigned to this profile with no runner yet, by why they wait: `slots` (maxRunners reached), `cpus`/`memory`/`disk`/`memAvailable` (the runner's min didn't fit, rfc GHA-011), `reserved` (room kept for a higher-priority profile); 0 for reasons that don't apply (rfc GHA-035) |
 | `gha_scaleset_jobs_acquired_total`, `gha_scaleset_jobs_started_total` | counter | |
 | `gha_scaleset_jobs_completed_total{result}` | counter | GitHub job result |
 | `gha_scaleset_global_cap_deferrals_total` | counter | starts deferred by the server-wide cap |
 | `gha_scaleset_volume_attach_total{kind,result}` | counter | repo/workflow attachments, `ok`/`error` |
+| `gha_scaleset_volume_attach_seconds{kind,phase}` | histogram | per-job volume attach latency: `scheduled` (job started until the attach runs — event-loop queueing) and `mount` (the mount syscalls) (rfc GHA-035) |
 | `gha_scaleset_profile_restarts_total` | counter | GitHub session reconnects after errors |
 | `gha_scaleset_config_reloads_total{result}` | counter | config reloads (rfc GHA-029): `applied`, `unchanged`, `invalid` (doesn't resolve; running config kept), `error` (fetch failed; running config kept). Alert on `invalid`/`error` |
 | `gha_scaleset_runner_startup_seconds` | histogram | container start until job start |

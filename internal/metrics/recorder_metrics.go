@@ -59,6 +59,7 @@ type runnerGauges struct {
 	runtimeInfo   *prometheus.GaugeVec // rfc GHA-017: runtime, confinement
 	pendingRemove *prometheus.GaugeVec
 	dnsFirewallOK *prometheus.GaugeVec // rfc GHA-018 drift check (no labels; absent until checked)
+	queueLength   *prometheus.GaugeVec // rfc GHA-035: waiting jobs by reason
 }
 
 func newRunnerGauges() runnerGauges {
@@ -76,6 +77,7 @@ func newRunnerGauges() runnerGauges {
 			"a job can deliberately escape; sandbox: host runner in a copy-on-write sandbox; vm: own kernel). rfc GHA-017.", pl("runtime", "confinement")),
 		pendingRemove: gaugeVec("runners_pending_removal", "Runners whose container removal failed and is being retried.", pl()),
 		dnsFirewallOK: gaugeVec("dns_firewall_ok", "1 while the runner firewall lets runners reach the DNS forwarder (checked every dns.checkInterval; 0: another daemon on the runner network rewrote it, rfc GHA-015). Absent while unchecked.", nil),
+		queueLength:   gaugeVec("queue_length", "Jobs assigned to this profile that have no runner yet (target minus current runners), by why they wait: slots (maxRunners reached), cpus/memory/disk/memAvailable (the runner's min didn't fit, rfc GHA-011), reserved (room kept for a higher-priority profile). 0 for reasons that don't apply. rfc GHA-035.", pl("reason")),
 	}
 }
 
@@ -108,6 +110,7 @@ type jobMetrics struct {
 	jobsCompleted *prometheus.CounterVec // result
 	acquired      *prometheus.CounterVec
 	volAttach     *prometheus.CounterVec   // kind, result=ok|error
+	volAttachTime *prometheus.HistogramVec // kind, phase=scheduled|mount (rfc GHA-035)
 	startup       *prometheus.HistogramVec // container start -> job started
 	jobDuration   *prometheus.HistogramVec // job started -> completed
 	queueWait     *prometheus.HistogramVec // job queued -> runner assigned (GitHub timestamps)
@@ -121,6 +124,7 @@ func newJobMetrics(o Options) jobMetrics {
 		jobsCompleted: counterVec("jobs_completed_total", "Jobs completed, by GitHub result.", pl("result")),
 		acquired:      counterVec("jobs_acquired_total", "Jobs acquired from GitHub.", pl()),
 		volAttach:     counterVec("volume_attach_total", "Per-job volume attachments, by kind and result.", pl("kind", "result")),
+		volAttachTime: histVec(o, "volume_attach_seconds", "Per-job volume attach latency, by kind and phase: scheduled (job reported started until the attach runs; shows event-loop queueing) and mount (the attach's mount syscalls). rfc GHA-035.", prepBuckets, pl("kind", "phase")),
 		startup:       histVec(o, "runner_startup_seconds", "Runner container start until its job started.", durBuckets, pl()),
 		jobDuration:   histVec(o, "job_duration_seconds", "Job started until completed.", durBuckets, pl()),
 		prepPhase: histVec(o, "runner_prep_phase_seconds",

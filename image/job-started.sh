@@ -21,7 +21,12 @@ attached() {
   [[ $(awk -v p="$1" '$5 == p' /proc/self/mountinfo | wc -l) -ge 2 ]]
 }
 
-for ((i = 0; i < timeout * 2; i++)); do
+# Poll fast at first (the daemon usually attaches within a second once it
+# processes the job's start) then back off, so the hook notices within tens
+# of ms instead of rounding up to the slow poll (rfc GHA-035).
+deadline=$((SECONDS + timeout))
+i=0
+while ((SECONDS <= deadline)); do
   missing=()
   for m in "${mounts[@]}"; do
     attached "$m" || missing+=("$m")
@@ -31,7 +36,12 @@ for ((i = 0; i < timeout * 2; i++)); do
     mark job_ready
     exit 0
   fi
-  sleep 0.5
+  if ((i < 40)); then
+    sleep 0.05 # first ~2s: tight spin
+  else
+    sleep 0.5
+  fi
+  ((i++))
 done
 
 echo "::error title=gha-scaleset::job volume(s) not attached within ${timeout}s: ${missing[*]}; failing the job instead of running without them (see gha-scaleset logs on the runner host)"

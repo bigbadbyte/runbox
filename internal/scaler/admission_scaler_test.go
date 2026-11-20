@@ -3,12 +3,75 @@ package scaler
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http/httptest"
+	"regexp"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
 )
+
+// queueLen scrapes gha_scaleset_queue_length{reason=...} for the given profile.
+func queueLen(t *testing.T, rec *metrics.Recorder, reason string) float64 {
+	t.Helper()
+	srv := httptest.NewServer(rec.Handler())
+	defer srv.Close()
+	resp, err := srv.Client().Get(srv.URL + "/metrics?segments=core")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	re := regexp.MustCompile(`gha_scaleset_queue_length\{[^}]*reason="` + reason + `"[^}]*\} ([0-9.]+)`)
+	m := re.FindStringSubmatch(string(b))
+	if m == nil {
+		return -1
+	}
+	v, _ := strconv.ParseFloat(m[1], 64)
+	return v
+}
+
+// A profile whose min doesn't fit publishes queue_length with the short
+// resource as the reason; a maxRunners-capped profile shows reason=slots
+// (rfc GHA-035).
+func TestQueueLengthReason(t *testing.T) {
+	rt := testutil.NewFake()
+	rec := metrics.New("t")
+	mp := rec.Profile(metrics.ProfileID{Profile: "p", ScaleSet: "ci", Driver: "github"})
+	// 4 GiB host, a runner min of 8 GiB: never fits -> reason=memory.
+	l := NewLedger(Capacity{CPUs: 16, MemoryMB: 4096}, nil)
+	s := New(Options{Profile: "p", ScaleSetName: "ci", MaxRunners: 4, NamePrefix: "gha-p-",
+		MaxLifetime: time.Hour, IdleTimeout: time.Hour, Ledger: l, Need: Capacity{MemoryMB: 8192},
+		Metrics: mp}, &fakePool{}, rt)
+	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
+	_ = s.HandleEvent(context.Background(), ev(stats(2)))
+	if s.Count() != 0 {
+		t.Fatalf("no runner should start (min does not fit): have %d", s.Count())
+	}
+	if got := queueLen(t, rec, "memory"); got < 1 {
+		t.Fatalf("queue_length reason=memory = %v, want >=1", got)
+	}
+	if got := queueLen(t, rec, "slots"); got != 0 {
+		t.Fatalf("queue_length reason=slots = %v, want 0", got)
+	}
+
+	// Second profile, no min (fits), but maxRunners=1 and 3 jobs assigned:
+	// 2 wait on slots.
+	rt2 := testutil.NewFake()
+	rec2 := metrics.New("t")
+	mp2 := rec2.Profile(metrics.ProfileID{Profile: "q", ScaleSet: "ci", Driver: "github"})
+	s2 := New(Options{Profile: "q", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-q-",
+		MaxLifetime: time.Hour, IdleTimeout: time.Hour, Metrics: mp2}, &fakePool{}, rt2)
+	t.Cleanup(func() { s2.Shutdown(context.Background(), true) })
+	_ = s2.HandleEvent(context.Background(), ev(stats(3)))
+	if got := queueLen(t, rec2, "slots"); got != 2 {
+		t.Fatalf("queue_length reason=slots = %v, want 2 (3 jobs, maxRunners 1)", got)
+	}
+}
 
 func admScaler(t *testing.T, rt *testutil.Fake, profile string, max int, l *Ledger, need Capacity, prio int) *Scaler {
 	t.Helper()

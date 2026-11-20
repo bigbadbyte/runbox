@@ -143,6 +143,27 @@ func jobKey(kind string, j ci.Job) ([]string, error) {
 	return nil, fmt.Errorf("unknown job volume kind %q", kind)
 }
 
+// startAttach runs attachJobVolumes in the background (rfc GHA-035), off the
+// locked event loop, and records the "scheduled" latency: from the job being
+// reported started until the attach actually runs (event-loop queueing).
+func (s *Scaler) startAttach(rj ci.RunnerJob) {
+	if len(s.o.JobVolumes) == 0 {
+		return
+	}
+	started := s.o.Now()
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		if s.o.Metrics != nil {
+			wait := s.o.Now().Sub(started)
+			for _, v := range s.o.JobVolumes {
+				s.o.Metrics.VolumeAttachTime(v.Kind, "scheduled", wait)
+			}
+		}
+		s.attachJobVolumes(s.bg, rj)
+	}()
+}
+
 // attachJobVolumes mounts each per-job volume's directory into the runner that
 // started the job. On failure the job still starts, but the in-image
 // job-started hook fails it with a clear message instead of letting it write
@@ -176,7 +197,9 @@ func (s *Scaler) attachJobVolumes(ctx context.Context, rj ci.RunnerJob) {
 			s.o.Metrics.VolumeAttach(v.Kind, false)
 			continue
 		}
+		mountStart := s.o.Now()
 		dir, aerr := attach(v, j.RunnerName, key)
+		s.o.Metrics.VolumeAttachTime(v.Kind, "mount", s.o.Now().Sub(mountStart))
 		if aerr != nil {
 			s.log.Error(v.Kind+" volume NOT attached; the job will fail its volume check", "runner", j.RunnerName,
 				"key", strings.Join(key, "/"), "err", aerr)
