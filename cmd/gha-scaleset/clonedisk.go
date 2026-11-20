@@ -148,17 +148,9 @@ func openPool(be clonevol.Backend, x config.Volume, onPromotion func(string, str
 // made and nothing is promoted (rfc GHA-032: the filesystem never fills).
 const freeReserve = 5 << 30
 
-// cloneBackendOf maps config.CloneBackends to implementations (a variable
+// cloneBackendOf: the clonevol registry's backend running real commands (a variable
 // so tests can use the fake).
-var cloneBackendOf = func(name string) (clonevol.Backend, error) {
-	switch name {
-	case "btrfs":
-		return clonevol.Btrfs{X: clonevol.System}, nil
-	case "zfs":
-		return &clonevol.ZFS{X: clonevol.System}, nil
-	}
-	return nil, fmt.Errorf("clone backend %q is not available", name)
-}
+var cloneBackendOf = func(name string) (clonevol.Backend, error) { return clonevol.New(name, clonevol.System) }
 
 // clonePoolDirs: the pool directories of every cloned volume (handed to the
 // dropped user in the root phase).
@@ -281,11 +273,15 @@ func checkClonePool(p config.Profile) error {
 	if err != nil {
 		return fmt.Errorf("volumes.docker.source.clone: %w", err)
 	}
+	hint := " (or set source.clone.image.size: the daemon then creates and mounts a btrfs image there when it starts as root)"
+	if cs.Managed() {
+		hint = " (source.clone.image is set: the image is mounted by the root phase; start gha-scaleset as root, with user: to drop privileges)"
+	}
 	if st, err := os.Stat(cs.URI); err != nil || !st.IsDir() {
-		return fmt.Errorf("volumes.docker.source.clone.uri %s must be an existing directory on %s", cs.URI, cs.Backend)
+		return fmt.Errorf("volumes.docker.source.clone.uri %s must be an existing directory on %s%s", cs.URI, cs.Backend, hint)
 	}
 	if err := be.Check(cs.URI); err != nil {
-		return fmt.Errorf("volumes.docker.source.clone.uri: %w", err)
+		return fmt.Errorf("volumes.docker.source.clone.uri: %w%s", err, hint)
 	}
 	if free, err := be.Free(cs.URI); err == nil && free < freeReserve {
 		slog.Warn("cloned volume filesystem below its free-space reserve: runners get empty /var/lib/docker dirs and nothing is promoted until space is freed",

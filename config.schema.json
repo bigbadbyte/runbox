@@ -640,13 +640,47 @@
                       "properties": {
                         "backend": {
                           "default": "btrfs",
-                          "description": "Copy-on-write provider: btrfs (subvolume snapshots, qgroup quota) or zfs (datasets, clones, refquota; needs zfs allow delegation). uri must already be on that filesystem.",
+                          "description": "Copy-on-write provider. btrfs: btrfs subvolume snapshots; growth quota as a qgroup limit (simple quotas, enabled automatically); zfs: zfs datasets and clones; refquota; needs zfs allow delegation to the daemon user. uri must be on that backend's file system (or use image).",
                           "enum": [
                             "btrfs",
                             "zfs"
                           ],
                           "type": [
                             "string",
+                            "null"
+                          ]
+                        },
+                        "image": {
+                          "additionalProperties": false,
+                          "description": "Daemon-managed btrfs image for hosts without a spare disk: at start (as root) the daemon creates a sparse image file, formats it btrfs and loop-mounts it at uri (direct I/O, discard=async so deleted clones free space in the file). Slower than a real disk; backend btrfs only. Off unless size is set.",
+                          "properties": {
+                            "file": {
+                              "description": "Image file. Default: <uri>.img. Must not be inside uri.",
+                              "pattern": "^/.+",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "preallocate": {
+                              "default": false,
+                              "description": "Reserve the whole size on disk up front (fallocate) instead of a sparse file.",
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "size": {
+                              "description": "File system size, e.g. 200GiB (>= 1GiB, at least twice source.clone.maxSize). The file is sparse: it takes only what is written. Grows online when raised; shrinking is refused. E.g. 80GiB.",
+                              "pattern": "^([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)?$",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "type": [
+                            "object",
                             "null"
                           ]
                         },
@@ -750,7 +784,7 @@
                           ]
                         },
                         "uri": {
-                          "description": "Existing host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset). gha-scaleset does not create the filesystem, a disk image or a loop device. Holds the base slots (active, latest, previous) and the live clones. Empty base at first.",
+                          "description": "Host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset), holding the base slots (active, latest, previous) and the live clones. Without image, it must already be on that filesystem (gha-scaleset creates none); with image.size the daemon mounts a btrfs image here. Empty base at first.",
                           "pattern": "^/.+",
                           "type": [
                             "string",
@@ -1852,12 +1886,34 @@
                   "properties": {
                     "backend": {
                       "default": "btrfs",
-                      "description": "Copy-on-write provider: btrfs (subvolume snapshots, qgroup quota) or zfs (datasets, clones, refquota; needs zfs allow delegation). uri must already be on that filesystem.",
+                      "description": "Copy-on-write provider. btrfs: btrfs subvolume snapshots; growth quota as a qgroup limit (simple quotas, enabled automatically); zfs: zfs datasets and clones; refquota; needs zfs allow delegation to the daemon user. uri must be on that backend's file system (or use image).",
                       "enum": [
                         "btrfs",
                         "zfs"
                       ],
                       "type": "string"
+                    },
+                    "image": {
+                      "additionalProperties": false,
+                      "description": "Daemon-managed btrfs image for hosts without a spare disk: at start (as root) the daemon creates a sparse image file, formats it btrfs and loop-mounts it at uri (direct I/O, discard=async so deleted clones free space in the file). Slower than a real disk; backend btrfs only. Off unless size is set.",
+                      "properties": {
+                        "file": {
+                          "description": "Image file. Default: <uri>.img. Must not be inside uri.",
+                          "pattern": "^/.+",
+                          "type": "string"
+                        },
+                        "preallocate": {
+                          "default": false,
+                          "description": "Reserve the whole size on disk up front (fallocate) instead of a sparse file.",
+                          "type": "boolean"
+                        },
+                        "size": {
+                          "description": "File system size, e.g. 200GiB (>= 1GiB, at least twice source.clone.maxSize). The file is sparse: it takes only what is written. Grows online when raised; shrinking is refused. E.g. 80GiB.",
+                          "pattern": "^([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)?$",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
                     },
                     "maxSize": {
                       "description": "A base never exceeds this: a larger prepared clone is not promoted (logged, counted). Smaller than volumes.docker.maxSize. Empty = unlimited. E.g. 80GiB.",
@@ -1944,7 +2000,7 @@
                       "type": "object"
                     },
                     "uri": {
-                      "description": "Existing host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset). gha-scaleset does not create the filesystem, a disk image or a loop device. Holds the base slots (active, latest, previous) and the live clones. Empty base at first.",
+                      "description": "Host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset), holding the base slots (active, latest, previous) and the live clones. Without image, it must already be on that filesystem (gha-scaleset creates none); with image.size the daemon mounts a btrfs image here. Empty base at first.",
                       "pattern": "^/.+",
                       "type": "string"
                     }

@@ -49,6 +49,9 @@ fi
 if ! mountpoint -q "$DIR"; then
   mount -o loop,nodev,nosuid,noexec "$IMG" "$DIR"
 fi
+# direct I/O on the loop device (QUESTIONS Q9: writes are otherwise cached
+# twice); online, harmless when the kernel refuses it (stays buffered)
+losetup --direct-io=on "$(findmnt -n -o SOURCE --target "$DIR")" 2>/dev/null || true
 if [[ "${grew:-0}" == 1 ]]; then
   loop=$(findmnt -n -o SOURCE --target "$DIR")
   losetup -c "$loop" && resize2fs "$loop" >/dev/null && echo "grew $IMG to $LIMIT bytes"

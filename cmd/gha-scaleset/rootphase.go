@@ -54,6 +54,9 @@ func rootPhase(ctx context.Context, dk *dockerbackend.Docker, res *config.Resolv
 	if err != nil {
 		return nil, err
 	}
+	if err := setupCloneImages(res, log); err != nil { // before setupDirs chowns uri
+		return nil, err
+	}
 	if err := setupDirs(res); err != nil {
 		return nil, err
 	}

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/clonevol"
 )
 
 // SchemaID is the $id of the generated schema.
@@ -165,9 +167,16 @@ func dockerVolumeSchema(profile bool) map[string]any {
 	src["required"] = []string{"clone"}
 	c := clone["properties"].(map[string]any)
 	clone["required"] = []string{"uri"}
-	c["backend"] = map[string]any{"type": "string", "enum": CloneBackends, "default": "btrfs", "description": "Copy-on-write provider: btrfs (subvolume snapshots, qgroup quota) or zfs (datasets, clones, refquota; needs zfs allow delegation). uri must already be on that filesystem."}
-	c["uri"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Existing host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset). gha-scaleset does not create the filesystem, a disk image or a loop device. Holds the base slots (active, latest, previous) and the live clones. Empty base at first."}
+	c["backend"] = map[string]any{"type": "string", "enum": clonevol.Names(), "default": "btrfs", "description": "Copy-on-write provider. " + cloneBackendSummary() + ". uri must be on that backend's file system (or use image)."}
+	c["uri"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset), holding the base slots (active, latest, previous) and the live clones. Without image, it must already be on that filesystem (gha-scaleset creates none); with image.size the daemon mounts a btrfs image here. Empty base at first."}
 	c["maxSize"] = sizeSchema("A base never exceeds this: a larger prepared clone is not promoted (logged, counted). Smaller than volumes.docker.maxSize. Empty = unlimited.")
+	img := obj()
+	img["description"] = "Daemon-managed btrfs image for hosts without a spare disk: at start (as root) the daemon creates a sparse image file, formats it btrfs and loop-mounts it at uri (direct I/O, discard=async so deleted clones free space in the file). Slower than a real disk; backend btrfs only. Off unless size is set."
+	ip := img["properties"].(map[string]any)
+	ip["size"] = sizeSchema("File system size, e.g. 200GiB (>= 1GiB, at least twice source.clone.maxSize). The file is sparse: it takes only what is written. Grows online when raised; shrinking is refused.")
+	ip["file"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Image file. Default: <uri>.img. Must not be inside uri."}
+	ip["preallocate"] = map[string]any{"type": "boolean", "default": false, "description": "Reserve the whole size on disk up front (fallocate) instead of a sparse file."}
+	c["image"] = img
 	c["refresh"] = refreshSchema()
 	p["source"] = src
 	if profile {
@@ -333,3 +342,13 @@ func rulesSchema() map[string]any {
 
 // durationPattern: Go durations plus a leading days part ("7d", "1d12h", "36h").
 const durationPattern = `^(([0-9]+(\.[0-9]+)?d)([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))*|([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$`
+
+// cloneBackendSummary: "name: summary" of every registered clone backend.
+func cloneBackendSummary() string {
+	var parts []string
+	for _, n := range clonevol.Names() {
+		i, _ := clonevol.Lookup(n)
+		parts = append(parts, n+": "+i.Summary)
+	}
+	return strings.Join(parts, "; ")
+}

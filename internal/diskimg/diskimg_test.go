@@ -1,6 +1,7 @@
 package diskimg
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,20 +41,27 @@ func setup(t *testing.T) (*fakeX, Image) {
 	f := &fakeX{mi: filepath.Join(d, "mountinfo")}
 	_ = os.WriteFile(f.mi, nil, 0o644)
 	mountsFile = f.mi
-	mountLoop = func(file, dir string, noexec bool) error {
+	mountLoop = func(file, dir, fstype, data string, noexec bool) error {
 		o := "nodev,nosuid"
 		if noexec {
 			o += ",noexec"
 		}
-		_, err := f.run("mount", "-o", "loop,"+o, file, dir)
+		if data != "" {
+			o += "," + data
+		}
+		_, err := f.run("mount", "-t", fstype, "-o", "loop,"+o, file, dir)
 		return err
 	}
 	unmount = func(dir string) error { _, err := f.run("umount", dir); return err }
 	loopDevOf = func(string) (string, error) { return "/dev/loop9", nil }
 	refreshCapacity = func(dev string) error { _, err := f.run("losetup", "-c", dev); return err }
+	loopDirectIO = func(string) (bool, error) { return false, nil }
+	setLoopDirectIO = func(dev string) error { _, err := f.run("losetup", "--direct-io=on", dev); return err }
+	noCOW = func(string) error { return nil }
 	t.Cleanup(func() {
 		mountsFile = "/proc/self/mountinfo"
 		mountLoop, unmount, loopDevOf, refreshCapacity = sysMountLoop, sysUnmount, sysLoopDevOf, sysRefreshCapacity
+		loopDirectIO, setLoopDirectIO, noCOW = sysLoopDirectIO, sysSetLoopDirectIO, sysNoCOW
 	})
 	return f, Image{File: filepath.Join(d, "img", "r.img"), Mount: filepath.Join(d, "mnt"), SizeMB: 64}
 }
@@ -67,7 +75,7 @@ func TestEnsureCreateKeepGrowShrink(t *testing.T) {
 		t.Fatalf("size %d", st.Size())
 	}
 	joined := strings.Join(f.calls, "\n")
-	if !strings.Contains(joined, "mkfs.ext4") || !strings.Contains(joined, "mount -o loop,nodev,nosuid") || strings.Contains(joined, "fallocate") {
+	if !strings.Contains(joined, "mkfs.ext4") || !strings.Contains(joined, "mount -t ext4 -o loop,nodev,nosuid") || strings.Contains(joined, "fallocate") {
 		t.Fatalf("calls:\n%s", joined)
 	}
 	f.calls = nil
@@ -112,4 +120,86 @@ func TestPreallocateNoExec(t *testing.T) {
 	if _, err := Ensure(f.run, Image{File: im.File, Mount: im.Mount}); err == nil {
 		t.Fatal("size 0 accepted")
 	}
+}
+
+// DirectIO: already on = no ioctl; off = switched online and re-read; a
+// kernel refusal is "off", not an error (the image still works).
+func TestDirectIO(t *testing.T) {
+	f, _ := setup(t)
+	on := true
+	loopDirectIO = func(string) (bool, error) { return on, nil }
+	if ok, err := DirectIO("/srv/img/"); !ok || err != nil || len(f.calls) != 0 {
+		t.Fatalf("already on: %v %v %v", ok, err, f.calls)
+	}
+	on = false
+	setLoopDirectIO = func(dev string) error { on = true; _, err := f.run("losetup", "--direct-io=on", dev); return err }
+	if ok, err := DirectIO("/srv/img"); !ok || err != nil || strings.Join(f.calls, ",") != "losetup --direct-io=on /dev/loop9" {
+		t.Fatalf("switched: %v %v %v", ok, err, f.calls)
+	}
+	on = false
+	setLoopDirectIO = func(string) error { return errors.New("invalid argument") }
+	if ok, err := DirectIO("/srv/img"); ok || err != nil {
+		t.Fatalf("refused: %v %v", ok, err)
+	}
+	loopDevOf = func(string) (string, error) { return "", errors.New("no loop device") }
+	if _, err := DirectIO("/srv/img"); err == nil {
+		t.Fatal("not a loop mount")
+	}
+}
+
+// btrfs images (cloned volumes): mkfs.btrfs, discard=async, online grow
+// with btrfs filesystem resize; the file is marked No_COW first.
+func TestBtrfsImage(t *testing.T) {
+	f, im := setup(t)
+	var nocow []string
+	noCOW = func(p string) error { nocow = append(nocow, p); return nil }
+	im.FS = "btrfs"
+	if _, err := Ensure(f.run, im); err != nil {
+		t.Fatal(err)
+	}
+	j := strings.Join(f.calls, "\n")
+	if !strings.Contains(j, "mkfs.btrfs -q -f "+im.File) || !strings.Contains(j, "mount -t btrfs -o loop,nodev,nosuid,noatime,discard=async") || strings.Contains(j, "mkfs.ext4") {
+		t.Fatalf("calls:\n%s", j)
+	}
+	if len(nocow) != 1 || nocow[0] != im.File {
+		t.Fatalf("No_COW before mkfs: %v", nocow)
+	}
+	f.calls = nil
+	im.SizeMB = 128
+	if _, err := Ensure(f.run, im); err != nil {
+		t.Fatal(err)
+	}
+	if j := strings.Join(f.calls, "\n"); !strings.Contains(j, "btrfs filesystem resize max "+filepath.Clean(im.Mount)) || strings.Contains(j, "resize2fs") {
+		t.Fatalf("grow:\n%s", j)
+	}
+	noCOW = func(string) error { return errors.New("EPERM") }
+	_ = Remove(f.run, im)
+	if _, err := Ensure(f.run, im); err == nil {
+		t.Fatal("a failing No_COW fails the create")
+	}
+	if _, err := os.Stat(im.File); !os.IsNotExist(err) {
+		t.Fatal("failed create leaves no image")
+	}
+}
+
+func TestFSRegistry(t *testing.T) {
+	for _, n := range []string{"ext4", "btrfs"} {
+		if fs, err := lookupFS(n); err != nil || fs.Name != n || fs.Mkfs("f")[0] != "mkfs."+n {
+			t.Fatalf("%s: %+v %v", n, fs, err)
+		}
+	}
+	if _, err := lookupFS("xfs"); err == nil || !strings.Contains(err.Error(), "have: btrfs, ext4") {
+		t.Fatalf("unknown: %v", err)
+	}
+	f, im := setup(t)
+	im.FS = "xfs"
+	if _, err := Ensure(f.run, im); err == nil || len(f.calls) != 0 {
+		t.Fatalf("unknown fs must fail before touching anything: %v %v", err, f.calls)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("duplicate must panic")
+		}
+	}()
+	RegisterFS(FS{Name: "ext4"})
 }

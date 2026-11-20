@@ -442,3 +442,9 @@ aux:
       shared: {hostPath: /srv/gha/shared-nested}   # caches not shared with Sysbox runners
       repo: {hostPath: ""}
       workflow: {hostPath: ""}
+
+
+  # A cloned /var/lib/docker (volumes.docker.source.clone, rfc GHA-032) is not
+  # shown here: it is exclusive with runner.resources.max.diskMB, which the root
+  # above sets and a profile can only lower. Every clone field is in
+  # examples/19-cloned-docker-volume.yaml.
