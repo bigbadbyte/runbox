@@ -156,7 +156,7 @@ func TestPromotePrepare(t *testing.T) {
 // Size gates: a too-large base is skipped (latest unchanged); the runner
 // limit is maxSize minus the base; low space refuses clones and promotions.
 func TestSizeGates(t *testing.T) {
-	p, be, _, ev := newPool(t, func(o *Options) { o.MaxBase = 10; o.MaxRunner = 100 << 20; o.FreeReserve = 1 << 30 })
+	p, be, _, ev := newPool(t, func(o *Options) { o.MaxBase = 10; o.MaxRunner = 100 << 20 })
 	ctx := context.Background()
 	c, _ := p.Clone(ctx, "r1")
 	if be.Limits[c] != 100<<20 {
@@ -326,5 +326,47 @@ func TestEligibleRefs(t *testing.T) {
 	calls = 0
 	if ok, _ := p2.Eligible(ctx, Facts{Repo: "org/app", RefLookup: look("x", false, false, nil)}); !ok || calls != 0 {
 		t.Fatalf("plain rule: ok=%v calls=%d", ok, calls)
+	}
+}
+
+// A copying backend (zfs Freezer) skips a promotion whose copy would go
+// below the reserve, even when the pool is not short yet.
+func TestPromoteCopyNeedsRoom(t *testing.T) {
+	be := &freezingFake{FakeClone: testutil.NewFakeClone()}
+	ev := &events{}
+	p, err := Open(be, Options{Dir: t.TempDir(), Interval: time.Minute, Rules: []Rule{rule{"org/app"}},
+		OnPromotion: func(r, why string) { ev.promo = append(ev.promo, r+":"+why) }})
+	mustDo(t, err)
+	ctx := context.Background()
+	c, _ := p.Clone(ctx, "r1")
+	put(t, filepath.Join(c, "data"), strings.Repeat("x", 4096))
+	be.SetFree(6<<30 + 1024) // above the 6 GiB reserve (5 + 1 slack), but not by the base's size
+	p.o.Space.Check()
+	if r, err := p.Promote(ctx, "r1"); r != "skipped" || err == nil || !strings.Contains(err.Error(), "free-space reserve") {
+		t.Fatalf("copy room: %s %v", r, err)
+	}
+	be.SetFree(1 << 40)
+	p.o.Space.Check()
+	if r, err := p.Promote(ctx, "r1"); r != "promoted" || err != nil {
+		t.Fatalf("room again: %s %v", r, err)
+	}
+	if got := strings.Join(ev.promo, ","); got != "skipped:low_space,promoted:" {
+		t.Fatalf("events %s", got)
+	}
+}
+
+// freezingFake: the fake as a copying backend (Freeze = read-only snapshot).
+type freezingFake struct{ *testutil.FakeClone }
+
+func (f *freezingFake) Freeze(src, dst string) error { return f.Snapshot(src, dst, true) }
+
+func TestPoolRunners(t *testing.T) {
+	p, _, _, _ := newPool(t, nil)
+	ctx := context.Background()
+	_, _ = p.Clone(ctx, "r1")
+	_, _ = p.Clone(ctx, "r2")
+	got, err := p.Runners()
+	if err != nil || strings.Join(got, ",") != "r1,r2" {
+		t.Fatalf("%v %v", got, err)
 	}
 }

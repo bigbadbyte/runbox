@@ -100,8 +100,10 @@ A change that breaks one of these is a bug even if every test passes.
     rule evaluated on driver facts (never job-supplied data; ref facts come
     from the CI system's API, and an unknown fact never matches), and its
     container is confirmed gone. A new base becomes visible no sooner than
-    `refresh.interval`; running runners keep the clone they started with
-    (GHA-032).
+    `refresh.interval`; running runners keep the clone they started with.
+    A cloned volume is a generic volume (any name, path, count); nothing in
+    its setup knows what it holds. Below a free-space reserve no clone is
+    made and the profile's jobs wait; the slack is never used (GHA-032).
 
 ## Layout (ports and adapters)
 

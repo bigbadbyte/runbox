@@ -269,12 +269,12 @@ func TestRootShapeStableWithPointers(t *testing.T) {
 	}
 }
 
-// A raised volumes.docker.source.clone.image.size grows the image in the
+// A raised volumes.<name>.source.clone.image.size grows the image in the
 // running daemon (no restart); moving the image asks for a restart.
 func TestReloadGrowsCloneImage(t *testing.T) {
 	key := writeTestKey(t)
 	vol := func(size, file string) string {
-		return "volumes:\n  docker:\n    source:\n      clone:\n        uri: /srv/gha/docker\n        image: {size: " + size + ", file: " + file + "}\n"
+		return "volumes:\n  dockerdata:\n    mountPath: /var/lib/docker\n    source:\n      clone:\n        uri: /srv/gha/docker\n        image: {size: " + size + ", file: " + file + "}\n"
 	}
 	base := "url: https://github.com/x\nname: ci\napp: {clientID: Iv1, installationID: 1, privateKeyFile: " + key + "}\nmaxRunners: 2\n"
 	cfg := filepath.Join(t.TempDir(), "config.yaml")

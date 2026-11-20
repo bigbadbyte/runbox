@@ -30,10 +30,23 @@ type Stager interface {
 	Stage(key, src string, f Flags) (string, error)
 }
 
+// Unstager is an optional Stager ability: remove one staging mount (a
+// per-runner volume's, released with the runner). Absent = no error.
+type Unstager interface {
+	Unstage(key string) error
+}
+
 // FakeStager records staging requests (tests).
 type FakeStager struct {
-	Calls []string
-	Flags map[string]Flags
+	Calls    []string
+	Flags    map[string]Flags
+	Unstaged []string
+}
+
+// Unstage implements Unstager.
+func (f *FakeStager) Unstage(key string) error {
+	f.Unstaged = append(f.Unstaged, key)
+	return nil
 }
 
 // Stage implements Stager.

@@ -60,6 +60,7 @@ type Capabilities struct {
 	StartVolumes     bool // shared/extra volumes at start
 	NoexecVolumes    bool // noexec/nosuid/nodev honoured on volumes
 	DiskCap          bool // runner.resources.max.diskMB
+	ClonedVolumes    bool // volumes with source.clone: a per-runner host dir bound at start (rfc GHA-032)
 	Floors           bool // rfc GHA-011 cpu.weight / memory.low
 	IOLimits         bool // bandwidth/IOPS limits
 	Stats            bool // per-runner resource metrics (PidSource + host cgroups)

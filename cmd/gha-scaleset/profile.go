@@ -50,7 +50,7 @@ type shared struct {
 	// clones: cloned volume pools by URI (rfc GHA-032), opened on first use;
 	// cloneCtx bounds their swap loops; cloneStats reports them.
 	clonesMu   sync.Mutex
-	clones     map[string]*cloneDisk
+	clones     map[string]*clonePool
 	cloneCtx   context.Context
 	cloneStats *metrics.CloneCollector
 }
@@ -466,10 +466,9 @@ func (d *daemon) newScaler(r readyProfile, dk runtime.Backend, pm *metrics.Profi
 		disk = runnerDisk{sizeMB: mx.DiskMB, x: diskimg.System}
 	}
 	refs, _ := r.pool.(ci.RefFacts)
-	if cd, err := d.cloneDiskOf(p, pm, r.log, refs); err != nil {
+	vols, err := d.cloneVolumesOf(p, pm, r.log, refs)
+	if err != nil {
 		return nil, err
-	} else if cd != nil {
-		disk = cd // rfc GHA-032: the clone replaces the disk image (config load rejects both)
 	}
 	rec := d.rec
 	o := scaler.Options{}
@@ -487,7 +486,7 @@ func (d *daemon) newScaler(r readyProfile, dk runtime.Backend, pm *metrics.Profi
 		o.Hooks.Lifecycle = obs
 	}
 	o.Resources = scaler.Resources{JobVolumes: jobVolumes(cfg), RegistryCache: d.gw.client(p), CacheURL: d.gw.url(),
-		CacheRegistries: d.gw.registries(p), Disk: disk}
+		CacheRegistries: d.gw.registries(p), Disk: disk, Volumes: vols}
 	return scaler.New(o, r.pool, dk), nil
 }
 

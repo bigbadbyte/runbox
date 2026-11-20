@@ -147,6 +147,10 @@ type Resources struct {
 	// Prepare before start (host dirs for /var/lib/docker and the work dir),
 	// Release after the container is confirmed gone (rfc GHA-009).
 	Disk RunnerDisk
+	// Volumes are prepared per runner before start and mounted like any
+	// start volume (rfc GHA-032: cloned volumes); released after the
+	// container is confirmed gone.
+	Volumes []RunnerVolume
 }
 
 type runner struct {
@@ -388,6 +392,12 @@ func (s *Scaler) reconcile(ctx context.Context) error {
 			}
 			return nil
 		}
+		if ok, reason := s.volumesOpen(); !ok {
+			// A volume's storage can't take another runner (rfc GHA-032:
+			// below its free-space reserve): GitHub keeps the job queued.
+			s.setQueue(want-have, reason)
+			return nil
+		}
 		name := s.o.NamePrefix + randHex(4)
 		l := s.live()
 		if refused := s.o.Ledger.TryBook(s.ledgerKey(), s.slot(name), l.Need, l.Priority); refused != nil {
@@ -484,6 +494,9 @@ func (s *Scaler) prepareSpec(ctx context.Context, name string, reg ci.Registrati
 				s.log.Warn("release runner disk", "name", name, "err", err)
 			}
 		})
+	}
+	if err := s.prepareVolumes(name, &spec, undo); err != nil {
+		return spec, "", err
 	}
 	if !s.cacheEnabled() {
 		return spec, "", nil

@@ -33,6 +33,9 @@ func (r *Resolved) Tree() map[string]any {
 		vols := map[string]any{}
 		for n, v := range p.Volumes {
 			e := map[string]any{"hostPath": v.HostPath, "mountPath": v.MountPath, "mode": v.Mode, "unsafe": boolText(v.Unsafe)}
+			if len(v.Flags) > 0 {
+				e["flags"] = strings.Join(v.Flags, ",")
+			}
 			if c := v.Source.Clone; c != nil { // rfc GHA-032
 				w, _ := json.Marshal(c.Refresh)
 				e["maxSize"] = v.MaxSize

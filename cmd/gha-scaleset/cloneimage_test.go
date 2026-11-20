@@ -16,7 +16,7 @@ func managedProfile(id, uri, size string) config.Profile {
 	v := cloneVolume(uri)
 	v.Source.Clone.Backend = "btrfs"
 	v.Source.Clone.Image = config.CloneImage{Size: size}
-	p.Config.Volumes = config.VolumesConfig{config.VolDocker: v}
+	p.Config.Volumes = config.VolumesConfig{"dockerdata": v}
 	return p
 }
 
@@ -83,7 +83,7 @@ func TestSetupCloneImages(t *testing.T) {
 // normally refuses it first).
 func TestCloneImagesUnsupportedBackend(t *testing.T) {
 	p := managedProfile("a", "/srv/c", "10GiB")
-	p.Config.Volumes[config.VolDocker].Source.Clone.Backend = "zfs"
+	p.Config.Volumes["dockerdata"].Source.Clone.Backend = "zfs"
 	if _, err := cloneImages(&config.Resolved{Profiles: []config.Profile{p}}); err == nil {
 		t.Fatal("zfs has no managed image")
 	}
@@ -92,10 +92,10 @@ func TestCloneImagesUnsupportedBackend(t *testing.T) {
 // image.size is applied live: its reload class, the root shape ignores it
 // (no restart), the other image keys still need the root phase.
 func TestImageSizeIsLive(t *testing.T) {
-	if c := reloadClassOf("profiles.a.volumes.docker.source.clone.image.size"); c != config.ReloadLive {
+	if c := reloadClassOf("profiles.a.volumes.dockerdata.source.clone.image.size"); c != config.ReloadLive {
 		t.Fatalf("image.size class %s", c)
 	}
-	if c := reloadClassOf("profiles.a.volumes.docker.source.clone.image.file"); c != config.ReloadRestart {
+	if c := reloadClassOf("profiles.a.volumes.dockerdata.source.clone.image.file"); c != config.ReloadRestart {
 		t.Fatalf("image.file class %s", c)
 	}
 	a := &config.Resolved{Profiles: []config.Profile{managedProfile("a", "/srv/c", "10GiB")}}
@@ -104,7 +104,7 @@ func TestImageSizeIsLive(t *testing.T) {
 		t.Fatalf("size change needs no restart: %v", k)
 	}
 	c := &config.Resolved{Profiles: []config.Profile{managedProfile("a", "/srv/c", "10GiB")}}
-	c.Profiles[0].Config.Volumes[config.VolDocker].Source.Clone.Image.File = "/srv/other.img"
+	c.Profiles[0].Config.Volumes["dockerdata"].Source.Clone.Image.File = "/srv/other.img"
 	if k := rootShapeChanged(a, c); len(k) == 0 {
 		t.Fatal("a moved image needs the root phase")
 	}
@@ -112,7 +112,7 @@ func TestImageSizeIsLive(t *testing.T) {
 	if k := rootShapeChanged(plain, a); len(k) == 0 {
 		t.Fatal("adding an image needs the root phase")
 	}
-	if !changedImageSize([]string{"profiles.a.volumes.docker.source.clone.image.size"}) || changedImageSize([]string{"profiles.a.minRunners"}) {
+	if !changedImageSize([]string{"profiles.a.volumes.dockerdata.source.clone.image.size"}) || changedImageSize([]string{"profiles.a.minRunners"}) {
 		t.Fatal("changedImageSize")
 	}
 }
@@ -131,7 +131,7 @@ func TestGrowCloneImages(t *testing.T) {
 	growImage = func(diskimg.Image) (string, error) { return "", errors.New("shrinking is not supported") }
 	growCloneImages(res, discard()) // logged
 	bad := managedProfile("a", "/srv/c", "20GiB")
-	bad.Config.Volumes[config.VolDocker].Source.Clone.Backend = "zfs"
+	bad.Config.Volumes["dockerdata"].Source.Clone.Backend = "zfs"
 	growCloneImages(&config.Resolved{Profiles: []config.Profile{bad}}, discard()) // logged
 }
 

@@ -552,24 +552,59 @@ func TestLifecycleObserver(t *testing.T) {
 }
 
 // refreshDisk records the order of Finished and Release (rfc GHA-032).
-type refreshDisk struct {
-	fakeDisk
-	order []string
-	jobs  map[string]JobInfo
+// refreshVol is a RunnerVolume + Refresher (+ optional Gate) recording
+// the order of calls.
+type refreshVol struct {
+	mu       sync.Mutex
+	order    []string
+	jobs     map[string]JobInfo
+	released []string
+	closed   string // Gate: non-empty = closed with this reason
 }
 
-func (d *refreshDisk) Finished(_ context.Context, name string, j JobInfo) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.order = append(d.order, "finished:"+name)
-	d.jobs[name] = j
+func newRefreshVol() *refreshVol { return &refreshVol{jobs: map[string]JobInfo{}} }
+
+func (v *refreshVol) Name() string { return "data" }
+
+func (v *refreshVol) Prepare(name string) (runtime.VolumeMount, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.order = append(v.order, "prepare:"+name)
+	return runtime.VolumeMount{Source: "/pool/clones/" + name, Target: "/var/lib/docker"}, nil
 }
 
-func (d *refreshDisk) Release(name string) error {
-	d.mu.Lock()
-	d.order = append(d.order, "release:"+name)
-	d.mu.Unlock()
-	return d.fakeDisk.Release(name)
+func (v *refreshVol) Finished(_ context.Context, name string, j JobInfo) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.order = append(v.order, "finished:"+name)
+	v.jobs[name] = j
+}
+
+func (v *refreshVol) Release(name string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.order = append(v.order, "release:"+name)
+	v.released = append(v.released, name)
+	return nil
+}
+
+func (v *refreshVol) Open() (bool, string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.closed == "", v.closed
+}
+
+// after: the calls recorded after (and excluding) the prepares.
+func (v *refreshVol) after() string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	var out []string
+	for _, o := range v.order {
+		if !strings.HasPrefix(o, "prepare:") {
+			out = append(out, o)
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 // A finished runner is offered to the volume (with its job facts and
@@ -577,9 +612,9 @@ func (d *refreshDisk) Release(name string) error {
 // runners and failed removals are not.
 func TestRefresherOrdering(t *testing.T) {
 	rt := &flakyRT{Fake: testutil.NewFake()}
-	d := &refreshDisk{fakeDisk: fakeDisk{prepared: map[string]bool{}}, jobs: map[string]JobInfo{}}
+	d := newRefreshVol()
 	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
-		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, RemoveRetry: time.Minute, Disk: d}, &fakePool{}, rt)
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, RemoveRetry: time.Minute, Volumes: []RunnerVolume{d}}, &fakePool{}, rt)
 	t.Cleanup(func() { rt.setFail(false); s.Shutdown(context.Background(), true) })
 	ctx := context.Background()
 	_ = s.HandleEvent(ctx, ev(stats(2)))
@@ -593,17 +628,17 @@ func TestRefresherOrdering(t *testing.T) {
 	done := stats(1)
 	done.JobCompletedMessages = []*scaleset.JobCompleted{{RunnerName: busy, Result: "succeeded"}}
 	_ = s.HandleEvent(ctx, ev(done))
-	if len(d.order) != 0 {
-		t.Fatalf("container not confirmed gone: nothing may happen yet: %v", d.order)
+	if d.after() != "" {
+		t.Fatalf("container not confirmed gone: nothing may happen yet: %v", d.after())
 	}
 	rt.setFail(false)
 	s.retryPendingRemovals(ctx)
-	for i := 0; i < 50 && len(d.order) < 2; i++ {
+	for i := 0; i < 50 && !strings.Contains(d.after(), "release:"+busy); i++ {
 		time.Sleep(10 * time.Millisecond)
 		s.o.Now = func() time.Time { return time.Now().Add(time.Hour) }
 		s.retryPendingRemovals(ctx)
 	}
-	if got := strings.Join(d.order, ","); got != "finished:"+busy+",release:"+busy {
+	if got := d.after(); got != "finished:"+busy+",release:"+busy {
 		t.Fatalf("order %s", got)
 	}
 	j := d.jobs[busy]
@@ -611,7 +646,7 @@ func TestRefresherOrdering(t *testing.T) {
 		t.Fatalf("facts %+v", j)
 	}
 	s.retire(ctx, idle, "idle timeout")
-	if strings.Contains(strings.Join(d.order, ","), "finished:"+idle) {
+	if strings.Contains(d.after(), "finished:"+idle) {
 		t.Fatal("a runner that never ran a job is not offered")
 	}
 }
@@ -626,9 +661,9 @@ func TestRefresherWaitsForResult(t *testing.T) {
 	t.Cleanup(func() { resultWait = prev })
 	rt := testutil.NewFake()
 	b := NewBudget(2)
-	d := &refreshDisk{fakeDisk: fakeDisk{prepared: map[string]bool{}}, jobs: map[string]JobInfo{}}
+	d := newRefreshVol()
 	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
-		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, RemoveRetry: time.Minute, Disk: d, Budget: b}, &fakePool{}, rt)
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, RemoveRetry: time.Minute, Volumes: []RunnerVolume{d}, Budget: b}, &fakePool{}, rt)
 	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
 	ctx := context.Background()
 	_ = s.HandleEvent(ctx, ev(stats(2)))
@@ -646,14 +681,15 @@ func TestRefresherWaitsForResult(t *testing.T) {
 	released := len(d.released)
 	d.mu.Unlock()
 	if released != 0 {
-		t.Fatal("the disk waits for the result")
+		t.Fatal("the volume waits for the result")
 	}
 	done := stats(1)
 	done.JobCompletedMessages = []*scaleset.JobCompleted{{RunnerName: early, Result: "succeeded", JobMessageBase: base}}
 	_ = s.HandleEvent(ctx, ev(done))
 	waitFor(t, func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.released) == 1 })
+	got := d.after()
 	d.mu.Lock()
-	got, j := strings.Join(d.order, ","), d.jobs[early]
+	j := d.jobs[early]
 	d.mu.Unlock()
 	if got != "finished:"+early+",release:"+early || j.Result != "succeeded" || j.Repo != "org/app" {
 		t.Fatalf("order %s facts %+v", got, j)
@@ -661,9 +697,81 @@ func TestRefresherWaitsForResult(t *testing.T) {
 
 	s.retire(ctx, never, "container exited") // no result ever comes
 	waitFor(t, func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.released) == 2 })
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if strings.Contains(strings.Join(d.order, ","), "finished:"+never) {
+	if strings.Contains(d.after(), "finished:"+never) {
 		t.Fatal("no result in time: released without being offered")
+	}
+}
+
+// A RunnerVolume's mount is added to the runner's spec like any start
+// volume; it is prepared before the container starts.
+func TestRunnerVolumeMounted(t *testing.T) {
+	rt := testutil.NewFake()
+	v := newRefreshVol()
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Volumes: []RunnerVolume{v}}, &fakePool{}, rt)
+	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
+	_ = s.HandleEvent(context.Background(), ev(stats(1)))
+	if len(rt.Started) != 1 {
+		t.Fatal("runner started")
+	}
+	sp := rt.Started[0]
+	found := false
+	for _, m := range sp.Mounts {
+		if m.Target == "/var/lib/docker" && m.Source == "/pool/clones/"+sp.Name {
+			found = true
+		}
+	}
+	if !found || sp.DiskDocker != "" {
+		t.Fatalf("mounts %+v diskDocker %q", sp.Mounts, sp.DiskDocker)
+	}
+}
+
+// A closed Gate holds every new runner back (jobs stay queued, reason in
+// queue_length); opening it lets them start.
+func TestRunnerVolumeGate(t *testing.T) {
+	rt := testutil.NewFake()
+	v := newRefreshVol()
+	v.closed = "space"
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Volumes: []RunnerVolume{v}}, &fakePool{}, rt)
+	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
+	ctx := context.Background()
+	_ = s.HandleEvent(ctx, ev(stats(2)))
+	if len(rt.Started) != 0 {
+		t.Fatal("closed gate: nothing starts")
+	}
+	s.mu.Lock()
+	n, reason := s.queueN, s.queueReason
+	s.mu.Unlock()
+	if n != 2 || reason != "space" {
+		t.Fatalf("queue %d %q", n, reason)
+	}
+	v.mu.Lock()
+	v.closed = ""
+	v.mu.Unlock()
+	_ = s.HandleEvent(ctx, ev(stats(2)))
+	if len(rt.Started) != 2 {
+		t.Fatalf("open gate: started %d", len(rt.Started))
+	}
+}
+
+func (v *refreshVol) Runners() ([]string, error) {
+	return []string{"gha-default-live", "gha-default-stale", "other-profile-x"}, nil
+}
+
+// After a crash: clones of runners this scaler doesn't know (its prefix
+// only) are released; live and other profiles' are kept.
+func TestCleanupStaleVolumes(t *testing.T) {
+	rt := testutil.NewFake()
+	v := newRefreshVol()
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 1, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Volumes: []RunnerVolume{v}}, &fakePool{}, rt)
+	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
+	s.mu.Lock()
+	s.runners["gha-default-live"] = &runner{name: "gha-default-live"}
+	s.mu.Unlock()
+	s.CleanupStaleSlots()
+	if got := strings.Join(v.released, ","); got != "gha-default-stale" {
+		t.Fatalf("released %s", got)
 	}
 }

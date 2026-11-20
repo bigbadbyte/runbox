@@ -332,3 +332,25 @@ func (z *ZFS) Free(dir string) (int64, error) {
 	}
 	return strconv.ParseInt(strings.TrimSpace(out), 10, 64)
 }
+
+// Size: the root dataset's used + available (Sizer; statfs on a dataset
+// mountpoint reports only that dataset).
+func (z *ZFS) Size(dir string) (int64, error) {
+	root, err := z.rootOf(dir)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, prop := range []string{"used", "available"} {
+		out, err := z.X("zfs", "get", "-H", "-p", "-o", "value", prop, root)
+		if err != nil {
+			return 0, err
+		}
+		v, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+		if err != nil {
+			return 0, err
+		}
+		total += v
+	}
+	return total, nil
+}

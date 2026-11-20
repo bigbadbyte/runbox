@@ -160,6 +160,14 @@ func (f *FakeClone) Free(string) (int64, error) {
 	return f.FreeB, nil
 }
 
+// Size implements clonevol.Sizer: a fixed 2 TiB file system (so the
+// percentage defaults resolve to their caps), never smaller than free.
+func (f *FakeClone) Size(string) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return max(int64(2)<<40, f.FreeB), nil
+}
+
 // SetFree changes the reported free space.
 func (f *FakeClone) SetFree(b int64) {
 	f.mu.Lock()

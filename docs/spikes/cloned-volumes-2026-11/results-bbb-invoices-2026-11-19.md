@@ -109,3 +109,21 @@ Write speed through a loop device, 3000 MB per run, three runs per mode
 For ordinary buffered writers direct I/O on the loop is close to native and
 much steadier; for writers that already use O_DIRECT it makes no reliable
 difference (the earlier single-run 130 vs 260 MB/s was within this noise).
+
+## Mount flags on a cloned /var/lib/docker (2026-11-20, scratch only)
+
+A clone bound at `/var/lib/docker` of a Sysbox runner through a staging
+mount (`runtime.HostStager`, the code path every flagged volume uses), three
+flag sets, the same job each time: start dockerd, pull, run, build an image
+with a setuid `sudo` and `ping`, run them as a non-root user, `mknod`.
+
+| flags on the clone | storage driver | pull / run / build | setuid `sudo` in a nested container | `ping` | `mknod` in a nested container |
+|---|---|---|---|---|---|
+| `nosuid,nodev` (the default for cloned volumes) | overlayfs | ok | **ok** | ok | refused |
+| `nosuid,nodev,noexec` | overlayfs | ok | **ok** | ok | refused |
+| none | overlayfs | ok | ok | ok | refused |
+
+The flags on the bind don't reach the nested containers: overlayfs mounts
+the layers afresh and nested containers run on those mounts. `mknod` is
+refused in every case, by Sysbox's user namespace, not by `nodev`. So Docker
+needs no flag; `nosuid,nodev` stays the default and `noexec` is fine too.

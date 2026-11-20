@@ -281,7 +281,7 @@ func TestRootPhaseHelpers(t *testing.T) {
 		"extra":  func(p *config.Profile) { p.Config.Volumes = config.VolumesConfig{"tools": {HostPath: "/t"}} },
 		"disk":   func(p *config.Profile) { p.Config.Run.Resources.Max.DiskMB = 10 },
 		"clone": func(p *config.Profile) {
-			p.Config.Volumes = config.VolumesConfig{config.VolDocker: {Source: config.VolumeSource{Clone: &config.CloneSource{URI: "/c"}}}}
+			p.Config.Volumes = config.VolumesConfig{"dockerdata": {MountPath: "/var/lib/docker", Source: config.VolumeSource{Clone: &config.CloneSource{URI: "/c"}}}}
 		},
 	} {
 		p := testProfile("a", "a")

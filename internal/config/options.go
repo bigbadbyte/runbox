@@ -457,6 +457,9 @@ func dumpVolumes(b *strings.Builder, vs VolumesConfig) {
 		x := vs[n]
 		fmt.Fprintf(b, "volumes.%s.hostPath=%s\nvolumes.%s.mountPath=%s\nvolumes.%s.mode=%s\nvolumes.%s.unsafe=%t\n",
 			n, x.HostPath, n, x.MountPath, n, x.Mode, n, x.Unsafe)
+		if len(x.Flags) > 0 { // only when set: existing output unchanged
+			fmt.Fprintf(b, "volumes.%s.flags=%s\n", n, strings.Join(x.Flags, ","))
+		}
 		dumpClone(b, n, x) // rfc GHA-032; only when configured
 	}
 }

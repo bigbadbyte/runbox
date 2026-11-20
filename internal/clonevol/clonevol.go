@@ -104,13 +104,16 @@ type Rule interface {
 
 // Options configures a Pool.
 type Options struct {
-	Dir          string
-	MaxBase      int64 // a base never exceeds this (0 = unlimited)
-	MaxRunner    int64 // per-runner limit: base + growth (0 = unlimited)
-	Interval     time.Duration
-	Rules        []Rule
-	Delete       []*regexp.Regexp // prepare: files steps, relative to the volume
-	FreeReserve  int64            // below this free space no clones/promotions (default 5%)
+	Dir       string
+	MaxBase   int64 // a base never exceeds this (0 = unlimited)
+	MaxRunner int64 // per-runner limit: base + growth (0 = unlimited)
+	Interval  time.Duration
+	Rules     []Rule
+	Delete    []*regexp.Regexp // prepare: files steps, relative to the volume
+	// Space: the volume's free-space layers and policy (nil: the pool's
+	// own file system with the default policy). Below a reserve no clone
+	// is made and nothing is promoted.
+	Space        *Space
 	Now          func() time.Time
 	OnPromotion  func(result, reason string)
 	OnCloneSetup func(seconds float64)
@@ -163,6 +166,9 @@ func Open(be Backend, o Options) (*Pool, error) {
 			return nil, err
 		}
 	}
+	if o.Space == nil {
+		o.Space = NewSpace(SpacePolicy{}, PoolLayer(be, o.Dir))
+	}
 	p := &Pool{o: o, be: be, activeSize: -1, latestSize: -1, previousSize: -1}
 	p.dropUnfinished()
 	if st, err := os.Stat(p.path("active")); err == nil {
@@ -199,14 +205,27 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// lowSpace: free space below the reserve (default 5% of what the pool's
-// filesystem holds; unknown = not low).
+// lowSpace: a layer is below its reserve (checked now).
 func (p *Pool) lowSpace() bool {
-	free, err := p.be.Free(p.o.Dir)
-	if err != nil {
-		return false
-	}
-	return free < p.o.FreeReserve
+	p.o.Space.Check()
+	short, _ := p.o.Space.Short()
+	return short
+}
+
+// PoolLayer is the pool's own file system as a space layer.
+func PoolLayer(be Backend, dir string) Layer {
+	return Layer{Name: "pool", Stat: func() (int64, int64, error) {
+		free, err := be.Free(dir)
+		if err != nil {
+			return 0, 0, err
+		}
+		if sz, ok := be.(Sizer); ok {
+			size, err := sz.Size(dir)
+			return size, free, err
+		}
+		size, _, err := StatFS(dir)
+		return size, free, err
+	}}
 }
 
 // Clone gives runner a writable clone of the active base (an empty one when
@@ -333,6 +352,11 @@ func (p *Pool) Promote(ctx context.Context, runner string) (string, error) {
 	if p.o.MaxBase > 0 && sz > p.o.MaxBase {
 		p.o.OnPromotion("skipped", "too_large")
 		return "skipped", fmt.Errorf("prepared clone is %d bytes, above the base limit %d: not promoted", sz, p.o.MaxBase)
+	}
+	if _, copies := p.be.(Freezer); copies && !p.o.Space.Room(sz) {
+		// a full copy of the base (zfs) must not push a layer below its reserve
+		p.o.OnPromotion("skipped", "low_space")
+		return "skipped", fmt.Errorf("a %d-byte copy of the new base would go below the free-space reserve: not promoted", sz)
 	}
 	// freeze outside the lock (a zfs copy takes seconds to minutes; new
 	// runners must keep cloning meanwhile); per-runner name, so concurrent
@@ -500,3 +524,16 @@ func (p *Pool) Stats() Stats {
 
 // ClonePath is where runner's clone lives (it may not exist).
 func (p *Pool) ClonePath(runner string) string { return p.path("clones", runner) }
+
+// Runners lists the runners that have a clone.
+func (p *Pool) Runners() ([]string, error) {
+	es, err := os.ReadDir(p.path("clones"))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(es))
+	for _, e := range es {
+		out = append(out, e.Name())
+	}
+	return out, nil
+}

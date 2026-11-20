@@ -159,9 +159,6 @@ func (b Btrfs) Limit(path string, bytes int64) error {
 
 // Free: bytes available on the filesystem holding dir.
 func (Btrfs) Free(dir string) (int64, error) {
-	var st unix.Statfs_t
-	if err := unix.Statfs(dir, &st); err != nil {
-		return 0, err
-	}
-	return int64(st.Bavail) * int64(st.Bsize), nil
+	_, free, err := StatFS(dir)
+	return free, err
 }

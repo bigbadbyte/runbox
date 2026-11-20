@@ -109,11 +109,16 @@ func volumeSchema(extra bool) map[string]any {
 	p["mountPath"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Path inside the runner."}
 	p["mode"] = map[string]any{"type": "string", "pattern": "^([0-7]|[-rwx]{1,3})$",
 		"description": "Access: r, w, x letters or one octal digit (rwx/7, rx/5, r/4). Without w the mount is read-only, without x noexec. Read is required."}
+	p["flags"] = map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": MountFlagNames()},
+		"description": "Extra mount flags in the runner. Restricting (ro, noexec, nosuid, nodev): always allowed. Loosening (suid, dev): lift the nosuid,nodev default of managed and cloned volumes, need unsafe: true."}
 	if extra {
-		v["description"] = "Extra volume: any host path (dir, file, socket, device) bind-mounted as-is at container start. Default mode rx."
+		v["description"] = "Extra volume: a host path (dir, file, socket, device) bind-mounted as-is at container start (default mode rx), " +
+			"or with source.clone a per-runner copy-on-write clone (no hostPath; mountPath required; default mode rwx; nosuid,nodev unless flags lift them)."
 		p["mode"].(map[string]any)["default"] = "rx"
 		p["unsafe"] = map[string]any{"type": "boolean", "default": false,
-			"description": "Required to mount host paths that break isolation: docker/containerd sockets, /, /proc, /sys, /dev, /etc, /var/lib/docker, ..."}
+			"description": "Required to mount host paths that break isolation (docker/containerd sockets, /, /proc, /sys, /dev, /etc, /var/lib/docker, ...) and for loosening flags (suid, dev)."}
+		p["maxSize"] = sizeSchema("Cloned volume only: per-runner limit, base + its own growth (quota on the clone). Empty = unlimited.")
+		p["source"] = cloneSourceSchema()
 		v["if"] = map[string]any{"required": []string{"hostPath"}, "properties": map[string]any{"hostPath": map[string]any{"minLength": 1}}}
 		v["then"] = map[string]any{"required": []string{"mountPath"}}
 	} else {
@@ -140,10 +145,9 @@ func volumesSchema(defs string) map[string]any {
 		props[n] = map[string]any{"allOf": []any{map[string]any{"$ref": vol}}, "description": desc[n],
 			"properties": map[string]any{"mountPath": map[string]any{"default": predefinedMount[n]}}}
 	}
-	props[VolDocker] = dockerVolumeSchema(defs == "profile")
 	return map[string]any{
 		"type": "object",
-		"description": "Named host mounts. shared, repo and workflow are predefined, managed volumes; any other name is an extra volume. " +
+		"description": "Named mounts. shared, repo and workflow are predefined, managed volumes; any other name is an extra volume: a host path (hostPath) or a cloned volume (source.clone). " +
 			"Profiles inherit every volume and may override single fields or add volumes. CLI: --volumes.<name>.<field>, env: GHA_SCALESET_VOLUMES_<NAME>_<FIELD>. " +
 			"{profile: free override} {reload: graceful daemon restart}",
 		"properties":           props,
@@ -152,37 +156,39 @@ func volumesSchema(defs string) map[string]any {
 	}
 }
 
-// dockerVolumeSchema: the cloned /var/lib/docker volume (rfc GHA-032).
-func dockerVolumeSchema(profile bool) map[string]any {
-	v := obj()
-	v["description"] = "Cloned volume (rfc GHA-032): every runner gets a writable copy-on-write clone of a shared base at " + DockerMountPath +
-		"; selected finished jobs refresh the base. Configure source.clone; hostPath is not used."
-	p := v["properties"].(map[string]any)
-	p["mountPath"] = map[string]any{"type": "string", "const": DockerMountPath, "description": "Fixed."}
-	p["mode"] = map[string]any{"type": "string", "pattern": "^([0-7]|[-rwx]{1,3})$", "default": "rwx"}
-	p["maxSize"] = sizeSchema("Per-runner limit: base + its own growth (quota on the clone). Empty = unlimited.")
+// cloneSourceSchema: source.clone of a cloned volume (rfc GHA-032).
+func cloneSourceSchema() map[string]any {
 	src, clone := obj(), obj()
-	src["description"] = "Exactly one source type."
+	src["description"] = "Where the volume's data comes from: exactly one type. Unset: the directory hostPath. " +
+		"clone: every runner gets a writable copy-on-write clone of a shared base at mountPath; selected finished jobs refresh the base (rfc GHA-032). " +
+		"Nothing is specific to what the volume holds: mountPath /var/lib/docker makes it Docker's state."
 	src["properties"].(map[string]any)["clone"] = clone
 	src["required"] = []string{"clone"}
 	c := clone["properties"].(map[string]any)
 	clone["required"] = []string{"uri"}
 	c["backend"] = map[string]any{"type": "string", "enum": clonevol.Names(), "default": "btrfs", "description": "Copy-on-write provider. " + cloneBackendSummary() + ". uri must be on that backend's file system (or use image)."}
-	c["uri"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset), holding the base slots (active, latest, previous) and the live clones. Without image, it must already be on that filesystem (gha-scaleset creates none); with image.size the daemon mounts a btrfs image here. Empty base at first."}
-	c["maxSize"] = sizeSchema("A base never exceeds this: a larger prepared clone is not promoted (logged, counted). Smaller than volumes.docker.maxSize. Empty = unlimited.")
+	c["uri"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset), holding the base slots (active, latest, previous) and the live clones. Without image, it must already be on that filesystem (gha-scaleset creates none); with image.size the daemon mounts a btrfs image here. Empty base at first. Volumes with the same uri share one base."}
+	c["maxSize"] = sizeSchema("A base never exceeds this: a larger prepared clone is not promoted (logged, counted). Smaller than the volume's maxSize. Empty = unlimited.")
 	img := obj()
 	img["description"] = "Daemon-managed btrfs image for hosts without a spare disk: at start (as root) the daemon creates a sparse image file, formats it btrfs and loop-mounts it at uri (direct I/O, discard=async so deleted clones free space in the file). Slower than a real disk; backend btrfs only. Off unless size is set."
 	ip := img["properties"].(map[string]any)
 	ip["size"] = sizeSchema("File system size, e.g. 200GiB (>= 1GiB, at least twice source.clone.maxSize). The file is sparse: it takes only what is written. Raising it grows the mounted image on config reload, without a restart; shrinking is refused.")
 	ip["file"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Image file. Default: <uri>.img. Must not be inside uri."}
-	ip["preallocate"] = map[string]any{"type": "boolean", "default": false, "description": "Reserve the whole size on disk up front (fallocate) instead of a sparse file."}
+	ip["preallocate"] = map[string]any{"type": "boolean", "default": false, "description": "Reserve the whole size on disk up front (fallocate) instead of a sparse file. Recommended in production: the image can then never grow into the host file system."}
 	c["image"] = img
-	c["refresh"] = refreshSchema()
-	p["source"] = src
-	if profile {
-		return nullable(v)
+	sp := obj()
+	sp["description"] = "Free-space levels for every file system the volume can fill: the pool's, and for a sparse image also the host file system holding it. " +
+		"Each a size (5GiB) or a percentage of that file system (20%); all counted on top of slack."
+	spp := sp["properties"].(map[string]any)
+	lvl := func(d string) map[string]any {
+		return map[string]any{"type": "string", "pattern": "^(([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)|([0-9]+(\\.[0-9]+)?\\s*%))?$", "description": d}
 	}
-	return v
+	spp["slack"] = lvl("Never used by gha-scaleset: room to log in and repair a full host. Default 1GiB.")
+	spp["reserve"] = lvl("Below it no clone is made and nothing is promoted; profiles mounting the volume start no runner (jobs stay queued, queue_length reason space); resumes above 1.5 x. Default min(5GiB, 20%).")
+	spp["warn"] = lvl("Below it: alarm only (log line, gha_scaleset_volume_fs_below{level=warn}). Default 20%.")
+	c["space"] = sp
+	c["refresh"] = refreshSchema()
+	return src
 }
 
 func sizeSchema(desc string) map[string]any {

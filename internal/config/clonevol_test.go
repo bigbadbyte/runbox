@@ -9,7 +9,8 @@ import (
 )
 
 const cloneVol = `volumes:
-  docker:
+  dockerdata:
+    mountPath: /var/lib/docker
     maxSize: 80GiB
     source:
       clone:
@@ -28,48 +29,127 @@ func TestCloneVolumeDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cs := c.Volumes.Clone()
-	if cs == nil || cs.Backend != "btrfs" || cs.URI != "/srv/gha/docker" || cs.Refresh.Interval.Duration != 10*time.Minute {
+	cl := c.Volumes.Clones()
+	if len(cl) != 1 || cl[0].Name != "dockerdata" {
+		t.Fatalf("clones: %+v", cl)
+	}
+	cs := cl[0].Source.Clone
+	if cs.Backend != "btrfs" || cs.URI != "/srv/gha/docker" || cs.Refresh.Interval.Duration != 10*time.Minute {
 		t.Fatalf("defaults: %+v", cs)
 	}
-	if v := c.Volumes.Get(VolDocker); v.MountPath != DockerMountPath || v.Mode != "rwx" || v.MaxSize != "80GiB" {
+	if v := cl[0].Volume; v.MountPath != "/var/lib/docker" || v.Mode != "rwx" || v.MaxSize != "80GiB" {
 		t.Fatalf("volume: %+v", v)
 	}
 	if cs.Refresh.Prepare[0].Type != "files" {
 		t.Fatalf("prepare type default: %+v", cs.Refresh.Prepare)
 	}
 	if len(c.Volumes.Extra()) != 0 {
-		t.Fatal("the docker volume is predefined, not an extra volume")
+		t.Fatal("a cloned volume is not an extra directory volume")
 	}
-	if !strings.Contains(Dump(mustResolve(t, path)), "volumes.docker.source.clone.uri=/srv/gha/docker") {
+	if !strings.Contains(Dump(mustResolve(t, path)), "volumes.dockerdata.source.clone.uri=/srv/gha/docker") {
 		t.Fatal("-print-config shows the clone source")
 	}
 }
 
 func TestCloneVolumeValidation(t *testing.T) {
+	v := func(body string) string { return `volumes: {d: {mountPath: /var/lib/docker, ` + body + `}}` }
 	for name, tc := range map[string]struct{ yaml, want string }{
-		"plain hostPath":    {`volumes: {docker: {hostPath: /srv/d}}`, "configure it with source.clone"},
-		"hostPath + clone":  {`volumes: {docker: {hostPath: /srv/d, source: {clone: {uri: /srv/c}}}}`, "exclusive"},
-		"mountPath":         {`volumes: {docker: {mountPath: /var/lib/x, source: {clone: {uri: /srv/c}}}}`, "fixed at /var/lib/docker"},
-		"relative uri":      {`volumes: {docker: {source: {clone: {uri: srv/c}}}}`, "absolute host directory"},
-		"system uri":        {`volumes: {docker: {source: {clone: {uri: /var/lib/docker}}}}`, "not allowed"},
-		"backend":           {`volumes: {docker: {source: {clone: {uri: /srv/c, backend: ext4}}}}`, "backend"},
-		"sizes":             {`volumes: {docker: {maxSize: 10GiB, source: {clone: {uri: /srv/c, maxSize: 20GiB}}}}`, "must be smaller"},
-		"bad size":          {`volumes: {docker: {maxSize: lots, source: {clone: {uri: /srv/c}}}}`, "maxSize"},
-		"interval":          {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {interval: 10s}}}}}`, "at least 1m"},
-		"empty rule":        {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {when: [{}]}}}}}`, "would match every job"},
-		"bad ref regexp":    {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {when: [{refs: ["refs/heads/("]}]}}}}}`, "missing closing"},
-		"bad regexp":        {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {when: [{repo: "("}]}}}}}`, "missing closing"},
-		"prepare type":      {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {prepare: [{type: docker}]}}}}}`, "not one of [files]"},
-		"prepare empty":     {`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {prepare: [{type: files}]}}}}}`, "at least one path"},
-		"clone on other":    {`volumes: {tools: {hostPath: /opt/t, mountPath: /opt/t, source: {clone: {uri: /srv/c}}}}`, "only volumes.docker"},
-		"maxSize on other":  {`volumes: {tools: {hostPath: /opt/t, mountPath: /opt/t, maxSize: 1GiB}}`, "only for volumes.docker"},
-		"overlapping hosts": {`volumes: {shared: {hostPath: /srv/gha}, docker: {source: {clone: {uri: /srv/gha/docker}}}}`, "must not contain each other"},
+		"hostPath + clone":  {v(`hostPath: /srv/d, source: {clone: {uri: /srv/c}}`), "exclusive"},
+		"no mountPath":      {`volumes: {d: {source: {clone: {uri: /srv/c}}}}`, "mountPath: an absolute path"},
+		"relative uri":      {v(`source: {clone: {uri: srv/c}}`), "absolute host directory"},
+		"system uri":        {v(`source: {clone: {uri: /var/lib/docker}}`), "not allowed"},
+		"backend":           {v(`source: {clone: {uri: /srv/c, backend: ext4}}`), "backend"},
+		"sizes":             {v(`maxSize: 10GiB, source: {clone: {uri: /srv/c, maxSize: 20GiB}}`), "must be smaller"},
+		"bad size":          {v(`maxSize: lots, source: {clone: {uri: /srv/c}}`), "maxSize"},
+		"interval":          {v(`source: {clone: {uri: /srv/c, refresh: {interval: 10s}}}`), "at least 1m"},
+		"empty rule":        {v(`source: {clone: {uri: /srv/c, refresh: {when: [{}]}}}`), "would match every job"},
+		"bad result":        {v(`source: {clone: {uri: /srv/c, refresh: {when: [{result: greenish}]}}}`), "not a job result"},
+		"bad ref regexp":    {v(`source: {clone: {uri: /srv/c, refresh: {when: [{refs: ["refs/heads/("]}]}}}`), "missing closing"},
+		"bad regexp":        {v(`source: {clone: {uri: /srv/c, refresh: {when: [{repo: "("}]}}}`), "missing closing"},
+		"prepare type":      {v(`source: {clone: {uri: /srv/c, refresh: {prepare: [{type: docker}]}}}`), "not one of [files]"},
+		"prepare empty":     {v(`source: {clone: {uri: /srv/c, refresh: {prepare: [{type: files}]}}}`), "at least one path"},
+		"predefined name":   {`volumes: {shared: {source: {clone: {uri: /srv/c}}}}`, "predefined volumes are directories"},
+		"maxSize on dir":    {`volumes: {tools: {hostPath: /opt/t, mountPath: /opt/t, maxSize: 1GiB}}`, "only for a cloned volume"},
+		"overlapping hosts": {`volumes: {shared: {hostPath: /srv/gha}, d: {mountPath: /var/lib/docker, source: {clone: {uri: /srv/gha/docker}}}}`, "must not contain each other"},
+		"same mountPath":    {`volumes: {a: {mountPath: /data, source: {clone: {uri: /srv/a}}}, b: {mountPath: /data/x, source: {clone: {uri: /srv/b}}}}`, "must not contain each other"},
 	} {
 		_, err := Load(write(t, volBase+tc.yaml+"\n"))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
 		}
+	}
+}
+
+// Any number of cloned volumes, any names and paths; nothing special about
+// /var/lib/docker except the runner disk cap's own mounts.
+func TestSeveralClonedVolumes(t *testing.T) {
+	c, err := Load(write(t, volBase+`volumes:
+  dockerdata: {mountPath: /var/lib/docker, source: {clone: {uri: /srv/gha/docker}}}
+  toolcache: {mountPath: /opt/hostedtoolcache, mode: rx, source: {clone: {uri: /srv/gha/tools}}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl := c.Volumes.Clones()
+	if len(cl) != 2 || cl[0].Name != "dockerdata" || cl[1].Name != "toolcache" || cl[1].Mode != "rx" {
+		t.Fatalf("%+v", cl)
+	}
+	_, err = Load(write(t, volBase+`runner: {resources: {max: {diskMB: 20480}}}
+volumes: {toolcache: {mountPath: /opt/hostedtoolcache, source: {clone: {uri: /srv/gha/tools}}}}
+`))
+	if err != nil {
+		t.Fatalf("a clone elsewhere coexists with the disk cap: %v", err)
+	}
+	_, err = Load(write(t, volBase+`runner: {resources: {max: {diskMB: 20480}}}
+volumes: {dockerdata: {mountPath: /var/lib/docker, source: {clone: {uri: /srv/gha/docker}}}}
+`))
+	if err == nil || !strings.Contains(err.Error(), "collide") {
+		t.Fatalf("clone where the disk cap mounts: %v", err)
+	}
+}
+
+func TestResultAliases(t *testing.T) {
+	for in, want := range map[string]string{"success": "success", "Succeeded": "success", "successful": "success", "ok": "success",
+		"failed": "failure", "FAIL": "failure", "failing": "failure", "canceled": "cancelled", "skipped": "skipped", "green": ""} {
+		if got := NormalizeResult(in); got != want {
+			t.Errorf("%s -> %q, want %q", in, got, want)
+		}
+	}
+	r := RefreshRule{Repo: "o/r", Result: "success"}
+	if !r.Matches("o/r", "", "", "succeeded") || r.Matches("o/r", "", "", "failed") {
+		t.Fatal("success matches GitHub's succeeded, not failed")
+	}
+}
+
+func TestVolumeFlags(t *testing.T) {
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"unknown":       {`volumes: {tools: {hostPath: /opt/t, mountPath: /opt/t, flags: [exec]}}`, "is not one of"},
+		"loosen":        {`volumes: {d: {mountPath: /var/lib/docker, flags: [suid], source: {clone: {uri: /srv/c}}}}`, "unsafe: true"},
+		"contradiction": {`volumes: {d: {mountPath: /var/lib/docker, unsafe: true, flags: [suid, nosuid], source: {clone: {uri: /srv/c}}}}`, "contradicts"},
+	} {
+		_, err := Load(write(t, volBase+tc.yaml+"\n"))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
+	}
+	ok := Volume{Mode: "rwx", Flags: []string{"suid"}, Unsafe: true}
+	if o, _ := ok.Mount(true); o.NoSuid || !o.NoDev || o.NoExec || o.ReadOnly {
+		t.Fatalf("suid lifts nosuid only: %+v", o)
+	}
+	if o, _ := (Volume{Mode: "rwx", Flags: []string{"noexec", "ro"}}).Mount(false); !o.NoExec || !o.ReadOnly || o.NoSuid {
+		t.Fatalf("restricting flags on an extra volume: %+v", o)
+	}
+	if o, _ := (Volume{Mode: "rx"}).Mount(true); !o.ReadOnly || !o.NoSuid || !o.NoDev || o.NoExec {
+		t.Fatalf("managed defaults: %+v", o)
+	}
+	if _, err := (Volume{Mode: "zz"}).Mount(true); err == nil {
+		t.Fatal("bad mode")
+	}
+}
+
+func TestCloneReloadClassAnyName(t *testing.T) {
+	if ReloadClass("volumes.toolcache.source.clone.image.size") != ReloadLive || ReloadClass("volumes.toolcache.source.clone.uri") != ReloadRestart {
+		t.Fatal("image.size is live for any volume name, other clone keys restart")
 	}
 }
 
@@ -102,7 +182,7 @@ func TestCloneVolumeProfiles(t *testing.T) {
     url: https://github.com/bigbadbyte
     name: big
     volumes:
-      docker: {maxSize: 120GiB}
+      dockerdata: {maxSize: 120GiB}
 `))
 	var def, big VolumesConfig
 	for _, p := range r.Profiles {
@@ -113,11 +193,12 @@ func TestCloneVolumeProfiles(t *testing.T) {
 			big = p.Volumes
 		}
 	}
-	if big.Get(VolDocker).MaxSize != "120GiB" || big.Clone() == nil || big.Clone().URI != "/srv/gha/docker" {
-		t.Fatalf("profile: %+v %+v", big.Get(VolDocker), big.Clone())
+	bv := big.Get("dockerdata")
+	if bv.MaxSize != "120GiB" || bv.Source.Clone == nil || bv.Source.Clone.URI != "/srv/gha/docker" || bv.MountPath != "/var/lib/docker" {
+		t.Fatalf("profile: %+v", bv)
 	}
-	big.Clone().Refresh.When[0].Repo = "changed"
-	if def.Clone().Refresh.When[0].Repo == "changed" {
+	bv.Source.Clone.Refresh.When[0].Repo = "changed"
+	if def.Get("dockerdata").Source.Clone.Refresh.When[0].Repo == "changed" {
 		t.Fatal("profiles must not share the root's rules")
 	}
 }
@@ -139,7 +220,7 @@ func mustResolve(t *testing.T, path string) *Resolved {
 
 func TestCloneVolumeExclusions(t *testing.T) {
 	_, err := Load(write(t, volBase+cloneVol+"runner: {resources: {max: {diskMB: 10000}}}\n"))
-	if err == nil || !strings.Contains(err.Error(), "both provide /var/lib/docker") {
+	if err == nil || !strings.Contains(err.Error(), "collide") {
 		t.Fatalf("clone + disk cap: %v", err)
 	}
 }
@@ -171,7 +252,7 @@ func TestRefreshRuleRefs(t *testing.T) {
 	if (RefreshRule{Repo: "org/app"}).MatchesRef("", false, true) != true {
 		t.Fatal("a rule without ref fields ignores the ref facts")
 	}
-	_, err := Load(write(t, volBase+`volumes: {docker: {source: {clone: {uri: /srv/c, refresh: {when: [{refs: ['refs/heads/main'], protectedRef: true}]}}}}}
+	_, err := Load(write(t, volBase+`volumes: {d: {mountPath: /var/lib/docker, source: {clone: {uri: /srv/c, refresh: {when: [{refs: ['refs/heads/main'], protectedRef: true}]}}}}}
 `))
 	if err != nil {
 		t.Fatalf("refs and protectedRef are valid: %v", err)
@@ -179,13 +260,13 @@ func TestRefreshRuleRefs(t *testing.T) {
 }
 
 func TestCloneImageConfig(t *testing.T) {
-	ok := volBase + `volumes: {docker: {source: {clone: {uri: /srv/gha/docker, maxSize: 20GiB, image: {size: 100GiB}}}}}
+	ok := volBase + `volumes: {d: {mountPath: /var/lib/docker, source: {clone: {uri: /srv/gha/docker, maxSize: 20GiB, image: {size: 100GiB}}}}}
 `
 	r, err := Load(write(t, ok))
 	if err != nil {
 		t.Fatal(err)
 	}
-	cs := r.Volumes.Clone()
+	cs := r.Volumes.Get("d").Source.Clone
 	if !cs.Managed() || cs.ImageFile() != "/srv/gha/docker.img" {
 		t.Fatalf("managed=%v file=%s", cs.Managed(), cs.ImageFile())
 	}
@@ -201,7 +282,7 @@ func TestCloneImageConfig(t *testing.T) {
 		"file w/o size": {`{uri: /srv/c, image: {file: /srv/x.img}}`, "need image.size"},
 		"base too big":  {`{uri: /srv/c, maxSize: 60GiB, image: {size: 100GiB}}`, "at most half"},
 	} {
-		_, err := Load(write(t, volBase+"volumes: {docker: {source: {clone: "+c.yaml+"}}}\n"))
+		_, err := Load(write(t, volBase+"volumes: {d: {mountPath: /var/lib/docker, source: {clone: "+c.yaml+"}}}\n"))
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
@@ -212,7 +293,10 @@ func TestCloneImageConfig(t *testing.T) {
 // against the schema and loads (help can't drift from the model).
 func TestVolumesHelpCloneSnippetLoads(t *testing.T) {
 	h := VolumesHelp()
-	start := strings.Index(h, "    docker:\n")
+	start := strings.Index(h, "    dockerdata:\n")
+	if start >= 0 { // the snippet is indented under volumes:
+		start = strings.LastIndex(h[:start+1], "\n") + 1
+	}
 	end := strings.Index(h, "  Without image,")
 	if start < 0 || end < start {
 		t.Fatal("clone snippet not found in VolumesHelp")

@@ -72,19 +72,28 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 	if why == "start timeout" || why == "job timeout" {
 		s.resetSticky(ctx, why) // the kept state may be what broke it
 	}
-	if rf, ok := s.o.Disk.(Refresher); ok && !neverBusy {
-		if job.Result == "" {
-			// The container exited before GitHub reported the job's result
-			// (the usual order): keep its disk until the result arrives
-			// (rfc GHA-032), everything else is released now.
-			s.awaitResult(ctx, rf, gone{name: name, regID: regID, cacheToken: cacheToken}, job)
-			s.finishRemoval(name, h.ID, why)
-			return
-		}
-		rf.Finished(ctx, name, job) // before Release: the clone still exists, the container is gone
-	}
-	s.released(ctx, name, regID, cacheToken, neverBusy)
+	s.releaseGone(ctx, gone{name: name, regID: regID, cacheToken: cacheToken, neverBusy: neverBusy}, job)
 	s.finishRemoval(name, h.ID, why)
+}
+
+// releaseGone: a runner's container is confirmed gone. Refreshable volumes
+// are offered its job first (their data is quiescent, the clone still
+// exists); when GitHub hasn't reported the result yet (the usual order)
+// they wait for it (rfc GHA-032) and everything else is released now.
+func (s *Scaler) releaseGone(ctx context.Context, g gone, job JobInfo) {
+	rfs := s.refreshers()
+	if len(rfs) == 0 || g.neverBusy {
+		s.releaseAll(ctx, g, nil)
+		return
+	}
+	if job.Result == "" {
+		s.awaitResult(ctx, rfs, g, job)
+		return
+	}
+	for _, v := range rfs {
+		v.(Refresher).Finished(ctx, g.name, job)
+	}
+	s.releaseAll(ctx, g, nil)
 }
 
 // finishRemoval: the bookkeeping once a runner's container is confirmed gone.
@@ -96,32 +105,26 @@ func (s *Scaler) finishRemoval(name, container, why string) {
 	s.log.Info("runner removed", "name", name, "reason", why)
 }
 
-// released frees everything a runner held once its container is confirmed
-// gone: job record, budget slot, admission booking, volume slots, disk
-// image, registry cache token and (never busy) its CI registration.
-func (s *Scaler) released(ctx context.Context, name, regID, cacheToken string, neverBusy bool) {
-	s.releaseAll(ctx, gone{name: name, regID: regID, cacheToken: cacheToken, neverBusy: neverBusy}, true)
-}
-
 // gone: what is released for a runner whose container is confirmed gone.
 type gone struct {
 	name, regID, cacheToken string
 	neverBusy               bool
 }
 
-// releaseAll is released; disk=false keeps the runner's disk (awaitResult
-// releases it later).
-func (s *Scaler) releaseAll(ctx context.Context, g gone, disk bool) {
+// releaseAll is released; keep names volumes left for awaitResult, which
+// releases them later.
+func (s *Scaler) releaseAll(ctx context.Context, g gone, keep map[string]bool) {
 	name, regID, cacheToken, neverBusy := g.name, g.regID, g.cacheToken, g.neverBusy
 	s.o.Jobs.drop(name)
 	s.o.Budget.Release(s.slot(name))
 	s.o.Ledger.Release(s.slot(name))
 	s.releaseSlots(name)
-	if disk && s.o.Disk != nil {
+	if s.o.Disk != nil {
 		if err := s.o.Disk.Release(name); err != nil {
 			s.log.Warn("release runner disk image", "name", name, "err", err)
 		}
 	}
+	s.releaseVolumes(name, keep)
 	if cacheToken != "" && s.o.RegistryCache != nil {
 		// Drops the runner's relayed credentials and grants. A failure is
 		// harmless: the next periodic sync removes the token.
@@ -217,12 +220,17 @@ func reasonLabel(why string) string {
 var resultWait = 2 * time.Minute
 
 // awaitResult: the container is gone but GitHub hasn't reported the job's
-// result yet. Everything but the disk is released now (capacity is free for
-// the next runner); the disk is offered to rf once the result arrives
-// (setResult) or released unpromoted after resultWait.
-func (s *Scaler) awaitResult(ctx context.Context, rf Refresher, g gone, job JobInfo) {
+// result yet. Everything but the refreshable volumes is released now
+// (capacity is free for the next runner); they are offered the job once
+// the result arrives (setResult), then released, or released unoffered
+// after resultWait.
+func (s *Scaler) awaitResult(ctx context.Context, rfs []RunnerVolume, g gone, job JobInfo) {
 	name := g.name
-	s.releaseAll(ctx, g, false)
+	keep := map[string]bool{}
+	for _, v := range rfs {
+		keep[v.Name()] = true
+	}
+	s.releaseAll(ctx, g, keep)
 	ch := make(chan string, 1)
 	s.mu.Lock()
 	if s.results == nil {
@@ -241,13 +249,17 @@ func (s *Scaler) awaitResult(ctx context.Context, rf Refresher, g gone, job JobI
 		select {
 		case res := <-ch:
 			job.Result = res
-			rf.Finished(context.WithoutCancel(ctx), name, job)
+			for _, v := range rfs {
+				v.(Refresher).Finished(context.WithoutCancel(ctx), name, job)
+			}
 		case <-time.After(resultWait):
-			s.log.Info("no job result reported in time: runner's disk not offered for refresh", "name", name)
+			s.log.Info("no job result reported in time: runner's volumes not offered for refresh", "name", name)
 		case <-s.bg.Done():
 		}
-		if err := s.o.Disk.Release(name); err != nil {
-			s.log.Warn("release runner disk image", "name", name, "err", err)
+		for _, v := range rfs {
+			if err := v.Release(name); err != nil {
+				s.log.Warn("release runner volume", "name", name, "volume", v.Name(), "err", err)
+			}
 		}
 	}()
 }
