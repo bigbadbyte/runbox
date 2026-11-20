@@ -1664,6 +1664,29 @@ Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
 
+**0.21.0** (rfc GHA-032, GHA-033, GHA-034): no config change needed;
+everything new is opt-in.
+- **Cloned volumes**: any volume with `source.clone` gives each runner a
+  writable copy-on-write clone of a shared base that trusted finished jobs
+  refresh, e.g. a pre-warmed `/var/lib/docker` (see
+  [Cloned volumes](#cloned-volumes-eg-a-pre-warmed-varlibdocker),
+  example 19). Needs `btrfs-progs` (or zfs) on the host; `image.size` lets
+  the daemon create the btrfs pool as an image file (no spare disk needed).
+  Refresh rules on `refs`, `protectedRef` or `fork` need the GitHub App's
+  repository permission *Actions: Read* (+ *Contents: Read* for
+  `protectedRef`); the daemon checks them at start.
+- **Volume `flags`** (`ro`, `noexec`, `nosuid`, `nodev`; `suid`, `dev` with
+  `unsafe`) on every volume.
+- **Loop devices use direct I/O** (registry cache image, runner disk caps):
+  an image mounted by an older version is switched online when
+  `gha-registry-cache-storage` next runs, no remount.
+- New metrics `gha_scaleset_volume_*`; `gha_scaleset_queue_length` gains
+  `reason="space"`. New flag `-volume-rollback <volume>`.
+
+**0.20.0** (rfc GHA-035): no config change needed. New metric
+`gha_scaleset_queue_length{reason}`; per-job volumes attach faster (runner
+image `gha-runner:0.20.0`).
+
 **0.19.0** (rfc GHA-028, GHA-029, CFG-001): no config change needed.
 - **Config reload in-process.** The config is re-read every
   `config.interval` (default 5m) and on `systemctl reload gha-scaleset`
