@@ -138,10 +138,15 @@ attached`), not new high-cardinality series.
       green.
 - [x] README metrics section documents both new series; schema unaffected
       (no config change); `make gate` green; VERSION bumped (0.20.0).
-- [ ] Live on a runner host: `queue_length` moves under load;
-      `volume_attach_seconds{phase="scheduled"}` drops after the fix and the
-      `volumes` prep phase falls well below its ~35s baseline (before/after
-      in Grafana).
+- [~] Live on a runner host: deployed 0.20.0 + `gha-runner:0.20.0` on
+      ci-host-1 (2026-11-20). `queue_length` is live and scraped into
+      VictoriaMetrics (90 series = 15 profiles x 6 reasons, 0 while idle);
+      `volume_attach_seconds` registered and exposed. Baseline recorded for
+      the before/after: `volumes` p50 34.7s / p90 52.5s (6h to deploy).
+      **Pending job load:** the fleet was idle after deploy, so the attach
+      timing split and the `volumes`-phase drop still need a job window to
+      observe. The other hosts (hoster-b-1, ci-ci-rack-1, ci-ci-rack-2) remain on
+      0.18.5; roll them forward after confirming the drop on ci-host-1.
 
 ## Validation
 
@@ -153,6 +158,10 @@ attached`), not new high-cardinality series.
   during a saturated matrix run.
 
 ## Completion
-- Commit/PR:
-- Date:
+- Commit/PR: 0d0bd86 on main; released gha-scaleset-v0.20.0.
+- Date: 2026-11-20 (code done; live before/after pending a job window)
+- Notes: implemented + released + deployed to ci-host-1. queue_length live
+  in Grafana; volumes-phase before/after and attach-timing split to be
+  captured on the next CI load window, then roll the remaining hosts to
+  0.20.0.
 - Notes:
