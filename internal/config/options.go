@@ -474,6 +474,10 @@ func dumpClone(b *strings.Builder, n string, x Volume) {
 	w, _ := json.Marshal(c.Refresh.When)
 	pr, _ := json.Marshal(c.Refresh.Prepare)
 	fmt.Fprintf(b, "%s.source.clone.refresh.when=%s\n%s.source.clone.refresh.prepare=%s\n", p, w, p, pr)
+	if c.Managed() {
+		fmt.Fprintf(b, "%s.source.clone.image.size=%s\n%s.source.clone.image.file=%s\n%s.source.clone.image.preallocate=%t\n",
+			p, c.Image.Size, p, c.ImageFile(), p, c.Image.Preallocate)
+	}
 }
 
 // concat joins option groups.

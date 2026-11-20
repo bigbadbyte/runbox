@@ -11,7 +11,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
+
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/clonevol"
 )
 
 // VolDocker is the predefined cloned volume.
@@ -19,9 +22,6 @@ const VolDocker = "docker"
 
 // DockerMountPath is where the cloned docker volume is mounted (fixed).
 const DockerMountPath = "/var/lib/docker"
-
-// CloneBackends: copy-on-write providers (internal/clonevol registry).
-var CloneBackends = []string{"btrfs", "zfs"}
 
 // VolumeSource is a volume's source: exactly one type (rfc GHA-032).
 // Only clone is configurable; hostPath is the directory shorthand.
@@ -34,7 +34,28 @@ type CloneSource struct {
 	Backend string        `yaml:"backend,omitempty"`
 	URI     string        `yaml:"uri,omitempty"`     // host dir holding the base slots
 	MaxSize string        `yaml:"maxSize,omitempty"` // a base never exceeds this ("" = unlimited)
+	Image   CloneImage    `yaml:"image,omitempty"`   // daemon-managed btrfs image at uri (no spare disk)
 	Refresh RefreshPolicy `yaml:"refresh,omitempty"`
+}
+
+// CloneImage: the daemon creates a btrfs file system in an image file and
+// loop-mounts it at uri (root phase, direct I/O, discard), for hosts
+// without a spare disk. Off unless Size is set.
+type CloneImage struct {
+	File        string `yaml:"file,omitempty"` // default <uri>.img
+	Size        string `yaml:"size,omitempty"` // file system size; "" = no image (uri must already be btrfs)
+	Preallocate bool   `yaml:"preallocate,omitempty"`
+}
+
+// Managed: the daemon provides uri's file system from an image.
+func (c *CloneSource) Managed() bool { return c != nil && c.Image.Size != "" }
+
+// ImageFile: the image path (default <uri>.img).
+func (c *CloneSource) ImageFile() string {
+	if c.Image.File != "" {
+		return filepath.Clean(c.Image.File)
+	}
+	return filepath.Clean(c.URI) + ".img"
 }
 
 // RefreshPolicy: which finished jobs may become the next base, and how often.
@@ -122,14 +143,15 @@ func cloneOnlyFields(key string, x Volume) []error {
 
 func (c *CloneSource) validate(key string) []error {
 	var errs []error
-	if !contains(CloneBackends, c.Backend) {
-		errs = append(errs, fmt.Errorf("%s.backend: %q is not one of %v", key, c.Backend, CloneBackends))
+	if _, ok := clonevol.Lookup(c.Backend); !ok {
+		errs = append(errs, fmt.Errorf("%s.backend: %q is not one of %v", key, c.Backend, clonevol.Names()))
 	}
 	if !filepath.IsAbs(c.URI) {
 		errs = append(errs, fmt.Errorf("%s.uri: an absolute host directory is required", key))
 	} else if h := filepath.Clean(c.URI); IsUnsafeHostPath(h) || contains(forbiddenManagedHostPaths, h) {
 		errs = append(errs, fmt.Errorf("%s.uri: %s is not allowed; use a dedicated directory", key, h))
 	}
+	errs = append(errs, c.validateImage(key)...)
 	if c.Refresh.Interval.Duration < time.Minute {
 		errs = append(errs, fmt.Errorf("%s.refresh.interval: at least 1m", key))
 	}
@@ -138,6 +160,35 @@ func (c *CloneSource) validate(key string) []error {
 	}
 	for i, p := range c.Refresh.Prepare {
 		errs = append(errs, p.validate(fmt.Sprintf("%s.refresh.prepare[%d]", key, i))...)
+	}
+	return errs
+}
+
+// validateImage: a managed image is btrfs only, at least 1 GiB, outside uri.
+func (c *CloneSource) validateImage(key string) []error {
+	im := c.Image
+	if im.Size == "" {
+		if im.File != "" || im.Preallocate {
+			return []error{fmt.Errorf("%s.image: file/preallocate need image.size", key)}
+		}
+		return nil
+	}
+	var errs []error
+	sz, err := ParseSize(im.Size)
+	switch {
+	case err != nil:
+		errs = append(errs, fmt.Errorf("%s.image.size: %w", key, err))
+	case sz < 1<<30:
+		errs = append(errs, fmt.Errorf("%s.image.size: at least 1GiB", key))
+	}
+	if info, ok := clonevol.Lookup(c.Backend); ok && info.ImageFS == "" {
+		errs = append(errs, fmt.Errorf("%s.image: backend %s has no managed image (provide its file system yourself; zfs: zpool create <pool> <file>)", key, c.Backend))
+	}
+	f := c.ImageFile()
+	if !filepath.IsAbs(f) {
+		errs = append(errs, fmt.Errorf("%s.image.file: an absolute path is required", key))
+	} else if u := filepath.Clean(c.URI); f == u || strings.HasPrefix(f, u+"/") {
+		errs = append(errs, fmt.Errorf("%s.image.file: %s is inside uri %s (the image holds uri's file system)", key, f, u))
 	}
 	return errs
 }
@@ -151,6 +202,10 @@ func validateCloneSizes(key string, x Volume) []error {
 	base, err := ParseSize(x.Source.Clone.MaxSize)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("%s.source.clone.maxSize: %w", key, err))
+	}
+	if img, err := ParseSize(x.Source.Clone.Image.Size); err == nil && img > 0 && base > 0 && base*2 > img {
+		errs = append(errs, fmt.Errorf("%s.source.clone.maxSize (%s) must be at most half of source.clone.image.size (%s): a refresh stages a new base next to the active one",
+			key, x.Source.Clone.MaxSize, x.Source.Clone.Image.Size))
 	}
 	if vol > 0 && base > 0 && base >= vol {
 		errs = append(errs, fmt.Errorf("%s.source.clone.maxSize (%s) must be smaller than %s.maxSize (%s): a fresh runner needs room to grow",

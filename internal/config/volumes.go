@@ -470,14 +470,21 @@ func VolumesHelp() string {
       source:
         clone:
           backend: btrfs              # or zfs
-          uri: /srv/gha/docker        # MUST already be on btrfs (or a zfs dataset mountpoint);
-                                      # gha-scaleset creates no filesystem, image or loop device
+          uri: /srv/gha/docker        # on btrfs (or a zfs dataset mountpoint), or:
+          image:                      # no spare disk: the daemon (root) mounts a btrfs image at uri
+            size: 200GiB              # sparse; grows online when raised; >= 2x clone.maxSize
+            file: /srv/gha/docker.img # default <uri>.img
+            preallocate: false        # true: fallocate the whole size now
           maxSize: 50GiB              # a base never exceeds this
           refresh:
             interval: 10m             # new data visible no sooner than this
-            when: [{repo: org/app, refs: [refs/heads/main], protectedRef: true, result: succeeded}]
-            prepare: [{delete: ['tmp/.*']}]
-  refs/protectedRef are read from the GitHub REST API: the App needs Actions: Read and
-  Contents: Read (repository permissions) besides Self-hosted runners; checked at start.
+            when:                     # rules ORed, fields ANDed, anchored regexps
+              - {repo: org/app, workflows: ['build\.ya?ml'], events: [push],
+                 refs: [refs/heads/main], protectedRef: true, result: succeeded}
+            prepare: [{type: files, delete: ['containers/.*']}]
+  Without image, uri must already be on the backend's file system (gha-scaleset creates
+  none). refs/protectedRef are read from the GitHub REST API: the App needs repository
+  Actions: Read (+ Contents: Read for protectedRef); checked at start.
+  Roll back a bad base: -volume-rollback -profile <p>. Full example: examples/19.
 `
 }

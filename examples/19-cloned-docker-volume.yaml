@@ -5,23 +5,27 @@
 # Every runner gets a writable copy-on-write clone of a shared base: the
 # images and build cache a previous job pulled are already extracted, so a
 # burst of jobs doesn't pull, decompress and write the same layers N times.
-# Successful runs of the build workflow on the protected main branch refresh
-# the base; everything else (pull requests, forks, other branches and repos)
-# only uses it.
+# Successful pushes of the build workflow to the protected main branch
+# refresh the base; everything else (pull requests, forks, other branches
+# and repos) only uses it.
 #
-# uri MUST already be on btrfs (or, with backend: zfs, be a dataset's
-# mountpoint). gha-scaleset creates no filesystem, disk image or loop device.
-# One-time host setup (a dedicated disk or partition):
-#   mkfs.btrfs /dev/sdb && mkdir -p /srv/gha/docker
-#   echo '/dev/sdb /srv/gha/docker btrfs noatime 0 0' >> /etc/fstab && mount /srv/gha/docker
-# The daemon enables quotas on it and hands the directory to user: at start.
-# zfs instead:
-#   zfs create -o mountpoint=/srv/gha/docker tank/gha-docker
-#   zfs allow -u gha-scaleset create,clone,destroy,snapshot,mount,promote,rename,send,receive,hold,readonly,mountpoint,canmount,refquota tank/gha-docker
+# Where the base lives (uri) - pick one:
+#   a) No spare disk (this example): image.size set. At start, as root, the
+#      daemon creates the sparse file image.file, formats it btrfs and
+#      loop-mounts it at uri (direct I/O, discard=async). Nothing to prepare
+#      on the host except btrfs-progs. Slower writes than a real disk.
+#   b) A spare disk or partition: remove image; format and mount it yourself:
+#        mkfs.btrfs /dev/sdb && mkdir -p /srv/gha/docker
+#        echo '/dev/sdb /srv/gha/docker btrfs noatime 0 0' >> /etc/fstab && mount /srv/gha/docker
+#   c) zfs: remove image; backend: zfs, uri = a dataset's mountpoint:
+#        zfs create -o mountpoint=/srv/gha/docker tank/gha-docker
+#        zfs allow -u gha-scaleset create,clone,destroy,snapshot,mount,promote,rename,send,receive,hold,readonly,mountpoint,canmount,refquota tank/gha-docker
+# On btrfs the daemon enables quotas; in every case it hands uri to user:.
 #
 # GitHub App permissions: Organization -> Self-hosted runners: Read & write,
 # and for refs/protectedRef below: Repository -> Actions: Read, Contents: Read
-# (checked at start; a missing one fails the start and is named).
+# (checked at start; a missing one fails the start and is named). Rules with
+# only repo/workflows/events/result need nothing extra.
 #
 # Roll back a bad base:  gha-scaleset -config ... -volume-rollback -profile default
 
@@ -39,19 +43,26 @@ user: gha-scaleset
 
 volumes:
   docker:
-    maxSize: 80GiB                 # per runner: base + its own growth
+    maxSize: 80GiB                 # per runner: base + its own growth (quota); empty = unlimited
     source:
       clone:
+        backend: btrfs             # btrfs | zfs
         uri: /srv/gha/docker
-        maxSize: 50GiB             # never promote a base larger than this
+        maxSize: 50GiB             # never promote a base larger than this; <= half of image.size
+        image:                     # (a) above; omit for (b) and (c)
+          size: 200GiB             # sparse: takes only what is written; grows online when raised
+          file: /srv/gha/docker.img   # default: <uri>.img; not inside uri
+          preallocate: false       # true: reserve all 200 GiB now (fallocate)
         refresh:
-          interval: 10m
-          when:
+          interval: 10m            # a new base becomes visible no sooner than this
+          when:                    # rules ORed, fields ANDed, anchored patterns
             - repo: 'bigbadbyte/arx-nodes-monorepo'
               workflows: ['build\.ya?ml']
+              events: [push]       # a fork PR never arrives as push
               refs: ['refs/heads/main']
               protectedRef: true
               result: succeeded
           prepare:
             # stopped containers and anonymous volumes a job left behind
-            - {delete: ['containers/.*', 'volumes/[0-9a-f]{64}']}
+            - type: files
+              delete: ['containers/.*', 'volumes/[0-9a-f]{64}']

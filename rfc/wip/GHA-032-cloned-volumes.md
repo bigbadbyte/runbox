@@ -224,7 +224,10 @@ Results go into `docs/spikes/cloned-volumes-2026-11/`.
 
 ## Acceptance criteria
 
-Status 2026-11-19, branch `feat/gha-032-cloned-volumes`.
+Status 2026-11-20, branch `feat/gha-032-cloned-volumes`. Differences from
+the text above are proposed in
+[GHA-033](../backlog/GHA-033-rfc-amendment-gha-032-cloned-volumes.md) (RFC
+amendment) and fold back here once accepted.
 
 - [x] Spike items 1-5 done, results recorded, no blocker
       (`docs/spikes/cloned-volumes-2026-11/`).
@@ -252,8 +255,17 @@ Status 2026-11-19, branch `feat/gha-032-cloned-volumes`.
 - [x] Live on bbb-invoices: scratch profile (own scale set) with a cloned
       `/var/lib/docker` on a btrfs pool; refresh cycle verified with real
       GitHub jobs; burst of 6: 45 s with clones vs 659 s empty.
-- [x] README (Volumes: "Cloned docker volume"), example 19, PROJECT.md
-      (layout, invariant 16).
+- [x] Managed image for hosts without a spare disk
+      (`source.clone.image`, btrfs, direct I/O, `discard=async`): config,
+      schema, `-h`, root-phase setup, tests. **Not yet run live.**
+- [x] README (Volumes: "Cloned docker volume", "Filesystem for the cloned
+      volume", "GitHub permissions"), example 19 (every field, tested by
+      `TestCloneExampleCoversEveryField`), `-h` snippet (loads and validates,
+      `TestVolumesHelpCloneSnippetLoads`), schema, PROJECT.md (layout,
+      invariant 16).
+- [ ] Live run of the managed image (create, mount, burst, grow).
+      Production host or scratch VM: owner decides.
+- [ ] GHA-033 accepted and folded back into this text.
 - [ ] A successful `refs`/`protectedRef` lookup on real GitHub (the
       production App lacks *Actions: Read* / *Contents: Read*; the start
       check against the real API reports exactly that).
@@ -270,10 +282,19 @@ Status 2026-11-19, branch `feat/gha-032-cloned-volumes`.
   other fields matched. Fork and PR runs never match; a failed lookup never
   promotes. App permissions *Actions: Read*, *Contents: Read*, checked at
   start (2026-11-20; first version refused the fields).
-- **`uri` must already be on btrfs or a zfs dataset** (QUESTIONS.md Q9);
-  the daemon creates no filesystem, image or loop device. README section
-  "Filesystem for the cloned volume" explains it and compares with the
-  registry cache's loop image.
+- **`uri`** (QUESTIONS.md Q9): on the backend's file system, or, with
+  `image.size`, on a btrfs image the root phase creates and loop-mounts
+  (owner 2026-11-20). The backend registry says which backends allow an
+  image (`clonevol.Info.ImageFS`); `internal/diskimg` got a file-system
+  registry (ext4, btrfs) and direct I/O (GHA-034).
+- **Backends are registered** (`clonevol.Register`, `New`, `Lookup`,
+  `Names`): config validation, schema enum and help come from the
+  registry; adding a backend is a new type plus one `Register` call.
+- **Dependency** (DEVELOPMENT.md §2.7): `github.com/golang-jwt/jwt/v5`
+  moved from indirect to direct: the REST client mints the GitHub App JWT
+  for the installation token. It was already in the module graph through
+  `actions/scaleset`, which doesn't expose its token; the standard library
+  has no JWT signer, and hand-rolling RS256 JWTs is riskier.
 - **zfs backend** (QUESTIONS.md Q10): bases are independent copies (`zfs
   send | receive`), not clones, because a zfs clone pins its origin;
   replaced bases still in use are retired and collected later; `refquota`

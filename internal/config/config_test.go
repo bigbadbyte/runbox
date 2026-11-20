@@ -536,3 +536,27 @@ func TestAdvancedExampleHasMinimalProfile(t *testing.T) {
 		t.Fatalf("acme should inherit root values: %+v", a.Run)
 	}
 }
+
+// cloneVolumeKeys: every key of volumes.docker. 99-advanced can't show
+// them (exclusive with the root's runner disk cap), so example 19 must.
+var cloneVolumeKeys = []string{"maxSize", "source.clone.backend", "source.clone.uri", "source.clone.maxSize",
+	"source.clone.image.size", "source.clone.image.file", "source.clone.image.preallocate",
+	"source.clone.refresh.interval", "source.clone.refresh.when.repo", "source.clone.refresh.when.workflows",
+	"source.clone.refresh.when.events", "source.clone.refresh.when.refs", "source.clone.refresh.when.protectedRef",
+	"source.clone.refresh.when.result", "source.clone.refresh.prepare.type", "source.clone.refresh.prepare.delete"}
+
+func TestCloneExampleCoversEveryField(t *testing.T) {
+	const ex = "../../examples/19-cloned-docker-volume.yaml"
+	keys := yamlKeys(t, ex)
+	b, _ := os.ReadFile(ex)
+	for _, f := range cloneVolumeKeys {
+		if keys["volumes.docker."+f] {
+			continue
+		}
+		// fields of list items (refresh.when, refresh.prepare): by name
+		leaf := f[strings.LastIndex(f, ".")+1:]
+		if !strings.Contains(string(b), leaf+":") {
+			t.Errorf("%s does not set volumes.docker.%s", filepath.Base(ex), f)
+		}
+	}
+}

@@ -90,7 +90,7 @@ Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
 | `cmd/docker-credential-gha` | in the runner image: `watch` relays the job's `docker login`s (plain Docker config) to the registry cache; the credential helper protocol stays for old configs |
 | `internal/netfw` | runner firewall: detection (subnet, bridge, DNS) + rules, `network.allow`, gap-free apply, check |
 | `internal/privdrop` | root setup then re-exec as `user:` with exact capabilities |
-| `internal/diskimg` | ext4 disk images (loop mounts via syscalls): registry cache, `runner.resources.max.diskMB` |
+| `internal/diskimg` | disk images on loop devices (syscalls, direct I/O; file systems registered: ext4, btrfs): registry cache, `runner.resources.max.diskMB`, a cloned volume's managed image |
 | `internal/slices` | systemd slices for `limits.*` (all runners, per profile) |
 | `internal/resources` | per-runner cgroup v2 / netns / disk readings for metrics |
 | `config.schema.json` | JSON Schema of the config file (generated; CI fails if stale) |
@@ -406,19 +406,23 @@ volumes:
     source:
       clone:
         backend: btrfs             # or zfs
-        uri: /srv/gha/docker       # MUST already be on btrfs (zfs: a dataset's mountpoint), see below
+        uri: /srv/gha/docker       # where the base lives, see "Filesystem" below
+        image: {size: 200GiB}      # no spare disk: the daemon mounts a btrfs image at uri
         maxSize: 50GiB             # a base never exceeds this; empty = unlimited
         refresh:
           interval: 10m            # new data visible no sooner than this
           when:                    # rules ORed, fields ANDed, anchored patterns
             - repo: 'org/app'
               workflows: ['build\.ya?ml']
+              events: [push]
               refs: ['refs/heads/main']
               protectedRef: true   # needs App permissions Actions + Contents: Read
               result: succeeded
           prepare:                 # applied before a clone may become the base
-            - {delete: ['containers/.*', 'volumes/[0-9a-f]{64}']}
+            - {type: files, delete: ['containers/.*', 'volumes/[0-9a-f]{64}']}
 ```
+
+Every field, with comments: [`examples/19-cloned-docker-volume.yaml`](examples/19-cloned-docker-volume.yaml).
 
 How it works, in `uri`:
 
@@ -449,7 +453,8 @@ How it works, in `uri`:
    at base + growth = `maxSize`. Below 5 GiB free on the filesystem, nothing is
    promoted and runners get an empty plain `/var/lib/docker` (logged), so the
    filesystem never fills.
-4. **`uri` must already be on the backend's filesystem;** see
+4. **`uri` must be on the backend's filesystem:** your own disk, or an image
+   the daemon creates (`image.size`); see
    [Filesystem for the cloned volume](#filesystem-for-the-cloned-volume).
    `-check` and startup refuse anything else. Exclusive with
    `runner.resources.max.diskMB` (both provide `/var/lib/docker`); runtime
@@ -460,28 +465,42 @@ How it works, in `uri`:
 
 #### Filesystem for the cloned volume
 
-**gha-scaleset does not create a filesystem, a disk image or a loop device for
-`uri`.** Copy-on-write clones need a filesystem that can make them (btrfs or
-zfs). Most hosts' root filesystem is ext4 or xfs, so you have to provide one:
+Copy-on-write clones need a filesystem that can make them (btrfs or zfs); most
+hosts' root filesystem is ext4 or xfs. Three ways to get one at `uri`:
 
-| Backend | What `uri` must be | Setup (root, once) |
+| | When | Setup |
 |---|---|---|
-| `btrfs` (default) | any directory on a btrfs mount | `mkfs.btrfs /dev/sdX && mount /dev/sdX /srv/gha/docker` (+ fstab), `chown gha-scaleset: /srv/gha/docker`. Quotas are enabled by the daemon. |
-| `zfs` | the mountpoint of a zfs dataset | `zfs create -o mountpoint=/srv/gha/docker tank/gha-docker`, `chown gha-scaleset: /srv/gha/docker`, and delegate: `zfs allow -u gha-scaleset create,clone,destroy,snapshot,mount,promote,rename,send,receive,hold,readonly,mountpoint,canmount,refquota tank/gha-docker` |
+| **Managed image** (`image.size`) | no spare disk (the usual case) | Nothing but `btrfs-progs`. At start, as root, the daemon creates the sparse file `image.file` (default `<uri>.img`), formats it btrfs and loop-mounts it at `uri` with direct I/O and `discard=async`. Raising `image.size` grows it online at the next start; shrinking is refused. btrfs only. |
+| **Own btrfs** (no `image`) | a spare disk or partition | `mkfs.btrfs /dev/sdX && mount /dev/sdX /srv/gha/docker` (+ fstab). The daemon enables quotas and hands `uri` to `user:`. |
+| **Own zfs** (`backend: zfs`, no `image`) | a zfs pool exists | `zfs create -o mountpoint=/srv/gha/docker tank/gha-docker` and delegate: `zfs allow -u gha-scaleset create,clone,destroy,snapshot,mount,promote,rename,send,receive,hold,readonly,mountpoint,canmount,refquota tank/gha-docker` |
 
-Use a **spare disk or partition**. Rather than repartitioning the root disk, you
-*can* put a btrfs (or zfs) on an image file on a loop device (`truncate -s 200G
-/srv/gha/docker.img && mkfs.btrfs` it and `mount -o loop` it; zfs: `zpool create
-<pool> /srv/...img`). That is what the registry cache's `storage.cap: hard`
-already does with an ext4 image (`/srv/gha/registry-cache.img`). It works,
-but writes go through two filesystems. Measured on bbb-invoices (2026-11-20),
-writing the `node:22` file tree (27k files, 1.2 GB) plus `sync`: about the same
-as native in small-file-heavy work (13–20 s either way); in big sequential
-writes ext4-in-image was ~260 MB/s with direct I/O and ~130 MB/s without, vs.
-~420 MB/s native. The registry cache's image runs without direct I/O today, so
-its big blob writes get about a third of native speed (turning direct I/O on
-in `internal/diskimg` would roughly double it; not done here). For a cloned volume the difference matters
-less than it seems: the point of the base is that runners write little.
+Without `image`, gha-scaleset creates no filesystem: `-check` and startup
+refuse a `uri` that isn't on the backend's filesystem, and the message says how
+to fix it.
+
+**What a managed image costs.** A loop device turns a file into a block device,
+so every write passes through two filesystems: btrfs inside the image, then the
+host's ext4 holding the file (block allocation, journal, and with a sparse file
+also growing it). The registry cache's `storage.cap: hard` works the same way
+with an ext4 image (`/srv/gha/registry-cache.img`). Both now use **direct I/O**
+on the loop device: without it, data is cached twice (inside the image and
+again as the host's cached image file) and flushed twice. Measured on
+bbb-invoices (2026-11-20, QEMU disk, single runs):
+
+| Big sequential writes | MB/s |
+|---|---|
+| native ext4 | ~420 |
+| ext4 in an image, direct I/O / buffered | ~260 / ~130 |
+| btrfs in an image, direct I/O / buffered | ~143 / ~114 |
+
+Extracting the `node:22` file tree (27k files) plus `sync` was within noise of
+native either way (13–20 s). For a cloned volume the gap matters less than the
+numbers suggest: the point of the base is that runners write little, and the
+6-runner burst above (45 s vs 659 s) ran on such an image. `discard=async`
+returns the space of deleted clones to the host; without it the sparse file
+would only ever grow. The kernel silently stays buffered where the host
+filesystem can't do direct I/O; the start log says `directIO=false` then.
+A spare disk is still faster where you have one.
 
 The zfs backend differs from btrfs in one way you will see: a new base is a full
 copy (`zfs send | receive`, ~30 s for a 1.6 GB base), because a zfs clone
@@ -1010,7 +1029,10 @@ by `gha-registry-cache-storage.service`, so it can never use more disk; the
 cache itself also never stores beyond the limit. This needs an explicit
 limit (the free-space default would change the image size). A larger limit
 grows the image online; a smaller one is refused. `storage.image: none`
-keeps a plain directory; `cap: soft` lets the sweeper enforce the limit.
+keeps a plain directory; `cap: soft` lets the sweeper enforce the limit. The
+loop device uses direct I/O (about twice the buffered write speed; an image
+mounted by an older version is switched online at the next start; see
+[what a managed image costs](#filesystem-for-the-cloned-volume)).
 
 **Eviction**: the sweeper runs every `sweepInterval`, and right away when
 the hard cap refuses a write (at most every 10 s). It works on **whole
@@ -1333,6 +1355,8 @@ To release: bump `VERSION` in the PR, merge.
 ## Deploy (bbb-invoices)
 
 Prereqs already on the host: Docker 29 with `live-restore`, Sysbox 0.7.1 (`sysbox-runc`).
+For a cloned docker volume also `btrfs-progs` (or `zfsutils-linux` with
+`backend: zfs`); see [Filesystem for the cloned volume](#filesystem-for-the-cloned-volume).
 **Nothing below restarts Docker.**
 
 1. **GitHub App** (org `bigbadbyte`): Settings → Developer settings → GitHub Apps → New.
@@ -1461,7 +1485,7 @@ The daemon starts as root and does all privileged setup itself:
 | Key | Effect |
 |---|---|
 | `cpus`, `memoryMB`, `pids` | CFS quota, `memory.max` (no extra swap), process limit |
-| `diskMB` | the runner's own disk (its `/var/lib/docker` and `/home/runner/_work`) is an ext4 image of exactly this size, created at start and deleted with the runner; a job filling it gets "No space left" instead of filling the host |
+| `diskMB` | the runner's own disk (its `/var/lib/docker` and `/home/runner/_work`) is an ext4 image of exactly this size (loop device with direct I/O), created at start and deleted with the runner; a job filling it gets "No space left" instead of filling the host |
 | `ioReadMBps`, `ioWriteMBps` | bandwidth caps on the disk holding runner data (cgroup `io.max`) |
 | `ioReadIOPS`, `ioWriteIOPS` | operations/s caps on that disk (cgroup `io.max` riops/wiops) |
 

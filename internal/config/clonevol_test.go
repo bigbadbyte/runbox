@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -173,5 +175,74 @@ func TestRefreshRuleRefs(t *testing.T) {
 `))
 	if err != nil {
 		t.Fatalf("refs and protectedRef are valid: %v", err)
+	}
+}
+
+func TestCloneImageConfig(t *testing.T) {
+	ok := volBase + `volumes: {docker: {source: {clone: {uri: /srv/gha/docker, maxSize: 20GiB, image: {size: 100GiB}}}}}
+`
+	r, err := Load(write(t, ok))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := r.Volumes.Clone()
+	if !cs.Managed() || cs.ImageFile() != "/srv/gha/docker.img" {
+		t.Fatalf("managed=%v file=%s", cs.Managed(), cs.ImageFile())
+	}
+	if (&CloneSource{URI: "/x"}).Managed() || (*CloneSource)(nil).Managed() {
+		t.Fatal("no size: not managed")
+	}
+	for name, c := range map[string]struct{ yaml, want string }{
+		"too small":     {`{uri: /srv/c, image: {size: 512MiB}}`, "at least 1GiB"},
+		"bad size":      {`{uri: /srv/c, image: {size: lots}}`, "image.size"},
+		"zfs":           {`{backend: zfs, uri: /srv/c, image: {size: 10GiB}}`, "backend zfs has no managed image"},
+		"inside uri":    {`{uri: /srv/c, image: {size: 10GiB, file: /srv/c/x.img}}`, "inside uri"},
+		"relative":      {`{uri: /srv/c, image: {size: 10GiB, file: x.img}}`, "absolute path"},
+		"file w/o size": {`{uri: /srv/c, image: {file: /srv/x.img}}`, "need image.size"},
+		"base too big":  {`{uri: /srv/c, maxSize: 60GiB, image: {size: 100GiB}}`, "at most half"},
+	} {
+		_, err := Load(write(t, volBase+"volumes: {docker: {source: {clone: "+c.yaml+"}}}\n"))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+}
+
+// The -h snippet for the cloned volume is real config: it validates
+// against the schema and loads (help can't drift from the model).
+func TestVolumesHelpCloneSnippetLoads(t *testing.T) {
+	h := VolumesHelp()
+	start := strings.Index(h, "    docker:\n")
+	end := strings.Index(h, "  Without image,")
+	if start < 0 || end < start {
+		t.Fatal("clone snippet not found in VolumesHelp")
+	}
+	var lines []string
+	for _, l := range strings.Split(h[start:end], "\n") {
+		lines = append(lines, strings.TrimPrefix(l, "  "))
+	}
+	doc := "volumes:\n" + strings.Join(lines, "\n")
+	p := filepath.Join(t.TempDir(), "help.yaml")
+	base := strings.Replace(volBase, "privateKeyFile: KEY", "privateKeyFile: /etc/gha-scaleset/app.pem", 1)
+	if err := os.WriteFile(p, []byte(base+doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := compileSchema(t).Validate(yamlToJSONValue(t, p)); err != nil {
+		t.Fatalf("schema: %v\n%s", err, doc)
+	}
+	if _, err := Load(write(t, volBase+doc)); err != nil {
+		t.Fatalf("load: %v\n%s", err, doc)
+	}
+}
+
+// The RFC's own config shape (explicit ^...$ anchors) still matches: the
+// implicit anchoring wraps patterns, it doesn't double them up wrongly.
+func TestRefreshRuleExplicitAnchors(t *testing.T) {
+	r := RefreshRule{Repo: "^bigbadbyte/arx-nodes-monorepo$", Workflows: []string{`^build\.ya?ml$`}, Refs: []string{"^refs/heads/main$"}}
+	if !r.Matches("bigbadbyte/arx-nodes-monorepo", "build.yml", "push", "succeeded") || !r.MatchesRef("refs/heads/main", false, false) {
+		t.Fatal("explicit anchors")
+	}
+	if r.Matches("bigbadbyte/arx-nodes-monorepo2", "build.yml", "", "") {
+		t.Fatal("still anchored")
 	}
 }
