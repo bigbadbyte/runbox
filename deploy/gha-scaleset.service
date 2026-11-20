@@ -8,8 +8,8 @@ Requires=docker.service sysbox.service
 [Service]
 Type=simple
 # Starts as root: sets up the runner network + firewall (detected; only
-# network.allow is configured), runner slices (limits.*), its dirs and a
-# cloned volume's managed btrfs image (volumes.docker.source.clone.image), then
+# network.allow is configured), runner slices (limits.*), its dirs and the
+# managed btrfs images of cloned volumes (volumes.<name>.source.clone.image), then
 # with `user:` re-runs itself unprivileged keeping only the capabilities
 # per-job volumes / disk images need (rfc GHA-009). No ExecStartPre needed;
 # deploy/setup-network.sh is a legacy fallback for daemons that don't run as root.
