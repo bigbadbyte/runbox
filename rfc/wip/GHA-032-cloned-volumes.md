@@ -333,8 +333,11 @@ Status 2026-11-20, branch `feat/gha-032-cloned-volumes` (rebased on GHA-035,
 - [x] GHA-033 accepted (owner, 2026-11-20) and folded into this text.
 - [ ] A live run of the reworked daemon (generic volumes, gate) with real
       GitHub jobs on a scratch profile.
-- [ ] Owner review, merge, release (together with GHA-035), and a
-      production rollout decision.
+- [x] Merged to `main` (owner, 2026-11-20; merge commit `eb98a75`, no
+      VERSION bump).
+- [ ] Release (VERSION bump; goes out with GHA-035's 0.20.0 changes) and a
+      production rollout decision. Staged, not active, on ci-host-1:
+      `/opt/gha-scaleset/STAGED-0.20.md`.
 
 ## Implementation notes (2026-11-19)
 
