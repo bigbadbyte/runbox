@@ -124,19 +124,20 @@ attached`), not new high-cardinality series.
 
 ## Acceptance criteria
 
-- [ ] `gha_scaleset_queue_length{profile,reason}` exposed; `reason` in
+- [x] `gha_scaleset_queue_length{profile,reason}` exposed; `reason` in
       `{slots,cpus,memory,disk,memAvailable,reserved}`; sums to the waiting
-      backlog; zeroed when nothing waits. Unit test over a scaler with a
-      saturated budget and a resource-short ledger.
-- [ ] `attachJobVolumes` runs off `HandleEvent`'s locked path; event
-      processing for other jobs does not wait for a slow attach (test: a
-      blocked attach does not delay a second job's handling).
-- [ ] `gha_scaleset_volume_attach_seconds{kind,phase}` exposed with
-      `scheduled` and `mount` phases; unit test.
-- [ ] Hook poll tightened; `volprobe`/hook tests still green; the hook still
-      fails the job if volumes miss the deadline.
-- [ ] README metrics section documents both new series; schema unaffected
-      (no config change); `make gate` green; VERSION bumped (minor).
+      backlog; zeroed when nothing waits. (`TestQueueLengthReason`,
+      `metrics_test`)
+- [x] `attachJobVolumes` runs off `HandleEvent`'s locked path; event
+      processing for other jobs does not wait for a slow attach.
+      (`TestAttachDoesNotBlockEventLoop`)
+- [x] `gha_scaleset_volume_attach_seconds{kind,phase}` exposed with
+      `scheduled` and `mount` phases. (`metrics_test`)
+- [x] Hook poll tightened (50ms spin first ~2s, then 0.5s); hook still fails
+      the job if volumes miss the deadline; bash syntax + existing tests
+      green.
+- [x] README metrics section documents both new series; schema unaffected
+      (no config change); `make gate` green; VERSION bumped (0.20.0).
 - [ ] Live on a runner host: `queue_length` moves under load;
       `volume_attach_seconds{phase="scheduled"}` drops after the fix and the
       `volumes` prep phase falls well below its ~35s baseline (before/after

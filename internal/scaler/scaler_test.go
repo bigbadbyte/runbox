@@ -403,6 +403,41 @@ func TestAdoptLegacyContainersAsDefault(t *testing.T) {
 	}
 }
 
+// A slow volume attach must not block the event loop (rfc GHA-035): attach
+// runs off HandleEvent, so a blocked mount doesn't delay handling.
+func TestAttachDoesNotBlockEventLoop(t *testing.T) {
+	rt := testutil.NewFake()
+	m := &testutil.FakeMounter{Block: make(chan struct{})} // stalls every attach
+	base := t.TempDir()
+	repo := &runtime.JobVolume{Kind: "repo", Base: base + "/repos", Mount: "/mnt/repo", M: m}
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-ci-",
+		MaxLifetime: time.Hour, IdleTimeout: time.Hour, JobVolumes: []*runtime.JobVolume{repo}}, &fakePool{}, rt)
+	t.Cleanup(func() { close(m.Block); s.Shutdown(context.Background(), true) })
+	_ = s.HandleEvent(context.Background(), ev(stats(1)))
+	sp := rt.Started[0]
+	msg := stats(1)
+	msg.JobStartedMessages = []*scaleset.JobStarted{{RunnerName: sp.Name, JobMessageBase: scaleset.JobMessageBase{OwnerName: "o", RepositoryName: "r"}}}
+	done := make(chan struct{})
+	go func() { _ = s.HandleEvent(context.Background(), ev(msg)); close(done) }()
+	select {
+	case <-done: // returns even though the attach is still blocked
+	case <-time.After(2 * time.Second):
+		t.Fatal("HandleEvent blocked on the volume attach")
+	}
+}
+
+// waitAttached polls the fake mounter for up to ~2s: per-job volume attach
+// now runs off the event loop (rfc GHA-035).
+func waitAttached(m *testutil.FakeMounter, dst string) string {
+	for i := 0; i < 400; i++ {
+		if src := m.AttachedSrc(dst); src != "" {
+			return src
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return ""
+}
+
 func TestJobVolumesLifecycleInScaler(t *testing.T) {
 	rt := testutil.NewFake()
 	m := &testutil.FakeMounter{}
@@ -425,10 +460,11 @@ func TestJobVolumesLifecycleInScaler(t *testing.T) {
 		OwnerName: "bigbadbyte", RepositoryName: "lib-devops",
 		JobWorkflowRef: "bigbadbyte/lib-devops/.github/workflows/chart-base-release.yaml@refs/heads/main"}}}
 	_ = s.HandleEvent(ctx, ev(m2))
-	if got := m.AttachedSrc(sp.JobSlots[0].Slot); got != base+"/repos/bigbadbyte/lib-devops" {
+	// Attach runs off the event loop now (rfc GHA-035); wait for it.
+	if got := waitAttached(m, sp.JobSlots[0].Slot); got != base+"/repos/bigbadbyte/lib-devops" {
 		t.Fatalf("repo attach %q", got)
 	}
-	if got := m.AttachedSrc(sp.JobSlots[1].Slot); got != base+"/workflows/bigbadbyte/lib-devops/chart-base-release" {
+	if got := waitAttached(m, sp.JobSlots[1].Slot); got != base+"/workflows/bigbadbyte/lib-devops/chart-base-release" {
 		t.Fatalf("workflow attach %q", got)
 	}
 	m3 := stats(0)
@@ -461,7 +497,7 @@ func TestBadWorkflowRefSkipsOnlyWorkflowVolume(t *testing.T) {
 	msg.JobStartedMessages = []*scaleset.JobStarted{{RunnerName: sp.Name, JobMessageBase: scaleset.JobMessageBase{
 		OwnerName: "o", RepositoryName: "r", JobWorkflowRef: ""}}}
 	_ = s.HandleEvent(context.Background(), ev(msg))
-	if m.AttachedSrc(sp.JobSlots[0].Slot) == "" {
+	if waitAttached(m, sp.JobSlots[0].Slot) == "" {
 		t.Fatal("repo volume should still attach")
 	}
 	if m.AttachedSrc(sp.JobSlots[1].Slot) != "" {

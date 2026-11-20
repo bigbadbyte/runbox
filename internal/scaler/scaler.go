@@ -200,11 +200,15 @@ type Scaler struct {
 }
 
 // admissionWait (rfc GHA-011): since when this profile waits for room, and
-// whether maxWait was already reported for this wait.
+// whether maxWait was already reported for this wait. It also carries the
+// last reconcile's queue state (rfc GHA-035), published as
+// queue_length{reason}; guarded by s.mu.
 type admissionWait struct {
-	waitSince time.Time
-	overdue   bool
-	lastShort string
+	waitSince   time.Time
+	overdue     bool
+	lastShort   string
+	queueN      int
+	queueReason string
 }
 
 var _ ci.Handler = (*Scaler)(nil)
@@ -335,7 +339,12 @@ func (s *Scaler) HandleEvent(ctx context.Context, ev ci.Event) error {
 		s.notePrep(j)
 		s.markBusy(j.Runner, j.Job.Name, j.Job.Owner+"/"+j.Job.Repository, j.Job.WorkflowRef)
 		s.setJob(j)
-		s.attachJobVolumes(ctx, j)
+		// Attach per-job volumes off the event loop (rfc GHA-035): the mount
+		// is microseconds, but doing it inline makes a job's volumes wait
+		// behind the rest of this (locked) event and other jobs' container
+		// starts. The in-container hook waits for the mount up to its
+		// deadline, so correctness is unchanged.
+		s.startAttach(j)
 	}
 	for _, j := range ev.Completed {
 		s.log.Info("job completed", "runner", j.Runner, "job", j.Job.Name, "repo", j.Job.Repository, "result", j.Result)
@@ -351,31 +360,6 @@ func (s *Scaler) HandleEvent(ctx context.Context, ev ci.Event) error {
 	err := s.reconcile(ctx)
 	s.publishState()
 	return err
-}
-
-// publishState exports current counts (and the shared budget) to metrics.
-func (s *Scaler) publishState() {
-	if s.o.Metrics == nil {
-		return
-	}
-	s.mu.Lock()
-	idle, busy, pending := 0, 0, 0
-	for _, r := range s.runners {
-		switch {
-		case r.pending:
-			pending++
-		case r.busy:
-			busy++
-		default:
-			idle++
-		}
-	}
-	s.mu.Unlock()
-	s.o.Metrics.State(s.target(), idle, busy)
-	s.o.Metrics.PendingRemoval(pending)
-	if s.o.BudgetMetrics != nil {
-		s.o.BudgetMetrics(s.o.Budget.Used())
-	}
 }
 
 func (s *Scaler) target() int {
@@ -400,6 +384,7 @@ func (s *Scaler) reconcile(ctx context.Context) error {
 			if have >= want {
 				s.o.Ledger.Withdraw(s.ledgerKey())
 				s.noteAdmitted()
+				s.setQueue(0, "")
 			}
 			return nil
 		}
@@ -409,6 +394,7 @@ func (s *Scaler) reconcile(ctx context.Context) error {
 			// No room for this profile's min: GitHub keeps the job queued; we
 			// retry on the next message/tick once another runner is gone.
 			s.deferAdmission(refused, have, want)
+			s.setQueue(want-have, refusalReason(refused))
 			return nil
 		}
 		waitedFrom := s.waitSince
@@ -419,6 +405,7 @@ func (s *Scaler) reconcile(ctx context.Context) error {
 			// next message/tick once another profile's runner is gone.
 			s.log.Info("global runner cap reached, deferring", "have", have, "want", want, "globalUsed", s.o.Budget.Used())
 			s.o.Metrics.CapDeferred()
+			s.setQueue(want-have, "slots")
 			return nil
 		}
 		if err := s.startRunner(ctx, name, waitedFrom); err != nil {

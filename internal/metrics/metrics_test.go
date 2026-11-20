@@ -54,6 +54,9 @@ func TestEndpointsAndSeries(t *testing.T) {
 	p.RunnerRemoved("job_completed")
 	p.VolumeAttach("repo", true)
 	p.VolumeAttach("workflow", false)
+	p.VolumeAttachTime("repo", "scheduled", 2*time.Second)
+	p.VolumeAttachTime("repo", "mount", 10*time.Millisecond)
+	p.QueueLength(3, "memory")
 	p.CapDeferred()
 	p.Restarted()
 	p.RunnerStartFailed()
@@ -83,6 +86,10 @@ func TestEndpointsAndSeries(t *testing.T) {
 		`gha_scaleset_runners_removed_total{driver="github",profile="gloss",reason="job_completed",scale_set="gloss-ci"} 1`,
 		`gha_scaleset_volume_attach_total{driver="github",kind="repo",profile="gloss",result="ok",scale_set="gloss-ci"} 1`,
 		`gha_scaleset_volume_attach_total{driver="github",kind="workflow",profile="gloss",result="error",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_volume_attach_seconds_sum{driver="github",kind="repo",phase="scheduled",profile="gloss",scale_set="gloss-ci"} 2`,
+		`gha_scaleset_volume_attach_seconds_count{driver="github",kind="repo",phase="mount",profile="gloss",scale_set="gloss-ci"} 1`,
+		`gha_scaleset_queue_length{driver="github",profile="gloss",reason="memory",scale_set="gloss-ci"} 3`,
+		`gha_scaleset_queue_length{driver="github",profile="gloss",reason="slots",scale_set="gloss-ci"} 0`,
 		`gha_scaleset_global_cap_deferrals_total{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
 		`gha_scaleset_profile_restarts_total{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
 		`gha_scaleset_runner_start_failures_total{driver="github",profile="gloss",scale_set="gloss-ci"} 1`,
@@ -111,6 +118,8 @@ func TestNilRecorderIsNoop(t *testing.T) {
 	p.JobStarted(time.Second, time.Second, Run{})
 	p.JobCompleted("ok", time.Second, Run{})
 	p.VolumeAttach("repo", true)
+	p.VolumeAttachTime("repo", "mount", time.Second)
+	p.QueueLength(1, "slots")
 	p.ListenerUp(true)
 }
 

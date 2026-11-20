@@ -47,3 +47,36 @@ func (s *Scaler) noteAdmitted() {
 	s.o.Metrics.AdmissionWait(s.o.Now().Sub(s.waitSince))
 	s.waitSince, s.overdue, s.lastShort = time.Time{}, false, ""
 }
+
+// setQueue records the waiting-job count and reason for queue_length
+// (rfc GHA-035). n<=0 means nothing waits.
+func (s *Scaler) setQueue(n int, reason string) {
+	if n < 0 {
+		n = 0
+	}
+	s.mu.Lock()
+	s.queueN, s.queueReason = n, reason
+	s.mu.Unlock()
+}
+
+// capDesired returns minRunners + assigned jobs (uncapped demand), the count
+// of runners this profile would want ignoring maxRunners.
+func (s *Scaler) capDesired() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.live().MinRunners + s.desired
+}
+
+// refusalReason maps a ledger Refusal to a queue_length reason label.
+func refusalReason(r *Refusal) string {
+	if r == nil {
+		return "slots"
+	}
+	if r.Blocked != "" {
+		return "reserved"
+	}
+	if len(r.Short) > 0 {
+		return r.Short[0] // cpus | memory | disk | memAvailable
+	}
+	return "slots"
+}
