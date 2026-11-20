@@ -98,8 +98,10 @@ func (caps Capabilities) backendVolumeGaps(rc runtime.Capabilities, vs VolumesCo
 			out = append(out, "volumes."+n+": per-job volumes are")
 		}
 	}
-	if vs.Clone() != nil && !rc.DiskCap { // the clone is bound where a disk cap's docker dir is
-		out = append(out, "volumes."+VolDocker+": a cloned /var/lib/docker is")
+	for _, x := range vs.Clones() {
+		if !rc.ClonedVolumes {
+			out = append(out, "volumes."+x.Name+": cloned volumes are")
+		}
 	}
 	for _, n := range startVolumeNames(vs) {
 		switch {

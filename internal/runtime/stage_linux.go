@@ -13,6 +13,25 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Unstage implements Unstager: every staging mount of key (any flags) is
+// unmounted (lazily) and its target removed. Absent is no error.
+func (h HostStager) Unstage(key string) error {
+	ms, _ := filepath.Glob(filepath.Join(h.Dir, key+"-*"))
+	var errs []error
+	for _, m := range ms {
+		if isMountPoint(m) {
+			if err := unix.Unmount(m, unix.MNT_DETACH); err != nil {
+				errs = append(errs, fmt.Errorf("unmount %s: %w", m, err))
+				continue
+			}
+		}
+		if err := os.Remove(m); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // Stage implements Stager.
 func (h HostStager) Stage(key, src string, f Flags) (string, error) {
 	st, err := os.Stat(src)

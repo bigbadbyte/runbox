@@ -48,7 +48,7 @@ var predefinedMount = map[string]string{VolShared: "/mnt/shared", VolRepo: "/mnt
 
 func isPredefined(name string) bool {
 	_, ok := predefinedMount[name]
-	return ok || name == VolDocker
+	return ok
 }
 
 var volumeNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -62,11 +62,14 @@ type Volume struct {
 	// Unsafe acknowledges an extra volume that breaks isolation (docker socket,
 	// /proc, /sys, /dev, /, /var/lib/docker, ...). Not allowed on predefined volumes.
 	Unsafe bool `yaml:"unsafe,omitempty"`
-	// MaxSize: per-runner limit (cloned volumes: base + its own growth;
+	// Flags: extra mount flags in the runner (allowlist; loosening ones
+	// need Unsafe). See MountFlags.
+	Flags []string `yaml:"flags,omitempty"`
+	// MaxSize: a cloned volume's per-runner limit (base + its own growth;
 	// "" = unlimited). rfc GHA-032.
 	MaxSize string `yaml:"maxSize,omitempty"`
-	// Source: only for the docker volume (source.clone, rfc GHA-032); every
-	// other volume is a directory given by hostPath.
+	// Source: where the data comes from. Unset: the directory hostPath.
+	// source.clone: a per-runner copy-on-write clone (rfc GHA-032).
 	Source VolumeSource `yaml:"source,omitempty"`
 }
 
@@ -82,11 +85,12 @@ func (v VolumesConfig) Shared() Volume   { return v[VolShared] }
 func (v VolumesConfig) Repo() Volume     { return v[VolRepo] }
 func (v VolumesConfig) Workflow() Volume { return v[VolWorkflow] }
 
-// Extra returns enabled extra volumes sorted by name.
+// Extra returns enabled extra directory volumes sorted by name (cloned
+// volumes: Clones).
 func (v VolumesConfig) Extra() []NamedVolume {
 	var out []NamedVolume
 	for n, x := range v {
-		if !isPredefined(n) && x.HostPath != "" {
+		if !isPredefined(n) && x.HostPath != "" && x.Source.Clone == nil {
 			out = append(out, NamedVolume{n, x})
 		}
 	}
@@ -144,13 +148,8 @@ func (v VolumesConfig) clone() VolumesConfig {
 // applyVolumeDefaults fills mountPath and mode defaults.
 func (v VolumesConfig) applyDefaults() {
 	for n, x := range v {
-		if n == VolDocker {
-			if x.Source.Clone != nil {
-				x.Source.Clone.applyDefaults()
-				if x.MountPath == "" {
-					x.MountPath = DockerMountPath
-				}
-			}
+		if x.Source.Clone != nil { // a runner's own clone: writable by default
+			x.Source.Clone.applyDefaults()
 			if x.Mode == "" {
 				x.Mode = "rwx"
 			}
@@ -266,8 +265,13 @@ func (v VolumesConfig) validate() []error {
 	sort.Strings(names)
 	var errs []error
 	for _, n := range names {
-		if n == VolDocker {
-			errs = append(errs, validateDockerVolume(v[n])...)
+		if !volumeNameRE.MatchString(n) {
+			errs = append(errs, fmt.Errorf("volumes.%s: volume name must match %s", n, volumeNameRE))
+			continue
+		}
+		errs = append(errs, validateFlags("volumes."+n, v[n])...)
+		if v[n].Source.Clone != nil {
+			errs = append(errs, validateClonedVolume(n, v[n])...)
 			continue
 		}
 		errs = append(errs, validateVolume(n, v[n])...)
@@ -279,14 +283,11 @@ func (v VolumesConfig) validate() []error {
 // the host paths it may use (predefined vs extra, unsafe).
 func validateVolume(n string, x Volume) []error {
 	key := "volumes." + n
-	if !volumeNameRE.MatchString(n) {
-		return []error{fmt.Errorf("%s: volume name must match %s", key, volumeNameRE)}
-	}
 	var errs []error
 	if _, err := ParseMode(x.Mode); err != nil {
 		errs = append(errs, fmt.Errorf("%s.%w", key, err))
 	}
-	errs = append(errs, cloneOnlyFields(key, x)...)
+	errs = append(errs, maxSizeNeedsClone(key, x)...)
 	if x.HostPath == "" {
 		return errs
 	}
@@ -360,7 +361,7 @@ func overlap(na, nb string, a, b Volume) []error {
 // effective: for overlap checks a cloned volume occupies its uri on the host.
 func (x Volume) effective() Volume {
 	if x.Source.Clone != nil {
-		x.HostPath, x.MountPath = x.Source.Clone.URI, DockerMountPath
+		x.HostPath = x.Source.Clone.URI
 	}
 	return x
 }
@@ -449,23 +450,32 @@ func VolumesHelp() string {
     shared    <hostPath>                                every runner      /mnt/shared   RUNNER_SHARED_DIR
     repo      <hostPath>/<owner>/<repo>                 per job (on start) /mnt/repo     RUNNER_REPO_DIR
     workflow  <hostPath>/<owner>/<repo>/<workflow>      per job (on start) /mnt/workflow RUNNER_WORKFLOW_DIR
-  Any other name: extra volume, host path (dir, file, socket, device) bind-mounted
-  as-is at container start; default mode rx. Paths that break isolation (docker or
-  containerd sockets, /proc, /sys, /dev, /, /etc, /var/lib/docker, ...) need unsafe: true.
+  Any other name: extra volume, one of
+    - a host path (hostPath: dir, file, socket, device) bind-mounted as-is at container
+      start; default mode rx. Paths that break isolation (docker or containerd sockets,
+      /proc, /sys, /dev, /, /etc, /var/lib/docker, ...) need unsafe: true.
+    - a cloned volume (source.clone, rfc GHA-032, config file only): every runner gets a
+      writable copy-on-write clone of a shared base at mountPath; selected finished jobs
+      refresh the base. Any name, any path, any number of them; default mode rwx,
+      nosuid,nodev. Nothing is specific to the contents: mountPath /var/lib/docker
+      makes it the runner's Docker state (images, build cache already there).
   Fields:
     hostPath   host path; empty disables the volume
     mountPath  path in the runner (required for extra volumes)
     mode       r, w, x letters or one octal digit: rwx/7, rx/5 (default extra), r/4
                without w -> read-only; without x -> noexec. Enforced by the kernel;
                the job cannot remount it.
-    unsafe     true to allow an isolation-breaking hostPath (extra volumes only)
+    flags      extra mount flags: ro, noexec, nosuid, nodev (restricting, always
+               allowed); suid, dev (lift the nosuid,nodev default; need unsafe: true)
+    unsafe     true to allow an isolation-breaking hostPath or a loosening flag
+    maxSize    cloned volumes: per-runner limit, base + own growth (quota)
+    source     clone: see below
   CLI:  --volumes.<name>.<field> value   (--aux.<p>.volumes.<name>.<field> for a profile)
   Env:  GHA_SCALESET_VOLUMES_<NAME>_<FIELD>   (GHA_SCALESET_AUX_<P>_VOLUMES_<NAME>_<FIELD>)
   Profiles inherit every volume from the root and may override any field or add volumes.
-  Cloned volume (rfc GHA-032, config file only): volumes.docker gives every runner a
-  writable copy-on-write clone of a shared base at /var/lib/docker (images, build
-  cache already there). Selected finished jobs refresh the base:
-    docker:
+  Cloned volume example (the runner's Docker state):
+    dockerdata:
+      mountPath: /var/lib/docker
       maxSize: 80GiB                  # per runner, base + growth (quota); empty = unlimited
       source:
         clone:
@@ -474,17 +484,22 @@ func VolumesHelp() string {
           image:                      # no spare disk: the daemon (root) mounts a btrfs image at uri
             size: 200GiB              # sparse; raise + reload = grown live; >= 2x clone.maxSize
             file: /srv/gha/docker.img # default <uri>.img
-            preallocate: false        # true: fallocate the whole size now
+            preallocate: true         # reserve it now: it can never grow into the host disk
           maxSize: 50GiB              # a base never exceeds this
+          space:                      # free-space levels, on top of slack; size or % of the file system
+            slack: 1GiB               # never used (room to log in)
+            reserve: 5GiB             # below: no clone, no promotion, the profile's jobs queue
+            warn: 20%                 # below: alarm
           refresh:
             interval: 10m             # new data visible no sooner than this
             when:                     # rules ORed, fields ANDed, anchored regexps
               - {repo: org/app, workflows: ['build\.ya?ml'], events: [push],
-                 refs: [refs/heads/main], protectedRef: true, result: succeeded}
+                 refs: [refs/heads/main], protectedRef: true, result: success}
             prepare: [{type: files, delete: ['containers/.*']}]
   Without image, uri must already be on the backend's file system (gha-scaleset creates
   none). refs/protectedRef are read from the GitHub REST API: the App needs repository
-  Actions: Read (+ Contents: Read for protectedRef); checked at start.
-  Roll back a bad base: -volume-rollback -profile <p>. Full example: examples/19.
+  Actions: Read (+ Contents: Read for protectedRef); checked at start. result accepts
+  success, failure, cancelled, skipped and aliases (succeeded, failed, canceled, ...).
+  Roll back a bad base: -volume-rollback <volume> -profile <p>. Full example: examples/19.
 `
 }

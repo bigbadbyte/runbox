@@ -5,6 +5,9 @@
 # Every runner gets a writable copy-on-write clone of a shared base: the
 # images and build cache a previous job pulled are already extracted, so a
 # burst of jobs doesn't pull, decompress and write the same layers N times.
+# A cloned volume is an ordinary volume with source.clone: any name, any
+# mountPath, any number per runner. Nothing in gha-scaleset knows it holds
+# Docker's state; mountPath /var/lib/docker is what makes it so.
 # Successful pushes of the build workflow to the protected main branch
 # refresh the base; everything else (pull requests, forks, other branches
 # and repos) only uses it.
@@ -27,7 +30,7 @@
 # (checked at start; a missing one fails the start and is named). Rules with
 # only repo/workflows/events/result need nothing extra.
 #
-# Roll back a bad base:  gha-scaleset -config ... -volume-rollback -profile default
+# Roll back a bad base:  gha-scaleset -config ... -volume-rollback dockerdata -profile default
 
 url: https://github.com/bigbadbyte
 name: bbb-ci
@@ -42,7 +45,10 @@ app:
 user: gha-scaleset
 
 volumes:
-  docker:
+  dockerdata:                      # any name
+    mountPath: /var/lib/docker     # required for a cloned volume; this path = Docker's state
+    mode: rwx                      # default for a cloned volume
+    flags: [nosuid, nodev]         # the default for cloned volumes, shown explicitly
     maxSize: 80GiB                 # per runner: base + its own growth (quota); empty = unlimited
     source:
       clone:
@@ -52,7 +58,13 @@ volumes:
         image:                     # (a) above; omit for (b) and (c)
           size: 200GiB             # sparse; raise it + systemctl reload gha-scaleset = grown live
           file: /srv/gha/docker.img   # default: <uri>.img; not inside uri
-          preallocate: false       # true: reserve all 200 GiB now (fallocate)
+          preallocate: true        # reserve all 200 GiB now: the image never grows into the host disk
+        space:                     # free-space levels per file system the volume can fill (pool; host
+                                   # too for a sparse image), each on top of the slack; size or % of it
+          slack: 1GiB              # never used: room to log in and repair
+          reserve: 5GiB            # below: profiles using the volume start no runner (jobs queue), no
+                                   # promotion; resumes above 1.5 x. Default min(5GiB, 20%)
+          warn: 20%                # below: alarm (log, gha_scaleset_volume_fs_below{level="warn"})
         refresh:
           interval: 10m            # a new base becomes visible no sooner than this
           when:                    # rules ORed, fields ANDed, anchored patterns
@@ -61,8 +73,18 @@ volumes:
               events: [push]       # a fork PR never arrives as push
               refs: ['refs/heads/main']
               protectedRef: true
-              result: succeeded
+              result: success      # also: succeeded, failure/failed, cancelled/canceled, skipped
           prepare:
             # stopped containers and anonymous volumes a job left behind
             - type: files
               delete: ['containers/.*', 'volumes/[0-9a-f]{64}']
+
+  # A second cloned volume on the same runners (any name, any path): the
+  # runner tool cache, refreshed by the same kind of trusted job.
+  toolcache:
+    mountPath: /opt/hostedtoolcache
+    source:
+      clone:
+        uri: /srv/gha/toolcache
+        refresh:
+          when: [{repo: 'bigbadbyte/arx-nodes-monorepo', events: [push], refs: ['refs/heads/main'], result: success}]

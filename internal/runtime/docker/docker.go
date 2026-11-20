@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -324,7 +325,7 @@ func hostConfig(v Variant, s runtime.RunnerSpec) *container.HostConfig {
 	applySandbox(hc, s.Sandbox)
 	if sm := stickyMounts(s); len(sm) > 0 {
 		hc.Mounts = append(sm, hc.Mounts...)
-	} else if v.DockerVolume && s.DiskDocker == "" {
+	} else if v.DockerVolume && !mounted(hc.Mounts, "/var/lib/docker") {
 		hc.Mounts = append([]mount.Mount{{Type: mount.TypeVolume, Target: "/var/lib/docker"}}, hc.Mounts...)
 	}
 	return hc
@@ -554,4 +555,15 @@ func (d *Docker) ReadFile(ctx context.Context, id, path string) ([]byte, error) 
 		return nil, err
 	}
 	return io.ReadAll(io.LimitReader(tr, 1<<20))
+}
+
+// mounted: some mount already provides target (a disk cap's dir or a
+// configured volume, e.g. a cloned one): no anonymous volume on top.
+func mounted(ms []mount.Mount, target string) bool {
+	for _, m := range ms {
+		if filepath.Clean(m.Target) == target {
+			return true
+		}
+	}
+	return false
 }

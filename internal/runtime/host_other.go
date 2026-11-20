@@ -20,3 +20,6 @@ func (HostMounter) Detach(string) error { return ErrUnsupported }
 
 // Stage is unavailable outside Linux.
 func (HostStager) Stage(string, string, Flags) (string, error) { return "", ErrUnsupported }
+
+// Unstage implements Unstager (nothing was staged off Linux).
+func (HostStager) Unstage(string) error { return nil }

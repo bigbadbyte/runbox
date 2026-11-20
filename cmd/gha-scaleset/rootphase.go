@@ -307,7 +307,7 @@ func usesHostRuntime(res *config.Resolved) bool {
 // the only privileged operations after setup.
 func needsVolumeCaps(res *config.Resolved) bool {
 	for _, p := range res.Profiles {
-		if len(jobVolumes(p.Config)) > 0 || p.Config.Run.Resources.Max.DiskMB > 0 || p.Config.Volumes.Clone() != nil {
+		if len(jobVolumes(p.Config)) > 0 || p.Config.Run.Resources.Max.DiskMB > 0 || len(p.Config.Volumes.Clones()) > 0 {
 			return true
 		}
 		if v := p.Config.Volumes; v.Shared().HostPath != "" || len(v.Extra()) > 0 {

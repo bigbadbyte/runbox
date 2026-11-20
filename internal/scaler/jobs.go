@@ -239,6 +239,7 @@ func (s *Scaler) releaseSlots(name string) {
 // (left by a crash). Only slots with this profile's name prefix are touched,
 // since volume bases may be shared between profiles. Call after Adopt.
 func (s *Scaler) CleanupStaleSlots() {
+	s.cleanupStaleVolumes()
 	for _, v := range s.o.JobVolumes {
 		names, err := v.Slots()
 		if err != nil {

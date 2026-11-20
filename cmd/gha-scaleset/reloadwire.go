@@ -192,10 +192,11 @@ func onSIGHUP(ctx context.Context, trigger func()) {
 	}()
 }
 
-// changedImageSize: a reload changed some profile's cloned-volume image size.
+// changedImageSize: a reload changed some cloned volume's image size (any
+// volume name).
 func changedImageSize(keys []string) bool {
 	for _, k := range keys {
-		if strings.HasSuffix(k, ".volumes.docker.source.clone.image.size") {
+		if strings.Contains(k, ".volumes.") && strings.HasSuffix(k, ".source.clone.image.size") {
 			return true
 		}
 	}

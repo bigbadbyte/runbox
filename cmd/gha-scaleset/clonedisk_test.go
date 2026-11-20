@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,156 +15,261 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
 )
 
-func cloneVolume(uri string) config.Volume {
-	return config.Volume{MountPath: config.DockerMountPath, MaxSize: "1GiB", Source: config.VolumeSource{Clone: &config.CloneSource{
+// cloneVolume: a cloned volume at mountPath (any path: nothing special
+// about /var/lib/docker).
+func cloneVolume(uri string) config.Volume { return cloneVolumeAt(uri, "/var/lib/docker") }
+
+func cloneVolumeAt(uri, mount string) config.Volume {
+	return config.Volume{MountPath: mount, Mode: "rwx", MaxSize: "1GiB", Source: config.VolumeSource{Clone: &config.CloneSource{
 		Backend: "fake", URI: uri, MaxSize: "100MiB", Refresh: config.RefreshPolicy{Interval: config.Duration{Duration: time.Minute},
-			When:    []config.RefreshRule{{Repo: "org/app", Events: []string{"push"}, Result: "succeeded"}},
+			When:    []config.RefreshRule{{Repo: "org/app", Events: []string{"push"}, Result: "success"}},
 			Prepare: []config.PrepareStep{{Type: "files", Delete: []string{"tmp/.*"}}}}}}}
 }
 
-// The daemon side: Prepare clones, Finished promotes only matching jobs
-// (with the prepare steps applied), Release removes the clone; metrics
-// count each outcome.
-func TestCloneDiskFlow(t *testing.T) {
-	be := testutil.NewFakeClone()
-	var got []string
-	pool, err := openPool(be, cloneVolume(t.TempDir()), func(r, why string) { got = append(got, r+":"+why) }, nil)
+// fakeClones routes cloneBackendOf to be for the test.
+func fakeClones(t *testing.T, be clonevol.Backend) {
+	prev := cloneBackendOf
+	cloneBackendOf = func(string) (clonevol.Backend, error) { return be, nil }
+	t.Cleanup(func() { cloneBackendOf = prev })
+}
+
+// newCloneVol: a cloneVol on a fresh pool (no daemon).
+func newCloneVol(t *testing.T, be clonevol.Backend, x config.Volume, got *[]string) *cloneVol {
+	t.Helper()
+	sp, err := spaceOf(be, x.Source.Clone)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cd := &cloneDisk{pool: pool, log: discard()}
-	dd, wd, err := cd.Prepare("r1")
-	if err != nil || wd != "" || !strings.HasSuffix(dd, "/clones/r1") {
-		t.Fatalf("prepare: %s %s %v", dd, wd, err)
+	pool, err := openPool(be, x, sp, func(r, why string) {
+		if got != nil {
+			*got = append(*got, r+":"+why)
+		}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
+	cp := &clonePool{pool: pool, space: sp, uri: x.Source.Clone.URI, log: discard(), alarm: &spaceAlarm{log: discard()}}
+	mo, _ := x.Mount(true)
+	return &cloneVol{clonePool: cp, name: "dockerdata", mount: x.MountPath, st: &runtime.FakeStager{}, log: discard(),
+		flags: runtime.Flags{ReadOnly: mo.ReadOnly, NoExec: mo.NoExec, NoSuid: mo.NoSuid, NoDev: mo.NoDev}}
+}
+
+// The daemon side: Prepare clones (staged with the volume's flags, mounted
+// at its mountPath), Finished promotes only matching jobs (with the
+// prepare steps applied), Release removes the clone and its staging.
+func TestCloneVolFlow(t *testing.T) {
+	be := testutil.NewFakeClone()
+	var got []string
+	cv := newCloneVol(t, be, cloneVolume(t.TempDir()), &got)
+	m, err := cv.Prepare("r1")
+	if err != nil || m.Target != "/var/lib/docker" || m.Source != "/stage/clone-dockerdata-r1" || m.ReadOnly {
+		t.Fatalf("prepare: %+v %v", m, err)
+	}
+	st := cv.st.(*runtime.FakeStager)
+	if f := st.Flags[m.Source]; !f.NoSuid || !f.NoDev || f.NoExec || f.ReadOnly {
+		t.Fatalf("a cloned volume is nosuid,nodev by default: %+v", f)
+	}
+	dd := cv.pool.ClonePath("r1")
 	_ = os.MkdirAll(filepath.Join(dd, "image"), 0o755)
 	_ = os.WriteFile(filepath.Join(dd, "image", "l"), []byte("x"), 0o644)
 	_ = os.MkdirAll(filepath.Join(dd, "tmp"), 0o755)
 	_ = os.WriteFile(filepath.Join(dd, "tmp", "junk"), []byte("j"), 0o644)
 	ctx := context.Background()
-	cd.Finished(ctx, "r1", scaler.JobInfo{Repo: "fork/app", Event: "push", Result: "succeeded"})
-	cd.Finished(ctx, "r1", scaler.JobInfo{Repo: "org/app", Event: "pull_request", Result: "succeeded"})
+	cv.Finished(ctx, "r1", scaler.JobInfo{Repo: "fork/app", Event: "push", Result: "succeeded"})
+	cv.Finished(ctx, "r1", scaler.JobInfo{Repo: "org/app", Event: "pull_request", Result: "succeeded"})
 	if len(got) != 0 {
 		t.Fatalf("non-matching jobs must not reach promotion: %v", got)
 	}
-	cd.Finished(ctx, "r1", scaler.JobInfo{Repo: "org/app", Event: "push", Result: "succeeded"})
+	cv.Finished(ctx, "r1", scaler.JobInfo{Repo: "org/app", Event: "push", Result: "succeeded"}) // rule says success
 	if strings.Join(got, ",") != "promoted:" {
-		t.Fatalf("promotion: %v", got)
+		t.Fatalf("promotion (result alias): %v", got)
 	}
-	if ok, err := pool.Swap(); !ok || err != nil {
+	if ok, err := cv.pool.Swap(); !ok || err != nil {
 		t.Fatalf("swap: %v %v", ok, err)
 	}
-	d2, _, _ := cd.Prepare("r2")
+	_, _ = cv.Prepare("r2")
+	d2 := cv.pool.ClonePath("r2")
 	if _, err := os.Stat(filepath.Join(d2, "image", "l")); err != nil {
 		t.Fatal("r2 clones the promoted base")
 	}
 	if _, err := os.Stat(filepath.Join(d2, "tmp", "junk")); err == nil {
 		t.Fatal("prepare steps removed tmp/ before promotion")
 	}
-	if err := cd.Release("r1"); err != nil {
+	if err := cv.Release("r1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(dd); err == nil {
-		t.Fatal("release removes the clone")
+	if _, err := os.Stat(dd); err == nil || strings.Join(st.Unstaged, ",") != "clone-dockerdata-r1" {
+		t.Fatalf("release removes the clone and its staging: %v", st.Unstaged)
 	}
 }
 
-// Low space: the runner still starts, with an empty plain directory.
-func TestCloneDiskLowSpaceFallback(t *testing.T) {
+// Flags: a loosening flag (unsafe) drops nosuid; without restricting
+// flags the clone is mounted directly; mode without w = read-only.
+func TestCloneVolFlags(t *testing.T) {
 	be := testutil.NewFakeClone()
-	pool, _ := openPool(be, cloneVolume(t.TempDir()), nil, nil)
-	be.SetFree(1)
-	dir := filepath.Join(t.TempDir(), "plain")
-	cd := &cloneDisk{pool: pool, log: discard(), fallback: func(string) (string, error) { return dir, os.MkdirAll(dir, 0o710) }}
-	d, _, err := cd.Prepare("r1")
-	if err != nil || d != dir {
-		t.Fatalf("fallback: %s %v", d, err)
+	x := cloneVolume(t.TempDir())
+	x.Flags, x.Unsafe = []string{"suid", "dev"}, true
+	cv := newCloneVol(t, be, x, nil)
+	m, err := cv.Prepare("r1")
+	if err != nil || m.Source != cv.pool.ClonePath("r1") {
+		t.Fatalf("no restricting flags: the clone is bound directly: %+v %v", m, err)
 	}
-	cd2 := &cloneDisk{pool: pool, log: discard()}
-	if _, _, err := cd2.Prepare("r2"); err == nil {
-		t.Fatal("without a fallback the refusal surfaces")
+	ro := cloneVolumeAt(t.TempDir(), "/opt/cache")
+	ro.Mode = "rx"
+	cr := newCloneVol(t, be, ro, nil)
+	if m, _ := cr.Prepare("r1"); !m.ReadOnly || m.Target != "/opt/cache" {
+		t.Fatalf("read-only clone anywhere: %+v", m)
 	}
 }
 
-// One pool per URI: profiles sharing volumes.docker share its pool; the
-// clone replaces a plain disk in the scaler; stats appear on /metrics.
-func TestCloneDiskOfDaemon(t *testing.T) {
-	prev := cloneBackendOf
+// Low space: no clone is made; the gate closes so the profile's jobs
+// wait (no empty fallback directory); it opens again above the resume
+// level (slack 1 + 1.5 x 5 GiB = 8.5 GiB).
+func TestCloneVolLowSpaceGate(t *testing.T) {
 	be := testutil.NewFakeClone()
-	cloneBackendOf = func(string) (clonevol.Backend, error) { return be, nil }
-	t.Cleanup(func() { cloneBackendOf = prev })
-	uri := t.TempDir()
+	cv := newCloneVol(t, be, cloneVolume(t.TempDir()), nil)
+	if ok, _ := cv.Open(); !ok {
+		t.Fatal("plenty of space")
+	}
+	be.SetFree(1 << 30)
+	cv.checkSpace()
+	if ok, reason := cv.Open(); ok || reason != "space" {
+		t.Fatalf("below the reserve: %v %s", ok, reason)
+	}
+	if _, err := cv.Prepare("r1"); !errors.Is(err, clonevol.ErrLowSpace) {
+		t.Fatalf("no clone below the reserve: %v", err)
+	}
+	be.SetFree(7 << 30) // above the 6 GiB reserve, below 8.5 GiB resume
+	cv.checkSpace()
+	if ok, _ := cv.Open(); ok {
+		t.Fatal("hysteresis: still closed")
+	}
+	be.SetFree(9 << 30)
+	cv.checkSpace()
+	if ok, _ := cv.Open(); !ok {
+		t.Fatal("open again")
+	}
+}
+
+// One pool per URI; two cloned volumes of a runner; metrics per volume.
+func TestCloneVolumesOfDaemon(t *testing.T) {
+	be := testutil.NewFakeClone()
+	fakeClones(t, be)
+	prevSt := volumeStager
+	volumeStager = &runtime.FakeStager{}
+	t.Cleanup(func() { volumeStager = prevSt })
+	u1, u2 := t.TempDir(), t.TempDir()
 	p := supProfile("a", 1)
-	p.Config.Volumes = config.VolumesConfig{config.VolDocker: cloneVolume(uri)}
+	p.Config.Volumes = config.VolumesConfig{"dockerdata": cloneVolume(u1), "toolcache": cloneVolumeAt(u2, "/opt/hostedtoolcache")}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	d := &daemon{log: discard(), rec: metrics.New("t")}
 	d.cloneCtx, d.cloneStats = ctx, metrics.NewCloneCollector()
 	pm := d.rec.Profile(metrics.ProfileID{Profile: "a", ScaleSet: "a", Driver: "github"})
-	a, err := d.cloneDiskOf(p, pm, discard(), nil)
-	if err != nil || a == nil {
-		t.Fatalf("cloneDiskOf: %v", err)
+	vs, err := d.cloneVolumesOf(p, pm, discard(), nil)
+	if err != nil || len(vs) != 2 || vs[0].Name() != "dockerdata" || vs[1].Name() != "toolcache" {
+		t.Fatalf("volumes: %v %v", vs, err)
 	}
-	b, _ := d.cloneDiskOf(p, pm, discard(), nil)
-	if a.pool != b.pool {
+	again, _ := d.cloneVolumesOf(p, pm, discard(), nil)
+	if again[0].(*cloneVol).clonePool != vs[0].(*cloneVol).clonePool {
 		t.Fatal("same URI, same pool")
 	}
-	none, err := d.cloneDiskOf(supProfile("plain", 1), pm, discard(), nil)
-	if none != nil || err != nil {
-		t.Fatal("no cloned volume: no cloneDisk")
+	if none, err := d.cloneVolumesOf(supProfile("plain", 1), pm, discard(), nil); len(none) != 0 || err != nil {
+		t.Fatal("no cloned volume: none")
 	}
-	if got := clonePoolDirs(&config.Resolved{Profiles: []config.Profile{p}}); len(got) != 1 || got[0] != uri {
-		t.Fatalf("pool dirs %v", got)
+	if got := clonePoolDirs(&config.Resolved{Profiles: []config.Profile{p, p}}); len(got) != 2 {
+		t.Fatalf("pool dirs, each once: %v", got)
 	}
-	_, _, _ = a.Prepare("r1")
-	s := cloneStatsOf(a.pool, uri, "fake", 1<<30, 100<<20)
-	if s.VolumeLimit != 1<<30 || s.BaseLimit != 100<<20 || len(s.Clones) != 1 || s.ActiveBytes != -1 {
+	m, err := vs[1].Prepare("r1")
+	if err != nil || m.Target != "/opt/hostedtoolcache" || m.Source != "/stage/clone-toolcache-r1" {
+		t.Fatalf("mount %+v %v", m, err)
+	}
+	s := vs[1].(*cloneVol).stats("fake", 1<<30, 100<<20)
+	if s.VolumeLimit != 1<<30 || s.BaseLimit != 100<<20 || len(s.Clones) != 1 || s.ActiveBytes != -1 ||
+		strings.Join(s.Volumes, ",") != "toolcache" || len(s.Layers) != 1 || s.Layers[0].Layer != "pool" {
 		t.Fatalf("stats %+v", s)
 	}
 }
 
-func TestPlainDockerDir(t *testing.T) {
-	if filepath.Dir(filepath.Join(diskRoot, "plain-x")) != diskRoot {
-		t.Fatal("plain dirs live under the disk root")
+// A sparse managed image adds the host layer; preallocated does not.
+func TestSpaceOfLayers(t *testing.T) {
+	be := testutil.NewFakeClone()
+	cs := &config.CloneSource{URI: "/srv/c", Image: config.CloneImage{Size: "10GiB"}}
+	sp, _ := spaceOf(be, cs)
+	if n := len(sp.Check()); n != 2 {
+		t.Fatalf("sparse image: pool + host, got %d", n)
+	}
+	cs.Image.Preallocate = true
+	sp, _ = spaceOf(be, cs)
+	if n := len(sp.Check()); n != 1 {
+		t.Fatalf("preallocated: pool only, got %d", n)
+	}
+	if _, err := spaceOf(be, &config.CloneSource{Space: config.CloneSpace{Reserve: "lots"}}); err == nil {
+		t.Fatal("bad level")
+	}
+}
+
+func TestSpaceAlarmTransitions(t *testing.T) {
+	var lines []string
+	a := &spaceAlarm{log: recordLog(&lines)}
+	st := func(short, warn bool, err error) []clonevol.SpaceState {
+		return []clonevol.SpaceState{{Layer: "pool", Short: short, Warn: warn, Err: err}}
+	}
+	a.observe(st(false, false, nil)) // first ok: silent
+	a.observe(st(false, true, nil))
+	a.observe(st(false, true, nil)) // same: silent
+	a.observe(st(true, true, nil))
+	a.observe(st(true, true, errors.New("eio"))) // unknown: no transition
+	a.observe(st(false, false, nil))
+	got := strings.Join(lines, "|")
+	for _, w := range []string{"low on free space", "below its free-space reserve", "has room again"} {
+		if !strings.Contains(got, w) {
+			t.Fatalf("missing %q in %s", w, got)
+		}
+	}
+	if len(lines) != 3 {
+		t.Fatalf("one line per transition: %v", lines)
 	}
 }
 
 func TestCheckClonePoolAndRollback(t *testing.T) {
-	prev := cloneBackendOf
 	be := testutil.NewFakeClone()
-	cloneBackendOf = func(string) (clonevol.Backend, error) { return be, nil }
-	t.Cleanup(func() { cloneBackendOf = prev })
+	fakeClones(t, be)
 	uri := t.TempDir()
 	p := supProfile("a", 1)
-	p.Config.Volumes = config.VolumesConfig{config.VolDocker: cloneVolume(uri)}
-	if err := checkClonePool(p); err != nil {
+	p.Config.Volumes = config.VolumesConfig{"dockerdata": cloneVolume(uri)}
+	if err := checkClonePools(p); err != nil {
 		t.Fatal(err)
 	}
-	be.SetFree(1) // warns, doesn't fail
-	if err := checkClonePool(p); err != nil {
+	be.SetFree(1) // alarms, doesn't fail
+	if err := checkClonePools(p); err != nil {
 		t.Fatal(err)
 	}
 	missing := supProfile("b", 1)
-	missing.Config.Volumes = config.VolumesConfig{config.VolDocker: cloneVolume(filepath.Join(uri, "nope"))}
-	if err := checkClonePool(missing); err == nil || !strings.Contains(err.Error(), "must be an existing directory") {
+	missing.Config.Volumes = config.VolumesConfig{"dockerdata": cloneVolume(filepath.Join(uri, "nope"))}
+	if err := checkClonePools(missing); err == nil || !strings.Contains(err.Error(), "volumes.dockerdata.source.clone.uri") {
 		t.Fatalf("missing uri: %v", err)
 	}
-	if checkClonePool(supProfile("plain", 1)) != nil {
+	if checkClonePools(supProfile("plain", 1)) != nil {
 		t.Fatal("no cloned volume, nothing to check")
 	}
-	// rollback: nothing to roll back to yet, then one level
 	var out strings.Builder
 	res := &config.Resolved{Profiles: []config.Profile{p, supProfile("plain", 1)}}
-	if volumeRollback(res, &out) != 1 || !strings.Contains(out.String(), "no previous base") || !strings.Contains(out.String(), "not a cloned volume") {
+	if volumeRollback(res, "dockerdata", &out) != 1 || !strings.Contains(out.String(), "no previous base") {
 		t.Fatalf("rollback without previous: %s", out.String())
+	}
+	out.Reset()
+	if volumeRollback(res, "toolcache", &out) != 1 || !strings.Contains(out.String(), "not a cloned volume") {
+		t.Fatalf("unknown volume: %s", out.String())
 	}
 	be.SetFree(1 << 40)
 	promote := func(content string) { // one generation: stage and make it active
-		pool, err := openPool(be, cloneVolume(uri), nil, nil) // fresh pool: no interval pending
+		pool, err := openPool(be, cloneVolume(uri), nil, nil, nil) // fresh pool: no interval pending
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -179,11 +285,8 @@ func TestCheckClonePoolAndRollback(t *testing.T) {
 	}
 	promote("one")
 	promote("two")
-	if b, _ := os.ReadFile(filepath.Join(uri, "active", "f")); string(b) != "two" {
-		t.Fatalf("active before rollback: %q", b)
-	}
 	out.Reset()
-	if code := volumeRollback(&config.Resolved{Profiles: []config.Profile{p}}, &out); code != 0 {
+	if code := volumeRollback(&config.Resolved{Profiles: []config.Profile{p}}, "dockerdata", &out); code != 0 || !strings.Contains(out.String(), "every volume and profile") {
 		t.Fatalf("rollback: %s", out.String())
 	}
 	if b, _ := os.ReadFile(filepath.Join(uri, "active", "f")); string(b) != "one" {
@@ -202,7 +305,7 @@ func TestKeptCaps(t *testing.T) {
 		t.Fatalf("volumes: %s", got)
 	}
 	cl := supProfile("c", 1)
-	cl.Config.Volumes = config.VolumesConfig{config.VolDocker: cloneVolume("/c")}
+	cl.Config.Volumes = config.VolumesConfig{"anything": cloneVolumeAt("/c", "/data")}
 	if got := capNames(keptCaps(&config.Resolved{Profiles: []config.Profile{vol, cl}})); got != capNames(privdrop.CloneCaps) {
 		t.Fatalf("cloned volume: %s", got)
 	}
@@ -232,7 +335,7 @@ func TestCheckRefRules(t *testing.T) {
 		{Repo: "org/.*", Refs: []string{"refs/heads/main"}},
 		{Repo: "org/plain"}, // no ref fields: not checked
 	}
-	p.Config.Volumes = config.VolumesConfig{config.VolDocker: v}
+	p.Config.Volumes = config.VolumesConfig{"dockerdata": v}
 	f := &refPoolFake{}
 	if err := checkRefRules(context.Background(), p, f, discard()); err != nil {
 		t.Fatal(err)
@@ -241,7 +344,7 @@ func TestCheckRefRules(t *testing.T) {
 		t.Fatalf("checked %v (literal repos with ref rules only)", f.checked)
 	}
 	f.err = errors.New("read workflow runs (App permission Actions: Read): 404")
-	if err := checkRefRules(context.Background(), p, f, discard()); err == nil || !strings.Contains(err.Error(), "when[0]") {
+	if err := checkRefRules(context.Background(), p, f, discard()); err == nil || !strings.Contains(err.Error(), "volumes.dockerdata.source.clone.refresh.when[0]") {
 		t.Fatalf("missing permission fails preflight: %v", err)
 	}
 	if err := checkRefRules(context.Background(), p, &idlePool{}, discard()); err == nil || !strings.Contains(err.Error(), "can't report run refs") {
@@ -253,14 +356,27 @@ func TestCheckRefRules(t *testing.T) {
 }
 
 // The ref lookup goes to the profile's CI pool with the job's run id.
-func TestCloneDiskRefLookup(t *testing.T) {
+func TestCloneVolRefLookup(t *testing.T) {
 	f := &refPoolFake{ref: ci.RunRef{Ref: "refs/heads/main", Protected: true}}
-	cd := &cloneDisk{log: discard(), refs: f}
-	ref, prot, fork, err := cd.refLookup(scaler.JobInfo{Repo: "org/app", WorkflowRunID: "42"})(context.Background())
+	cv := &cloneVol{log: discard(), refs: f}
+	ref, prot, fork, err := cv.refLookup(scaler.JobInfo{Repo: "org/app", WorkflowRunID: "42"})(context.Background())
 	if err != nil || ref != "refs/heads/main" || !prot || fork {
 		t.Fatalf("%s %v %v %v", ref, prot, fork, err)
 	}
-	if _, _, _, err := (&cloneDisk{log: discard()}).refLookup(scaler.JobInfo{})(context.Background()); err == nil {
+	if _, _, _, err := (&cloneVol{log: discard()}).refLookup(scaler.JobInfo{})(context.Background()); err == nil {
 		t.Fatal("no ref source: error (never promote on unknown facts)")
 	}
 }
+
+// recordLog: a logger that appends each record's message to lines.
+func recordLog(lines *[]string) *slog.Logger { return slog.New(&lineHandler{lines: lines}) }
+
+type lineHandler struct{ lines *[]string }
+
+func (h *lineHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *lineHandler) Handle(_ context.Context, r slog.Record) error {
+	*h.lines = append(*h.lines, r.Message)
+	return nil
+}
+func (h *lineHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *lineHandler) WithGroup(string) slog.Handler      { return h }

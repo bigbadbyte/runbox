@@ -1,7 +1,7 @@
 package main
 
 // Daemon-managed image for a cloned volume (rfc GHA-032, QUESTIONS Q9):
-// with volumes.docker.source.clone.image.size, the root phase creates a
+// with volumes.<name>.source.clone.image.size, the root phase creates a
 // sparse image file, formats it with the backend's file system (btrfs) and
 // loop-mounts it at uri (direct I/O, discard=async), for hosts without a
 // spare disk. A raised image.size grows it on config reload, in the
@@ -19,28 +19,40 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
 )
 
-// cloneImages: the managed images of all profiles (each uri once).
+// cloneImages: the managed images of all profiles' cloned volumes (each
+// uri once).
 func cloneImages(res *config.Resolved) ([]diskimg.Image, error) {
 	var out []diskimg.Image
 	seen := map[string]bool{}
 	for _, p := range res.Profiles {
-		cs := p.Config.Volumes.Clone()
-		if !cs.Managed() || seen[cs.URI] {
-			continue
+		for _, x := range p.Config.Volumes.Clones() {
+			cs := x.Source.Clone
+			if !cs.Managed() || seen[cs.URI] {
+				continue
+			}
+			seen[cs.URI] = true
+			im, err := cloneImage(x.Name, cs)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, im)
 		}
-		seen[cs.URI] = true
-		size, err := config.ParseSize(cs.Image.Size)
-		if err != nil {
-			return nil, err
-		}
-		info, ok := clonevol.Lookup(cs.Backend)
-		if !ok || info.ImageFS == "" { // config validation refuses this first
-			return nil, fmt.Errorf("volumes.docker.source.clone.image: backend %q has no managed image", cs.Backend)
-		}
-		out = append(out, diskimg.Image{File: cs.ImageFile(), Mount: cs.URI, SizeMB: (size + 1<<20 - 1) >> 20,
-			Preallocate: cs.Image.Preallocate, NoExec: true, FS: info.ImageFS})
 	}
 	return out, nil
+}
+
+// cloneImage: one volume's managed image.
+func cloneImage(vol string, cs *config.CloneSource) (diskimg.Image, error) {
+	size, err := config.ParseSize(cs.Image.Size)
+	if err != nil {
+		return diskimg.Image{}, err
+	}
+	info, ok := clonevol.Lookup(cs.Backend)
+	if !ok || info.ImageFS == "" { // config validation refuses this first
+		return diskimg.Image{}, fmt.Errorf("volumes.%s.source.clone.image: backend %q has no managed image", vol, cs.Backend)
+	}
+	return diskimg.Image{File: cs.ImageFile(), Mount: cs.URI, SizeMB: (size + 1<<20 - 1) >> 20,
+		Preallocate: cs.Image.Preallocate, NoExec: true, FS: info.ImageFS}, nil
 }
 
 // ensureImage, growImage and directIO are diskimg's (variables for tests).
@@ -61,18 +73,18 @@ func setupCloneImages(res *config.Resolved, log *slog.Logger) error {
 	for _, im := range ims {
 		if !isMountpoint(im.Mount) {
 			if ents, _ := os.ReadDir(im.Mount); len(ents) > 0 {
-				return fmt.Errorf("volumes.docker.source.clone.uri %s is not empty and not a mount: refusing to mount the image over it (move its contents away or use another uri)", im.Mount)
+				return fmt.Errorf("cloned volume uri %s is not empty and not a mount: refusing to mount the image over it (move its contents away or use another uri)", im.Mount)
 			}
 		}
 		action, err := ensureImage(im)
 		if err != nil {
-			return fmt.Errorf("volumes.docker.source.clone.image %s: %w", im.File, err)
+			return fmt.Errorf("cloned volume image %s: %w", im.File, err)
 		}
 		if !isMountpoint(im.Mount) {
 			return errors.New(im.File + " is not mounted at " + im.Mount + " after setup (gha-scaleset.service must not use mount-namespace sandboxing)")
 		}
 		if err := chownImage(res, im.File); err != nil { // the dropped daemon grows it on reload
-			return fmt.Errorf("volumes.docker.source.clone.image %s: %w", im.File, err)
+			return fmt.Errorf("cloned volume image %s: %w", im.File, err)
 		}
 		dio, derr := directIO(im.Mount)
 		log.Info("cloned volume: "+im.FS+" image "+action, "image", im.File, "uri", im.Mount, "sizeMB", im.SizeMB, "directIO", dio)
