@@ -133,9 +133,11 @@ Run in this directory; the [Makefile](Makefile) is authoritative.
 make gate        # everything CI enforces:
 make test        #   go vet (linux + darwin) and go test -race
 make sizecaps    #   size caps (DEVELOPMENT.md §2.6); exceptions with reasons in sizecaps-exceptions.txt
-make cover       #   coverage: total >= 80%, per package >= 80% unless coverage-floors.txt gives a reason
+make cover       #   race tests with coverage: total >= 80%, per package >= 80% unless coverage-floors.txt gives a reason
+make ci          # what CI runs: vet, sizecaps, cover (the suite once, race + coverage)
 make schema      # regenerate config.schema.json (CI fails if stale)
 make build       # bin/gha-scaleset
+make binaries    # release binaries for PLATFORMS, no tests (`make dist-all` = test + binaries)
 make image       # runner image
 make lint        # shellcheck deploy/, image/, examples/
 ```
