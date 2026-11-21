@@ -187,9 +187,11 @@ func TestAdmissionShutdownWithdrawsClaim(t *testing.T) {
 	if small.Count() != 1 {
 		t.Fatalf("small: want 1 runner (the 2nd yields to heavy), have %d", small.Count())
 	}
-	rt.Exit(idOf(t, rt, "a/ci")) // a's runner finishes: 8 free
 	booked := func() float64 { return l.Booked().CPUs }
+	// read before the exit: the exit is handled asynchronously and may
+	// release a's booking before a read after it (then "< before" never holds)
 	before := booked()
+	rt.Exit(idOf(t, rt, "a/ci")) // a's runner finishes: 8 free
 	waitFor(t, func() bool { return a.Count() == 0 && booked() < before })
 	_ = a.HandleEvent(ctx, ev(stats(0)))
 	if err := small.Tick(ctx); err != nil {
