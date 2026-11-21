@@ -214,8 +214,11 @@ func refreshSchema() map[string]any {
 	p["when"] = map[string]any{"type": "array", "items": rule}
 	step := obj()
 	sp := step["properties"].(map[string]any)
-	sp["type"] = map[string]any{"type": "string", "enum": []string{"files"}, "default": "files"}
-	sp["delete"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Path patterns (relative to the volume) removed before promotion."}
+	sp["type"] = map[string]any{"type": "string", "enum": clonevol.StepNames(), "default": "files", "description": "Step type. " + prepareStepSummary() + "."}
+	sp["delete"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "files: path patterns (relative to the volume) removed before promotion."}
+	sp["uid"] = map[string]any{"type": "integer", "minimum": 0, "description": "owner: numeric user id every matching path gets."}
+	sp["gid"] = map[string]any{"type": "integer", "minimum": 0, "description": "owner: numeric group id every matching path gets."}
+	sp["paths"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "owner: only paths matching these patterns (anchored, relative to the volume); empty = everything."}
 	p["prepare"] = map[string]any{"type": "array", "items": step, "description": "Applied in order to the finished clone before it is staged."}
 	return r
 }
@@ -355,6 +358,16 @@ func cloneBackendSummary() string {
 	var parts []string
 	for _, n := range clonevol.Names() {
 		i, _ := clonevol.Lookup(n)
+		parts = append(parts, n+": "+i.Summary)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// prepareStepSummary lists the registered prepare step types for the schema.
+func prepareStepSummary() string {
+	var parts []string
+	for _, n := range clonevol.StepNames() {
+		i, _ := clonevol.LookupStep(n)
 		parts = append(parts, n+": "+i.Summary)
 	}
 	return strings.Join(parts, "; ")

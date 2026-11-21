@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -102,10 +103,37 @@ type RefreshRule struct {
 }
 
 // PrepareStep: one step applied to a finished clone before it may become
-// the base. Types: files (delete paths matching regexps).
+// the base. Types are registered in clonevol (files, owner; see
+// clonevol.StepNames); the type decides which fields apply.
 type PrepareStep struct {
 	Type   string   `yaml:"type,omitempty"`
-	Delete []string `yaml:"delete,omitempty"`
+	Delete []string `yaml:"delete,omitempty"` // files
+	UID    *int     `yaml:"uid,omitempty"`    // owner
+	GID    *int     `yaml:"gid,omitempty"`    // owner
+	Paths  []string `yaml:"paths,omitempty"`  // owner: limit to these (anchored, relative); empty = all
+}
+
+// Spec converts the step for clonevol (unset ids are -1: rejected there).
+func (p PrepareStep) Spec() clonevol.StepSpec {
+	id := func(v *int) int {
+		if v == nil {
+			return -1
+		}
+		return *v
+	}
+	return clonevol.StepSpec{Type: p.Type, Delete: p.Delete, UID: id(p.UID), GID: id(p.GID), Paths: p.Paths}
+}
+
+// set lists the fields given in the config.
+func (p PrepareStep) set() []string {
+	var f []string
+	for name, on := range map[string]bool{"delete": len(p.Delete) > 0, "uid": p.UID != nil, "gid": p.GID != nil, "paths": len(p.Paths) > 0} {
+		if on {
+			f = append(f, name)
+		}
+	}
+	sort.Strings(f)
+	return f
 }
 
 // DefaultRefreshInterval: new data becomes visible no sooner than this.
@@ -261,16 +289,22 @@ func (r RefreshRule) validate(key string) []error {
 }
 
 func (p PrepareStep) validate(key string) []error {
-	if p.Type != "files" {
-		return []error{fmt.Errorf("%s.type: %q is not one of [files]", key, p.Type)}
-	}
-	if len(p.Delete) == 0 {
-		return []error{fmt.Errorf("%s.delete: at least one path pattern", key)}
+	info, ok := clonevol.LookupStep(p.Type)
+	if !ok {
+		return []error{fmt.Errorf("%s.type: %q is not one of %v", key, p.Type, clonevol.StepNames())}
 	}
 	var errs []error
-	for _, d := range p.Delete {
-		if _, err := anchored(d); err != nil {
-			errs = append(errs, fmt.Errorf("%s.delete: %q: %w", key, d, err))
+	for _, f := range p.set() {
+		if !slices.Contains(info.Fields, f) {
+			errs = append(errs, fmt.Errorf("%s.%s: not a field of type %s (fields: %v)", key, f, p.Type, info.Fields))
+		}
+	}
+	if slices.Contains(info.Fields, "uid") && (p.UID == nil || p.GID == nil) {
+		errs = append(errs, fmt.Errorf("%s: type %s needs uid and gid", key, p.Type))
+	}
+	if info.Validate != nil {
+		for _, e := range info.Validate(p.Spec()) {
+			errs = append(errs, fmt.Errorf("%s.%w", key, e))
 		}
 	}
 	return errs
