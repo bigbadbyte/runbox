@@ -90,9 +90,14 @@ func stats(assigned int) *scaleset.RunnerScaleSetMessage {
 	return &scaleset.RunnerScaleSetMessage{MessageID: 1, Statistics: &scaleset.RunnerScaleSetStatistic{TotalAssignedJobs: assigned}}
 }
 
+// waitFor polls cond until it holds. The deadline is generous on purpose:
+// it is only reached when the condition never comes, and a loaded CI runner
+// with -race needed over 2 s for a container exit to be noticed (1 s was
+// flaky: TestAdmissionShutdownWithdrawsClaim failed the 0.21.2 release).
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	for i := 0; i < 200; i++ {
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
 		if cond() {
 			return
 		}
@@ -426,10 +431,10 @@ func TestAttachDoesNotBlockEventLoop(t *testing.T) {
 	}
 }
 
-// waitAttached polls the fake mounter for up to ~2s: per-job volume attach
-// now runs off the event loop (rfc GHA-035).
+// waitAttached polls the fake mounter (up to 15 s, see waitFor): per-job
+// volume attach runs off the event loop (rfc GHA-035).
 func waitAttached(m *testutil.FakeMounter, dst string) string {
-	for i := 0; i < 400; i++ {
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); {
 		if src := m.AttachedSrc(dst); src != "" {
 			return src
 		}
