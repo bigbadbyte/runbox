@@ -93,10 +93,27 @@ A release in well under 15 minutes, without weakening what is checked.
    arm64 apt layer, are reused. Base images are pulled through the host's
    registry cache when the runner has `/etc/gha-scaleset/buildkitd.toml`.
 
+## After (round 1, branch ci/faster-release, PR workflow dispatched)
+
+| job | before | cold (first run) | warm |
+|---|---|---|---|
+| PR `test` | 10.2 min (setup-go 350 s, 2 test runs) | 19.2 min (run 44892700767: Go + module/build cache filled into `/cache` while testing) | **1.7 min** (run 44896623798: go-env 0 s, `make ci` 72 s, build+cross 14 s) |
+| PR `image` | 15.1 min (build 788 s) | 12.9 min (run 44895585712: no cache yet, writes it) | **3.3 min** (run 44896623798: build 111 s from `gha-runner:buildcache`) |
+
+The release job runs the same steps (go-env, `make ci`, schema, image build
+with the same cache, `make binaries`, tag): expected about **5–6 min** warm vs
+28.2 min. Not measured yet: no VERSION bump only to time CI; the next real
+release records it here.
+
+Shared cache on bbb-ci after the runs: `/srv/gha-cache/go` = build 1.4 GB,
+mod 284 MB, sdk 283 MB. Go trims its build cache itself (entries unused for
+5 days); a go.mod bump adds one more sdk directory (old ones can be deleted).
+
 ## Acceptance criteria
 
 - [x] Per-step timings of the current release recorded (baseline).
-- [ ] Changes applied with before/after timings; no check dropped silently.
+- [x] Changes applied with before/after timings; no check dropped silently
+      (PR workflow measured; release pending the next VERSION bump).
 - [ ] Release total and the two slow steps documented.
 
 ## Completion
