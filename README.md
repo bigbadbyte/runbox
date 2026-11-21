@@ -1664,6 +1664,14 @@ Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
 
+**0.21.1**: runner image fix only. **The runner images 0.20.0 and 0.21.0 fail
+every job that uses per-job volumes (`repo`, `workflow`) whenever the volume
+isn't attached at the hook's very first check** ("A job started hook ... exit
+code 1", no other message): the hook's poll counter (`((i++))`) evaluated to
+false under `set -e` and ended the hook. Set `runner.image` to
+`gha-runner:0.21.1` (or stay on `gha-runner:0.19.2`); daemon binaries are
+unaffected. A regression test now runs the hook script.
+
 **0.21.0** (rfc GHA-032, GHA-033, GHA-034): no config change needed;
 everything new is opt-in.
 - **Cloned volumes**: any volume with `source.clone` gives each runner a
