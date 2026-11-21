@@ -84,16 +84,13 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/setup-go@v5
+      - uses: ./.github/actions/go-env
         with:
-          go-version-file: tools/gha-scaleset/go.mod
+          go-mod: tools/gha-scaleset/go.mod
           cache-dependency-path: tools/gha-scaleset/go.sum
 
-      - name: test
-        run: make test
-
-      - name: size caps + coverage floor
-        run: make sizecaps cover
+      - name: vet, size caps, race tests + coverage floor
+        run: make ci
 
       - name: schema up to date
         run: make schema && git diff --exit-code -- config.schema.json
@@ -137,8 +134,18 @@ jobs:
         with:
           platforms: arm64
 
+      # Base images through the host's registry cache when the runner has one
+      # (gha-registries writes buildkitd.toml; rfc GHA-006, GHA-036).
+      - id: bk
+        if: steps.changed.outputs.release == 'true'
+        run: |
+          f=/etc/gha-scaleset/buildkitd.toml
+          if [ -r "$f" ]; then echo "config=$f" >> "$GITHUB_OUTPUT"; fi
+
       - uses: docker/setup-buildx-action@v3
         if: steps.changed.outputs.release == 'true'
+        with:
+          buildkitd-config: ${{ steps.bk.outputs.config }}
 
       - name: build + push runner image
         id: img
@@ -149,6 +156,10 @@ jobs:
           file: ./tools/gha-scaleset/image/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
+          # Layer cache in GHCR (rfc GHA-036): unchanged layers (base images,
+          # the apt layer that takes ~6 min under arm64 emulation) are reused.
+          cache-from: type=registry,ref=${{ steps.v.outputs.image }}:buildcache
+          cache-to: type=registry,ref=${{ steps.v.outputs.image }}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true
           build-args: |
             GHA_RUNNER_VERSION=${{ steps.v.outputs.version }}
             GHA_RUNNER_REVISION=${{ github.sha }}
@@ -167,7 +178,7 @@ jobs:
       - name: build binaries (default runner.image pinned to this release)
         if: steps.changed.outputs.release == 'true'
         run: |
-          make dist-all IMAGE='${{ steps.v.outputs.image }}' IMAGE_TAG='${{ steps.v.outputs.version }}'
+          make binaries IMAGE='${{ steps.v.outputs.image }}' IMAGE_TAG='${{ steps.v.outputs.version }}'
           D=../../.dist; V='${{ steps.v.outputs.version }}'
           "./bin/gha-scaleset-$V-linux-$(dpkg --print-architecture)" -version
           mkdir -p "$D"

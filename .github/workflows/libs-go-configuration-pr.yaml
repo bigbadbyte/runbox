@@ -8,11 +8,13 @@ on:
     paths:
       - 'libs/go/configuration/**'
       - '.github/workflows/libs-go-configuration-pr.yaml'
+      - '.github/actions/go-env/**'
   push:
     branches: [main]
     paths:
       - 'libs/go/configuration/**'
       - '.github/workflows/libs-go-configuration-pr.yaml'
+      - '.github/actions/go-env/**'
   workflow_dispatch:
 
 permissions:
@@ -28,9 +30,9 @@ jobs:
         working-directory: libs/go/configuration
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: ./.github/actions/go-env
         with:
-          go-version-file: libs/go/configuration/go.mod
+          go-mod: libs/go/configuration/go.mod
           cache-dependency-path: |
             libs/go/configuration/go.sum
             tools/gha-scaleset/go.sum
