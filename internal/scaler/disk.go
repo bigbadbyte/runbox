@@ -131,3 +131,24 @@ func (s *Scaler) cleanupStaleVolumes() {
 		}
 	}
 }
+
+// ident is what a runner is (beyond its name and container): the image it
+// runs and whether it reported its start.
+type ident struct {
+	image  runtime.ImageInfo
+	booted bool // the image reported runner_start (start timeout off); adopted runners count as booted
+}
+
+// imageInfo asks the backend which image a runner runs (logs, metrics);
+// unknown (no ability, error) is empty, never a failure.
+func (s *Scaler) imageInfo(ctx context.Context, h runtime.Handle) runtime.ImageInfo {
+	ii, ok := s.rt.(runtime.ImageInspector)
+	if !ok {
+		return runtime.ImageInfo{}
+	}
+	info, err := ii.ImageInfo(ctx, h)
+	if err != nil {
+		s.log.Debug("runner image info", "container", short(h.ID), "err", err)
+	}
+	return info
+}

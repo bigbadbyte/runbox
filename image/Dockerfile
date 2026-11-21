@@ -61,6 +61,18 @@ ENV ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/gha-job-started.sh
 LABEL io.bbb.gha-scaleset.contract="github/v1"
 LABEL io.bbb.gha-scaleset.runtimes="sysbox-runc,runc,host"
 
+# Which build this is (tools/gha-scaleset/VERSION and the git commit; passed
+# by make image and the release/PR workflows; "dev" otherwise). Readable in
+# the container (/etc/gha-runner-version, GHA_RUNNER_VERSION; the entrypoint
+# logs it first) and on the host (labels; gha-scaleset logs it per runner).
+ARG GHA_RUNNER_VERSION=dev
+ARG GHA_RUNNER_REVISION=unknown
+RUN printf 'version=%s\nrevision=%s\n' "$GHA_RUNNER_VERSION" "$GHA_RUNNER_REVISION" >/etc/gha-runner-version \
+ && chmod 0644 /etc/gha-runner-version
+ENV GHA_RUNNER_VERSION=${GHA_RUNNER_VERSION}
+LABEL io.bbb.gha-scaleset.runner-version="${GHA_RUNNER_VERSION}"
+LABEL io.bbb.gha-scaleset.runner-revision="${GHA_RUNNER_REVISION}"
+
 # Entrypoint starts as root (inside the Sysbox user namespace root maps to an
 # unprivileged host UID), starts dockerd, then drops to the 'runner' user.
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/gha-entrypoint"]

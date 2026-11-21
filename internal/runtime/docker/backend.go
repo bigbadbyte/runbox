@@ -183,6 +183,15 @@ func (b *Backend) Pid(ctx context.Context, h runtime.Handle) (int, error) {
 	return d.Pid(ctx, h.ID)
 }
 
+// ImageInfo implements runtime.ImageInspector.
+func (b *Backend) ImageInfo(ctx context.Context, h runtime.Handle) (runtime.ImageInfo, error) {
+	d, err := b.Client()
+	if err != nil {
+		return runtime.ImageInfo{}, err
+	}
+	return d.ImageInfo(ctx, h.ID)
+}
+
 // StickyReset implements runtime.StickyResetter.
 func (b *Backend) StickyReset(ctx context.Context, key string) error {
 	return b.with(func(d *Docker) error { return d.StickyReset(ctx, key) })
@@ -222,6 +231,7 @@ var (
 	_ runtime.Backend        = (*Backend)(nil)
 	_ runtime.FileReader     = (*Backend)(nil)
 	_ runtime.PidSource      = (*Backend)(nil)
+	_ runtime.ImageInspector = (*Backend)(nil)
 	_ runtime.Addresser      = (*Backend)(nil)
 	_ runtime.VolumeAttacher = (*Backend)(nil)
 )
