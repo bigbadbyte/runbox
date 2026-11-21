@@ -108,7 +108,19 @@
                         "additionalProperties": false,
                         "properties": {
                           "delete": {
-                            "description": "Path patterns (relative to the volume) removed before promotion.",
+                            "description": "files: path patterns (relative to the volume) removed before promotion.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "gid": {
+                            "description": "owner: numeric group id every matching path gets.",
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "paths": {
+                            "description": "owner: only paths matching these patterns (anchored, relative to the volume); empty = everything.",
                             "items": {
                               "type": "string"
                             },
@@ -116,10 +128,17 @@
                           },
                           "type": {
                             "default": "files",
+                            "description": "Step type. files: delete paths matching the `delete` patterns (relative to the volume); owner: chown (no symlink following) to uid:gid, all paths or those matching `paths`: no root-owned leftovers of a container job in the base.",
                             "enum": [
-                              "files"
+                              "files",
+                              "owner"
                             ],
                             "type": "string"
+                          },
+                          "uid": {
+                            "description": "owner: numeric user id every matching path gets.",
+                            "minimum": 0,
+                            "type": "integer"
                           }
                         },
                         "type": "object"
@@ -998,7 +1017,19 @@
                         "additionalProperties": false,
                         "properties": {
                           "delete": {
-                            "description": "Path patterns (relative to the volume) removed before promotion.",
+                            "description": "files: path patterns (relative to the volume) removed before promotion.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "gid": {
+                            "description": "owner: numeric group id every matching path gets.",
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "paths": {
+                            "description": "owner: only paths matching these patterns (anchored, relative to the volume); empty = everything.",
                             "items": {
                               "type": "string"
                             },
@@ -1006,10 +1037,17 @@
                           },
                           "type": {
                             "default": "files",
+                            "description": "Step type. files: delete paths matching the `delete` patterns (relative to the volume); owner: chown (no symlink following) to uid:gid, all paths or those matching `paths`: no root-owned leftovers of a container job in the base.",
                             "enum": [
-                              "files"
+                              "files",
+                              "owner"
                             ],
                             "type": "string"
+                          },
+                          "uid": {
+                            "description": "owner: numeric user id every matching path gets.",
+                            "minimum": 0,
+                            "type": "integer"
                           }
                         },
                         "type": "object"

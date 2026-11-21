@@ -152,18 +152,16 @@ func openPool(be clonevol.Backend, x config.Volume, space *clonevol.Space, onPro
 	for _, r := range cs.Refresh.When {
 		rules = append(rules, r)
 	}
-	var del []*regexp.Regexp
-	for _, p := range cs.Refresh.Prepare {
-		for _, d := range p.Delete {
-			re, err := regexp.Compile("^(?:" + d + ")$")
-			if err != nil {
-				return nil, fmt.Errorf("prepare %q: %w", d, err)
-			}
-			del = append(del, re)
+	steps := make([]clonevol.Step, 0, len(cs.Refresh.Prepare))
+	for i, ps := range cs.Refresh.Prepare {
+		st, err := clonevol.NewStep(ps.Spec())
+		if err != nil {
+			return nil, fmt.Errorf("prepare[%d]: %w", i, err)
 		}
+		steps = append(steps, st)
 	}
 	return clonevol.Open(be, clonevol.Options{Dir: cs.URI, MaxBase: base, MaxRunner: vol, Interval: cs.Refresh.Interval.Duration,
-		Rules: rules, Delete: del, Space: space, OnPromotion: onPromotion, OnCloneSetup: onSetup})
+		Rules: rules, Prepare: steps, Space: space, OnPromotion: onPromotion, OnCloneSetup: onSetup})
 }
 
 // loop swaps latest into active every interval and re-checks free space
