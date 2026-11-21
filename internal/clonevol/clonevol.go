@@ -109,7 +109,7 @@ type Options struct {
 	MaxRunner int64 // per-runner limit: base + growth (0 = unlimited)
 	Interval  time.Duration
 	Rules     []Rule
-	Delete    []*regexp.Regexp // prepare: files steps, relative to the volume
+	Prepare   []Step // applied in order to the stage copy before promotion
 	// Space: the volume's free-space layers and policy (nil: the pool's
 	// own file system with the default policy). Below a reserve no clone
 	// is made and nothing is promoted.
@@ -340,9 +340,11 @@ func (p *Pool) Promote(ctx context.Context, runner string) (string, error) {
 		return "failed", err
 	}
 	defer func() { _ = p.be.Delete(work) }()
-	if err := deletePaths(work, p.o.Delete); err != nil {
-		p.o.OnPromotion("failed", "")
-		return "failed", err
+	for _, st := range p.o.Prepare {
+		if err := st.Apply(work); err != nil {
+			p.o.OnPromotion("failed", "")
+			return "failed", fmt.Errorf("prepare: %w", err)
+		}
 	}
 	sz, err := p.be.Total(work)
 	if err != nil {

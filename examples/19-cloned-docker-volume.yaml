@@ -92,3 +92,18 @@ volumes:
         uri: /srv/gha/toolcache
         refresh:
           when: [{repo: 'bigbadbyte/arx-nodes-monorepo', events: [push], refs: ['refs/heads/main'], result: success}]
+
+  # The runner's work dir: checkouts stay warm across jobs. A `container:` job
+  # runs as root and leaves root-owned files; `owner` gives the base back to the
+  # runner user (uid 1001 in gha-runner), else a later non-container job gets a
+  # root-owned checkout (git: "dubious ownership", or files it cannot rewrite).
+  work:
+    mountPath: /home/runner/_work
+    source:
+      clone:
+        uri: /srv/gha/work
+        refresh:
+          when: [{repo: 'bigbadbyte/arx-nodes-monorepo', events: [push], refs: ['refs/heads/main'], result: success}]
+          prepare:
+            - {type: files, delete: ['_temp/.*']}   # tokens and per-job files
+            - {type: owner, uid: 1001, gid: 1001}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -133,7 +132,9 @@ func TestEligible(t *testing.T) {
 // runner's own clone is untouched.
 func TestPromotePrepare(t *testing.T) {
 	p, _, _, _ := newPool(t, func(o *Options) {
-		o.Delete = []*regexp.Regexp{regexp.MustCompile(`^(?:tmp/.*)$`), regexp.MustCompile(`^(?:containers)$`)}
+		st, err := NewStep(StepSpec{Type: "files", Delete: []string{`tmp/.*`, `containers`}})
+		mustDo(t, err)
+		o.Prepare = []Step{st}
 	})
 	ctx := context.Background()
 	c, _ := p.Clone(ctx, "r1")
@@ -151,6 +152,93 @@ func TestPromotePrepare(t *testing.T) {
 	if es, _ := os.ReadDir(filepath.Join(p.o.Dir, "stage")); len(es) != 0 {
 		t.Fatal("the stage working copy is removed")
 	}
+}
+
+// prepare: owner gives every path of the stage copy one owner (lchown, so a
+// symlink is changed, never its target); paths limits it; the runner's own
+// clone keeps the job's owners.
+func TestPromotePrepareOwner(t *testing.T) {
+	var got = map[string][2]int{}
+	lchown = func(path string, uid, gid int) error { got[path] = [2]int{uid, gid}; return nil }
+	t.Cleanup(func() { lchown = os.Lchown })
+	all, err := NewStep(StepSpec{Type: "owner", UID: 1001, GID: 1002})
+	mustDo(t, err)
+	p, _, _, _ := newPool(t, func(o *Options) { o.Prepare = []Step{all} })
+	ctx := context.Background()
+	c, _ := p.Clone(ctx, "r1")
+	put(t, filepath.Join(c, "repo", ".git", "HEAD"), "ref")
+	put(t, filepath.Join(c, "repo", "a.txt"), "a")
+	mustDo(t, os.Symlink("/etc/passwd", filepath.Join(c, "repo", "link")))
+	mustDo(t, errOf(p.Promote(ctx, "r1")))
+	stage := filepath.Join(p.o.Dir, "stage", "r1")
+	for _, rel := range []string{"", "repo", "repo/.git", "repo/.git/HEAD", "repo/a.txt", "repo/link"} {
+		if got[filepath.Join(stage, rel)] != [2]int{1001, 1002} {
+			t.Errorf("%q: owner %v, want 1001:1002", rel, got[filepath.Join(stage, rel)])
+		}
+	}
+	for path := range got {
+		if !strings.HasPrefix(path, stage) {
+			t.Fatalf("only the stage copy is changed, not %s", path)
+		}
+	}
+
+	got = map[string][2]int{}
+	some, err := NewStep(StepSpec{Type: "owner", UID: 1, GID: 1, Paths: []string{`repo/\.git(/.*)?`}})
+	mustDo(t, err)
+	p2, _, _, _ := newPool(t, func(o *Options) { o.Prepare = []Step{some} })
+	c2, _ := p2.Clone(ctx, "r2")
+	put(t, filepath.Join(c2, "repo", ".git", "HEAD"), "ref")
+	put(t, filepath.Join(c2, "repo", "a.txt"), "a")
+	mustDo(t, errOf(p2.Promote(ctx, "r2")))
+	st2 := filepath.Join(p2.o.Dir, "stage", "r2")
+	if _, ok := got[filepath.Join(st2, "repo", ".git", "HEAD")]; !ok || len(got) != 3 { // root, .git, HEAD
+		t.Fatalf("paths: only the root and repo/.git/**: %v", got)
+	}
+}
+
+// A failing step fails the promotion (latest unchanged, counted as failed).
+func TestPromotePrepareError(t *testing.T) {
+	lchown = func(string, int, int) error { return os.ErrPermission }
+	t.Cleanup(func() { lchown = os.Lchown })
+	st, _ := NewStep(StepSpec{Type: "owner", UID: 0, GID: 0})
+	p, _, _, ev := newPool(t, func(o *Options) { o.Prepare = []Step{st} })
+	ctx := context.Background()
+	c, _ := p.Clone(ctx, "r1")
+	put(t, filepath.Join(c, "x"), "x")
+	if r, err := p.Promote(ctx, "r1"); r != "failed" || err == nil || !strings.Contains(err.Error(), "prepare") {
+		t.Fatalf("got %s %v", r, err)
+	}
+	if exists(filepath.Join(p.o.Dir, "latest")) || len(ev.promo) != 1 || ev.promo[0] != "failed:" {
+		t.Fatalf("latest untouched, one failed event: %v", ev.promo)
+	}
+}
+
+// The step registry: both built-in types, a clear error for an unknown one,
+// validation per type.
+func TestStepRegistry(t *testing.T) {
+	if n := StepNames(); len(n) != 2 || n[0] != "files" || n[1] != "owner" {
+		t.Fatalf("names: %v", n)
+	}
+	if _, err := NewStep(StepSpec{Type: "docker"}); err == nil || !strings.Contains(err.Error(), "have: files, owner") {
+		t.Fatalf("unknown type: %v", err)
+	}
+	o, _ := LookupStep("owner")
+	if e := o.Validate(StepSpec{UID: -1, GID: 0}); len(e) != 1 {
+		t.Fatalf("negative id: %v", e)
+	}
+	if e := o.Validate(StepSpec{UID: 0, GID: 0, Paths: []string{"("}}); len(e) != 1 {
+		t.Fatalf("bad paths pattern: %v", e)
+	}
+	f, _ := LookupStep("files")
+	if e := f.Validate(StepSpec{}); len(e) != 1 || !strings.Contains(e[0].Error(), "at least one") {
+		t.Fatalf("files without delete: %v", e)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a duplicate registration panics")
+		}
+	}()
+	RegisterStep(StepInfo{Name: "files"}, nil)
 }
 
 // Size gates: a too-large base is skipped (latest unchanged); the runner

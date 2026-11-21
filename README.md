@@ -428,8 +428,9 @@ volumes:
               refs: ['refs/heads/main']
               protectedRef: true   # needs App permissions Actions + Contents: Read
               result: success      # or succeeded, failure/failed, cancelled/canceled, skipped
-          prepare:                 # applied before a clone may become the base
+          prepare:                 # applied in order before a clone may become the base
             - {type: files, delete: ['containers/.*', 'volumes/[0-9a-f]{64}']}
+            - {type: owner, uid: 1001, gid: 1001}   # no root-owned leftovers (see below)
   toolcache:                       # a second cloned volume on the same runners
     mountPath: /opt/hostedtoolcache
     source: {clone: {uri: /srv/gha/tools, refresh: {when: [{repo: 'org/app', result: success}]}}}
@@ -468,6 +469,13 @@ How it works, in `uri`:
 2. **Nothing content-specific is pruned.** Images and build cache are what a
    Docker base is for; use `prepare` deletes for leftovers (stopped
    containers, named volumes) and the size limits to bound growth.
+   Prepare step types (applied in order to the copy, never to the runner's
+   clone): `files` deletes paths matching `delete`; `owner` chowns everything
+   (or what matches `paths`) to `uid`:`gid`, without following symlinks. A
+   `container:` job runs as root, so a work-dir base taken from one is
+   root-owned: the next non-container job (the runner user, uid 1001) then
+   gets a checkout git calls "dubious ownership", or files it cannot
+   rewrite. Add `{type: owner, uid: 1001, gid: 1001}` to such volumes.
 3. **Size limits.** `source.clone.maxSize`: a prepared clone above it is not
    promoted (logged, `reason="too_large"`); the current base stays.
    `maxSize`: each runner's limit, base + its own growth; a job sees "disk
@@ -1675,6 +1683,12 @@ everyday profile on one host:
 Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
+
+**0.21.3**: cloned volumes get a second prepare step type, `owner` (rfc GHA-037):
+`{type: owner, uid: 1001, gid: 1001}` chowns the staged base, so a base taken from
+a `container:` job (root) is not root-owned for the next job. Add it to work-dir
+volumes; `files` steps and old configs are unchanged. The runner image is
+unchanged in content (`gha-runner:0.21.3` is the same Dockerfile, rebuilt).
 
 **0.21.2**: runner image only. The job-started hook no longer prints
 `/run/gha-phases: Permission denied` when its timing marker isn't writable
