@@ -11,7 +11,7 @@ PLATFORMS  ?= linux/amd64 linux/arm64 darwin/arm64
 # Runner image platforms (one multi-arch image).
 IMAGE_PLATFORMS ?= linux/amd64,linux/arm64
 
-.PHONY: test gate sizecaps cover cross build dist dist-all image image-multiarch schema lint clean
+.PHONY: test gate ci sizecaps cover cross build dist dist-all binaries image image-multiarch schema lint clean
 
 test:
 	go vet $(PKGS)
@@ -29,10 +29,18 @@ sizecaps:
 	go run ./cmd/sizecaps -exceptions sizecaps-exceptions.txt cmd internal
 
 # Coverage floor: total >= 80%, every package >= 80% unless coverage-floors.txt
-# gives a lower floor with a reason.
+# gives a lower floor with a reason. -race too, so CI runs the suite once for
+# both (`make ci`); `make test` stays the quick run without coverage.
 cover:
-	@go test -count=1 -coverprofile=coverage.out $(PKGS) >coverage.log 2>&1 || { grep -E -B5 -A30 '^(--- FAIL|panic|FAIL)' coverage.log | head -200; exit 1; }
+	@go test -race -count=1 -coverprofile=coverage.out $(PKGS) >coverage.log 2>&1 || { grep -E -B5 -A30 '^(--- FAIL|panic|FAIL)' coverage.log | head -200; exit 1; }
 	go run ./cmd/covergate -profile coverage.out -floors coverage-floors.txt
+
+# What CI runs, each check once: vet (both OS), size caps, then one race
+# run of the whole suite with coverage (is also the test run).
+ci:
+	go vet $(PKGS)
+	GOOS=darwin GOARCH=arm64 go vet $(PKGS)
+	$(MAKE) sizecaps cover
 
 # Compile-check every release platform.
 cross:
@@ -45,8 +53,11 @@ build:
 
 dist: test build
 
-# bin/gha-scaleset-<version>-<os>-<arch> for every platform.
-dist-all: test
+# bin/gha-scaleset-<version>-<os>-<arch> for every platform, after the tests.
+dist-all: test binaries
+
+# The release binaries only (CI: the tests ran in an earlier step).
+binaries:
 	@set -e; for p in $(PLATFORMS); do \
 	  os=$${p%/*}; arch=$${p#*/}; out=bin/gha-scaleset-$(VERSION)-$$os-$$arch; \
 	  echo "build $$out"; \
