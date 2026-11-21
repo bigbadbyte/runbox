@@ -53,12 +53,15 @@ dist-all: test
 	  GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $$out ./cmd/gha-scaleset; \
 	done
 
+REVISION   ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
+IMAGE_ARGS := --build-arg GHA_RUNNER_VERSION=$(VERSION) --build-arg GHA_RUNNER_REVISION=$(REVISION)
+
 image:
-	docker build -f image/Dockerfile -t $(IMAGE):$(IMAGE_TAG) .
+	docker build $(IMAGE_ARGS) -f image/Dockerfile -t $(IMAGE):$(IMAGE_TAG) .
 
 # Needs buildx with arm64 emulation (binfmt qemu-aarch64) on amd64 hosts.
 image-multiarch:
-	docker buildx build --platform $(IMAGE_PLATFORMS) -f image/Dockerfile -t $(IMAGE):$(IMAGE_TAG) .
+	docker buildx build $(IMAGE_ARGS) --platform $(IMAGE_PLATFORMS) -f image/Dockerfile -t $(IMAGE):$(IMAGE_TAG) .
 
 # Regenerate config.schema.json from the option table (a test fails if stale).
 schema:

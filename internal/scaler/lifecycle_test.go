@@ -7,6 +7,7 @@ package scaler
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 	"github.com/actions/scaleset"
 
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
+	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
 )
@@ -774,4 +776,38 @@ func TestCleanupStaleVolumes(t *testing.T) {
 	if got := strings.Join(v.released, ","); got != "gha-default-stale" {
 		t.Fatalf("released %s", got)
 	}
+}
+
+// The image a runner runs is recorded at start, reported in Runners() (job
+// summaries) and per version in runner_image_info.
+func TestRunnerImageRecorded(t *testing.T) {
+	rt := testutil.NewFake()
+	m := metrics.New("t")
+	pm := m.Profile(metrics.ProfileID{Profile: "default", ScaleSet: "ci", Driver: "github"})
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "gha-default-",
+		MaxLifetime: time.Hour, IdleTimeout: 10 * time.Hour, Template: runtime.RunnerSpec{Image: "ghcr.io/x/gha-runner:0.21.1"},
+		Metrics: pm}, &fakePool{}, rt)
+	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
+	_ = s.HandleEvent(context.Background(), ev(stats(2)))
+	rs := s.Runners()
+	if len(rs) != 2 || rs[0].Image.Ref != "ghcr.io/x/gha-runner:0.21.1" || rs[0].Image.Version != "fake-0.21.1" {
+		t.Fatalf("runners %+v", rs)
+	}
+	s.publishState()
+	rec := httptest.NewRecorder()
+	m.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+	b := rec.Body
+	if !strings.Contains(b.String(), `gha_scaleset_runner_image_info{driver="github",image="ghcr.io/x/gha-runner:0.21.1",profile="default",scale_set="ci",version="fake-0.21.1"} 2`) {
+		t.Fatalf("metric missing:\n%s", grepLines(b.String(), "runner_image_info"))
+	}
+}
+
+func grepLines(s, sub string) string {
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		if strings.Contains(l, sub) {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
 }

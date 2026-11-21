@@ -3,6 +3,7 @@
 set -euo pipefail
 
 log() { echo "[gha-entrypoint] $*" >&2; }
+log "gha-runner ${GHA_RUNNER_VERSION:-dev} ($(sed -n 's/^revision=//p' /etc/gha-runner-version 2>/dev/null || echo unknown))"
 # Startup phases for gha-scaleset's prep metrics (read from the host via
 # /proc/<pid>/root): "<phase> <unix seconds with ns>". World-readable, no secrets.
 PHASES=/run/gha-phases

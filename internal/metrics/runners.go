@@ -20,6 +20,7 @@ type RunnerSource interface {
 type RunnerSnapshot struct {
 	Name, Container, Repo, Workflow, Job, RunID string
 	WorkflowRunID, Event                        string // rfc GHA-013
+	Image, ImageVersion                         string // what the runner ran (0.21.1)
 	Pid                                         int
 }
 
@@ -324,7 +325,8 @@ func (c *RunnerCollector) Finish(id ProfileID, r RunnerSnapshot) {
 	t := c.observeJob(o, s, r.Container, lv)
 	c.log("job summary", "run", r.WorkflowRunID, "event", r.Event, "repo", r.Repo, "workflow", r.Workflow, "job", r.Job,
 		"runner", r.Name, "job_mode", mode, "cpu_s", round2(s.CPUUserSec+s.CPUSystemSec), "mem_peak", int64(s.MemPeak),
-		"io_read", int64(t.rd), "io_write", int64(t.wr), "net_rx", int64(s.NetBytes["rx"]), "net_tx", int64(s.NetBytes["tx"]), "disk", int64(t.disk))
+		"io_read", int64(t.rd), "io_write", int64(t.wr), "net_rx", int64(s.NetBytes["rx"]), "net_tx", int64(s.NetBytes["tx"]), "disk", int64(t.disk),
+		"image", imageLabel(r.Image), "imageVersion", r.ImageVersion)
 }
 
 // finalSample reads the runner's cgroup one last time, falling back to the
