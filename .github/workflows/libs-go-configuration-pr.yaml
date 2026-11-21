@@ -20,7 +20,9 @@ permissions:
 
 jobs:
   gate:
-    runs-on: self-hosted
+    # bbb-ci: gha-scaleset's own scale set. Not `self-hosted`: the old nt-broker
+    # runner also answers it and has no HOME (setup-go fails there).
+    runs-on: bbb-ci
     defaults:
       run:
         working-directory: libs/go/configuration

@@ -30,7 +30,9 @@ jobs:
   version:
     # Same convention as the charts: VERSION must be SemVer, and a change to the
     # tool should come with a bump (otherwise main tests it but doesn't release).
-    runs-on: self-hosted
+    # bbb-ci: gha-scaleset's own scale set. Not `self-hosted`: the old nt-broker
+    # runner also answers it and has no HOME (setup-go fails there).
+    runs-on: bbb-ci
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,7 +57,9 @@ jobs:
           fi
 
   test:
-    runs-on: self-hosted
+    # bbb-ci: gha-scaleset's own scale set. Not `self-hosted`: the old nt-broker
+    # runner also answers it and has no HOME (setup-go fails there).
+    runs-on: bbb-ci
     steps:
       - uses: actions/checkout@v4
 
@@ -99,7 +103,9 @@ jobs:
 
   image:
     # Build (don't push) the runner image so Dockerfile breakage shows up in PRs.
-    runs-on: self-hosted
+    # bbb-ci: gha-scaleset's own scale set. Not `self-hosted`: the old nt-broker
+    # runner also answers it and has no HOME (setup-go fails there).
+    runs-on: bbb-ci
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
