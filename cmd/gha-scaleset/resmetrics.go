@@ -157,7 +157,7 @@ func (s scalerSource) RunnerSnapshots() []metrics.RunnerSnapshot {
 
 func snapshot(r scaler.RunnerInfo) metrics.RunnerSnapshot {
 	return metrics.RunnerSnapshot{Name: r.Name, Container: r.Container, Repo: r.Job.Repo, Workflow: r.Job.Workflow, Job: r.Job.Job, RunID: r.Job.RunID,
-		WorkflowRunID: r.Job.WorkflowRunID, Event: r.Job.Event}
+		WorkflowRunID: r.Job.WorkflowRunID, Event: r.Job.Event, Image: r.Image.Ref, ImageVersion: r.Image.Version}
 }
 
 var reUpper = regexp.MustCompile(`upperdir=([^,]+)`)

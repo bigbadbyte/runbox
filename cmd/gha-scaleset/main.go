@@ -168,6 +168,7 @@ func warnDeprecations(log *slog.Logger) {
 func runDaemon(res *config.Resolved, f *cliFlags, args []string) int {
 	lvl := new(slog.LevelVar)
 	log := newLeveledLogger(lvl, res.LogLevel, res.LogFormat)
+	logStart(log)
 	warnDeprecations(log)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -347,4 +348,14 @@ func stickyReset(res *config.Resolved) int {
 		fmt.Printf("profile %s: sticky state %s dropped\n", p.ID, key)
 	}
 	return code
+}
+
+// logStart: the first line of every daemon start (and of its dropped
+// child): which build this is and the runner image it defaults to.
+func logStart(log *slog.Logger) {
+	role := "daemon"
+	if privdrop.IsChild() {
+		role = "daemon (dropped child)"
+	}
+	log.Info("gha-scaleset starting", "version", version, "role", role, "defaultRunnerImage", config.DefaultRunnerImage)
 }

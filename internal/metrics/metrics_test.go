@@ -142,3 +142,30 @@ func TestAddSegmentWhileServing(t *testing.T) {
 		t.Fatal(len(rec.Segments()))
 	}
 }
+
+// runner_image_info counts live runners per image and version; an image
+// that no longer runs drops out (no stale series).
+func TestRunnerImages(t *testing.T) {
+	r := New("t")
+	p := r.Profile(ProfileID{Profile: "a", ScaleSet: "a", Driver: "github"})
+	old, cur := RunnerImage{Ref: "x:0.21.0", Version: "0.21.0"}, RunnerImage{Ref: "x:0.21.1", Version: "0.21.1"}
+	p.RunnerImages([]RunnerImage{old, cur, cur})
+	got := strings.Join(series(t, r.reg), "\n")
+	for _, w := range []string{
+		`gha_scaleset_runner_image_info{driver=github,image=x:0.21.0,profile=a,scale_set=a,version=0.21.0} 1`,
+		`gha_scaleset_runner_image_info{driver=github,image=x:0.21.1,profile=a,scale_set=a,version=0.21.1} 2`,
+	} {
+		if !strings.Contains(got, w) {
+			t.Fatalf("missing %s", w)
+		}
+	}
+	p.RunnerImages([]RunnerImage{cur})
+	if got := strings.Join(series(t, r.reg), "\n"); strings.Contains(got, "image=x:0.21.0") {
+		t.Fatal("a gone image must drop out")
+	}
+	var nilP *Profile
+	nilP.RunnerImages(nil)
+	if imageLabel("ghcr.io/x/r@sha256:0123456789abcdef0123") != "ghcr.io/x/r@sha256:0123456789ab" || imageLabel("x:1") != "x:1" {
+		t.Fatal("imageLabel")
+	}
+}

@@ -5,7 +5,9 @@ package testutil
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -109,9 +111,10 @@ type Fake struct {
 }
 
 type fakeC struct {
-	c    runtime.Container
-	set  string
-	done chan struct{}
+	c     runtime.Container
+	set   string
+	done  chan struct{}
+	image string
 }
 
 // NewFake returns an empty fake runtime.
@@ -126,7 +129,7 @@ func (f *Fake) Start(_ context.Context, s runtime.RunnerSpec) (runtime.Handle, e
 	}
 	f.seq++
 	id := fmt.Sprintf("cid-%d", f.seq)
-	f.byID[id] = &fakeC{c: runtime.Container{Handle: FakeHandle(id), Name: s.Name, Running: true, Created: time.Now(), CacheToken: s.RegistryCache.Token}, set: s.Owner, done: make(chan struct{})}
+	f.byID[id] = &fakeC{c: runtime.Container{Handle: FakeHandle(id), Name: s.Name, Running: true, Created: time.Now(), CacheToken: s.RegistryCache.Token}, set: s.Owner, done: make(chan struct{}), image: s.Image}
 	f.Started = append(f.Started, s)
 	return FakeHandle(id), nil
 }
@@ -189,6 +192,22 @@ func (f *Fake) Wait(ctx context.Context, h runtime.Handle) error {
 }
 
 // Pid returns a fake pid for running containers.
+// ImageInfo implements runtime.ImageInspector: the spec's image, with
+// version "fake-<tag>" (tests check it reaches logs and metrics).
+func (f *Fake) ImageInfo(_ context.Context, h runtime.Handle) (runtime.ImageInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.byID[h.ID]
+	if !ok {
+		return runtime.ImageInfo{}, errors.New("no such container")
+	}
+	tag := c.image
+	if i := strings.LastIndex(tag, ":"); i >= 0 {
+		tag = tag[i+1:]
+	}
+	return runtime.ImageInfo{Ref: c.image, ID: "sha256:fake", Version: "fake-" + tag}, nil
+}
+
 func (f *Fake) Pid(_ context.Context, h runtime.Handle) (int, error) {
 	id := h.ID
 	f.mu.Lock()

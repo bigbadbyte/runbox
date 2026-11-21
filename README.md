@@ -787,9 +787,20 @@ scrape_configs:
 
 **Job summary log line**: on removal of a runner that ran a job the daemon
 logs `job summary run=… event=… repo=… workflow=… job=… runner=… job_mode=…
-cpu_s=… mem_peak=… io_read=… io_write=… net_rx=… net_tx=… disk=…` (bytes),
-regardless of the metrics settings, e.g.
+cpu_s=… mem_peak=… io_read=… io_write=… net_rx=… net_tx=… disk=… image=…
+imageVersion=…` (bytes), regardless of the metrics settings, e.g.
 `journalctl -u gha-scaleset | grep 'job summary' | grep run=21667643306`.
+
+**Which build ran what** (0.21.1): the daemon's first log line is
+`gha-scaleset starting version=… defaultRunnerImage=…`; every `runner
+started` line has `image`, `imageVersion`, `imageRevision` and `imageID` (what
+the container was actually started from, read from Docker), and so has every
+`job summary`. Inside a runner, the image's version is in
+`/etc/gha-runner-version` and `$GHA_RUNNER_VERSION`, and its entrypoint logs
+`[gha-entrypoint] gha-runner <version> (<revision>)` first. Images built
+before 0.21.1 show the OCI label of a release (`org.opencontainers.image.version`)
+or nothing. Find the jobs of one runner image:
+`journalctl -u gha-scaleset | grep 'job summary' | grep imageVersion=0.21.0`.
 
 Per-run observations are kept in `$STATE_DIRECTORY/per-run-metrics.json`
 and re-exported after a restart. Jobs whose run id GitHub didn't send are
@@ -823,6 +834,7 @@ E.g. busy runners per driver: `sum by (driver) (gha_scaleset_runners{state="busy
 | `gha_scaleset_desired_runners` | gauge | `min(max, min + assigned jobs)` |
 | `gha_scaleset_runners{state="idle\|busy"}` | gauge | runner containers |
 | `gha_scaleset_listener_up` | gauge | 1 while the GitHub session is active |
+| `gha_scaleset_runner_image_info{image,version}` | gauge | live runners per runner image (reference) and its version label, per profile (0.21.1). Two versions on one profile = runners from before and after a `runner.image` change |
 | `gha_scaleset_runtime_info{runtime,confinement}` | gauge | 1 per profile: its runtime and `confinement` = `userns` (sysbox-runc), `container` (runc), `sandbox` (host); alert on anything but `userns` you didn't plan |
 | `gha_scaleset_runners_started_total`, `gha_scaleset_runner_start_failures_total` | counter | |
 | `gha_scaleset_runners_removed_total{reason}` | counter | confirmed removals: `job_completed`, `exited`, `timeout` (lifetime, idle), `start_timeout`, `job_timeout`, `shutdown`, `other` |
@@ -1664,7 +1676,12 @@ Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
 
-**0.21.1**: runner image fix only. **The runner images 0.20.0 and 0.21.0 fail
+**0.21.1**: versions are logged: the daemon logs its version at start, each
+`runner started` and `job summary` line names the runner image and its version,
+new metric `gha_scaleset_runner_image_info{image,version}`; the runner image
+carries its version (`/etc/gha-runner-version`, `$GHA_RUNNER_VERSION`, labels
+`io.bbb.gha-scaleset.runner-version`/`-revision`; `make image` sets them).
+And a runner image fix. **The runner images 0.20.0 and 0.21.0 fail
 every job that uses per-job volumes (`repo`, `workflow`) whenever the volume
 isn't attached at the hook's very first check** ("A job started hook ... exit
 code 1", no other message): the hook's poll counter (`((i++))`) evaluated to

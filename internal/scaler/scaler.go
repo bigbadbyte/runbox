@@ -43,6 +43,7 @@ type RunnerInfo struct {
 	Busy      bool
 	Started   time.Time
 	Job       JobInfo
+	Image     runtime.ImageInfo // what it runs ("" fields = unknown)
 }
 
 // Runners returns a snapshot of all tracked runners.
@@ -51,7 +52,7 @@ func (s *Scaler) Runners() []RunnerInfo {
 	defer s.mu.Unlock()
 	out := make([]RunnerInfo, 0, len(s.runners))
 	for _, r := range s.runners {
-		out = append(out, RunnerInfo{Name: r.name, Container: r.h.ID, Busy: r.busy, Started: r.started, Job: r.job})
+		out = append(out, RunnerInfo{Name: r.name, Container: r.h.ID, Busy: r.busy, Started: r.started, Job: r.job, Image: r.ident.image})
 	}
 	return out
 }
@@ -163,7 +164,7 @@ type runner struct {
 	busy       bool
 	busySince  time.Time
 	phases     Phases // prep timeline (rfc: prep metrics)
-	booted     bool   // the image reported runner_start (start timeout off); adopted runners count as booted
+	ident      ident  // what the runner runs (image), for logs and metrics
 
 	// Retirement (rfc GHA-005). A runner stays in the map, keeping its budget
 	// slot, until its container is confirmed gone. retiring marks an attempt in
@@ -259,7 +260,8 @@ func (s *Scaler) Adopt(ctx context.Context) error {
 		if known {
 			continue
 		}
-		r := &runner{name: c.Name, h: c.Handle, started: c.Created, busy: true, busySince: s.o.Now(), cacheToken: c.CacheToken, booted: true}
+		r := &runner{name: c.Name, h: c.Handle, started: c.Created, busy: true, busySince: s.o.Now(), cacheToken: c.CacheToken,
+			ident: ident{booted: true, image: s.imageInfo(ctx, c.Handle)}}
 		r.job = s.storedJob(c)
 		s.o.Budget.Force(s.slot(c.Name))
 		s.o.Ledger.Force(s.slot(c.Name), s.live().Need)
@@ -453,7 +455,8 @@ func (s *Scaler) startRunner(ctx context.Context, name string, waitedFrom time.T
 		return fmt.Errorf("start runner container: %w", err)
 	}
 	ph.Started = s.o.Now()
-	r := &runner{name: name, h: id, started: ph.Started, regID: reg.ID, cacheToken: cacheToken, phases: ph}
+	r := &runner{name: name, h: id, started: ph.Started, regID: reg.ID, cacheToken: cacheToken, phases: ph,
+		ident: ident{image: s.imageInfo(ctx, id)}}
 	s.mu.Lock()
 	s.runners[name] = r
 	n := len(s.runners)
@@ -463,7 +466,8 @@ func (s *Scaler) startRunner(ctx context.Context, name string, waitedFrom time.T
 	}
 	s.log.Info("runner started", "name", name, "container", short(id.ID), "runners", n,
 		"register", ph.Registered.Sub(ph.Decided).Round(time.Millisecond), "prepare", ph.Prepared.Sub(ph.Registered).Round(time.Millisecond),
-		"container", ph.Started.Sub(ph.Prepared).Round(time.Millisecond))
+		"container", ph.Started.Sub(ph.Prepared).Round(time.Millisecond),
+		"image", r.ident.image.Ref, "imageVersion", r.ident.image.Version, "imageRevision", r.ident.image.Revision, "imageID", short(r.ident.image.ID))
 	s.watch(r)
 	return nil
 }
