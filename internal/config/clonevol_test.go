@@ -51,6 +51,36 @@ func TestCloneVolumeDefaults(t *testing.T) {
 	}
 }
 
+// An owner step loads with its ids; old configs (files without a type) keep
+// loading unchanged.
+func TestClonePrepareOwner(t *testing.T) {
+	c, err := Load(write(t, volBase+`volumes:
+  work:
+    mountPath: /home/runner/_work
+    source:
+      clone:
+        uri: /srv/gha/work
+        refresh:
+          when: [{repo: 'org/app', result: success}]
+          prepare:
+            - {delete: ['_temp/.*']}
+            - {type: owner, uid: 1001, gid: 1001}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := c.Volumes.Clones()[0].Source.Clone.Refresh.Prepare
+	if len(ps) != 2 || ps[0].Type != "files" || ps[1].Type != "owner" {
+		t.Fatalf("%+v", ps)
+	}
+	if s := ps[1].Spec(); s.UID != 1001 || s.GID != 1001 || len(s.Paths) != 0 {
+		t.Fatalf("spec: %+v", s)
+	}
+	if s := (PrepareStep{Type: "owner"}).Spec(); s.UID != -1 || s.GID != -1 {
+		t.Fatalf("unset ids are -1: %+v", s)
+	}
+}
+
 func TestCloneVolumeValidation(t *testing.T) {
 	v := func(body string) string { return `volumes: {d: {mountPath: /var/lib/docker, ` + body + `}}` }
 	for name, tc := range map[string]struct{ yaml, want string }{
@@ -66,8 +96,13 @@ func TestCloneVolumeValidation(t *testing.T) {
 		"bad result":        {v(`source: {clone: {uri: /srv/c, refresh: {when: [{result: greenish}]}}}`), "not a job result"},
 		"bad ref regexp":    {v(`source: {clone: {uri: /srv/c, refresh: {when: [{refs: ["refs/heads/("]}]}}}`), "missing closing"},
 		"bad regexp":        {v(`source: {clone: {uri: /srv/c, refresh: {when: [{repo: "("}]}}}`), "missing closing"},
-		"prepare type":      {v(`source: {clone: {uri: /srv/c, refresh: {prepare: [{type: docker}]}}}`), "not one of [files]"},
+		"prepare type":      {v(`source: {clone: {uri: /srv/c, refresh: {prepare: [{type: docker}]}}}`), "not one of [files owner]"},
 		"prepare empty":     {v(`source: {clone: {uri: /srv/c, refresh: {prepare: [{type: files}]}}}`), "at least one path"},
+		"owner no ids":      {v(`source: {clone: {uri: /srv/c, refresh: {prepare: [{type: owner}]}}}`), "needs uid and gid"},
+		"owner negative":    {v(`source: {clone: {uri: /srv/c, refresh: {prepare: [{type: owner, uid: -1, gid: 0}]}}}`), "numeric ids >= 0"},
+		"owner bad paths":   {v(`source: {clone: {uri: /srv/c, refresh: {prepare: [{type: owner, uid: 1, gid: 1, paths: ["("]}]}}}`), "missing closing"},
+		"field of other":    {v(`source: {clone: {uri: /srv/c, refresh: {prepare: [{type: files, delete: [x], uid: 1}]}}}`), "uid: not a field of type files"},
+		"delete on owner":   {v(`source: {clone: {uri: /srv/c, refresh: {prepare: [{type: owner, uid: 1, gid: 1, delete: [x]}]}}}`), "delete: not a field of type owner"},
 		"predefined name":   {`volumes: {shared: {source: {clone: {uri: /srv/c}}}}`, "predefined volumes are directories"},
 		"maxSize on dir":    {`volumes: {tools: {hostPath: /opt/t, mountPath: /opt/t, maxSize: 1GiB}}`, "only for a cloned volume"},
 		"overlapping hosts": {`volumes: {shared: {hostPath: /srv/gha}, d: {mountPath: /var/lib/docker, source: {clone: {uri: /srv/gha/docker}}}}`, "must not contain each other"},
