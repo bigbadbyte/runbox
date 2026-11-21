@@ -1,0 +1,79 @@
+package runtime
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// runJobStarted runs the runner image's job-started hook against a fake
+// mountinfo (GHA_MOUNTINFO_TEST); attachAfter > 0 adds the volume's second
+// mount entry after that delay (the daemon attaching it), < 0 never.
+func runJobStarted(t *testing.T, mounts string, attachAfter time.Duration, wait string) (int, string) {
+	t.Helper()
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not installed")
+	}
+	mi := filepath.Join(t.TempDir(), "mountinfo")
+	placeholder := "36 25 0:31 /slot /mnt/repo rw,relatime - ext4 /dev/sda1 rw\n"
+	if err := os.WriteFile(mi, []byte(placeholder), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if attachAfter >= 0 {
+		go func() {
+			time.Sleep(attachAfter)
+			f, err := os.OpenFile(mi, os.O_APPEND|os.O_WRONLY, 0)
+			if err == nil {
+				_, _ = f.WriteString("37 36 0:31 /repo /mnt/repo rw,relatime - ext4 /dev/sda1 rw\n")
+				f.Close()
+			}
+		}()
+	}
+	cmd := exec.Command("bash", "../../image/job-started.sh")
+	cmd.Env = append(os.Environ(), "GHA_MOUNTINFO_TEST="+mi, "GHA_SCALESET_JOB_MOUNTS="+mounts, "RUNNER_VOLUME_WAIT_SECONDS="+wait)
+	out, err := cmd.CombinedOutput()
+	if ee, ok := err.(*exec.ExitError); ok {
+		return ee.ExitCode(), string(out)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return 0, string(out)
+}
+
+// Regression (0.20.0/0.21.0, found 2026-11-20 on ci-host-1): `((i++))` is
+// false when i is 0, so under `set -e` the hook exited 1 on its first wait,
+// failing every job whose volume wasn't attached at the very first check.
+func TestJobStartedHookWaitsForVolume(t *testing.T) {
+	code, out := runJobStarted(t, "/mnt/repo", 300*time.Millisecond, "5")
+	if code != 0 || !strings.Contains(out, "job volumes ready: /mnt/repo") {
+		t.Fatalf("hook exit %d:\n%s", code, out)
+	}
+}
+
+func TestJobStartedHookAlreadyAttached(t *testing.T) {
+	if code, out := runJobStarted(t, "/mnt/repo", 0, "5"); code != 0 {
+		t.Fatalf("hook exit %d:\n%s", code, out)
+	}
+}
+
+func TestJobStartedHookNoVolumes(t *testing.T) {
+	if code, out := runJobStarted(t, "", -1, "5"); code != 0 {
+		t.Fatalf("no job volumes: exit %d:\n%s", code, out)
+	}
+}
+
+// A volume that never shows up still fails the job, with the message.
+func TestJobStartedHookTimesOut(t *testing.T) {
+	start := time.Now()
+	code, out := runJobStarted(t, "/mnt/repo", -1, "1")
+	if code != 1 || !strings.Contains(out, "job volume(s) not attached within 1s: /mnt/repo") {
+		t.Fatalf("timeout: exit %d:\n%s", code, out)
+	}
+	if d := time.Since(start); d < time.Second {
+		t.Fatalf("gave up after %v, before the timeout", d)
+	}
+}

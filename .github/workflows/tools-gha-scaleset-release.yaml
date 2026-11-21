@@ -147,6 +147,9 @@ jobs:
           file: ./tools/gha-scaleset/image/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: |
+            GHA_RUNNER_VERSION=${{ steps.v.outputs.version }}
+            GHA_RUNNER_REVISION=${{ github.sha }}
           tags: |
             ${{ steps.v.outputs.image }}:${{ steps.v.outputs.version }}
             ${{ steps.v.outputs.image }}:${{ steps.v.outputs.build_tag }}

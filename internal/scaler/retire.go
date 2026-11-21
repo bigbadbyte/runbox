@@ -40,7 +40,7 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 		r.why = why // first reason wins (metrics label)
 	}
 	h, regID, neverBusy, cacheToken := r.h, r.regID, !r.busy, r.cacheToken
-	info := RunnerInfo{Name: r.name, Container: r.h.ID, Busy: r.busy, Started: r.started, Job: r.job}
+	info := RunnerInfo{Name: r.name, Container: r.h.ID, Busy: r.busy, Started: r.started, Job: r.job, Image: r.ident.image}
 	job := r.job
 	first := r.attempts == 0
 	s.mu.Unlock()

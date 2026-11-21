@@ -712,3 +712,14 @@ func TestServeMetrics(t *testing.T) {
 		t.Fatal("bad listen address must fail")
 	}
 }
+
+func TestLogStartNamesVersion(t *testing.T) {
+	var b strings.Builder
+	logStart(slog.New(slog.NewTextHandler(&b, nil)))
+	got := b.String()
+	for _, w := range []string{`msg="gha-scaleset starting"`, "version=" + version, "defaultRunnerImage=" + config.DefaultRunnerImage, "role=daemon"} {
+		if !strings.Contains(got, w) {
+			t.Fatalf("missing %q in %s", w, got)
+		}
+	}
+}

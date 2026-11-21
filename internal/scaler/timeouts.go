@@ -84,7 +84,7 @@ func limitPassed(r *runner, now time.Time, t Timeouts) string {
 		return "lifetime"
 	case t.JobTimeout > 0 && r.busy && !r.busySince.IsZero() && now.Sub(r.busySince) > t.JobTimeout:
 		return "job"
-	case t.StartTimeout > 0 && !r.booted && !r.busy && now.Sub(r.started) > t.StartTimeout:
+	case t.StartTimeout > 0 && !r.ident.booted && !r.busy && now.Sub(r.started) > t.StartTimeout:
 		return "start"
 	}
 	return ""
@@ -99,7 +99,7 @@ func (s *Scaler) checkBooted(ctx context.Context) {
 	s.mu.Lock()
 	var pending []*runner
 	for _, r := range s.runners {
-		if !r.booted && !r.busy && !r.retiring && !r.pending {
+		if !r.ident.booted && !r.busy && !r.retiring && !r.pending {
 			pending = append(pending, r)
 		}
 	}
@@ -115,7 +115,7 @@ func (s *Scaler) checkBooted(ctx context.Context) {
 		ParseContainerPhases(strings.NewReader(string(b)), &ph)
 		if !ph.RunnerStart.IsZero() {
 			s.mu.Lock()
-			r.booted = true
+			r.ident.booted = true
 			s.mu.Unlock()
 		}
 	}

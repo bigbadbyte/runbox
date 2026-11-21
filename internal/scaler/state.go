@@ -1,5 +1,7 @@
 package scaler
 
+import "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
+
 // publishState exports current counts, the queue, and the shared budget to
 // metrics after each event/reconcile.
 func (s *Scaler) publishState() {
@@ -8,7 +10,9 @@ func (s *Scaler) publishState() {
 	}
 	s.mu.Lock()
 	idle, busy, pending := 0, 0, 0
+	imgs := make([]metrics.RunnerImage, 0, len(s.runners))
 	for _, r := range s.runners {
+		imgs = append(imgs, metrics.RunnerImage{Ref: r.ident.image.Ref, Version: r.ident.image.Version})
 		switch {
 		case r.pending:
 			pending++
@@ -31,6 +35,7 @@ func (s *Scaler) publishState() {
 	s.o.Metrics.State(s.target(), idle, busy)
 	s.o.Metrics.PendingRemoval(pending)
 	s.o.Metrics.QueueLength(qn, qreason)
+	s.o.Metrics.RunnerImages(imgs)
 	if s.o.BudgetMetrics != nil {
 		s.o.BudgetMetrics(s.o.Budget.Used())
 	}
