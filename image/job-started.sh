@@ -15,10 +15,12 @@ mark job_hook
 timeout=${RUNNER_VOLUME_WAIT_SECONDS:-${RUNNER_REPO_WAIT_SECONDS:-60}}
 IFS=: read -r -a mounts <<<"$GHA_SCALESET_JOB_MOUNTS"
 
+mountinfo=${GHA_MOUNTINFO_TEST:-/proc/self/mountinfo} # tests: a fake
+
 attached() {
   # The placeholder is itself a bind mount; the volume is mounted on top of it,
   # so the mountpoint count rises from 1 to 2.
-  [[ $(awk -v p="$1" '$5 == p' /proc/self/mountinfo | wc -l) -ge 2 ]]
+  [[ $(awk -v p="$1" '$5 == p' "$mountinfo" | wc -l) -ge 2 ]]
 }
 
 # Poll fast at first (the daemon usually attaches within a second once it
@@ -41,7 +43,7 @@ while ((SECONDS <= deadline)); do
   else
     sleep 0.5
   fi
-  ((i++))
+  i=$((i + 1)) # not ((i++)): it is false when i is 0, and set -e then exits 1
 done
 
 echo "::error title=gha-scaleset::job volume(s) not attached within ${timeout}s: ${missing[*]}; failing the job instead of running without them (see gha-scaleset logs on the runner host)"
