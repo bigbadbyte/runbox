@@ -7,8 +7,13 @@
 # GHA_SCALESET_JOB_MOUNTS is a ':'-separated list of their mount points.
 set -euo pipefail
 
-# prep metrics (see gha-entrypoint): the job reached its runner
-mark() { printf '%s %s\n' "$1" "$(date +%s.%N)" >>/run/gha-phases 2>/dev/null || true; }
+# prep metrics (see gha-entrypoint): the job reached its runner. Best effort
+# and silent: the file is prepared by the entrypoint; when it isn't there or
+# writable the job must not see an error about it. The braces matter: a
+# failing redirect reports its error before `2>/dev/null` of the same
+# command applies.
+phases=${GHA_PHASES_TEST:-/run/gha-phases} # tests: elsewhere
+mark() { { printf '%s %s\n' "$1" "$(date +%s.%N)" >>"$phases"; } 2>/dev/null || true; }
 mark job_hook
 
 [[ -n "${GHA_SCALESET_JOB_MOUNTS:-}" ]] || { mark job_ready; exit 0; }
