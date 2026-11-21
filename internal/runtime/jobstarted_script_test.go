@@ -77,3 +77,32 @@ func TestJobStartedHookTimesOut(t *testing.T) {
 		t.Fatalf("gave up after %v, before the timeout", d)
 	}
 }
+
+// The hook's timing marker (/run/gha-phases) may be missing or not
+// writable (the hook run on its own, an image without the entrypoint's
+// setup): the hook must still work and print nothing about it (found
+// 2026-11-21: "line 11: /run/gha-phases: Permission denied" in job logs).
+func TestJobStartedHookMarkerNotWritable(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not installed")
+	}
+	dir := t.TempDir()
+	phases := filepath.Join(dir, "gha-phases")
+	if err := os.WriteFile(phases, nil, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	if f, err := os.OpenFile(phases, os.O_APPEND|os.O_WRONLY, 0); err == nil {
+		f.Close()
+		t.Skip("running as root: can't make the marker unwritable")
+	}
+	cmd := exec.Command("bash", "../../image/job-started.sh")
+	cmd.Env = append(os.Environ(), "GHA_PHASES_TEST="+phases, "GHA_SCALESET_JOB_MOUNTS=")
+	out, err := cmd.CombinedOutput()
+	if err != nil || strings.Contains(string(out), "Permission denied") || len(out) != 0 {
+		t.Fatalf("exit %v, output %q", err, out)
+	}
+}
