@@ -1676,6 +1676,11 @@ Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
 
+**0.21.2**: runner image only. The job-started hook no longer prints
+`/run/gha-phases: Permission denied` when its timing marker isn't writable
+(e.g. the hook run on its own); the marker stays best effort and silent.
+Set `runner.image` to `gha-runner:0.21.2`.
+
 **0.21.1**: versions are logged: the daemon logs its version at start, each
 `runner started` and `job summary` line names the runner image and its version,
 new metric `gha_scaleset_runner_image_info{image,version}`; the runner image
