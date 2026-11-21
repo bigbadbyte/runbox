@@ -88,8 +88,8 @@ A release in well under 15 minutes, without weakening what is checked.
    image and every job, and a go.mod bump would need a runner image release
    first.)
 3. **Runner image layer cache** in GHCR (`gha-runner:buildcache`,
-   `mode=max`): the release reads and writes it, the PR image job only
-   reads it (`packages: read`). Unchanged layers, the base image and the
+   `mode=max`): every image build reads it; the release, main pushes and
+   manual runs of the PR workflow write it (pull requests only read). Unchanged layers, the base image and the
    arm64 apt layer, are reused. Base images are pulled through the host's
    registry cache when the runner has `/etc/gha-scaleset/buildkitd.toml`.
 
