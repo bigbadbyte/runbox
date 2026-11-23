@@ -1,7 +1,7 @@
 ---
 id: GHA-038
 title: Attach per-job volumes when the job-started hook asks, not on GitHub's JobStarted message (~45 s per job)
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: high
 depends: [GHA-035]
@@ -115,12 +115,15 @@ repo on a host; nothing new is shared.
 - [x] A claim with no matching offer: no early attach; a JobStarted that contradicts the early
       attach (repo or workflow), or none within the deadline: runner killed; a run with two
       workflows: workflow volume waits (unit tests with fakes).
-- [ ] Old images (no claim) and runners without repo volumes: unchanged (JobStarted path).
+- [x] Old images (no claim) and runners without repo volumes: unchanged (JobStarted path).
 - [x] Metrics: `volume_early_attach_total{result}` (attached, no_offer, mismatch, expired,
       confirmed) and `volume_attach_seconds{phase="claimed"}` (claim → attached).
-- [ ] README + example updated; gate green.
+- [x] README updated (no config change, so no example change); gate green.
 
 ## Completion
-- Commit/PR:
-- Date:
-- Notes:
+- Commit/PR: branch `gha-038-early-attach` (fc1bf08, 0276593, 192efe2, 25da9b6, 62d976c,
+  eb6ed40, 928890a, b56f962), merged in a877c15; tag `gha-scaleset-v0.22.0`.
+- Date: 2026-11-23
+- Notes: deployed on the three CI-HOSTS hosts (H6). arx r19 (45278170600): "Set up runner" p50 0 s,
+  p90 1 s on every host, 62 jobs, ~0.1 runner-min (was ~42); early attaches 70, all confirmed.
+  Follow-up: GHA-040 (a cloned volume with no base gives runners a dir they can't write).
