@@ -143,16 +143,35 @@ func TestEntryScriptQuotesAndNeverInterpolatesCommand(t *testing.T) {
 	}
 }
 
-// The script, run with sh from a scratch dir (pivot_root and mount fail
-// harmlessly as non-root), finds commands only in the bin dirs and passes
-// arguments through unchanged.
-func TestEntryScriptLooksUpCommand(t *testing.T) {
+// Fail closed: when the jail cannot be entered (here: non-root, so
+// pivot_root fails) the command must NOT run on the host.
+func TestEntryScriptRefusesToRunOutsideJail(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("as root the script would really pivot_root")
 	}
 	jail := t.TempDir()
 	script := filepath.Join(jail, "entry")
 	if err := os.WriteFile(script, []byte(entryScript(jail)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(t.TempDir(), "ran")
+	cmd := exec.Command("sh", script, "touch", marker)
+	cmd.Env = []string{"PATH=/nonexistent"} // the setup must not depend on the caller's PATH
+	out, err := cmd.CombinedOutput()
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != 126 || !strings.Contains(string(out), "jail setup failed") {
+		t.Fatalf("want exit 126 and a setup error, got %v %q", err, out)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("command ran although the jail was not entered")
+	}
+}
+
+// The lookup part alone finds commands only in the bin dirs and passes
+// arguments through unchanged.
+func TestEntryLookupFindsCommand(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "lookup")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"+entryLookup), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := exec.Command("sh", script, "echo", "a b", "$HOME").CombinedOutput()

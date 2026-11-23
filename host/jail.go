@@ -161,18 +161,31 @@ func jailPath(jail, name string) (string, bool) {
 // jail, detaches the old root, mounts a /proc that shows only the jail's
 // processes and execs the command. The command name is "$1", never
 // interpolated into the script.
+//
+// It fails closed: if the jail cannot be entered, or the host root cannot be
+// detached, the command never runs (exit 126). The setup tools are found on
+// a fixed PATH, not the caller's, which leaves the command's environment
+// untouched.
 func entryScript(jail string) string {
-	q := shellQuote(jail)
-	return "#!/bin/sh\n" +
-		"mkdir -p " + q + "/.old_root\n" +
-		"pivot_root " + q + " " + q + "/.old_root\n" +
-		"cd /\n" +
-		"umount -l /.old_root 2>/dev/null\n" +
-		"mount -t proc proc /proc 2>/dev/null\n" +
-		"cmd=\"$1\"; shift\n" +
-		"for p in /bin/\"$cmd\" /usr/bin/\"$cmd\" /usr/local/bin/\"$cmd\"; do [ -x \"$p\" ] && exec \"$p\" \"$@\"; done\n" +
-		"echo \"command not found: $cmd\" >&2; exit 127\n"
+	return "#!/bin/sh\n" + entrySetup(jail) + entryLookup
 }
+
+// entrySetup enters the jail; any failure ends the script before the command.
+func entrySetup(jail string) string {
+	q := shellQuote(jail)
+	return "sp=/usr/sbin:/usr/bin:/sbin:/bin\n" +
+		"fail() { echo \"jail setup failed: $1\" >&2; exit 126; }\n" +
+		"PATH=$sp mkdir -p " + q + "/.old_root || fail mkdir\n" +
+		"PATH=$sp pivot_root " + q + " " + q + "/.old_root || fail pivot_root\n" +
+		"cd / || fail cd\n" +
+		"PATH=$sp mount -t proc proc /proc || fail proc\n" +
+		"PATH=$sp umount -l /.old_root || fail umount\n"
+}
+
+// entryLookup finds the command in the jail's bin directories and execs it.
+const entryLookup = "cmd=\"$1\"; shift\n" +
+	"for p in /bin/\"$cmd\" /usr/bin/\"$cmd\" /usr/local/bin/\"$cmd\"; do [ -x \"$p\" ] && exec \"$p\" \"$@\"; done\n" +
+	"echo \"command not found: $cmd\" >&2; exit 127\n"
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 

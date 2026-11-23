@@ -383,10 +383,26 @@ func TestRemoveDirsLeavesUnlistedSubdirs(t *testing.T) {
 	}
 }
 
+// The refused tree is a canary under t.TempDir(): even if validation
+// regressed, only test data could be lost (never pass real host paths to a
+// function that deletes).
 func TestTeardownValidatesFirst(t *testing.T) {
-	g := Guard{Bases: []string{os.TempDir()}, Prefix: "sbx-"}
-	if err := g.Teardown("/usr"); err == nil || !strings.Contains(err.Error(), "refusing") {
+	base := t.TempDir()
+	victim := filepath.Join(base, "not-a-sandbox")
+	if err := os.MkdirAll(victim, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	canary := filepath.Join(victim, "canary")
+	if err := os.WriteFile(canary, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withMountInfo(t, rootMount)
+	g := Guard{Bases: []string{base}, Prefix: "sbx-"}
+	if err := g.Teardown(victim); err == nil || !strings.Contains(err.Error(), "refusing") {
 		t.Fatalf("teardown must validate before unmounting: %v", err)
+	}
+	if _, err := os.Stat(canary); err != nil {
+		t.Fatalf("refused tree was touched: %v", err)
 	}
 }
 
