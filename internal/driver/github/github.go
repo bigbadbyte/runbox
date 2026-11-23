@@ -128,6 +128,9 @@ func ToEvent(msg *scaleset.RunnerScaleSetMessage) ci.Event {
 	for _, j := range msg.JobAvailableMessages {
 		ev.Available = append(ev.Available, ci.Offer{Ref: strconv.FormatInt(j.RunnerRequestID, 10), Job: job(j.JobMessageBase)})
 	}
+	for _, j := range msg.JobAssignedMessages {
+		ev.Assigned = append(ev.Assigned, ci.Offer{Ref: strconv.FormatInt(j.RunnerRequestID, 10), Job: job(j.JobMessageBase)})
+	}
 	for _, j := range msg.JobStartedMessages {
 		ev.Started = append(ev.Started, ci.RunnerJob{Runner: j.RunnerName, Job: job(j.JobMessageBase)})
 	}

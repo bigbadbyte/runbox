@@ -60,6 +60,19 @@ func TestToEvent(t *testing.T) {
 	}
 }
 
+// JobAssigned (GitHub assigned a job to this scale set without an offer to
+// acquire: the common case on a scale set) is a job of this pool too: the
+// scaler needs its identity for an early repo attach (rfc GHA-038).
+func TestToEventAssigned(t *testing.T) {
+	base := scaleset.JobMessageBase{JobID: "j2", OwnerName: "unusnullus", RepositoryName: "arx-messnenger", WorkflowRunID: 77,
+		JobWorkflowRef: "unusnullus/arx-messnenger/.github/workflows/ci.yml@refs/heads/x", RunnerRequestID: 9}
+	ev := ToEvent(&scaleset.RunnerScaleSetMessage{JobAssignedMessages: []*scaleset.JobAssigned{{JobMessageBase: base}}})
+	if len(ev.Assigned) != 1 || ev.Assigned[0].Job.RunID != "77" || ev.Assigned[0].Job.Repository != "arx-messnenger" ||
+		ev.Assigned[0].Job.ID != "j2" || len(ev.Available) != 0 {
+		t.Fatalf("assigned: %+v", ev)
+	}
+}
+
 func TestMissingLabels(t *testing.T) {
 	if m := MissingLabels([]string{"self-hosted", "Linux", "X64", "bbb-ci"}, []string{"bbb-ci", "self-hosted", "linux", "x64"}); len(m) != 0 {
 		t.Fatalf("case-insensitive match failed: %v", m)
