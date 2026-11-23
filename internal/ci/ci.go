@@ -48,6 +48,9 @@ type Event struct {
 	Demand int
 	// Available jobs offered to this pool; the Handler must Accept them.
 	Available []Offer
+	// Assigned: jobs the CI system assigned to this pool directly (GitHub:
+	// JobAssigned; no Accept needed). Known before a runner starts them.
+	Assigned []Offer
 	// Started: a runner picked up a job.
 	Started []RunnerJob
 	// Completed: a runner finished a job (any result).

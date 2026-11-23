@@ -707,6 +707,28 @@ func TestReadFileErrors(t *testing.T) {
 	}
 }
 
+// sysbox-runc refuses the archive API on a container with a bind mount on a
+// directory of its image; a running container's file is then read through
+// /proc/<pid>/root (found live: the job claim of rfc GHA-038 was unreadable).
+func TestReadFileFallsBackToProcRoot(t *testing.T) {
+	e, d := newFakeEngine(t)
+	e.onErr("GET /containers/c1/archive", 500)
+	e.onJSON("GET /containers/c1/json", container.InspectResponse{ContainerJSONBase: &container.ContainerJSONBase{
+		State: &container.State{Running: true, Pid: 4242}}})
+	var root, path string
+	d.readRoot = func(r, p string) ([]byte, error) { root, path = r, p; return []byte("job_claim 1 o/r 2\n"), nil }
+	b, err := d.ReadFile(context.Background(), "c1", "/run/gha-phases")
+	if err != nil || string(b) != "job_claim 1 o/r 2\n" || root != "/proc/4242/root" || path != "/run/gha-phases" {
+		t.Fatalf("%q %v root=%q path=%q", b, err, root, path)
+	}
+	e.onErr("GET /containers/c2/archive", 500)
+	e.onJSON("GET /containers/c2/json", container.InspectResponse{ContainerJSONBase: &container.ContainerJSONBase{
+		State: &container.State{Running: false}}})
+	if _, err := d.ReadFile(context.Background(), "c2", "/x"); err == nil || strings.Contains(err.Error(), "not running") {
+		t.Fatalf("stopped container: the archive error surfaces, got %v", err)
+	}
+}
+
 // rfc GHA-018: the daemon registers the runner's IP on the runner network
 // with the DNS forwarder.
 func TestContainerIP(t *testing.T) {

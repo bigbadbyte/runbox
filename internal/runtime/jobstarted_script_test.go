@@ -78,6 +78,70 @@ func TestJobStartedHookTimesOut(t *testing.T) {
 	}
 }
 
+// runClaim runs the hook with an identity script printing out (rfc GHA-038)
+// and returns the phases file it wrote.
+func runClaim(t *testing.T, script string) string {
+	t.Helper()
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not installed")
+	}
+	dir := t.TempDir()
+	phases := filepath.Join(dir, "gha-phases")
+	ident := filepath.Join(dir, "job-identity")
+	if script != "" {
+		if err := os.WriteFile(ident, []byte("#!/bin/bash\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", "../../image/job-started.sh")
+	cmd.Env = append(os.Environ(), "GHA_PHASES_TEST="+phases, "GHA_IDENTITY_TEST="+ident, "GHA_SCALESET_JOB_MOUNTS=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("hook: %v\n%s", err, out)
+	}
+	b, _ := os.ReadFile(phases)
+	return string(b)
+}
+
+// The hook reports the job's identity from the agent's script as one mark
+// line, before it starts waiting (the daemon attaches the repo volume on it).
+func TestJobStartedHookClaim(t *testing.T) {
+	got := runClaim(t, `echo "unusnullus/arx-messnenger 44907476304"`)
+	var claim string
+	for _, l := range strings.Split(got, "\n") {
+		if strings.HasPrefix(l, "job_claim ") {
+			claim = l
+		}
+	}
+	f := strings.Fields(claim)
+	if len(f) != 4 || f[2] != "unusnullus/arx-messnenger" || f[3] != "44907476304" {
+		t.Fatalf("claim line %q in:\n%s", claim, got)
+	}
+	if !strings.Contains(got, "job_hook ") {
+		t.Fatalf("job_hook mark kept:\n%s", got)
+	}
+}
+
+// No script, a failing one, or output that is not "owner/repo runid": no
+// claim line, and the hook still succeeds (the daemon waits for the CI's
+// own start message, as before).
+func TestJobStartedHookNoClaim(t *testing.T) {
+	for name, script := range map[string]string{
+		"no script":     "",
+		"fails":         "exit 3",
+		"empty":         "true",
+		"no run id":     `echo "org/repo"`,
+		"bad repo":      `echo "org repo 12"`,
+		"bad run id":    `echo "org/repo 12x"`,
+		"extra fields":  `echo "org/repo 12 more"`,
+		"path escape":   `echo "../etc 12"`,
+		"spaces inside": `echo "org/re po 12"`,
+	} {
+		if got := runClaim(t, script); strings.Contains(got, "job_claim") {
+			t.Errorf("%s: unexpected claim:\n%s", name, got)
+		}
+	}
+}
+
 // The hook's timing marker (/run/gha-phases) may be missing or not
 // writable (the hook run on its own, an image without the entrypoint's
 // setup): the hook must still work and print nothing about it (found

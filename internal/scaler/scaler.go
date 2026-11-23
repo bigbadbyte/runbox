@@ -197,10 +197,8 @@ type Scaler struct {
 	// ctx for watcher goroutines; cancelled by Shutdown.
 	bg     context.Context
 	cancel context.CancelFunc
-	// results: runners already gone whose disk waits for their job's
-	// result (rfc GHA-032 refresh), by name.
-	results map[string]chan string
 	admissionWait
+	jobState
 }
 
 // admissionWait (rfc GHA-011): since when this profile waits for room, and
@@ -338,18 +336,22 @@ func (s *Scaler) HandleEvent(ctx context.Context, ev ci.Event) error {
 			return fmt.Errorf("accept jobs: %w", err)
 		}
 		s.o.Metrics.JobsAcquired(len(refs))
+		s.book.add(s.o.Now(), ev.Available...)
 	}
+	s.book.add(s.o.Now(), ev.Assigned...) // rfc GHA-038: GitHub assigns most jobs directly
 	for _, j := range ev.Started {
 		s.recordJobStarted(j)
 		s.notePrep(j)
 		s.markBusy(j.Runner, j.Job.Name, j.Job.Owner+"/"+j.Job.Repository, j.Job.WorkflowRef)
 		s.setJob(j)
-		// Attach per-job volumes off the event loop (rfc GHA-035): the mount
-		// is microseconds, but doing it inline makes a job's volumes wait
-		// behind the rest of this (locked) event and other jobs' container
-		// starts. The in-container hook waits for the mount up to its
-		// deadline, so correctness is unchanged.
-		s.startAttach(j)
+		// A repo volume attached on the job's claim is confirmed or the runner
+		// killed (rfc GHA-038); the rest attaches off the loop (GHA-035).
+		s.cmu.Lock()
+		done, ok := s.confirmEarly(ctx, j)
+		s.cmu.Unlock()
+		if ok {
+			s.startAttach(j, done)
+		}
 	}
 	for _, j := range ev.Completed {
 		s.log.Info("job completed", "runner", j.Runner, "job", j.Job.Name, "repo", j.Job.Repository, "result", j.Result)
@@ -562,6 +564,7 @@ func (s *Scaler) Tick(ctx context.Context) error {
 	defer s.publishState()
 	s.retryPendingRemovals(ctx)
 	s.checkBooted(ctx)
+	s.expireEarly(ctx)
 	s.enforceTimeouts(ctx)
 	return s.reconcile(ctx)
 }

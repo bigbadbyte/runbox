@@ -155,6 +155,13 @@ func (f *Fake) Remove(_ context.Context, h runtime.Handle, set string) error {
 	return nil
 }
 
+// RemovedIDs returns the ids Remove was called for (a copy, race-free).
+func (f *Fake) RemovedIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.Removed...)
+}
+
 // List returns containers for the scale set.
 func (f *Fake) List(_ context.Context, set string) ([]runtime.Container, error) {
 	f.mu.Lock()
@@ -226,6 +233,7 @@ type FakeMounter struct {
 	Pids     map[string]int
 	Opts     map[string][2]bool // dst -> {readOnly, noExec}
 	Detached []string
+	Attaches int // successful AttachIDMapped calls
 	Err      error
 	// Block, if non-nil, is received from at the start of every
 	// AttachIDMapped so a test can stall an attach on purpose.
@@ -255,7 +263,15 @@ func (m *FakeMounter) AttachIDMapped(src, dst string, pid int, readOnly, noExec 
 		m.Attached, m.Pids, m.Opts = map[string]string{}, map[string]int{}, map[string][2]bool{}
 	}
 	m.Attached[dst], m.Pids[dst], m.Opts[dst] = src, pid, [2]bool{readOnly, noExec}
+	m.Attaches++
 	return nil
+}
+
+// AttachCount returns how many attaches succeeded.
+func (m *FakeMounter) AttachCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.Attaches
 }
 
 func (m *FakeMounter) Detach(dst string) error {

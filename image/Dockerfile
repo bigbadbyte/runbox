@@ -49,7 +49,10 @@ COPY --from=credhelper /out/docker-credential-gha /usr/local/bin/docker-credenti
 COPY image/entrypoint.sh /usr/local/bin/gha-entrypoint
 COPY image/job-started.sh /usr/local/bin/gha-job-started.sh
 COPY image/gha-registries.sh /usr/local/bin/gha-registries
-RUN chmod 0755 /usr/local/bin/gha-entrypoint /usr/local/bin/gha-job-started.sh /usr/local/bin/gha-registries
+# The CI agent's job identity for the job-started hook (rfc GHA-038; GHA-023:
+# per-agent, the hook itself stays CI-neutral).
+COPY image/agent/github/job-identity /usr/local/lib/gha-agent/job-identity
+RUN chmod 0755 /usr/local/bin/gha-entrypoint /usr/local/bin/gha-job-started.sh /usr/local/bin/gha-registries /usr/local/lib/gha-agent/job-identity
 # Waits for the per-job volumes (attached from the host on JobStarted).
 # The runner only accepts hook paths ending in .sh, .ps1 or .js and fails every
 # job otherwise ("... is not a valid path to a script").
