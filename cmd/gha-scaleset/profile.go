@@ -340,7 +340,9 @@ func (d *daemon) runProfile(ctx context.Context, dk runtime.Backend, r readyProf
 	var hk sync.WaitGroup
 	hk.Add(1)
 	go func() { defer hk.Done(); housekeeping(hctx, sc, r.log) }()
-	defer func() { stop(); hk.Wait() }() // joined before Shutdown (LIFO)
+	hk.Add(1)
+	go func() { defer hk.Done(); sc.WatchClaims(hctx) }() // rfc GHA-038: early repo-volume attach
+	defer func() { stop(); hk.Wait() }()                  // joined before Shutdown (LIFO)
 	return sessions(ctx, r, sc, pm)
 }
 

@@ -333,6 +333,24 @@ the first step and **fails the job** rather than letting it run without them.
 Slots are removed with the runner; the data stays. Owner/repo/workflow names are
 validated, so a job can't name a path outside `hostPath`.
 
+**Early attach** (0.22.0, rfc GHA-038). GitHub delivers `JobStarted` on the
+scale set's next long-poll, so a job used to wait ~45 s (one poll cycle) for its
+volumes. Now the hook first reports the job's identity: a per-agent script
+(`/usr/local/lib/gha-agent/job-identity`; for the actions runner
+`GITHUB_REPOSITORY GITHUB_RUN_ID`, which a workflow cannot override) writes
+`job_claim <time> <owner/repo> <run id>` to `/run/gha-phases`. The daemon checks
+runners every 0.5 s while a job GitHub gave this scale set is waiting. A claim
+counts only if it matches such a job, not yet started (same owner/repo and run
+id); the attach uses that job's identity from GitHub, not the claim's text. The
+**repo** volume is attached at once; the **workflow** volume too when every
+waiting job of that run in this scale set has the same workflow (a claim names
+the run, not the job: a run that also calls a reusable workflow waits for
+`JobStarted` for it). `JobStarted` then confirms: another repository or workflow,
+or no `JobStarted` within 2 min, kills the runner (the job fails). Without the
+script (older images) or without a match, nothing changes. Scaling, job
+acceptance and assignment are unchanged; one runner still runs exactly one job.
+Metric: `gha_scaleset_volume_early_attach_total{result}`.
+
 **In container jobs and nested containers** (`container:`, `services:`,
 `docker run`, compose): volumes are mounted into the runner container only.
 Nested containers run on the runner's private dockerd, so a workflow passes
@@ -853,7 +871,8 @@ E.g. busy runners per driver: `sum by (driver) (gha_scaleset_runners{state="busy
 | `gha_scaleset_jobs_completed_total{result}` | counter | GitHub job result |
 | `gha_scaleset_global_cap_deferrals_total` | counter | starts deferred by the server-wide cap |
 | `gha_scaleset_volume_attach_total{kind,result}` | counter | repo/workflow attachments, `ok`/`error` |
-| `gha_scaleset_volume_attach_seconds{kind,phase}` | histogram | per-job volume attach latency: `scheduled` (job started until the attach runs — event-loop queueing) and `mount` (the mount syscalls) (rfc GHA-035) |
+| `gha_scaleset_volume_attach_seconds{kind,phase}` | histogram | per-job volume attach latency: `scheduled` (job started until the attach runs — event-loop queueing), `mount` (the mount syscalls) (rfc GHA-035) and `claimed` (the hook's claim until the volume is attached on it, rfc GHA-038) |
+| `gha_scaleset_volume_early_attach_total{result}` | counter | volumes attached on the job's claim before `JobStarted` (rfc GHA-038): `attached`, `confirmed`, `mismatch` / `expired` (runner killed), `no_offer` (no job of this scale set matched: waited for `JobStarted`) |
 | `gha_scaleset_profile_restarts_total` | counter | GitHub session reconnects after errors |
 | `gha_scaleset_config_reloads_total{result}` | counter | config reloads (rfc GHA-029): `applied`, `unchanged`, `invalid` (doesn't resolve; running config kept), `error` (fetch failed; running config kept). Alert on `invalid`/`error` |
 | `gha_scaleset_runner_startup_seconds` | histogram | container start until job start |
@@ -1683,6 +1702,13 @@ everyday profile on one host:
 Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
+
+**0.22.0**: early per-job volume attach (rfc GHA-038): a job no longer waits one
+GitHub long-poll (~45 s) for its repo and workflow volumes. Needs both the 0.22.0 binary and
+runner image `gha-runner:0.22.0` (the hook's job claim); with an older image the
+daemon behaves as before. New metric `gha_scaleset_volume_early_attach_total`.
+No config change. Alerts worth adding: `mismatch` or `expired` > 0 (a runner was
+killed because its claim and GitHub disagreed).
 
 **0.21.3**: cloned volumes get a second prepare step type, `owner` (rfc GHA-037):
 `{type: owner, uid: 1001, gid: 1001}` chowns the staged base, so a base taken from

@@ -67,6 +67,7 @@ func (s *Scaler) retire(ctx context.Context, name, why string) {
 		return
 	}
 	delete(s.runners, name)
+	s.forgetEarly(name)
 	why = r.why
 	s.mu.Unlock()
 	if why == "start timeout" || why == "job timeout" {

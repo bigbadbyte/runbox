@@ -16,6 +16,22 @@ phases=${GHA_PHASES_TEST:-/run/gha-phases} # tests: elsewhere
 mark() { { printf '%s %s\n' "$1" "$(date +%s.%N)" >>"$phases"; } 2>/dev/null || true; }
 mark job_hook
 
+# Job identity for an early repo-volume attach (rfc GHA-038). The hook stays
+# CI-neutral: the CI agent's directory provides a script printing
+# "<owner>/<repo> <run id>" (for the actions runner: GITHUB_REPOSITORY and
+# GITHUB_RUN_ID, which a workflow cannot override). It runs before any job
+# step. The daemon checks the claim against the jobs it accepted and attaches
+# the repo volume it would attach anyway; the CI's own start message still
+# confirms it. No script or unusable output: no claim, the daemon waits for that
+# message as before.
+identity=${GHA_IDENTITY_TEST:-/usr/local/lib/gha-agent/job-identity}
+if [[ -x "$identity" ]]; then
+  claim=$("$identity" 2>/dev/null | head -n1) || claim=
+  if [[ "$claim" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+\ [0-9]+$ ]]; then
+    { printf 'job_claim %s %s\n' "$(date +%s.%N)" "$claim" >>"$phases"; } 2>/dev/null || true
+  fi
+fi
+
 [[ -n "${GHA_SCALESET_JOB_MOUNTS:-}" ]] || { mark job_ready; exit 0; }
 timeout=${RUNNER_VOLUME_WAIT_SECONDS:-${RUNNER_REPO_WAIT_SECONDS:-60}}
 IFS=: read -r -a mounts <<<"$GHA_SCALESET_JOB_MOUNTS"
