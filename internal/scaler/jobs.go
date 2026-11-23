@@ -164,15 +164,14 @@ func jobKey(kind string, j ci.Job) ([]string, error) {
 // event loop (rfc GHA-035: doing it inline made them wait behind the rest of
 // the event and other jobs' container starts; the in-container hook waits for
 // them), and records the "scheduled" latency: job reported started until the
-// attach runs. skipRepo: the repo volume is already attached on the job's
-// claim (rfc GHA-038).
-func (s *Scaler) startAttach(rj ci.RunnerJob, skipRepo bool) {
+// attach runs. done: kinds already attached on the job's claim (rfc GHA-038).
+func (s *Scaler) startAttach(rj ci.RunnerJob, done []string) {
 	if len(s.o.JobVolumes) == 0 {
 		return
 	}
 	var kinds []string
 	for _, v := range s.o.JobVolumes {
-		if !(skipRepo && v.Kind == "repo") {
+		if !slices.Contains(done, v.Kind) {
 			kinds = append(kinds, v.Kind)
 		}
 	}

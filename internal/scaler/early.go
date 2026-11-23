@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,13 +13,16 @@ import (
 	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
 )
 
-// Early repo-volume attach (rfc GHA-038). The job-started hook reports the
+// Early per-job volume attach (rfc GHA-038). The job-started hook reports the
 // job's identity ("job_claim <unix> <owner/repo> <run id>" in /run/gha-phases)
 // before the CI system's own start message arrives (GitHub: up to one ~50 s
 // long-poll later). The claim is a pointer, not a source: it is accepted only
-// when an offer this pool accepted and that has not started yet has the same
-// owner/repo and run id, and the attach uses the OFFER's identity. The start
-// message still confirms it; a contradiction kills the runner.
+// when a job this pool was given and that has not started yet has the same
+// owner/repo and run id, and the attach uses THAT job's identity. The repo
+// volume is attached at once; the workflow volume too when every waiting job
+// of that run in this pool has the same workflow (a claim names the run, not
+// the job). The start message still confirms both; a contradiction kills the
+// runner.
 
 // offerTTL: an accepted offer no runner claimed or started within this is
 // dropped (the job went elsewhere or was cancelled).
@@ -77,19 +81,41 @@ func (b *offerBook) add(now time.Time, os ...ci.Offer) {
 	}
 }
 
-// take matches a claim against an open offer and removes it.
-func (b *offerBook) take(now time.Time, c jobClaim) (ci.Job, bool) {
+// take matches a claim against an open offer and removes it. oneWorkflow:
+// every open offer of that run (the taken one included) names the same,
+// usable workflow, so the claiming runner's workflow is known too (a claim
+// names the run, not the job).
+func (b *offerBook) take(now time.Time, c jobClaim) (j ci.Job, oneWorkflow, ok bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.expireLocked(now)
 	want := repoKey(c.Owner, c.Repository)
+	at := -1
+	oneWorkflow = true
 	for i, o := range b.offers {
-		if o.job.RunID == c.RunID && repoKey(o.job.Owner, o.job.Repository) == want {
-			b.offers = append(b.offers[:i], b.offers[i+1:]...)
-			return o.job, true
+		if o.job.RunID != c.RunID || repoKey(o.job.Owner, o.job.Repository) != want {
+			continue
+		}
+		if at < 0 {
+			at, j = i, o.job
+		} else if workflowOf(o.job) != workflowOf(j) {
+			oneWorkflow = false
 		}
 	}
-	return ci.Job{}, false
+	if at < 0 {
+		return ci.Job{}, false, false
+	}
+	b.offers = append(b.offers[:at], b.offers[at+1:]...)
+	return j, oneWorkflow && workflowOf(j) != "", true
+}
+
+// workflowOf: the job's workflow file key, "" when it has none usable.
+func workflowOf(j ci.Job) string {
+	k, err := jobKey("workflow", j)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.Join(k, "/"))
 }
 
 // started drops the offer a started job came from (it is no longer open).
@@ -143,14 +169,17 @@ type earlyState struct {
 }
 
 type earlyAttach struct {
-	job ci.Job    // the offer's identity used for the attach
-	at  time.Time // when it was attached (deadline)
+	job      ci.Job    // the offer's identity used for the attach
+	at       time.Time // when it was attached (deadline)
+	workflow bool      // the workflow volume was attached too
 }
 
-// earlyRepo returns the repo job volume, if early attach applies.
-func (s *Scaler) earlyRepo() bool {
+// earlyRepo: early attach applies (it needs a repo volume).
+func (s *Scaler) earlyRepo() bool { return s.hasVolume("repo") }
+
+func (s *Scaler) hasVolume(kind string) bool {
 	for _, v := range s.o.JobVolumes {
-		if v.Kind == "repo" {
+		if v.Kind == kind {
 			return true
 		}
 	}
@@ -195,7 +224,7 @@ func (s *Scaler) checkClaim(ctx context.Context, r *runner) {
 	if !ok {
 		return
 	}
-	j, ok := s.book.take(s.o.Now(), c)
+	j, oneWorkflow, ok := s.book.take(s.o.Now(), c)
 	if !ok {
 		s.log.Warn("job claim matches no accepted job: waiting for the start message", "runner", r.name,
 			"repo", c.Owner+"/"+c.Repository, "run", c.RunID)
@@ -203,11 +232,25 @@ func (s *Scaler) checkClaim(ctx context.Context, r *runner) {
 		s.markEarly(r.name, earlyAttach{}) // seen: not read again
 		return
 	}
-	s.markEarly(r.name, earlyAttach{job: j, at: s.o.Now()})
-	s.attachKinds(ctx, ci.RunnerJob{Runner: r.name, Job: j}, "repo")
-	s.o.Metrics.VolumeAttachTime("repo", "claimed", s.o.Now().Sub(c.At))
+	kinds := s.earlyKinds(oneWorkflow)
+	s.markEarly(r.name, earlyAttach{job: j, at: s.o.Now(), workflow: slices.Contains(kinds, "workflow")})
+	s.attachKinds(ctx, ci.RunnerJob{Runner: r.name, Job: j}, kinds...)
+	for _, k := range kinds {
+		s.o.Metrics.VolumeAttachTime(k, "claimed", s.o.Now().Sub(c.At))
+	}
 	s.o.Metrics.EarlyAttach("attached")
-	s.log.Info("repo volume attached on the job's claim", "runner", r.name, "repo", j.Owner+"/"+j.Repository, "run", j.RunID)
+	s.log.Info("volumes attached on the job's claim", "runner", r.name, "kinds", strings.Join(kinds, ","),
+		"repo", j.Owner+"/"+j.Repository, "run", j.RunID)
+}
+
+// earlyKinds: the volume kinds a matched claim attaches: repo always; the
+// workflow volume when the claim's run has one workflow in this pool.
+func (s *Scaler) earlyKinds(oneWorkflow bool) []string {
+	kinds := []string{"repo"}
+	if oneWorkflow && s.hasVolume("workflow") {
+		kinds = append(kinds, "workflow")
+	}
+	return kinds
 }
 
 func (s *Scaler) isEarly(name string) bool {
@@ -235,23 +278,32 @@ func (s *Scaler) takeEarly(name string) (earlyAttach, bool) {
 	return a, ok && !a.at.IsZero()
 }
 
-// confirmEarly runs on the start message: the kinds still to attach, or
-// ok=false when the runner was killed (its early attach contradicted).
-func (s *Scaler) confirmEarly(ctx context.Context, rj ci.RunnerJob) (skipRepo, ok bool) {
+// confirmEarly runs on the start message: the kinds already attached on the
+// claim (the rest still to attach), or ok=false when the runner was killed
+// (the start message names another repo, or another workflow than the one
+// attached).
+func (s *Scaler) confirmEarly(ctx context.Context, rj ci.RunnerJob) (done []string, ok bool) {
 	s.book.started(rj.Job)
 	a, early := s.takeEarly(rj.Runner)
 	if !early {
-		return false, true
+		return nil, true
 	}
-	if sameRepo(a.job, rj.Job) {
+	done = []string{"repo"}
+	match := sameRepo(a.job, rj.Job)
+	if a.workflow {
+		done = append(done, "workflow")
+		match = match && workflowOf(a.job) == workflowOf(rj.Job)
+	}
+	if match {
 		s.o.Metrics.EarlyAttach("confirmed")
-		return true, true
+		return done, true
 	}
 	s.log.Error("start message contradicts the job's claim: killing the runner", "runner", rj.Runner,
-		"claimed", a.job.Owner+"/"+a.job.Repository, "started", rj.Job.Owner+"/"+rj.Job.Repository)
+		"claimed", a.job.Owner+"/"+a.job.Repository+" "+a.job.WorkflowRef,
+		"started", rj.Job.Owner+"/"+rj.Job.Repository+" "+rj.Job.WorkflowRef)
 	s.o.Metrics.EarlyAttach("mismatch")
 	s.retire(ctx, rj.Runner, "job claim contradicted by the start message")
-	return false, false
+	return nil, false
 }
 
 // expireEarly kills runners whose early attach the start message has not

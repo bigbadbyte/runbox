@@ -49,14 +49,14 @@ func TestOfferBook(t *testing.T) {
 	var b offerBook
 	b.add(now, offer("unusnullus", "arx-messnenger", "100"), offer("unusnullus", "arx-messnenger", "100"), offer("org", "other", "200"))
 	c := jobClaim{Owner: "unusnullus", Repository: "arx-messnenger", RunID: "100"}
-	j, ok := b.take(now, c)
-	if !ok || j.Repository != "arx-messnenger" || !strings.HasSuffix(j.WorkflowRef, "@refs/heads/main") {
-		t.Fatalf("match: %+v %v", j, ok)
+	j, one, ok := b.take(now, c)
+	if !ok || !one || j.Repository != "arx-messnenger" || !strings.HasSuffix(j.WorkflowRef, "@refs/heads/main") {
+		t.Fatalf("match: %+v %v %v", j, one, ok)
 	}
-	if _, ok := b.take(now, c); !ok {
+	if _, _, ok := b.take(now, c); !ok {
 		t.Fatal("two offers of one run: two claims match")
 	}
-	if _, ok := b.take(now, c); ok {
+	if _, _, ok := b.take(now, c); ok {
 		t.Fatal("a third claim of that run has no offer left")
 	}
 	for _, wrong := range []jobClaim{
@@ -64,7 +64,7 @@ func TestOfferBook(t *testing.T) {
 		{Owner: "evil", Repository: "other", RunID: "200"},                // other repo, same run id
 		{Owner: "ORG", Repository: "OTHER", RunID: "200"},                 // case-insensitive repo, still the right one
 	} {
-		j, ok := b.take(now, wrong)
+		j, _, ok := b.take(now, wrong)
 		if wrong.Owner == "ORG" {
 			if !ok || j.Owner != "org" {
 				t.Fatalf("GitHub names are case-insensitive: %+v %v", j, ok)
@@ -78,12 +78,12 @@ func TestOfferBook(t *testing.T) {
 	// started offers leave the book, so a late claim cannot take them
 	b.add(now, offer("a", "b", "300"))
 	b.started(ci.Job{Owner: "a", Repository: "b", RunID: "300"})
-	if _, ok := b.take(now, jobClaim{Owner: "a", Repository: "b", RunID: "300"}); ok {
+	if _, _, ok := b.take(now, jobClaim{Owner: "a", Repository: "b", RunID: "300"}); ok {
 		t.Fatal("an offer that started is gone")
 	}
 	// old offers expire
 	b.add(now, offer("a", "b", "400"))
-	if _, ok := b.take(now.Add(offerTTL+time.Second), jobClaim{Owner: "a", Repository: "b", RunID: "400"}); ok {
+	if _, _, ok := b.take(now.Add(offerTTL+time.Second), jobClaim{Owner: "a", Repository: "b", RunID: "400"}); ok {
 		t.Fatal("expired offer")
 	}
 	if n := b.len(); n != 0 {
@@ -134,8 +134,9 @@ func started(runner, owner, repo string) *scaleset.RunnerScaleSetMessage {
 	return m
 }
 
-// A claim matching an accepted offer attaches the repo volume at once, the
-// workflow volume only on the start message, which confirms the repo.
+// A claim matching an accepted offer attaches the repo volume at once, and
+// the workflow volume too (the run has one workflow here); the start message
+// confirms both.
 func TestEarlyAttachOnClaim(t *testing.T) {
 	s, rt, m, sp, base := earlyScaler(t)
 	ctx := context.Background()
@@ -144,12 +145,14 @@ func TestEarlyAttachOnClaim(t *testing.T) {
 	if got := m.AttachedSrc(sp.JobSlots[0].Slot); got != base+"/repos/org/app" {
 		t.Fatalf("repo volume attached on the claim: %q", got)
 	}
-	if got := m.AttachedSrc(sp.JobSlots[1].Slot); got != "" {
-		t.Fatalf("workflow volume waits for the start message, got %q", got)
+	if got := m.AttachedSrc(sp.JobSlots[1].Slot); got != base+"/workflows/org/app/ci" {
+		t.Fatalf("one workflow in the run: workflow volume attached on the claim, got %q", got)
 	}
+	n := m.AttachCount()
 	_ = s.HandleEvent(ctx, ev(started(sp.Name, "org", "app")))
-	if got := waitAttached(m, sp.JobSlots[1].Slot); got != base+"/workflows/org/app/ci" {
-		t.Fatalf("workflow attach on the start message: %q", got)
+	time.Sleep(50 * time.Millisecond)
+	if m.AttachCount() != n {
+		t.Fatal("confirmed: nothing attached twice")
 	}
 	if s.Count() != 1 {
 		t.Fatal("confirmed: the runner keeps running")
@@ -290,5 +293,70 @@ func TestEarlyAttachOnAssignedJob(t *testing.T) {
 	s.checkClaims(ctx)
 	if got := m.AttachedSrc(sp.JobSlots[0].Slot); got != base+"/repos/org/app" {
 		t.Fatalf("assigned job: repo attached on the claim, got %q", got)
+	}
+}
+
+// A run whose waiting jobs in this pool come from two workflows (a reusable
+// workflow, say): a claim names the run, not the job, so the workflow volume
+// waits for the start message; the repo volume is still attached early.
+func TestEarlyAttachTwoWorkflowsWaits(t *testing.T) {
+	s, rt, m, sp, base := earlyScaler(t)
+	ctx := context.Background()
+	msg := stats(1)
+	msg.JobAssignedMessages = []*scaleset.JobAssigned{{JobMessageBase: scaleset.JobMessageBase{
+		OwnerName: "org", RepositoryName: "app", WorkflowRunID: 100, JobID: "j2",
+		JobWorkflowRef: "org/app/.github/workflows/lib.yml@refs/heads/main"}}}
+	_ = s.HandleEvent(ctx, ev(msg))
+	rt.SetFile(rt.IDs()[0], "/run/gha-phases", "job_claim 1.0 org/app 100\n")
+	s.checkClaims(ctx)
+	if got := m.AttachedSrc(sp.JobSlots[0].Slot); got != base+"/repos/org/app" {
+		t.Fatalf("repo attached on the claim: %q", got)
+	}
+	if got := m.AttachedSrc(sp.JobSlots[1].Slot); got != "" {
+		t.Fatalf("two workflows in the run: workflow waits, got %q", got)
+	}
+	_ = s.HandleEvent(ctx, ev(started(sp.Name, "org", "app")))
+	if got := waitAttached(m, sp.JobSlots[1].Slot); got != base+"/workflows/org/app/ci" {
+		t.Fatalf("workflow attached on the start message: %q", got)
+	}
+}
+
+// The workflow attached on the claim is not the one the start message names
+// (the run's other job, of another workflow, took the claimed offer): killed.
+func TestEarlyAttachWorkflowMismatchKills(t *testing.T) {
+	s, rt, _, sp, _ := earlyScaler(t)
+	ctx := context.Background()
+	rt.SetFile(rt.IDs()[0], "/run/gha-phases", "job_claim 1.0 org/app 100\n")
+	s.checkClaims(ctx)
+	id := rt.IDs()[0]
+	m := started(sp.Name, "org", "app")
+	m.JobStartedMessages[0].JobWorkflowRef = "org/app/.github/workflows/other.yml@refs/heads/main"
+	_ = s.HandleEvent(ctx, ev(m))
+	waitFor(t, func() bool { return removed(rt, id) })
+}
+
+// The book's view of a run's workflows: one workflow (any case) = known; two,
+// or none usable = not known.
+func TestOfferBookOneWorkflow(t *testing.T) {
+	now := time.Now()
+	wf := func(run, ref string) ci.Offer {
+		return ci.Offer{Job: ci.Job{Owner: "o", Repository: "r", RunID: run, WorkflowRef: ref}}
+	}
+	c := func(run string) jobClaim { return jobClaim{Owner: "o", Repository: "r", RunID: run} }
+	var b offerBook
+	b.add(now, wf("1", "o/r/.github/workflows/ci.yml@x"), wf("1", "O/R/.github/workflows/CI.yml@y"),
+		wf("2", "o/r/.github/workflows/ci.yml@x"), wf("2", "o/r/.github/workflows/lib.yml@x"),
+		wf("3", "not a workflow ref"))
+	if _, one, ok := b.take(now, c("1")); !ok || !one {
+		t.Fatal("run 1: one workflow")
+	}
+	if _, one, ok := b.take(now, c("2")); !ok || one {
+		t.Fatal("run 2: two workflows")
+	}
+	if _, one, ok := b.take(now, c("2")); !ok || !one {
+		t.Fatal("run 2, last job left: its workflow is known")
+	}
+	if _, one, ok := b.take(now, c("3")); !ok || one {
+		t.Fatal("run 3: no usable workflow")
 	}
 }
