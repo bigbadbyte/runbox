@@ -126,7 +126,7 @@ func newJobMetrics(o Options) jobMetrics {
 		acquired:      counterVec("jobs_acquired_total", "Jobs acquired from GitHub.", pl()),
 		volAttach:     counterVec("volume_attach_total", "Per-job volume attachments, by kind and result.", pl("kind", "result")),
 		volAttachTime: histVec(o, "volume_attach_seconds", "Per-job volume attach latency, by kind and phase: scheduled (job reported started until the attach runs; shows event-loop queueing), mount (the attach's mount syscalls; rfc GHA-035) and claimed (the job-started hook's claim until the repo volume was attached on it; rfc GHA-038).", prepBuckets, pl("kind", "phase")),
-		earlyAttach:   counterVec("volume_early_attach_total", "Repo volumes attached on the job's own claim before the CI system's start message (rfc GHA-038), by result: attached, confirmed (the start message agreed), mismatch (it did not: runner killed), expired (no start message in time: runner killed), no_offer (the claim matched no accepted job: waited for the start message).", pl("result")),
+		earlyAttach:   counterVec("volume_early_attach_total", "Per-job volumes attached on the job's own claim before the CI system's start message (rfc GHA-038), by result: attached, confirmed (the start message agreed), mismatch (it did not: runner killed), expired (no start message in time: runner killed), no_offer (the claim matched no job of this pool: waited for the start message).", pl("result")),
 		startup:       histVec(o, "runner_startup_seconds", "Runner container start until its job started.", durBuckets, pl()),
 		jobDuration:   histVec(o, "job_duration_seconds", "Job started until completed.", durBuckets, pl()),
 		prepPhase: histVec(o, "runner_prep_phase_seconds",
