@@ -109,8 +109,9 @@ repo on a host; nothing new is shared.
 ## Acceptance criteria
 
 - [x] Spoofing measured: `GITHUB_*` cannot be overridden by the workflow (run 45139487996).
-- [ ] With the new image + daemon, "Set up runner" on a volume job is < 5 s p90 (smoke workflow,
-      then one arx gate run).
+- [x] With the new image + daemon, "Set up runner" on a volume job is < 5 s p90 (smoke workflow,
+      then one arx gate run). Smoke 45246630344 attempt 3: 0.06-0.52 s (7/7); arx r18
+      45267728381 on ci-host-3: p50 0 s, p90 1 s (25 jobs), run green; other hosts 45-46 s.
 - [x] A claim with no matching offer: no early attach; a JobStarted that contradicts the early
       attach (repo or workflow), or none within the deadline: runner killed; a run with two
       workflows: workflow volume waits (unit tests with fakes).
