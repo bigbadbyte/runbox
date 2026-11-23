@@ -89,7 +89,7 @@ func (r *Recorder) coreCollectors() []prometheus.Collector {
 	g, c, j := &r.runnerGauges, &r.runnerCounters, &r.jobMetrics
 	return []prometheus.Collector{g.info, g.globalMax, g.globalUsed, g.desired, g.runners, g.minRunners, g.maxRunners,
 		g.listenerUp, g.runtimeInfo, g.dnsFirewallOK, g.queueLength, c.configReloads, c.started, c.removed, c.removeFails, g.pendingRemove, c.startFailures, j.jobsStarted, j.jobsCompleted, j.acquired, c.capDeferred,
-		j.volAttach, j.volAttachTime, c.restarts, j.startup, j.jobDuration, j.queueWait, j.prepPhase, j.prepTotal}
+		j.volAttach, j.volAttachTime, j.earlyAttach, c.restarts, j.startup, j.jobDuration, j.queueWait, j.prepPhase, j.prepTotal}
 }
 
 // AddSegment registers an extra metrics segment (e.g. "registry_cache",
@@ -420,6 +420,14 @@ func (p *Profile) JobCompleted(result string, d time.Duration, run Run) {
 	if d > 0 {
 		p.r.opts.observe(p.r.jobDuration.With(p.l), d.Seconds(), run)
 	}
+}
+
+// EarlyAttach counts one early repo-volume attach outcome (rfc GHA-038).
+func (p *Profile) EarlyAttach(result string) {
+	if p == nil {
+		return
+	}
+	p.r.earlyAttach.With(p.with("result", result)).Inc()
 }
 
 // VolumeAttach records a per-job volume attachment.

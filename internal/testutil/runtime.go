@@ -155,6 +155,13 @@ func (f *Fake) Remove(_ context.Context, h runtime.Handle, set string) error {
 	return nil
 }
 
+// RemovedIDs returns the ids Remove was called for (a copy, race-free).
+func (f *Fake) RemovedIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.Removed...)
+}
+
 // List returns containers for the scale set.
 func (f *Fake) List(_ context.Context, set string) ([]runtime.Container, error) {
 	f.mu.Lock()
