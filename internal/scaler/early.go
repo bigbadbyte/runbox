@@ -163,7 +163,11 @@ type jobState struct {
 // earlyState (rfc GHA-038): the offers this scaler accepted and the runners
 // whose repo volume was attached on a claim, waiting for the start message.
 type earlyState struct {
-	book  offerBook
+	book offerBook
+	// cmu serialises a claim check with the start message's confirmation,
+	// and nothing else: not opMu, which event handling holds while it starts
+	// runners (~0.8 s each), so a burst of starts would delay every claim.
+	cmu   sync.Mutex
 	emu   sync.Mutex
 	early map[string]earlyAttach // by runner name
 }
@@ -339,8 +343,9 @@ const ClaimInterval = 500 * time.Millisecond
 
 // WatchClaims checks for job claims every ClaimInterval until ctx ends. Cheap
 // when nothing waits: it returns at once without an accepted offer or a repo
-// volume. Serialised with event handling (opMu): an attach on a claim never
-// races the start message's confirmation.
+// volume. Serialised with the start message's confirmation (cmu), not with
+// all of event handling: an attach on a claim never races the confirmation,
+// and runner starts don't delay it.
 func (s *Scaler) WatchClaims(ctx context.Context) {
 	if !s.earlyRepo() {
 		return
@@ -355,9 +360,9 @@ func (s *Scaler) WatchClaims(ctx context.Context) {
 			if s.book.len() == 0 {
 				continue
 			}
-			s.opMu.Lock()
+			s.cmu.Lock()
 			s.checkClaims(ctx)
-			s.opMu.Unlock()
+			s.cmu.Unlock()
 		}
 	}
 }

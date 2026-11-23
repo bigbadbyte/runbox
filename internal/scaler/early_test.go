@@ -360,3 +360,17 @@ func TestOfferBookOneWorkflow(t *testing.T) {
 		t.Fatal("run 3: no usable workflow")
 	}
 }
+
+// Event handling holds opMu while it starts runners (a burst: ~0.8 s each);
+// the claim watcher must not wait for it (found live: 30-job burst, claims
+// handled only after 22 runner starts, up to 20 s late).
+func TestWatchClaimsNotBlockedByEventHandling(t *testing.T) {
+	s, rt, m, sp, base := earlyScaler(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.WatchClaims(ctx)
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	rt.SetFile(rt.IDs()[0], "/run/gha-phases", "job_claim 1.0 org/app 100\n")
+	waitFor(t, func() bool { return m.AttachedSrc(sp.JobSlots[0].Slot) == base+"/repos/org/app" })
+}

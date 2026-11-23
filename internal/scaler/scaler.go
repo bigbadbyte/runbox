@@ -346,7 +346,10 @@ func (s *Scaler) HandleEvent(ctx context.Context, ev ci.Event) error {
 		s.setJob(j)
 		// A repo volume attached on the job's claim is confirmed or the runner
 		// killed (rfc GHA-038); the rest attaches off the loop (GHA-035).
-		if done, ok := s.confirmEarly(ctx, j); ok {
+		s.cmu.Lock()
+		done, ok := s.confirmEarly(ctx, j)
+		s.cmu.Unlock()
+		if ok {
 			s.startAttach(j, done)
 		}
 	}
