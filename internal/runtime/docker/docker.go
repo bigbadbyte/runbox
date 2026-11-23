@@ -58,7 +58,11 @@ func ownerOf(labels map[string]string) string {
 }
 
 // Docker is the Docker Engine client the Docker backends use.
-type Docker struct{ c *dockerclient.Client }
+type Docker struct {
+	c *dockerclient.Client
+	// readRoot reads a file inside a container's root (tests swap it).
+	readRoot func(root, path string) ([]byte, error)
+}
 
 // NewDocker connects using DOCKER_HOST or the default socket. Extra client
 // options are applied after those defaults (tests point the client at a fake
@@ -70,7 +74,7 @@ func NewDocker(opts ...dockerclient.Opt) (*Docker, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Docker{c: c}, nil
+	return &Docker{c: c, readRoot: readInRoot}, nil
 }
 
 // Preflight verifies the runtime, network and image (p.Image, pulled with
@@ -543,11 +547,18 @@ func firstNonEmpty(a ...string) string {
 }
 
 // ReadFile copies one small file out of a container via the Docker API (works
-// on exited containers, needs no capabilities). Max 1 MiB.
+// on exited containers, needs no capabilities). Max 1 MiB. Where the API
+// can't (sysbox-runc with a bind mount on a directory of the image: "mkdirat
+// ...: directory not empty"), a running container's file is read through its
+// root, /proc/<pid>/root, confined to it.
 func (d *Docker) ReadFile(ctx context.Context, id, path string) ([]byte, error) {
 	rc, _, err := d.c.CopyFromContainer(ctx, id, path)
 	if err != nil {
-		return nil, err
+		pid, perr := d.Pid(ctx, id)
+		if perr != nil {
+			return nil, err
+		}
+		return d.readRoot(fmt.Sprintf("/proc/%d/root", pid), path)
 	}
 	defer rc.Close()
 	tr := tar.NewReader(rc)
