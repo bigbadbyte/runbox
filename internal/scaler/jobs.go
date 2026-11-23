@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -159,11 +160,23 @@ func jobKey(kind string, j ci.Job) ([]string, error) {
 	return nil, fmt.Errorf("unknown job volume kind %q", kind)
 }
 
-// startAttach runs attachJobVolumes in the background (rfc GHA-035), off the
-// locked event loop, and records the "scheduled" latency: from the job being
-// reported started until the attach actually runs (event-loop queueing).
-func (s *Scaler) startAttach(rj ci.RunnerJob) {
+// startAttach attaches the job's volumes in the background, off the locked
+// event loop (rfc GHA-035: doing it inline made them wait behind the rest of
+// the event and other jobs' container starts; the in-container hook waits for
+// them), and records the "scheduled" latency: job reported started until the
+// attach runs. skipRepo: the repo volume is already attached on the job's
+// claim (rfc GHA-038).
+func (s *Scaler) startAttach(rj ci.RunnerJob, skipRepo bool) {
 	if len(s.o.JobVolumes) == 0 {
+		return
+	}
+	var kinds []string
+	for _, v := range s.o.JobVolumes {
+		if !(skipRepo && v.Kind == "repo") {
+			kinds = append(kinds, v.Kind)
+		}
+	}
+	if len(kinds) == 0 {
 		return
 	}
 	started := s.o.Now()
@@ -176,15 +189,15 @@ func (s *Scaler) startAttach(rj ci.RunnerJob) {
 				s.o.Metrics.VolumeAttachTime(v.Kind, "scheduled", wait)
 			}
 		}
-		s.attachJobVolumes(s.bg, rj)
+		s.attachKinds(s.bg, rj, kinds...)
 	}()
 }
 
-// attachJobVolumes mounts each per-job volume's directory into the runner that
+// attachKinds mounts the given kinds of per-job volume into the runner that
 // started the job. On failure the job still starts, but the in-image
 // job-started hook fails it with a clear message instead of letting it write
 // into an empty placeholder.
-func (s *Scaler) attachJobVolumes(ctx context.Context, rj ci.RunnerJob) {
+func (s *Scaler) attachKinds(ctx context.Context, rj ci.RunnerJob, kinds ...string) {
 	j := struct {
 		RunnerName     string
 		JobWorkflowRef string
@@ -201,6 +214,9 @@ func (s *Scaler) attachJobVolumes(ctx context.Context, rj ci.RunnerJob) {
 	}
 	attach, err := s.volumeAttacher(ctx, r.h)
 	for _, v := range s.o.JobVolumes {
+		if !slices.Contains(kinds, v.Kind) {
+			continue
+		}
 		if err != nil {
 			s.log.Error(v.Kind+" volume NOT attached; the job will fail its volume check", "runner", j.RunnerName, "err", err)
 			s.o.Metrics.VolumeAttach(v.Kind, false)
