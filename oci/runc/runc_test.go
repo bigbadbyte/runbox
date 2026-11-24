@@ -124,9 +124,13 @@ func TestPassesContractLive(t *testing.T) {
 		t.Skip("set WISP_TEST_OCI=1 to run live OCI runtime tests (needs runc + root)")
 	}
 	testenv.RequireDisposableRoot(t)
+	idMap, err := liveIDMap("/proc/self/uid_map")
+	if err != nil {
+		t.Fatal(err)
+	}
 	sandboxtest.Contract(t, sandboxtest.Harness{
 		New: func(t *testing.T) sandbox.Backend {
-			b, err := New(Config{TempDir: t.TempDir()})
+			b, err := New(Config{TempDir: liveTempDir(t)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,7 +141,7 @@ func TestPassesContractLive(t *testing.T) {
 		},
 		Spec: func(owner, name string) sandbox.Spec {
 			return sandbox.Spec{Owner: owner, Name: name, RootFS: sandbox.RootFS{ReadOnly: true},
-				UIDMap: []sandbox.IDMapping{{HostID: 100000, Size: 65536}}, GIDMap: []sandbox.IDMapping{{HostID: 100000, Size: 65536}}}
+				UIDMap: idMap, GIDMap: idMap}
 		},
 	})
 }
