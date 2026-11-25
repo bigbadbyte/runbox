@@ -147,3 +147,29 @@ func TestUIDSlotsPreflight(t *testing.T) {
 		t.Fatalf("missing reservation: %v", err)
 	}
 }
+
+// SlotKey splits one owner's sandboxes into tenants with their own slots.
+func TestUIDSlotsSlotKey(t *testing.T) {
+	e, _ := slotEnv(t)
+	cfg := e.b.cfg
+	cfg.SlotKey = func(s sandbox.Spec) string { return s.Owner + "/" + s.Name }
+	b, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var maps [][]sandbox.IDMapping
+	for _, name := range []string{"t1", "t2"} {
+		c, err := b.Provision(sandbox.Spec{Owner: "wisp", Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Remove(context.Background()) })
+		maps = append(maps, c.spec.UIDMap)
+	}
+	if maps[0][0].HostID == maps[1][0].HostID {
+		t.Fatalf("same owner, different tenants share a slot: %+v", maps)
+	}
+	if r, ok := cfg.UIDSlots.Lookup("wisp/t2"); !ok || r.Base != maps[1][0].HostID {
+		t.Fatalf("slot not claimed under the key: %+v %v", r, ok)
+	}
+}

@@ -16,7 +16,15 @@ var (
 	chmod  = os.Chmod
 )
 
-// tenantIDs applies Config.UIDSlots to s: the owner's claimed range becomes
+// slotKey is the tenant s belongs to (Config.SlotKey, default the owner).
+func (b *Backend) slotKey(s sandbox.Spec) string {
+	if b.cfg.SlotKey != nil {
+		return b.cfg.SlotKey(s)
+	}
+	return s.Owner
+}
+
+// tenantIDs applies Config.UIDSlots to s: the tenant's claimed range becomes
 // the uid and gid map, and each writable mount source is given to the range
 // (root inside, mode 0700) so other tenants' uids cannot read it. A spec
 // with its own map must name exactly that range; a source owned by another
@@ -26,14 +34,15 @@ func (b *Backend) tenantIDs(s sandbox.Spec) (sandbox.Spec, error) {
 	if a == nil {
 		return s, nil
 	}
-	r, err := a.Claim(s.Owner)
+	key := b.slotKey(s)
+	r, err := a.Claim(key)
 	if err != nil {
 		return s, err
 	}
 	m := r.Mappings()
 	for _, own := range [][]sandbox.IDMapping{s.UIDMap, s.GIDMap} {
 		if own != nil && !slices.Equal(own, m) {
-			return s, fmt.Errorf("%w: id map differs from owner %s's uid slot %d+%d", sandbox.ErrInvalidSpec, s.Owner, r.Base, r.Size)
+			return s, fmt.Errorf("%w: id map differs from tenant %s's uid slot %d+%d", sandbox.ErrInvalidSpec, key, r.Base, r.Size)
 		}
 	}
 	s.UIDMap, s.GIDMap = m, m

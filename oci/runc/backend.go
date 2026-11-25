@@ -70,10 +70,14 @@ type Config struct {
 	// capabilities; nil = seccomp.Default(). A profile that allows
 	// everything drops property syscall_filter.
 	Seccomp *seccomp.Profile
-	// UIDSlots, if set, gives each Spec.Owner its own host uid/gid range
-	// and its writable mount sources (property tenant_uid_isolation).
+	// UIDSlots, if set, gives each tenant its own host uid/gid range and
+	// its writable mount sources (property tenant_uid_isolation).
 	UIDSlots *uidslots.Allocator
-	Logger   *slog.Logger
+	// SlotKey names the tenant a spec belongs to; specs with the same key
+	// share a uid slot. nil = Spec.Owner. A client that runs several
+	// tenants under one owner keys by Owner and Name.
+	SlotKey func(sandbox.Spec) string
+	Logger  *slog.Logger
 }
 
 // Backend creates runc sandboxes.
