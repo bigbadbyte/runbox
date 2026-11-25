@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/inventory"
 )
 
 func TestInventoryAfterRestart(t *testing.T) {
@@ -144,4 +145,54 @@ func TestProvisionFailsWithoutOwnerRecord(t *testing.T) {
 	if _, err := e.b.Provision(spec("x")); err == nil || !strings.Contains(err.Error(), "owner record") {
 		t.Fatalf("want owner record error, got %v", err)
 	}
+}
+
+// A container records the process holding it: not held for this process,
+// held while another live process holds it, and Adopt takes it over.
+func TestInventoryHeld(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	sb, err := e.b.Create(ctx, spec("h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sb.Remove(ctx) })
+	held := func() bool {
+		infos, err := e.b.List(ctx, "o")
+		if err != nil || len(infos) != 1 {
+			t.Fatalf("%+v %v", infos, err)
+		}
+		return infos[0].Held
+	}
+	if held() {
+		t.Fatal("own container reported held by another")
+	}
+	path := filepath.Join(sb.(*Container).Dir(), ownerFile)
+	r, err := inventory.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.PID, r.Start = os.Getppid(), 0 // live, start unknown: counts as held
+	if err := inventory.Write(path, r); err != nil {
+		t.Fatal(err)
+	}
+	if !held() {
+		t.Fatal("container of another live process not reported held")
+	}
+	if _, err := e.b.Adopt(ctx, sb.ID(), "o"); err != nil {
+		t.Fatal(err)
+	}
+	if held() {
+		t.Fatal("Adopt must take the container over")
+	}
+	if os.Geteuid() == 0 {
+		return // root writes read-only files
+	}
+	if err := os.Chmod(path, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.b.Adopt(ctx, sb.ID(), "o"); err == nil {
+		t.Fatal("Adopt must fail when the claim can't be written")
+	}
+	_ = os.Chmod(path, 0o600)
 }

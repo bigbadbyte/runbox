@@ -43,7 +43,7 @@ func (b *Backend) List(_ context.Context, owner string) ([]sandbox.Info, error) 
 		if err != nil || r.Owner != owner || r.ID != name {
 			continue
 		}
-		out = append(out, sandbox.Info{ID: r.ID, Owner: r.Owner, Name: r.Name, Labels: r.Labels, Running: r.Alive()})
+		out = append(out, sandbox.Info{ID: r.ID, Owner: r.Owner, Name: r.Name, Labels: r.Labels, Running: r.Alive(), Held: r.HeldByOther()})
 	}
 	return out, nil
 }

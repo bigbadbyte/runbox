@@ -137,6 +137,29 @@ func TestStartDuplicateAdoption(t *testing.T) {
 	}
 }
 
+// A running sandbox another live process holds (a second instance with the
+// same owner) is neither adopted nor reaped; a stopped one is reaped.
+func TestStartLeavesHeldSandboxes(t *testing.T) {
+	f := newFixture(t, nil)
+	f.create("wisp", execJob("theirs"))
+	f.create("wisp", execJob("dead"))
+	f.create("wisp", execJob("left"))
+	strong, _ := f.cfg.Registry.Get("strong")
+	sb, _ := strong.Adopt(bg, "wisp/exec.theirs", "wisp")
+	sb.(*sandboxtest.Sandbox).SetHeld(true)
+	dead, _ := strong.Adopt(bg, "wisp/exec.dead", "wisp")
+	_ = dead.Stop(bg, 0)
+	dead.(*sandboxtest.Sandbox).SetHeld(true)
+	rep := f.restart(nil).Start(bg)
+	if !slices.Equal(rep.Held, []string{"wisp/exec.theirs"}) || !slices.Equal(rep.Adopted, []Handle{"exec.left"}) ||
+		!slices.Equal(rep.Reaped, []string{"wisp/exec.dead"}) {
+		t.Fatalf("report: %+v", rep)
+	}
+	if infos, _ := strong.List(bg, "wisp"); len(infos) != 2 {
+		t.Fatalf("held sandbox removed: %+v", infos)
+	}
+}
+
 func TestStartWatchesAdoptedAgent(t *testing.T) {
 	f := newFixture(t, nil)
 	f.create("ci", agentJob("a"))

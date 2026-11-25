@@ -111,7 +111,7 @@ p, err := h.Exec(ctx, "wisp", hd, sandbox.ProcessSpec{Args: []string{"/bin/echo"
 | Admission | Quotas per client and per profile, then the `Admission` port (`Ledger`: CPU and memory totals). A refusal is a `*Refusal{Reason, RetryAfter}` (`errors.Is ErrAdmission`, HTTP 429). With `EvictLRU` a full quota removes the least recently used idle sandbox instead. |
 | Lifetimes | `idle` and `max`. In exec mode idle counts from the end of the last exec; a sandbox with an exec in flight is never idle. `Start` checks every `SweepEvery`. |
 | Updates | `UpdateLive` takes `live` and `job`; any start-time field is rejected. |
-| Restart | `Start` lists every client owner's sandboxes on every available backend: running ones in a profile the client still has are adopted (and booked); stopped or unplaceable ones are removed. Adopted sandboxes run with their profile's defaults (job overrides aren't stored). |
+| Restart | `Start` lists every client owner's sandboxes on every available backend: running ones in a profile the client still has are adopted (and booked); stopped or unplaceable ones are removed. Running sandboxes another live process holds (`Info.Held`, e.g. a second instance with the same owner) are left alone and listed in `StartReport.Held`. Adopted sandboxes run with their profile's defaults (job overrides aren't stored). |
 | Events | `exited` (agent init ended; the hub removes it), `evicted`, `idle-expired`, `max-expired`. Non-blocking: slow readers miss events. |
 | Shutdown | `Drain` removes every sandbox; `Close` stops the sweeper and the event streams and leaves sandboxes running for the next `Start`. |
 
@@ -155,8 +155,11 @@ scripts/gate-sandbox.sh   # from the wisp repo root: build, vet, gofmt, -race te
 - `List`/`Adopt` (the `Inventory` part of `Backend`) read an owner record each driver writes
   into its directory (jail: `.sandbox-owner.json`; runc: `owner.json` in the bundle). Jails
   and bundles made before the record existed are not listed and must be cleaned by hand.
-  A jail counts as `Running` while the process that made it is alive in the same PID
-  namespace; a record from another PID namespace always counts as running (never reaped).
+  The record also names the process holding the sandbox (pid, start time, PID namespace):
+  its creator, or the last process to `Adopt` it (runc rewrites the record). `Info.Held` is
+  true while that process is alive and isn't the caller; a record from another PID namespace,
+  or one without a process, always counts as held (never reaped). A jail counts as `Running`
+  while its holder is alive; a runc container while `runc state` says so.
 - No seccomp profile, no uid slots, no Docker Engine backends yet (RFC 056, Phase 3).
 - `hub`: no queueing or priority preemption (a refusal is final for that call), no `diskMB`, no
   volume attachment yet (`live.volumes` is validated and recorded only), no host services

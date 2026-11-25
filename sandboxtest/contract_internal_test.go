@@ -22,6 +22,7 @@ type broken struct {
 	execAfterRm bool
 	listErr     error
 	listAll     bool // List ignores owner
+	listHeld    bool // List reports every sandbox held
 	adoptAny    bool // Adopt succeeds for any id
 	adoptErr    error
 }
@@ -53,7 +54,11 @@ func (b *broken) List(ctx context.Context, owner string) ([]sandbox.Info, error)
 		o, _ := b.Backend.List(ctx, "owner-b")
 		return append(a, o...), nil
 	}
-	return b.Backend.List(ctx, owner)
+	infos, err := b.Backend.List(ctx, owner)
+	for i := range infos {
+		infos[i].Held = infos[i].Held || b.listHeld
+	}
+	return infos, err
 }
 
 func (b *broken) Adopt(ctx context.Context, id, owner string) (sandbox.Sandbox, error) {
@@ -136,6 +141,7 @@ func TestClausesCatchBrokenBackends(t *testing.T) {
 		{"inventory/create", checkInventory, &broken{Backend: &Backend{CreateErr: errors.New("boom")}}, "Create("},
 		{"inventory/list", checkInventory, &broken{Backend: &Backend{}, listErr: errors.New("x")}, "List:"},
 		{"inventory/foreign", checkInventory, &broken{Backend: &Backend{}, listAll: true}, "must hold"},
+		{"inventory/held", checkInventory, &broken{Backend: &Backend{}, listHeld: true}, "must not be Held"},
 		{"inventory/adopt", checkInventory, &broken{Backend: &Backend{}, adoptAny: true}, "ErrForeign"},
 		{"inventory/own", checkInventory, &broken{Backend: &Backend{}, adoptErr: fmt.Errorf("%w", sandbox.ErrForeign)}, "ErrNotFound"},
 	}

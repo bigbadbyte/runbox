@@ -238,6 +238,9 @@ func checkAdoption(inv sandbox.Inventory, mine, other string) error {
 	if !hasID(infos, mine) || hasID(infos, other) {
 		return fmt.Errorf("List(owner-a) = %+v: must hold %s and not %s", infos, mine, other)
 	}
+	if heldID(infos, mine) {
+		return fmt.Errorf("List: %s, made by this process, must not be Held", mine)
+	}
 	if _, err := inv.Adopt(ctx, other, "owner-a"); !errors.Is(err, sandbox.ErrForeign) {
 		return fmt.Errorf("Adopt of a foreign sandbox must fail with ErrForeign, got %v", err)
 	}
@@ -249,6 +252,15 @@ func checkAdoption(inv sandbox.Inventory, mine, other string) error {
 		return fmt.Errorf("Adopt(own) = %v, %v", adopted, err)
 	}
 	return nil
+}
+
+func heldID(infos []sandbox.Info, id string) bool {
+	for _, i := range infos {
+		if i.ID == id && i.Held {
+			return true
+		}
+	}
+	return false
 }
 
 func hasID(infos []sandbox.Info, id string) bool {

@@ -130,7 +130,7 @@ func (b *Backend) List(_ context.Context, owner string) ([]sandbox.Info, error) 
 		if sb.spec.Owner != owner || sb.isRemoved() {
 			continue
 		}
-		out = append(out, sandbox.Info{ID: sb.id, Owner: owner, Name: sb.spec.Name, Labels: sb.spec.Labels, Running: !sb.isStopped()})
+		out = append(out, sandbox.Info{ID: sb.id, Owner: owner, Name: sb.spec.Name, Labels: sb.spec.Labels, Running: !sb.isStopped(), Held: sb.isHeld()})
 	}
 	return out, nil
 }
@@ -147,6 +147,7 @@ func (b *Backend) Adopt(_ context.Context, id, owner string) (sandbox.Sandbox, e
 	if sb.spec.Owner != owner {
 		return nil, fmt.Errorf("%w: %s", sandbox.ErrForeign, id)
 	}
+	sb.SetHeld(false)
 	return sb, nil
 }
 
@@ -158,6 +159,7 @@ type Sandbox struct {
 	mu      sync.Mutex
 	stopped bool
 	removed bool
+	held    bool
 	done    chan struct{}
 	// Execs records every process spec run (Args only), for assertions.
 	Execs [][]string
@@ -171,6 +173,10 @@ func (s *Sandbox) Spec() sandbox.Spec { return s.spec }
 
 func (s *Sandbox) isRemoved() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.removed }
 func (s *Sandbox) isStopped() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.stopped }
+func (s *Sandbox) isHeld() bool    { s.mu.Lock(); defer s.mu.Unlock(); return s.held }
+
+// SetHeld marks the sandbox as held by another live process (Info.Held).
+func (s *Sandbox) SetHeld(held bool) { s.mu.Lock(); s.held = held; s.mu.Unlock() }
 
 // Exec implements sandbox.Sandbox.
 func (s *Sandbox) Exec(ctx context.Context, p sandbox.ProcessSpec) (sandbox.Process, error) {

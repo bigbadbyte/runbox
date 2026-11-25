@@ -113,6 +113,21 @@ func StartTime(pid int) (uint64, error) {
 	return strconv.ParseUint(f[19], 10, 64)
 }
 
+// Claim returns r recorded as held by this process.
+func (r Record) Claim() Record {
+	r.PID, r.Start, r.PIDNS = Self()
+	return r
+}
+
+// HeldByOther reports whether a live process other than this one wrote r
+// (Alive, so unknown counts as held).
+func (r Record) HeldByOther() bool {
+	if pid, start, ns := Self(); r.PID == pid && r.Start == start && r.PIDNS == ns {
+		return false
+	}
+	return r.Alive()
+}
+
 // Alive reports whether the process that wrote r still runs. It errs on
 // the side of "alive" (nothing is reaped) when it can't tell: an untracked
 // record, a writer in another PID namespace (its pid means nothing here),

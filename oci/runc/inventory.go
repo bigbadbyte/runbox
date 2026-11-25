@@ -14,14 +14,16 @@ import (
 
 // ownerFile is the owner record in each bundle directory, next to
 // config.json. It lets a restarted caller find its containers: they run
-// detached and outlive the process that started them.
+// detached and outlive the process that started them. The record names the
+// process holding the container (its creator, or the last to adopt it), so
+// a second caller with the same owner leaves it alone while that runs.
 const ownerFile = "owner.json"
 
 func (c *Container) writeOwner() error {
 	s := c.spec
 	return inventory.Write(filepath.Join(c.dir, ownerFile), inventory.Record{
 		ID: c.id, Owner: s.Owner, Name: s.Name, Labels: s.Labels, Network: string(s.EffectiveNetwork()),
-	})
+	}.Claim())
 }
 
 // bundle is one bundle directory found on disk, with its owner record.
@@ -49,7 +51,8 @@ func (b *Backend) bundles() ([]bundle, error) {
 	return out, nil
 }
 
-// List implements sandbox.Inventory: owner's containers, running or not.
+// List implements sandbox.Inventory: owner's containers, running or not;
+// Held when another live process holds one.
 func (b *Backend) List(ctx context.Context, owner string) ([]sandbox.Info, error) {
 	found, err := b.bundles()
 	if err != nil {
@@ -62,14 +65,14 @@ func (b *Backend) List(ctx context.Context, owner string) ([]sandbox.Info, error
 		}
 		r := f.rec
 		running := b.running(ctx, filepath.Join(f.dir, "state"), r.ID)
-		out = append(out, sandbox.Info{ID: r.ID, Owner: r.Owner, Name: r.Name, Labels: r.Labels, Running: running})
+		out = append(out, sandbox.Info{ID: r.ID, Owner: r.Owner, Name: r.Name, Labels: r.Labels, Running: running, Held: r.HeldByOther()})
 	}
 	return out, nil
 }
 
 // Adopt implements sandbox.Inventory: a handle to an existing container of
-// owner. Removing it deletes the container and tears the bundle down
-// through the guard, which reads the real mount table.
+// owner, now held by this process. Removing it deletes the container and
+// tears the bundle down through the guard, which reads the real mount table.
 func (b *Backend) Adopt(ctx context.Context, id, owner string) (sandbox.Sandbox, error) {
 	if !inventory.SafeID(id) {
 		return nil, fmt.Errorf("%w: %s", sandbox.ErrNotFound, id)
@@ -85,13 +88,16 @@ func (b *Backend) Adopt(ctx context.Context, id, owner string) (sandbox.Sandbox,
 		if f.rec.Owner != owner {
 			return nil, fmt.Errorf("%w: %s", sandbox.ErrForeign, id)
 		}
-		return b.adopt(f), nil
+		return b.adopt(f)
 	}
 	return nil, fmt.Errorf("%w: %s", sandbox.ErrNotFound, id)
 }
 
-func (b *Backend) adopt(f bundle) *Container {
+func (b *Backend) adopt(f bundle) (*Container, error) {
 	r := f.rec
+	if err := inventory.Write(filepath.Join(f.dir, ownerFile), r.Claim()); err != nil {
+		return nil, err
+	}
 	c := newContainer(b, sandbox.Spec{Owner: r.Owner, Name: r.Name, Labels: r.Labels, Network: sandbox.Network(r.Network)}, r.ID)
 	c.dir, c.stateDir = f.dir, filepath.Join(f.dir, "state")
 	// The state dir exists once the runtime was run; a container that has
@@ -101,5 +107,5 @@ func (b *Backend) adopt(f bundle) *Container {
 	b.mu.Lock()
 	b.live[r.ID] = true
 	b.mu.Unlock()
-	return c
+	return c, nil
 }

@@ -40,6 +40,7 @@ func (h *Hub) Profiles(ctx context.Context, client string) ([]ProfileInfo, error
 type StartReport struct {
 	Adopted []Handle // running sandboxes taken over
 	Reaped  []string // stopped or unknown sandboxes removed (backend ids)
+	Held    []string // running sandboxes another live process holds, left alone (backend ids)
 	Errors  []error  // per-sandbox failures; Adopt goes on past them
 }
 
@@ -55,8 +56,9 @@ func (h *Hub) Start(ctx context.Context) StartReport {
 // client owner and every registered backend that passes Preflight it lists
 // the owner's sandboxes: running ones of a profile the client may still
 // use are adopted (booked without checks, lifetimes restart now); stopped
-// ones, and any the hub can't place, are removed. Only safe when no other
-// live process uses the same owners.
+// ones, and any the hub can't place, are removed. Running sandboxes another
+// live process holds (Info.Held: a second instance with the same owner) are
+// left alone; stopped ones run nothing, so they are removed even then.
 func (h *Hub) Adopt(ctx context.Context) StartReport {
 	var rep StartReport
 	for _, client := range sortedClients(h.cfg.Clients) {
@@ -91,6 +93,10 @@ func (h *Hub) startBackend(ctx context.Context, client string, c Client, b sandb
 		return
 	}
 	for _, info := range infos {
+		if info.Held && info.Running {
+			rep.Held = append(rep.Held, info.ID)
+			continue
+		}
 		hd, err := h.adoptOne(ctx, client, c, b, info)
 		switch {
 		case err != nil:

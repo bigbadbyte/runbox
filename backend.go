@@ -65,6 +65,10 @@ type Info struct {
 	// that created it is alive). A stopped sandbox is left over and can be
 	// adopted and removed.
 	Running bool
+	// Held: another live process holds the sandbox (it created or adopted
+	// it). Restarted callers leave held, running sandboxes alone. Drivers
+	// that can't tell report true.
+	Held bool
 }
 
 // Inventory finds sandboxes that survived a restart of the caller and takes

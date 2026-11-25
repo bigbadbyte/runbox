@@ -151,3 +151,23 @@ func TestSelf(t *testing.T) {
 		t.Fatal("this process must be alive")
 	}
 }
+
+func TestClaimAndHeldByOther(t *testing.T) {
+	mine := Record{ID: "a", Owner: "o"}.Claim()
+	if mine.ID != "a" || mine.PID != os.Getpid() {
+		t.Fatalf("claim: %+v", mine)
+	}
+	if mine.HeldByOther() {
+		t.Fatal("a record this process holds is not held by another")
+	}
+	if !(Record{}).HeldByOther() {
+		t.Fatal("an untracked record counts as held (nothing is reaped)")
+	}
+	fakeProc(t, "5", statLine)
+	if !(Record{PID: 5, Start: 4242, PIDNS: "pid:[1]"}).HeldByOther() {
+		t.Fatal("another live process holds it")
+	}
+	if (Record{PID: 6, Start: 1, PIDNS: "pid:[1]"}).HeldByOther() {
+		t.Fatal("the holder is gone")
+	}
+}
