@@ -6,7 +6,8 @@
 // either an unpacked image (Spec.RootFS.Dir) under a per-sandbox writable
 // overlay, so the image is never changed, or an empty root with host system
 // directories bound read-only. The process runs as root inside the container
-// with every capability dropped and no_new_privs set; with Spec.UIDMap that
+// with every capability dropped, no_new_privs set and a seccomp filter
+// (Config.Seccomp, default moby's profile: property syscall_filter); with Spec.UIDMap that
 // root is an unprivileged uid on the host (a user namespace, property
 // userns). Without UIDMap there is no user namespace: the hub assigns uid
 // ranges (RFC 056 uid slots) so callers need not.
@@ -28,6 +29,7 @@ import (
 
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/safefs"
+	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/seccomp"
 )
 
 // Name is the backend name.
@@ -62,13 +64,19 @@ type Config struct {
 	Hostname     string   // container hostname
 	CgroupParent string   // cgroups path = CgroupParent + "/" + id
 	HostBinds    []string // nil = the existing DefaultHostBinds
-	Logger       *slog.Logger
+	// Seccomp is the syscall filter, resolved for this host and no
+	// capabilities; nil = seccomp.Default(). A profile that allows
+	// everything drops property syscall_filter.
+	Seccomp *seccomp.Profile
+	Logger  *slog.Logger
 }
 
 // Backend creates runc sandboxes.
 type Backend struct {
-	cfg   Config
-	guard safefs.Guard
+	cfg    Config
+	guard  safefs.Guard
+	filter *seccomp.Linux
+	props  sandbox.PropertySet
 
 	mu   sync.Mutex
 	live map[string]bool // container ids in use
@@ -99,10 +107,19 @@ func New(cfg Config) (*Backend, error) {
 			errs = append(errs, fmt.Errorf("host bind %q must be an absolute, clean path other than /", hb))
 		}
 	}
+	filter, err := seccomp.Resolve(*cfg.Seccomp, seccomp.HostEnv(nil))
+	if err != nil {
+		errs = append(errs, err)
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("%w: runc: %w", sandbox.ErrInvalidSpec, err)
 	}
-	return &Backend{cfg: cfg, guard: safefs.Guard{Bases: []string{cfg.TempDir}, Prefix: cfg.Prefix}, live: map[string]bool{}}, nil
+	props := sandbox.NewSet(sandbox.PropUserNS, sandbox.PropHostNetwork)
+	if cfg.Seccomp.Restrictive() {
+		props = sandbox.NewSet(sandbox.PropUserNS, sandbox.PropHostNetwork, sandbox.PropSyscallFilter)
+	}
+	return &Backend{cfg: cfg, guard: safefs.Guard{Bases: []string{cfg.TempDir}, Prefix: cfg.Prefix}, filter: filter, props: props,
+		live: map[string]bool{}}, nil
 }
 
 func withDefaults(c Config) Config {
@@ -123,6 +140,10 @@ func withDefaults(c Config) Config {
 	if c.Logger == nil {
 		c.Logger = slog.Default()
 	}
+	if c.Seccomp == nil {
+		p := seccomp.Default()
+		c.Seccomp = &p
+	}
 	return c
 }
 
@@ -141,11 +162,9 @@ func cleanAbs(p string) bool { return p != "" && filepath.IsAbs(p) && filepath.C
 // Name implements sandbox.Backend.
 func (b *Backend) Name() string { return Name }
 
-// Properties implements sandbox.Backend. No syscall_filter until the
-// seccomp profile lands, no tenant_uid_isolation until uid slots (RFC 056).
-func (b *Backend) Properties() sandbox.PropertySet {
-	return sandbox.NewSet(sandbox.PropUserNS, sandbox.PropHostNetwork)
-}
+// Properties implements sandbox.Backend. No tenant_uid_isolation until uid
+// slots (RFC 056).
+func (b *Backend) Properties() sandbox.PropertySet { return b.props }
 
 var features = sandbox.NewSet(
 	sandbox.FeatureRootFSDir, sandbox.FeatureReadOnlyRoot, sandbox.FeatureInit,

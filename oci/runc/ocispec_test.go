@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/seccomp"
 )
 
 func sampleBundle() BundleSpec {
@@ -133,5 +134,28 @@ func TestBuildOCISpecMarshals(t *testing.T) {
 		if _, ok := m[k]; !ok {
 			t.Errorf("config.json lacks %s", k)
 		}
+	}
+}
+
+func TestBuildOCISpecSeccomp(t *testing.T) {
+	if BuildOCISpec(sampleBundle()).Linux.Seccomp != nil {
+		t.Fatal("seccomp without a filter")
+	}
+	b := sampleBundle()
+	b.Seccomp, _ = seccomp.Resolve(seccomp.Default(), seccomp.Env{Arch: "amd64"})
+	data, err := json.Marshal(BuildOCISpec(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Linux struct {
+			Seccomp struct {
+				DefaultAction string `json:"defaultAction"`
+				Syscalls      []any  `json:"syscalls"`
+			} `json:"seccomp"`
+		} `json:"linux"`
+	}
+	if err := json.Unmarshal(data, &m); err != nil || m.Linux.Seccomp.DefaultAction != seccomp.ActErrno || len(m.Linux.Seccomp.Syscalls) == 0 {
+		t.Fatalf("linux.seccomp %+v %v", m.Linux.Seccomp.DefaultAction, err)
 	}
 }

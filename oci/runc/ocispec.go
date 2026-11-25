@@ -1,6 +1,9 @@
 package runc
 
-import "github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+import (
+	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/seccomp"
+)
 
 // The subset of the OCI runtime spec (config.json) the driver writes. It is
 // hand-rolled rather than imported from the runtime-spec module tree. The same
@@ -65,6 +68,7 @@ type OCILinux struct {
 	CgroupsPath   string         `json:"cgroupsPath,omitempty"`
 	MaskedPaths   []string       `json:"maskedPaths,omitempty"`
 	ReadonlyPaths []string       `json:"readonlyPaths,omitempty"`
+	Seccomp       *seccomp.Linux `json:"seccomp,omitempty"`
 }
 
 // OCINamespace is one namespace the container gets.
@@ -121,12 +125,13 @@ type BundleSpec struct {
 	GIDMap       []sandbox.IDMapping
 	Mounts       []sandbox.Mount // read-write unless ReadOnly
 	HostBinds    []string        // host dirs bound read-only at the same path
+	Seccomp      *seccomp.Linux  // nil = no syscall filter
 }
 
 // BuildOCISpec derives the config.json for s. Pure, so it is fully
 // unit-testable. The process runs as root inside the container (mapped to an
 // unprivileged host uid when a user namespace is set), with no capabilities
-// and no_new_privs.
+// and no_new_privs, under the seccomp filter s.Seccomp.
 func BuildOCISpec(s BundleSpec) OCISpec {
 	cwd := s.Cwd
 	if cwd == "" {
@@ -152,6 +157,7 @@ func buildLinux(s BundleSpec) OCILinux {
 		MaskedPaths:   maskedPaths(),
 		ReadonlyPaths: readonlyPaths(),
 		Resources:     buildResources(s.Limits),
+		Seccomp:       s.Seccomp,
 	}
 	if s.Network != sandbox.NetworkHost {
 		l.Namespaces = append(l.Namespaces, OCINamespace{Type: "network"})

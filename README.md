@@ -53,14 +53,22 @@ the field named, instead of being silently ignored.
 | Backend | Package | Properties | Notes |
 |---|---|---|---|
 | `jail` | `host` | `nested_namespaces`, `host_network` | `unshare` + `pivot_root` into read-only host binds. One merged output stream, no stdin, supports exec files. Needs root. |
-| `runc` | `oci/runc` | `userns`, `host_network` | Detached OCI bundle on a private tmpfs; image rootfs under a per-sandbox overlay, or read-only host binds. All capabilities dropped, `no_new_privs`. Needs root and a runtime binary (`runc`, `runsc`, …). |
+| `runc` | `oci/runc` | `userns`, `syscall_filter`, `host_network` | Detached OCI bundle on a private tmpfs; image rootfs under a per-sandbox overlay, or read-only host binds. All capabilities dropped, `no_new_privs`, seccomp filter (moby's default profile unless `Config.Seccomp` says otherwise). Needs root and a runtime binary (`runc`, `runsc`, …). |
 
 | `sysbox` | `backends/sysbox` | `userns`, `syscall_filter`, `nested_docker` | Container under `sysbox-runc`. No host network: sysbox refuses it (checked live). |
 | `gvisor` | `backends/gvisor` | `userns`, `syscall_filter`, `host_kernel_shielded` | Container under `runsc`. Unverified properties left out. |
 | `kata` | `backends/kata` | `userns`, `tenant_uid_isolation`, `syscall_filter`, `host_kernel_shielded`, `hardware_boundary`, `nested_docker`, `nested_namespaces` | Container under `kata` (one VM each). Preflight needs `/dev/kvm`. |
 
-`jail` and `runc` have no `syscall_filter` or `tenant_uid_isolation` yet, so neither satisfies
-`hardened`. RFC 056 adds both.
+`jail` has no `syscall_filter`, and neither `jail` nor `runc` has `tenant_uid_isolation` yet, so
+neither satisfies `hardened`. RFC 056 adds uid slots.
+
+**Seccomp** (`seccomp`): a seccomp filter is a kernel list of the system calls a process may
+make. `seccomp.Default()` is moby's default profile, embedded (`seccomp/default.json`); refused
+calls get `EPERM`. `seccomp.Parse` reads another Docker-format profile, `seccomp.Resolve` turns
+it into the OCI `linux.seccomp` section for an architecture, capability set and kernel, as
+Docker does. runc resolves it with no capabilities, so `unshare`, `setns`, `mount`, `keyctl`,
+`bpf` and `kexec_load` are refused (live test `TestSeccompLive`). A profile that allows
+everything drops `syscall_filter`.
 
 ### Engine backends (`engine`)
 
@@ -163,7 +171,7 @@ Drivers take a `Config` struct; zero values are defaults.
 - `host.Config{Binds, TempDir, Prefix, Logger}`. Build `Binds` with `host.ResolveBinds(map, tempDir)`.
   It refuses `/`, non-directories, sources that contain the temp dir, and destinations other than
   `/bin /usr /lib /lib64 /etc`.
-- `runc.Config{Runtime, TempDir, Prefix, IDPrefix, Hostname, CgroupParent, HostBinds, Logger}`.
+- `runc.Config{Runtime, TempDir, Prefix, IDPrefix, Hostname, CgroupParent, HostBinds, Seccomp, Logger}`.
   The container id is `IDPrefix + Spec.Name`; duplicate names are refused.
 
 `Prefix` names every directory a driver creates. Teardown refuses to remove anything else.
@@ -207,7 +215,7 @@ scripts/test-docker-live.sh sysbox  # sysbox backend on the host daemon (contain
   true while that process is alive and isn't the caller; a record from another PID namespace,
   or one without a process, always counts as held (never reaped). A jail counts as `Running`
   while its holder is alive; a runc container while `runc state` says so.
-- No seccomp profile, no uid slots, no Docker Engine backends yet (RFC 056, Phase 3).
+- No uid slots yet (RFC 056).
 - `hub`: no queueing or priority preemption (a refusal is final for that call), no `diskMB`, no
   volume attachment yet (`live.volumes` is validated and recorded only), no host services
   (`RegistryCache`, `DNS`, `Firewall`). Exec mode is an extension over GHA-023 v1, which

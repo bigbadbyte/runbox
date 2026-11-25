@@ -17,6 +17,7 @@ import (
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/testenv"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/sandboxtest"
+	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/seccomp"
 )
 
 func TestMain(m *testing.M) {
@@ -168,7 +169,7 @@ func TestNewDefaultsAndValidation(t *testing.T) {
 		c.Hostname != DefaultHostname || c.CgroupParent != DefaultCgroupParent || c.Logger == nil || c.HostBinds == nil {
 		t.Fatalf("defaults: %+v", c)
 	}
-	if b.Name() != Name || !b.Properties().Has(sandbox.PropUserNS) || b.Properties().Has(sandbox.PropSyscallFilter) {
+	if b.Name() != Name || !b.Properties().Has(sandbox.PropUserNS) {
 		t.Fatalf("name/properties: %s %v", b.Name(), b.Properties())
 	}
 	for _, bad := range []Config{
@@ -178,6 +179,24 @@ func TestNewDefaultsAndValidation(t *testing.T) {
 		if _, err := New(bad); !errors.Is(err, sandbox.ErrInvalidSpec) {
 			t.Errorf("%+v accepted: %v", bad, err)
 		}
+	}
+}
+
+// The default seccomp profile gives syscall_filter; an allow-all one does
+// not; a profile that cannot be resolved is refused.
+func TestSeccompConfig(t *testing.T) {
+	b, err := New(Config{})
+	if err != nil || !b.Properties().Has(sandbox.PropSyscallFilter) || b.filter == nil || b.filter.DefaultAction != seccomp.ActErrno {
+		t.Fatalf("default: %v %v", b, err)
+	}
+	open := seccomp.Profile{DefaultAction: seccomp.ActAllow}
+	if b, err := New(Config{Seccomp: &open}); err != nil || b.Properties().Has(sandbox.PropSyscallFilter) {
+		t.Fatalf("allow-all profile: %v %v", b, err)
+	}
+	bad := seccomp.Profile{DefaultAction: seccomp.ActErrno, Syscalls: []seccomp.Rule{{Names: []string{"x"}, Action: seccomp.ActAllow,
+		Includes: seccomp.Filter{MinKernel: "x"}}}}
+	if _, err := New(Config{Seccomp: &bad}); !errors.Is(err, sandbox.ErrInvalidSpec) {
+		t.Fatalf("unresolvable profile: %v", err)
 	}
 }
 
@@ -311,6 +330,9 @@ func TestBundleSpecMapping(t *testing.T) {
 	s.RootFS = sandbox.RootFS{Dir: t.TempDir(), ReadOnly: true}
 	c := newContainer(e.b, s, "t-m")
 	bs := c.bundleSpec("/r")
+	if bs.Seccomp == nil || bs.Seccomp != e.b.filter {
+		t.Fatal("bundle spec lacks the backend's seccomp filter")
+	}
 	if bs.Hostname != "h" || bs.CgroupsPath != "/t/t-m" || bs.Args[0] != "/init" || bs.Network != sandbox.NetworkHost ||
 		bs.HostBinds != nil || !bs.ReadonlyRoot || bs.RootfsPath != "/r" {
 		t.Fatalf("bundle spec %+v", bs)

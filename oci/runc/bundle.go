@@ -59,6 +59,7 @@ func (c *Container) bundleSpec(rootfs string) BundleSpec {
 		UIDMap:       s.UIDMap,
 		GIDMap:       s.GIDMap,
 		Mounts:       s.Mounts,
+		Seccomp:      c.b.filter,
 	}
 	if len(bs.Args) == 0 {
 		bs.Args = KeepaliveArgs
