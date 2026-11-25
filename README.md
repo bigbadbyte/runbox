@@ -20,7 +20,8 @@ gha-scaleset the module is most of the product, and each CI system is a thin fro
 | Teardown | `safefs` | done: `Guard`, mount-table helpers |
 | Test kit | `sandboxtest` | done: `Fake` backend, `Contract` suite, `BridgeSeams` |
 | Host: profiles, `SandboxJob` v1, admission, quotas, lifetimes, adoption, events | `hub` | done (Phase 2) |
-| Docker Engine drivers: sysbox, gVisor, kata | `engine`, `engine/docker`, `backends/*` | Phase 3 |
+| Engine port + engine driver; sysbox, gVisor, kata | `engine`, `backends/*` | done (Phase 3, fake engine) |
+| Docker Engine adapter | `engine/docker` (own module) | Phase 3, next |
 
 ### Properties and presets (RFC 056)
 
@@ -54,8 +55,36 @@ the field named, instead of being silently ignored.
 | `jail` | `host` | `nested_namespaces`, `host_network` | `unshare` + `pivot_root` into read-only host binds. One merged output stream, no stdin, supports exec files. Needs root. |
 | `runc` | `oci/runc` | `userns`, `host_network` | Detached OCI bundle on a private tmpfs; image rootfs under a per-sandbox overlay, or read-only host binds. All capabilities dropped, `no_new_privs`. Needs root and a runtime binary (`runc`, `runsc`, …). |
 
-Neither has `syscall_filter` or `tenant_uid_isolation` yet, so neither satisfies `hardened`.
-RFC 056 adds both.
+| `sysbox` | `backends/sysbox` | `userns`, `syscall_filter`, `nested_docker` | Container under `sysbox-runc`. No host network: sysbox refuses it (checked live). |
+| `gvisor` | `backends/gvisor` | `userns`, `syscall_filter`, `host_kernel_shielded` | Container under `runsc`. Unverified properties left out. |
+| `kata` | `backends/kata` | `userns`, `tenant_uid_isolation`, `syscall_filter`, `host_kernel_shielded`, `hardware_boundary`, `nested_docker`, `nested_namespaces` | Container under `kata` (one VM each). Preflight needs `/dev/kvm`. |
+
+`jail` and `runc` have no `syscall_filter` or `tenant_uid_isolation` yet, so neither satisfies
+`hardened`. RFC 056 adds both.
+
+### Engine backends (`engine`)
+
+sysbox, gVisor and kata share one driver, `engine.Backend`, over a small **engine port**
+(`engine.Engine`: run/inspect/list/stop/remove/wait containers, exec, list runtimes, ensure an
+image). A backend package only fixes the runtime name, its properties and extra preflight checks;
+the deployment passes `engine.Options` (engine, image, name prefix, hostname, state dir).
+
+- **Nothing privileged can be asked for.** The port's `Container` has no field for privileged
+  mode, capabilities, host namespaces (other than the network) or the engine socket.
+- **The daemon is shared** (gha-scaleset uses the same one). Every container carries labels
+  `io.bbb.sandbox.{managed,owner,name,backend,holder}`; user labels get the prefix
+  `io.bbb.sandbox.label.`. The container name is `<prefix><owner>.<name>` and is the sandbox ID.
+  `List`, `Adopt`, `Stop` and `Remove` re-read the labels and refuse (`ErrForeign`) any container
+  whose labels or name don't match: another program's container is never touched.
+- **Holder:** the creating process is written into the `holder` label. Labels can't change after
+  create, so `Adopt` writes a claim file `<StateDir>/<id>.json` instead; `Remove` deletes it.
+  An unreadable holder counts as held (left alone).
+- Not offered: image rootfs dirs, uid maps (the runtime owns the user namespace), exec files.
+  `network.host` only for a backend with `host_network`.
+- With no `Spec.Init` the container runs a keep-alive shell loop under the engine's tiny init.
+
+`sandboxtest.Engine` is an in-memory engine (shared like a daemon, with error injection), and
+`sandboxtest.EngineHarness` runs the driver contract for any engine backend constructor.
 
 ## Usage
 
@@ -150,7 +179,10 @@ scripts/gate-sandbox.sh   # from the wisp repo root: build, vet, gofmt, -race te
 
 ## Limitations
 
-- Linux only; both drivers need root. Rootless runc is future work.
+- Linux only; `jail` and `runc` need root. Rootless runc is future work.
+- Engine backends: a process started with `Exec` cannot be signalled (the Docker API has no
+  call for it); `Process.Signal` will return `ErrUnsupported`. Cancel the context instead.
+  The Docker adapter (`engine/docker`) is not built yet, so they run only against the fake.
 - `runc` reports no exit code for the init process of a detached container (`Wait` returns -1).
 - `List`/`Adopt` (the `Inventory` part of `Backend`) read an owner record each driver writes
   into its directory (jail: `.sandbox-owner.json`; runc: `owner.json` in the bundle). Jails
