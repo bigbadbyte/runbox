@@ -1,0 +1,142 @@
+package hub
+
+import (
+	"context"
+	"fmt"
+	"sort"
+
+	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+)
+
+// Profiles implements Observer.
+func (h *Hub) Profiles(ctx context.Context, client string) ([]ProfileInfo, error) {
+	c, err := h.client(client)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ProfileInfo, 0, len(c.Profiles))
+	for _, name := range c.Profiles {
+		p := h.cfg.Profiles[name]
+		info := ProfileInfo{
+			Name: name, Mode: p.mode(), Require: p.Require, Backends: p.Backends,
+			MaxSandboxes: p.MaxSandboxes, ClientMax: c.MaxSandboxes, Available: true,
+		}
+		for k := range p.Overridable.Fields {
+			info.Overridable = append(info.Overridable, k)
+		}
+		sort.Strings(info.Overridable)
+		h.mu.Lock()
+		info.ClientUsed, info.Used = h.countLocked(client, name)
+		h.mu.Unlock()
+		if _, err := sandbox.Select(ctx, h.cfg.Registry, p.Require, p.Backends); err != nil {
+			info.Available, info.Reason = false, err.Error()
+		}
+		out = append(out, info)
+	}
+	return out, nil
+}
+
+// StartReport says what Start found.
+type StartReport struct {
+	Adopted []Handle // running sandboxes taken over
+	Reaped  []string // stopped or unknown sandboxes removed (backend ids)
+	Errors  []error  // per-sandbox failures; Start goes on past them
+}
+
+// Start takes over what a previous run of the hub left behind and begins
+// enforcing lifetimes. For every client owner and every registered backend
+// it lists the owner's sandboxes: running ones of a profile the client
+// may still use are adopted (booked without checks, lifetimes restart
+// now); stopped ones, and any the hub can't place, are removed. Call it
+// once, before serving.
+func (h *Hub) Start(ctx context.Context) StartReport {
+	var rep StartReport
+	for _, client := range sortedClients(h.cfg.Clients) {
+		c := h.cfg.Clients[client]
+		for _, name := range h.cfg.Registry.Names() {
+			b, _ := h.cfg.Registry.Get(name)
+			h.startBackend(ctx, client, c, b, &rep)
+		}
+	}
+	h.sweepLoop()
+	return rep
+}
+
+func (h *Hub) startBackend(ctx context.Context, client string, c Client, b sandbox.Backend, rep *StartReport) {
+	if err := b.Preflight(ctx); err != nil {
+		return // can't run here, so it made nothing here
+	}
+	infos, err := b.List(ctx, c.Owner)
+	if err != nil {
+		rep.Errors = append(rep.Errors, fmt.Errorf("list %s/%s: %w", b.Name(), c.Owner, err))
+		return
+	}
+	for _, info := range infos {
+		hd, err := h.adoptOne(ctx, client, c, b, info)
+		switch {
+		case err != nil:
+			rep.Errors = append(rep.Errors, fmt.Errorf("%s %s: %w", b.Name(), info.ID, err))
+		case hd != "":
+			rep.Adopted = append(rep.Adopted, hd)
+		default:
+			rep.Reaped = append(rep.Reaped, info.ID)
+		}
+	}
+}
+
+// adoptOne adopts info (returning its handle) or removes it ("" handle):
+// stopped, or not placeable (unknown name, a profile the client lost, a
+// backend the profile no longer allows).
+func (h *Hub) adoptOne(ctx context.Context, client string, c Client, b sandbox.Backend, info sandbox.Info) (Handle, error) {
+	sb, err := b.Adopt(ctx, info.ID, c.Owner)
+	if err != nil {
+		return "", err
+	}
+	res, ok := h.placeable(c, b, info)
+	if !info.Running || !ok {
+		return "", sb.Remove(ctx)
+	}
+	now := h.now()
+	e := &entry{client: client, handle: handleOf(res.Profile, res.Name), sb: sb, res: res, state: StateRunning, created: now, lastUsed: now}
+	h.mu.Lock()
+	if _, dup := h.box[e.key()]; dup {
+		h.mu.Unlock()
+		// Not removed: it may be the very sandbox already adopted.
+		return "", fmt.Errorf("%w: %s found twice (backend %s); left alone", ErrExists, e.handle, b.Name())
+	}
+	h.box[e.key()] = e
+	h.mu.Unlock()
+	h.adm.Force(e.key(), Capacity{CPUs: res.Resources.CPUs, MemoryMB: res.Resources.MemoryMB})
+	if res.Mode == ModeAgent {
+		h.watch(e)
+	}
+	return e.handle, nil
+}
+
+// placeable rebuilds the profile defaults for an adopted sandbox. Job
+// overrides are not stored by backends, so an adopted sandbox runs with
+// its profile's defaults from now on.
+func (h *Hub) placeable(c Client, b sandbox.Backend, info sandbox.Info) (Resolved, bool) {
+	profile, name, ok := parseHandle(info.Name)
+	if !ok || !contains(c.Profiles, profile) {
+		return Resolved{}, false
+	}
+	p := h.cfg.Profiles[profile]
+	if !contains(p.Backends, b.Name()) {
+		return Resolved{}, false
+	}
+	return Resolved{
+		Profile: profile, Name: name, Mode: p.mode(), Backend: b.Name(), Image: p.Image,
+		Resources: p.Resources, Priority: p.Priority, Idle: p.Idle, Max: p.Max,
+		Labels: info.Labels, backends: p.Backends,
+	}, true
+}
+
+func sortedClients(m map[string]Client) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

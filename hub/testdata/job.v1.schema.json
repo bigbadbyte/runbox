@@ -1,0 +1,208 @@
+{
+  "$id": "https://github.com/bigbadbyte/lib-devops/libs/go/sandbox/hub/job.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "agent": {
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "type": "string",
+          "x-sandbox-apply": "start"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": "string",
+            "x-sandbox-apply": "start"
+          },
+          "type": "object",
+          "x-sandbox-apply": "start"
+        },
+        "mount": {
+          "type": "string",
+          "x-sandbox-apply": "start"
+        }
+      },
+      "type": "object",
+      "x-sandbox-apply": "start"
+    },
+    "apiVersion": {
+      "const": "sandbox/v1",
+      "type": "string",
+      "x-sandbox-apply": "start"
+    },
+    "job": {
+      "additionalProperties": false,
+      "properties": {
+        "driver": {
+          "type": "string",
+          "x-sandbox-apply": "live"
+        },
+        "event": {
+          "type": "string",
+          "x-sandbox-apply": "live"
+        },
+        "fork": {
+          "type": "boolean",
+          "x-sandbox-apply": "live"
+        },
+        "id": {
+          "type": "string",
+          "x-sandbox-apply": "live"
+        },
+        "owner": {
+          "type": "string",
+          "x-sandbox-apply": "live"
+        },
+        "protectedRef": {
+          "type": "boolean",
+          "x-sandbox-apply": "live"
+        },
+        "ref": {
+          "type": "string",
+          "x-sandbox-apply": "live"
+        },
+        "repository": {
+          "type": "string",
+          "x-sandbox-apply": "live"
+        },
+        "runID": {
+          "type": "string",
+          "x-sandbox-apply": "live"
+        },
+        "workflowKey": {
+          "items": {
+            "type": "string",
+            "x-sandbox-apply": "live"
+          },
+          "type": "array",
+          "x-sandbox-apply": "live"
+        }
+      },
+      "type": "object",
+      "x-sandbox-apply": "live"
+    },
+    "kind": {
+      "const": "SandboxJob",
+      "type": "string",
+      "x-sandbox-apply": "start"
+    },
+    "live": {
+      "additionalProperties": false,
+      "properties": {
+        "labels": {
+          "additionalProperties": {
+            "type": "string",
+            "x-sandbox-apply": "live"
+          },
+          "type": "object",
+          "x-sandbox-apply": "live"
+        },
+        "volumes": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "x-sandbox-apply": "live"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object",
+            "x-sandbox-apply": "live"
+          },
+          "type": "array",
+          "x-sandbox-apply": "live"
+        }
+      },
+      "type": "object",
+      "x-sandbox-apply": "live"
+    },
+    "mode": {
+      "enum": [
+        "agent",
+        "exec"
+      ],
+      "type": "string",
+      "x-sandbox-apply": "start"
+    },
+    "name": {
+      "type": "string",
+      "x-sandbox-apply": "start"
+    },
+    "pool": {
+      "type": "string",
+      "x-sandbox-apply": "start"
+    },
+    "profile": {
+      "type": "string",
+      "x-sandbox-apply": "start"
+    },
+    "start": {
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "string",
+          "x-sandbox-apply": "start"
+        },
+        "lifetime": {
+          "additionalProperties": false,
+          "properties": {
+            "idle": {
+              "type": "string",
+              "x-sandbox-apply": "start"
+            },
+            "max": {
+              "type": "string",
+              "x-sandbox-apply": "start"
+            }
+          },
+          "type": "object",
+          "x-sandbox-apply": "start"
+        },
+        "priority": {
+          "type": "integer",
+          "x-sandbox-apply": "start"
+        },
+        "resources": {
+          "additionalProperties": false,
+          "properties": {
+            "cpus": {
+              "type": "number",
+              "x-sandbox-apply": "start"
+            },
+            "diskMB": {
+              "type": "integer",
+              "x-sandbox-apply": "start"
+            },
+            "memoryMB": {
+              "type": "integer",
+              "x-sandbox-apply": "start"
+            },
+            "pids": {
+              "type": "integer",
+              "x-sandbox-apply": "start"
+            }
+          },
+          "type": "object",
+          "x-sandbox-apply": "start"
+        },
+        "runtime": {
+          "type": "string",
+          "x-sandbox-apply": "start"
+        }
+      },
+      "type": "object",
+      "x-sandbox-apply": "start"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "profile"
+  ],
+  "title": "SandboxJob sandbox/v1",
+  "type": "object"
+}

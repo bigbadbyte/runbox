@@ -19,7 +19,7 @@ gha-scaleset the module is most of the product, and each CI system is a thin fro
 | Drivers | `host` (jail), `oci/runc` | done (Phase 1) |
 | Teardown | `safefs` | done: `Guard`, mount-table helpers |
 | Test kit | `sandboxtest` | done: `Fake` backend, `Contract` suite, `BridgeSeams` |
-| Host (`hub`): profiles, admission, lifetimes, adoption | `hub` | Phase 2 |
+| Host: profiles, `SandboxJob` v1, admission, quotas, lifetimes, adoption, events | `hub` | done (Phase 2) |
 | Docker Engine drivers: sysbox, gVisor, kata | `engine`, `engine/docker`, `backends/*` | Phase 3 |
 
 ### Properties and presets (RFC 056)
@@ -81,6 +81,40 @@ res, err := sandbox.Run(ctx, sb, sandbox.ProcessSpec{Args: []string{"/bin/echo",
 `runc.Backend.Provision` builds a bundle without starting it (`Container.Start` starts it), for
 callers that want warm, lazily started sandboxes.
 
+### Host layer (`hub`)
+
+`hub` is the sandbox host as a library: GHA-023's API v1 in process. Frontends are **clients**;
+each has an owner it cannot choose, so a client only ever sees its own sandboxes.
+
+```go
+h, err := hub.New(hub.Config{
+    Registry: reg,
+    Profiles: map[string]hub.Profile{"tenant": {
+        Require: hardened, Backends: []string{"runc"}, Mode: hub.ModeExec,
+        Resources: hub.Resources{CPUs: 1, MemoryMB: 512}, Idle: 10 * time.Minute,
+        MaxSandboxes: 8, EvictLRU: true,
+        Overridable: hub.Overrides{Fields: map[string]hub.Bound{"resources.cpus": {Max: "4"}}},
+    }},
+    Clients:   map[string]hub.Client{"wisp": {Owner: "wisp", Profiles: []string{"tenant"}}},
+    Admission: &hub.Ledger{CPUs: 16, MemoryMB: 32768},
+})
+rep := h.Start(ctx) // adopt running sandboxes left by the last run, reap stopped ones
+hd, resolved, err := h.Create(ctx, "wisp", hub.Job{APIVersion: hub.APIVersion, Kind: hub.KindJob,
+    Profile: "tenant", Name: "acme"})
+p, err := h.Exec(ctx, "wisp", hd, sandbox.ProcessSpec{Args: []string{"/bin/echo", "hi"}})
+```
+
+| Topic | Behaviour |
+|---|---|
+| `Job` | `SandboxJob` v1 (`apiVersion: sandbox/v1`). Omitted fields take the profile default. Schema: `hub.Schema()`, golden copy in `hub/testdata/job.v1.schema.json`; every field has `x-sandbox-apply: start \| live`. |
+| Overrides | Only keys in `Profile.Overridable` (`hub.OverrideKeys()`), only inside their bound, only for jobs whose trusted `job.*` facts match `When`. Out of bounds → `*InvalidJobError` listing every violation; never clamped. |
+| Admission | Quotas per client and per profile, then the `Admission` port (`Ledger`: CPU and memory totals). A refusal is a `*Refusal{Reason, RetryAfter}` (`errors.Is ErrAdmission`, HTTP 429). With `EvictLRU` a full quota removes the least recently used idle sandbox instead. |
+| Lifetimes | `idle` and `max`. In exec mode idle counts from the end of the last exec; a sandbox with an exec in flight is never idle. `Start` checks every `SweepEvery`. |
+| Updates | `UpdateLive` takes `live` and `job`; any start-time field is rejected. |
+| Restart | `Start` lists every client owner's sandboxes on every available backend: running ones in a profile the client still has are adopted (and booked); stopped or unplaceable ones are removed. Adopted sandboxes run with their profile's defaults (job overrides aren't stored). |
+| Events | `exited` (agent init ended; the hub removes it), `evicted`, `idle-expired`, `max-expired`. Non-blocking: slow readers miss events. |
+| Shutdown | `Drain` removes every sandbox; `Close` stops the sweeper and the event streams and leaves sandboxes running for the next `Start`. |
+
 ## Configuration
 
 Drivers take a `Config` struct; zero values are defaults.
@@ -124,3 +158,7 @@ scripts/gate-sandbox.sh   # from the wisp repo root: build, vet, gofmt, -race te
   A jail counts as `Running` while the process that made it is alive in the same PID
   namespace; a record from another PID namespace always counts as running (never reaped).
 - No seccomp profile, no uid slots, no Docker Engine backends yet (RFC 056, Phase 3).
+- `hub`: no queueing or priority preemption (a refusal is final for that call), no `diskMB`, no
+  volume attachment yet (`live.volumes` is validated and recorded only), no host services
+  (`RegistryCache`, `DNS`, `Firewall`). Exec mode is an extension over GHA-023 v1, which
+  reserves it.
