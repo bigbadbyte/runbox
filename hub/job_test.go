@@ -41,6 +41,10 @@ func TestResolveDefaults(t *testing.T) {
 	if l := r.limits(); l.CPUMillis != 1000 || l.MemoryBytes != 512<<20 {
 		t.Fatalf("limits: %+v", l)
 	}
+	r.Resources.CPUs = 0.57 // 0.57*1000 is 569.99… in float64
+	if l := r.limits(); l.CPUMillis != 570 {
+		t.Fatalf("cpu millis not rounded: %d", l.CPUMillis)
+	}
 }
 
 func TestResolveOverridesInsideBounds(t *testing.T) {

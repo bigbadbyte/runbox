@@ -36,20 +36,28 @@ func (h *Hub) Profiles(ctx context.Context, client string) ([]ProfileInfo, error
 	return out, nil
 }
 
-// StartReport says what Start found.
+// StartReport says what Adopt found.
 type StartReport struct {
 	Adopted []Handle // running sandboxes taken over
 	Reaped  []string // stopped or unknown sandboxes removed (backend ids)
-	Errors  []error  // per-sandbox failures; Start goes on past them
+	Errors  []error  // per-sandbox failures; Adopt goes on past them
 }
 
-// Start takes over what a previous run of the hub left behind and begins
-// enforcing lifetimes. For every client owner and every registered backend
-// it lists the owner's sandboxes: running ones of a profile the client
-// may still use are adopted (booked without checks, lifetimes restart
-// now); stopped ones, and any the hub can't place, are removed. Call it
-// once, before serving.
+// Start is Adopt followed by Run: take over what the last run left, then
+// enforce lifetimes. Call it once, before serving.
 func (h *Hub) Start(ctx context.Context) StartReport {
+	rep := h.Adopt(ctx)
+	h.Run()
+	return rep
+}
+
+// Adopt takes over what a previous run of the hub left behind. For every
+// client owner and every registered backend that passes Preflight it lists
+// the owner's sandboxes: running ones of a profile the client may still
+// use are adopted (booked without checks, lifetimes restart now); stopped
+// ones, and any the hub can't place, are removed. Only safe when no other
+// live process uses the same owners.
+func (h *Hub) Adopt(ctx context.Context) StartReport {
 	var rep StartReport
 	for _, client := range sortedClients(h.cfg.Clients) {
 		c := h.cfg.Clients[client]
@@ -58,8 +66,19 @@ func (h *Hub) Start(ctx context.Context) StartReport {
 			h.startBackend(ctx, client, c, b, &rep)
 		}
 	}
-	h.sweepLoop()
 	return rep
+}
+
+// Run starts lifetime enforcement (a Sweep every SweepEvery) until Close.
+// Calling it again has no effect.
+func (h *Hub) Run() {
+	h.mu.Lock()
+	again := h.running
+	h.running = true
+	h.mu.Unlock()
+	if !again {
+		h.sweepLoop()
+	}
 }
 
 func (h *Hub) startBackend(ctx context.Context, client string, c Client, b sandbox.Backend, rep *StartReport) {

@@ -34,16 +34,17 @@ const DefaultSweepEvery = time.Second
 
 // Hub is the in-process Service.
 type Hub struct {
-	cfg    Config
-	adm    Admission
-	now    func() time.Time
-	mu     sync.Mutex
-	box    map[string]*entry // client + "/" + handle
-	subs   map[string]map[chan Event]struct{}
-	ctx    context.Context // cancelled by Close
-	cancel context.CancelFunc
-	done   sync.WaitGroup
-	shut   bool
+	cfg     Config
+	adm     Admission
+	now     func() time.Time
+	mu      sync.Mutex
+	box     map[string]*entry // client + "/" + handle
+	subs    map[string]map[chan Event]struct{}
+	ctx     context.Context // cancelled by Close
+	cancel  context.CancelFunc
+	done    sync.WaitGroup
+	shut    bool
+	running bool // Run was called
 }
 
 var _ Service = (*Hub)(nil)

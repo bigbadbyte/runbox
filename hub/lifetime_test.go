@@ -86,6 +86,7 @@ func TestSweepLoopRuns(t *testing.T) {
 	f.create("wisp", execJob("a"))
 	f.clock.Add(2 * time.Hour)
 	f.hub.Start(bg)
+	f.hub.Run() // no second sweeper
 	if e := recv(t, ev); e.Kind != EventMaxExpired {
 		t.Fatalf("event: %+v", e)
 	}

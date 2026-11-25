@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"math"
 	"sort"
 	"strconv"
 	"time"
@@ -199,7 +200,7 @@ func sortedKeys(m map[string]string) []string {
 // limits turns resolved resources into backend limits.
 func (r Resolved) limits() sandbox.Limits {
 	return sandbox.Limits{
-		CPUMillis:   int64(r.Resources.CPUs * 1000),
+		CPUMillis:   int64(math.Round(r.Resources.CPUs * 1000)),
 		MemoryBytes: r.Resources.MemoryMB << 20,
 		Pids:        r.Resources.Pids,
 	}
