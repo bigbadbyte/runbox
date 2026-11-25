@@ -187,7 +187,8 @@ binary. Root-only tests run only in disposable containers (`scripts/test-in-cont
 
 ```bash
 scripts/gate-sandbox.sh       # from the wisp repo root: both modules; build, vet, gofmt, -race tests, ≥90 % coverage per package
-scripts/test-docker-live.sh   # contract against a real dockerd started inside a throwaway sysbox container (needs sudo docker)
+scripts/test-docker-live.sh         # runc: contract against a private dockerd inside a throwaway sysbox container
+scripts/test-docker-live.sh sysbox  # sysbox backend on the host daemon (containers sandbox-live-*, removed after)
 ```
 
 ## Limitations
