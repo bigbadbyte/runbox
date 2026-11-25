@@ -20,8 +20,8 @@ gha-scaleset the module is most of the product, and each CI system is a thin fro
 | Teardown | `safefs` | done: `Guard`, mount-table helpers |
 | Test kit | `sandboxtest` | done: `Fake` backend, `Contract` suite, `BridgeSeams` |
 | Host: profiles, `SandboxJob` v1, admission, quotas, lifetimes, adoption, events | `hub` | done (Phase 2) |
-| Engine port + engine driver; sysbox, gVisor, kata | `engine`, `backends/*` | done (Phase 3, fake engine) |
-| Docker Engine adapter | `engine/docker` (own module) | Phase 3, next |
+| Engine port + engine driver; sysbox, gVisor, kata | `engine`, `backends/*` | done (Phase 3) |
+| Docker Engine adapter | `engine/docker` (own module) | done (Phase 3); contract passes live |
 
 ### Properties and presets (RFC 056)
 
@@ -82,6 +82,18 @@ the deployment passes `engine.Options` (engine, image, name prefix, hostname, st
 - Not offered: image rootfs dirs, uid maps (the runtime owns the user namespace), exec files.
   `network.host` only for a backend with `host_network`.
 - With no `Spec.Init` the container runs a keep-alive shell loop under the engine's tiny init.
+
+**Docker adapter** (`engine/docker`, its own Go module so the Docker client's dependencies stay
+out of the core module and its callers): `docker.New()` connects via `DOCKER_HOST` or the
+default socket. Containers get the runtime, `--init`, CPU/memory (no extra swap)/pids limits,
+bind mounts, the network mode, a read-only root if asked, `no-new-privileges`, no restart
+policy and capped json-file logs. Capabilities stay Docker's default set (the runtime confines
+them; an inner dockerd needs them). Exec output is split back into stdout and stderr.
+
+```go
+d, _ := docker.New()
+b, _ := sysbox.New(engine.Options{Engine: d, Image: "ubuntu:noble", StateDir: "/var/lib/myapp/sandbox"})
+```
 
 `sandboxtest.Engine` is an in-memory engine (shared like a daemon, with error injection), and
 `sandboxtest.EngineHarness` runs the driver contract for any engine backend constructor.
@@ -174,15 +186,17 @@ binary. Root-only tests run only in disposable containers (`scripts/test-in-cont
 ## Gate
 
 ```bash
-scripts/gate-sandbox.sh   # from the wisp repo root: build, vet, gofmt, -race tests, ≥90 % coverage per package
+scripts/gate-sandbox.sh       # from the wisp repo root: both modules; build, vet, gofmt, -race tests, ≥90 % coverage per package
+scripts/test-docker-live.sh   # contract against a real dockerd started inside a throwaway sysbox container (needs sudo docker)
 ```
 
 ## Limitations
 
 - Linux only; `jail` and `runc` need root. Rootless runc is future work.
 - Engine backends: a process started with `Exec` cannot be signalled (the Docker API has no
-  call for it); `Process.Signal` will return `ErrUnsupported`. Cancel the context instead.
-  The Docker adapter (`engine/docker`) is not built yet, so they run only against the fake.
+  call for it); `Process.Signal` returns `ErrUnsupported`. Cancel the `Exec` context instead:
+  that cuts the output stream (the process itself may run on until the container stops).
+- Engine backends: image pulls are anonymous; one image per backend (`Spec` has no image yet).
 - `runc` reports no exit code for the init process of a detached container (`Wait` returns -1).
 - `List`/`Adopt` (the `Inventory` part of `Backend`) read an owner record each driver writes
   into its directory (jail: `.sandbox-owner.json`; runc: `owner.json` in the bundle). Jails
