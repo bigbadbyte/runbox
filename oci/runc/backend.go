@@ -9,8 +9,9 @@
 // with every capability dropped, no_new_privs set and a seccomp filter
 // (Config.Seccomp, default moby's profile: property syscall_filter); with Spec.UIDMap that
 // root is an unprivileged uid on the host (a user namespace, property
-// userns). Without UIDMap there is no user namespace: the hub assigns uid
-// ranges (RFC 056 uid slots) so callers need not.
+// userns). With Config.UIDSlots every owner gets its own claimed host range
+// as its map (property tenant_uid_isolation, RFC 056); without either there
+// is no user namespace.
 //
 // Needs root. Teardown goes through safefs: nothing is ever deleted through
 // a live mount (wisp incident 2026-10-29).
@@ -30,6 +31,7 @@ import (
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/safefs"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/seccomp"
+	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/uidslots"
 )
 
 // Name is the backend name.
@@ -68,7 +70,10 @@ type Config struct {
 	// capabilities; nil = seccomp.Default(). A profile that allows
 	// everything drops property syscall_filter.
 	Seccomp *seccomp.Profile
-	Logger  *slog.Logger
+	// UIDSlots, if set, gives each Spec.Owner its own host uid/gid range
+	// and its writable mount sources (property tenant_uid_isolation).
+	UIDSlots *uidslots.Allocator
+	Logger   *slog.Logger
 }
 
 // Backend creates runc sandboxes.
@@ -114,12 +119,19 @@ func New(cfg Config) (*Backend, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("%w: runc: %w", sandbox.ErrInvalidSpec, err)
 	}
-	props := sandbox.NewSet(sandbox.PropUserNS, sandbox.PropHostNetwork)
-	if cfg.Seccomp.Restrictive() {
-		props = sandbox.NewSet(sandbox.PropUserNS, sandbox.PropHostNetwork, sandbox.PropSyscallFilter)
-	}
-	return &Backend{cfg: cfg, guard: safefs.Guard{Bases: []string{cfg.TempDir}, Prefix: cfg.Prefix}, filter: filter, props: props,
+	return &Backend{cfg: cfg, guard: safefs.Guard{Bases: []string{cfg.TempDir}, Prefix: cfg.Prefix}, filter: filter, props: properties(cfg),
 		live: map[string]bool{}}, nil
+}
+
+func properties(cfg Config) sandbox.PropertySet {
+	p := []sandbox.Property{sandbox.PropUserNS, sandbox.PropHostNetwork}
+	if cfg.Seccomp.Restrictive() {
+		p = append(p, sandbox.PropSyscallFilter)
+	}
+	if cfg.UIDSlots != nil {
+		p = append(p, sandbox.PropTenantUIDIsolation)
+	}
+	return sandbox.NewSet(p...)
 }
 
 func withDefaults(c Config) Config {
@@ -162,8 +174,7 @@ func cleanAbs(p string) bool { return p != "" && filepath.IsAbs(p) && filepath.C
 // Name implements sandbox.Backend.
 func (b *Backend) Name() string { return Name }
 
-// Properties implements sandbox.Backend. No tenant_uid_isolation until uid
-// slots (RFC 056).
+// Properties implements sandbox.Backend.
 func (b *Backend) Properties() sandbox.PropertySet { return b.props }
 
 var features = sandbox.NewSet(
@@ -183,13 +194,17 @@ var (
 	euid     = os.Geteuid
 )
 
-// Preflight implements sandbox.Backend: root and the runtime binary.
+// Preflight implements sandbox.Backend: root, the runtime binary and, with
+// uid slots, the block's reservation in /etc/subuid and /etc/subgid.
 func (b *Backend) Preflight(context.Context) error {
 	if euid() != 0 {
 		return errors.New("runc backend needs root")
 	}
 	if _, err := lookPath(b.cfg.Runtime); err != nil {
 		return fmt.Errorf("runtime %s: %w", b.cfg.Runtime, err)
+	}
+	if b.cfg.UIDSlots != nil {
+		return b.cfg.UIDSlots.Check()
 	}
 	return nil
 }
@@ -216,6 +231,10 @@ func (b *Backend) Provision(s sandbox.Spec) (*Container, error) {
 		return nil, err
 	}
 	if err := b.checkMounts(s); err != nil {
+		return nil, err
+	}
+	s, err := b.tenantIDs(s)
+	if err != nil {
 		return nil, err
 	}
 	id := b.cfg.IDPrefix + s.Name
