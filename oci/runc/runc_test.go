@@ -114,8 +114,19 @@ func spec(name string) sandbox.Spec { return sandbox.Spec{Owner: "o", Name: name
 
 func TestPassesContractWithFakeRuntime(t *testing.T) {
 	sandboxtest.Contract(t, sandboxtest.Harness{
-		New: func(t *testing.T) sandbox.Backend { return newEnv(t).b },
+		New:     func(t *testing.T) sandbox.Backend { return newEnv(t).b },
+		Restart: restartRunc,
 	})
+}
+
+// restartRunc is a new backend over the same temp dir, as after a restart.
+func restartRunc(t *testing.T, old sandbox.Backend) sandbox.Backend {
+	t.Helper()
+	b, err := New(old.(*Backend).cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 // The real thing: root + runc in a disposable container, opted in.
@@ -143,6 +154,7 @@ func TestPassesContractLive(t *testing.T) {
 			return sandbox.Spec{Owner: owner, Name: name, RootFS: sandbox.RootFS{ReadOnly: true},
 				UIDMap: idMap, GIDMap: idMap}
 		},
+		Restart: restartRunc,
 	})
 }
 

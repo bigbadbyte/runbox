@@ -6,10 +6,21 @@ import (
 	"time"
 )
 
-// Backend creates sandboxes of one isolation kind (runc, jail, sysbox, …).
-// Implementations live in sub-packages; a caller compiles only those it
-// imports and registers them in a Registry.
+// Backend is one isolation kind (runc, jail, sysbox, …): it creates
+// sandboxes and finds them again after the caller restarts. Implementations
+// live in sub-packages; a caller compiles only those it imports and
+// registers them in a Registry.
+//
+// Inventory is required (RFC 057 Q5): every backend's sandboxes can outlive
+// the process that made them, so every backend must be able to list and
+// clean them up.
 type Backend interface {
+	Creator
+	Inventory
+}
+
+// Creator describes a backend and creates its sandboxes.
+type Creator interface {
 	Name() string
 	// Properties are the isolation guarantees the backend provides.
 	Properties() PropertySet
@@ -46,15 +57,18 @@ type Process interface {
 
 // Info describes a sandbox found by Inventory.List.
 type Info struct {
-	ID      string
-	Owner   string
-	Name    string
-	Labels  map[string]string
+	ID     string
+	Owner  string
+	Name   string
+	Labels map[string]string
+	// Running: the sandbox is still in use (init alive; jail: the process
+	// that created it is alive). A stopped sandbox is left over and can be
+	// adopted and removed.
 	Running bool
 }
 
-// Inventory is an optional backend ability: find sandboxes that survived a
-// restart of the caller, and take them over. Callers type-assert for it.
+// Inventory finds sandboxes that survived a restart of the caller and takes
+// them over.
 type Inventory interface {
 	// List returns the sandboxes of owner. Other owners' sandboxes are never
 	// returned.

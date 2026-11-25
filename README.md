@@ -118,6 +118,9 @@ scripts/gate-sandbox.sh   # from the wisp repo root: build, vet, gofmt, -race te
 
 - Linux only; both drivers need root. Rootless runc is future work.
 - `runc` reports no exit code for the init process of a detached container (`Wait` returns -1).
-- No `List`/`Adopt` yet: `Inventory` is an optional interface (found by type assertion) and no
-  driver implements it until the hub's adoption work (Phase 2).
+- `List`/`Adopt` (the `Inventory` part of `Backend`) read an owner record each driver writes
+  into its directory (jail: `.sandbox-owner.json`; runc: `owner.json` in the bundle). Jails
+  and bundles made before the record existed are not listed and must be cleaned by hand.
+  A jail counts as `Running` while the process that made it is alive in the same PID
+  namespace; a record from another PID namespace always counts as running (never reaped).
 - No seccomp profile, no uid slots, no Docker Engine backends yet (RFC 056, Phase 3).

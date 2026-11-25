@@ -18,7 +18,8 @@ var pseudoDirs = []string{"proc", "dev", "sys", "tmp", "dev/pts", "dev/shm", "de
 
 // provision creates the bundle: a private tmpfs over the bundle directory,
 // the root (image overlay or empty root for host binds) and config.json. On
-// error the mounts made so far are recorded for teardown.
+// error the mounts made so far are recorded for teardown. The owner record
+// is written first, so any bundle left on disk can be listed and adopted.
 func (c *Container) provision() error {
 	dir, err := os.MkdirTemp(c.b.cfg.TempDir, c.b.cfg.Prefix+c.id+"-")
 	if err != nil {
@@ -28,6 +29,9 @@ func (c *Container) provision() error {
 	c.stateDir = filepath.Join(dir, "state")
 	rootfs := filepath.Join(dir, "rootfs")
 	c.mountTmpfs()
+	if err := c.writeOwner(); err != nil {
+		return err
+	}
 	bs := c.bundleSpec(rootfs)
 	if c.spec.RootFS.Dir != "" {
 		err = c.mountOverlay(c.spec.RootFS.Dir, rootfs)

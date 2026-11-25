@@ -142,6 +142,10 @@ func (b *Backend) Create(_ context.Context, s sandbox.Spec) (sandbox.Sandbox, er
 		return nil, fmt.Errorf("create jail dir: %w", err)
 	}
 	sb := newJail(b, s, dir)
+	if err := sb.writeOwner(); err != nil {
+		_ = sb.teardown()
+		return nil, err
+	}
 	if err := layout(dir, b.binds, s.Mounts); err != nil {
 		_ = sb.teardown()
 		return nil, err

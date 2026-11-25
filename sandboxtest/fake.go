@@ -46,7 +46,7 @@ var AllFeatures = sandbox.NewSet(
 	sandbox.FeatureLabels, sandbox.FeatureStdin, sandbox.FeatureStderr, sandbox.FeatureExecFiles,
 )
 
-// Backend is an in-memory sandbox.Backend and sandbox.Inventory. Its
+// Backend is an in-memory sandbox.Backend. Its
 // sandboxes survive as long as the Backend value, so a second Backend
 // sharing the same Store simulates a restarted caller.
 type Backend struct {

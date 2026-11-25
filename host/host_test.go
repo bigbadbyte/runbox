@@ -77,8 +77,22 @@ var testBinds = []Bind{{"/usr", "/usr"}}
 
 func TestJailPassesContractWithFakeMounts(t *testing.T) {
 	sandboxtest.Contract(t, sandboxtest.Harness{
-		New: func(t *testing.T) sandbox.Backend { return newTestBackend(t, testBinds) },
+		New:     func(t *testing.T) sandbox.Backend { return newTestBackend(t, testBinds) },
+		Restart: restartJails,
 	})
+}
+
+// restartJails is a new backend over the same jail directory, as after a
+// restart of the caller.
+func restartJails(t *testing.T, old sandbox.Backend) sandbox.Backend {
+	t.Helper()
+	o := old.(*Backend)
+	b, err := New(Config{Binds: o.binds, TempDir: o.tmp, Prefix: o.prefix, Logger: o.log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.launch = o.launch
+	return b
 }
 
 // The real thing: root in a disposable container only.
@@ -92,6 +106,7 @@ func TestJailPassesContractLive(t *testing.T) {
 			}
 			return b
 		},
+		Restart: restartJails,
 	})
 }
 

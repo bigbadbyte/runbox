@@ -16,8 +16,7 @@ type Harness struct {
 	// New returns a fresh backend. Required.
 	New func(t *testing.T) sandbox.Backend
 	// Restart returns a new backend value that sees the sandboxes of b, as
-	// after a restart of the caller. Only used for Inventory backends; nil
-	// = reuse b.
+	// after a restart of the caller (the Inventory clause); nil = reuse b.
 	Restart func(t *testing.T, b sandbox.Backend) sandbox.Backend
 	// Spec returns a valid spec for owner/name on this backend. nil =
 	// sandbox.Spec{Owner: owner, Name: name}.
@@ -216,9 +215,6 @@ func checkRemove(t *testing.T, h Harness) error {
 
 func checkInventory(t *testing.T, h Harness) error {
 	b := h.New(t)
-	if _, ok := b.(sandbox.Inventory); !ok {
-		return fmt.Errorf("%w: backend has no Inventory", errSkip)
-	}
 	mine, err := create(t, b, h.spec("owner-a", uniqueName("inv")))
 	if err != nil {
 		return err
@@ -230,7 +226,7 @@ func checkInventory(t *testing.T, h Harness) error {
 	if h.Restart != nil {
 		b = h.Restart(t, b)
 	}
-	return checkAdoption(b.(sandbox.Inventory), mine.ID(), other.ID())
+	return checkAdoption(b, mine.ID(), other.ID())
 }
 
 func checkAdoption(inv sandbox.Inventory, mine, other string) error {

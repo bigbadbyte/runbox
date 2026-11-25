@@ -187,10 +187,19 @@ func (b *ownAdoptFails) Adopt(ctx context.Context, id, owner string) (sandbox.Sa
 	return b.Backend.Adopt(ctx, id, owner)
 }
 
-func TestContractSkipsNonInventoryBackend(t *testing.T) {
-	type plain struct{ sandbox.Backend }
-	err := checkInventory(t, Harness{New: func(*testing.T) sandbox.Backend { return plain{&Backend{}} }})
-	if !errors.Is(err, errSkip) {
-		t.Fatalf("want skip, got %v", err)
+// Inventory is required (Q5): the clause never skips, and it adopts through
+// the restarted backend.
+func TestContractInventoryUsesRestart(t *testing.T) {
+	st := &Store{}
+	restarted := false
+	err := checkInventory(t, Harness{
+		New: func(*testing.T) sandbox.Backend { return &Backend{Store: st} },
+		Restart: func(_ *testing.T, _ sandbox.Backend) sandbox.Backend {
+			restarted = true
+			return &Backend{Store: st}
+		},
+	})
+	if err != nil || !restarted {
+		t.Fatalf("err %v, restarted %v", err, restarted)
 	}
 }
