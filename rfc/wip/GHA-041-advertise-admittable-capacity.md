@@ -70,13 +70,18 @@ GitHub already assigned is never returned (there is no API for it).
 
 ## Acceptance criteria
 
-- [ ] `advertise: admittable` lowers the advertised capacity as the host fills and raises it as
+- [x] `advertise: admittable` lowers the advertised capacity as the host fills and raises it as
       runners go; never below `committed`, never above `maxRunners` (unit tests with fakes).
-- [ ] A profile without `min`, or with `advertise: max`, advertises `maxRunners` (unchanged).
-- [ ] A waiting claim of another profile is not offered away (fits = 0 while it waits).
-- [ ] The github driver sends the value on the next poll (test with a fake listener).
-- [ ] Metric `gha_scaleset_advertised_capacity{profile}`; README, schema, `-h`, example; gate green.
-- [ ] Live: two hosts, one full: the overflow goes to the other host (probe on a throwaway label).
+- [x] A profile without `min`, or with `advertise: max`, advertises `maxRunners` (unchanged).
+- [x] A waiting claim of another profile is not offered away (fits = 0 while it waits).
+- [x] The github driver sends the value on the next poll (test with a fake listener).
+- [x] Metric `gha_scaleset_advertised_capacity{profile}`; README, schema, `-h`, example; gate green.
+- [x] Live: two hosts, one full: the overflow goes to the other host (probe on a throwaway label).
+      Probe 2026-11-27, ci-host-4/5, scale set `capacity-probe` (3 runners fit per host, 12 jobs):
+      run 46002841117 (ci-host-4 admittable, ci-host-5 max): GitHub gave the admittable host 3
+      jobs, the max host 9 (6 waited there, 2 refused starts), three batches there; run
+      46007125970 (both admittable): 3 + 3, the next 6 only as room freed (+200 s), **0 refused
+      starts**, two batches, 388 s. GitHub honours the advertised capacity.
 
 ## Completion
 - Commit/PR:
