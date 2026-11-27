@@ -236,7 +236,7 @@ loader by the tests; `99-advanced.yaml` must set every option (also enforced).
 | [`11-macos.yaml`](examples/11-macos.yaml) | macOS host driving a Linux VM's Docker |
 | [`12-registry-cache.yaml`](examples/12-registry-cache.yaml) | registry cache for public + private images, disk cap, outages, metrics |
 | [`14-dns-forwarder.yaml`](examples/14-dns-forwarder.yaml) | runner DNS forwarder: upstreams, IPv6 policy, a client keeping Docker's DNS |
-| [`13-heavy-and-normal-on-one-host.yaml`](examples/13-heavy-and-normal-on-one-host.yaml) | rare heavy and everyday jobs on one server: min/max, admission, priority |
+| [`13-heavy-and-normal-on-one-host.yaml`](examples/13-heavy-and-normal-on-one-host.yaml) | rare heavy and everyday jobs on one server: min/max, admission, priority, capacity advertising |
 | [`15-trusted-nested-runner.yaml`](examples/15-trusted-nested-runner.yaml) | Sysbox for everything plus a trusted `runc` scale set for bubblewrap-style jobs (`runner.allowedRuntimes`) |
 | [`16-host-runtime.yaml`](examples/16-host-runtime.yaml) | trusted jobs as sandboxed processes on the host (`runtime: host`) |
 | [`17-private-runner-image.yaml`](examples/17-private-runner-image.yaml) | the runner image in a private registry (`runner.imageAuth`) |
@@ -258,7 +258,7 @@ Root values are limits, not just defaults:
 | **Global**: root only | `logLevel`, `logFormat`, `metrics.*`, `runner.runtime`, `runner.network`, `user`, `network.allow`, `registryCache.*`, `host.*` |
 | **Ceiling**: a profile may only lower it | `maxRunners`, `runner.resources.max.*` (cpus, memoryMB, pids, diskMB, io*; 0 = unlimited, so under a capped root a profile can't set 0), `runner.timeouts.*` (except `admission`; 0 for `start`/`job` = off, so under a set root a profile can't set 0), `limits.cpus`, `limits.memoryMB` |
 | **Floor**: a profile may only raise it | `minRunners` |
-| **Free**: inherited, freely overridable | `driver`, `url`, `name`, `labels`, `runnerGroup`, `app.*`, `token`, `runner.image`, `runner.registries`, `runner.registryMirror`, `runner.resources.min.*` (up to the profile's own max), `runner.timeouts.admission`, `runner.priority`, `runner.namePrefix` (never inherited), `volumes.*` |
+| **Free**: inherited, freely overridable | `driver`, `url`, `name`, `labels`, `runnerGroup`, `app.*`, `token`, `runner.image`, `runner.registries`, `runner.registryMirror`, `runner.resources.min.*` (up to the profile's own max), `runner.resources.advertise`, `runner.timeouts.admission`, `runner.priority`, `runner.namePrefix` (never inherited), `volumes.*` |
 
 - Root `maxRunners` is also the server-wide total: all profiles together never run
   more (extra jobs wait queued in GitHub). The sum of profiles' `minRunners` must fit in it.
@@ -1676,6 +1676,7 @@ allows, exactly as before 0.11.0.
 | limits | `limits` | `runner.resources.max` |
 | node allocatable | capacity - kube/system reserved | `host.capacity - host.reserve` |
 | doesn't fit | pod Pending | job queued at GitHub |
+| scheduler sees node capacity | yes | with `runner.resources.advertise: admittable` (else GitHub sees `maxRunners`) |
 | priority | PriorityClass (+ preemption) | `runner.priority` (no preemption: nothing running is killed) |
 | per job sizing | per pod | per profile (GitHub names the job only after the runner is up; use labels to route) |
 

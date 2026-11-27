@@ -49,6 +49,11 @@ aux:
       resources:
         min: {cpus: 2, memoryMB: 6144}
         max: {cpus: 8, memoryMB: 16384}
+        # rfc GHA-041: tell GitHub only what fits now (runners + mins that still
+        # fit, heavy's waiting room excluded). With a second server registering
+        # the same labels, a full one then stops being given everyday jobs and
+        # GitHub hands them to the other. Default max: always maxRunners.
+        advertise: admittable
   heavy:
     url: https://github.com/bigbadbyte
     name: bbb-ci-heavy
