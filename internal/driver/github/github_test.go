@@ -1,6 +1,7 @@
 package github
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -79,5 +80,43 @@ func TestMissingLabels(t *testing.T) {
 	}
 	if m := MissingLabels([]string{"bbb-ci"}, []string{"bbb-ci", "self-hosted"}); len(m) != 1 || m[0] != "self-hosted" {
 		t.Fatalf("missing: %v", m)
+	}
+}
+
+type capHandler struct {
+	n      int
+	events int
+}
+
+func (h *capHandler) HandleEvent(context.Context, ci.Event) error { h.events++; return nil }
+func (h *capHandler) Capacity() int                               { return h.n }
+
+type plainHandler struct{ events int }
+
+func (h *plainHandler) HandleEvent(context.Context, ci.Event) error { h.events++; return nil }
+
+type fakeCap struct{ set []int }
+
+func (f *fakeCap) SetMaxRunners(n int) { f.set = append(f.set, n) }
+
+// After every event the advertised capacity goes to the listener, which sends
+// it on its next poll (rfc GHA-041); handlers that don't advertise leave it
+// alone (maxRunners from the session's start).
+func TestAdapterAdvertisesCapacity(t *testing.T) {
+	ctx := context.Background()
+	h, c := &capHandler{n: 3}, &fakeCap{}
+	a := adapter{h: h, cap: c}
+	if err := a.Scale(ctx, nil); err != nil { // a poll timeout counts too
+		t.Fatal(err)
+	}
+	h.n = 1
+	_ = a.Scale(ctx, &scaleset.RunnerScaleSetMessage{Statistics: &scaleset.RunnerScaleSetStatistic{TotalAssignedJobs: 2}})
+	if h.events != 2 || len(c.set) != 2 || c.set[0] != 3 || c.set[1] != 1 {
+		t.Fatalf("events %d, capacities %v: want 2 events, [3 1]", h.events, c.set)
+	}
+	p, c2 := &plainHandler{}, &fakeCap{}
+	_ = adapter{h: p, cap: c2}.Scale(ctx, nil)
+	if p.events != 1 || len(c2.set) != 0 {
+		t.Fatalf("no advertiser: capacity untouched, got %v", c2.set)
 	}
 }

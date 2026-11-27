@@ -77,6 +77,13 @@ type Handler interface {
 	HandleEvent(ctx context.Context, ev Event) error
 }
 
+// CapacityAdvertiser is an optional Handler: how many jobs the pool should be
+// given (rfc GHA-041). Drivers that can tell their CI system ask it after
+// every event, before the next poll; others ignore it.
+type CapacityAdvertiser interface {
+	Capacity() int
+}
+
 // Registration is what a runner container needs to join the CI system for
 // exactly one job. Env is injected into the container verbatim.
 type Registration struct {

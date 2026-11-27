@@ -138,6 +138,11 @@ runner:
       ioWriteMBps: 200
       ioReadIOPS: 5000           # per-runner operations/s caps (cgroup io.max riops/wiops)
       ioWriteIOPS: 2000
+    # What the scale set reports to GitHub on every poll (rfc GHA-041): max =
+    # maxRunners (default); admittable = runners it has + how many more of its
+    # min fit now, so a full host stops taking jobs and GitHub sends them to
+    # another scale set with the same labels. Needs a min.
+    advertise: max
   # When several profiles wait for room, higher priority gets it first (ties:
   # first come). While one waits, others only start runners that leave it its room.
   priority: 0
@@ -382,6 +387,7 @@ aux:
           cpus: 1
           memoryMB: 4096
           diskMB: 10240
+        advertise: admittable  # a full host stops taking gloss jobs; another host's gloss takes them
         max:
           cpus: 2                # ceiling: root 6
           memoryMB: 8192         # ceiling: root 16384

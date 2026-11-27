@@ -303,5 +303,6 @@ func (d *daemon) liveOf(p config.Profile) (scaler.Live, error) {
 		Timeouts: scaler.Timeouts{MaxLifetime: t.Lifetime.Duration, IdleTimeout: t.Idle.Duration, StartTimeout: t.Start.Duration,
 			JobTimeout: t.Job.Duration, RemoveTimeout: t.Stop.Duration},
 		Need: needOf(cfg.Run.Resources), Priority: cfg.Run.Priority, MaxWait: t.Admission.Duration,
+		Advertise:       cfg.Run.Resources.Advertise == "admittable",
 		CacheRegistries: d.gw.registries(p)}, nil
 }
