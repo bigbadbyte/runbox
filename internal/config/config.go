@@ -119,8 +119,9 @@ type HostResources struct {
 // Resources: per-runner guarantee (min: admission + kernel floors) and
 // limits (max), rfc GHA-011.
 type Resources struct {
-	Min ResourceMin `yaml:"min"`
-	Max ResourceMax `yaml:"max"`
+	Min       ResourceMin `yaml:"min"`
+	Max       ResourceMax `yaml:"max"`
+	Advertise string      `yaml:"advertise"` // max | admittable: capacity reported on every poll (rfc GHA-041)
 }
 
 // ResourceMin: 0 = no guarantee (nothing booked).

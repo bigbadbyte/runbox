@@ -16,6 +16,7 @@ type Live struct {
 	Timeouts               Timeouts
 	Need                   Capacity
 	Priority               int
+	Advertise              bool // rfc GHA-041: report admittable capacity, not MaxRunners
 	MaxWait                time.Duration
 	CacheRegistries        []string
 }
@@ -42,5 +43,5 @@ func liveOf(o Options) Live {
 	return Live{MinRunners: o.MinRunners, MaxRunners: o.MaxRunners, Template: o.Template,
 		Timeouts: Timeouts{MaxLifetime: o.MaxLifetime, IdleTimeout: o.IdleTimeout, StartTimeout: o.StartTimeout,
 			JobTimeout: o.JobTimeout, RemoveTimeout: o.RemoveTimeout},
-		Need: o.Need, Priority: o.Priority, MaxWait: o.MaxWait, CacheRegistries: o.CacheRegistries}
+		Need: o.Need, Priority: o.Priority, Advertise: o.Advertise, MaxWait: o.MaxWait, CacheRegistries: o.CacheRegistries}
 }

@@ -481,7 +481,7 @@ func (d *daemon) newScaler(r readyProfile, dk runtime.Backend, pm *metrics.Profi
 	o.Timing = scaler.Timing{MaxLifetime: t.Lifetime.Duration, IdleTimeout: t.Idle.Duration, StartTimeout: t.Start.Duration,
 		JobTimeout: t.Job.Duration, RemoveTimeout: t.Stop.Duration}
 	o.Admission = scaler.Admission{Ledger: d.ledger, Need: needOf(cfg.Run.Resources), Priority: cfg.Run.Priority,
-		MaxWait: t.Admission.Duration}
+		MaxWait: t.Admission.Duration, Advertise: cfg.Run.Resources.Advertise == "admittable"}
 	o.Hooks = scaler.Hooks{Metrics: pm, BudgetMetrics: func(used int) { rec.SetGlobalUsed(used) },
 		BeforeRemove: d.shared.res.beforeRemove(metricsID(p)), Jobs: scaler.OpenJobStore(stateDir(), runtime.OwnerKey(p.ID, cfg.Name))}
 	if obs := d.dns.observer(p); obs != nil {
