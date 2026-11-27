@@ -1,7 +1,7 @@
 ---
 id: GHA-041
 title: Advertise to GitHub the capacity the host can really admit, so a full host stops taking jobs
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: high
 depends: [GHA-011]
@@ -84,6 +84,9 @@ GitHub already assigned is never returned (there is no API for it).
       starts**, two batches, 388 s. GitHub honours the advertised capacity.
 
 ## Completion
-- Commit/PR:
-- Date:
-- Notes:
+- Commit/PR: branch `gha-041-capacity-advertising` (da5063d, b69fc27), merged to main; tag
+  `gha-scaleset-v0.23.0`.
+- Date: 2026-11-27
+- Notes: opt-in, not enabled on any production host yet (hosts are Marius's since the
+  2026-11-27 cutover). Follow-up idea: split a host's free room between its profiles if the
+  per-profile over-offer (each sees all free room) shows up in practice.

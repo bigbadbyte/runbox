@@ -1719,6 +1719,14 @@ Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
 
+**0.23.0**: capacity advertising (rfc GHA-041), opt-in per profile with
+`runner.resources.advertise: admittable` (default `max`: unchanged). The scale
+set then tells GitHub on every poll only what its host can admit now, so a full
+host stops being given jobs and GitHub queues them for the next scale set with
+room. Measured on two hosts with 12 jobs, 3 fitting per host: 0 refused runner
+starts vs. 6 jobs stuck on the host advertising `max`. Reloads live; no image
+change. New gauge `gha_scaleset_advertised_capacity`. Upgrade: binary only.
+
 **0.22.0**: early per-job volume attach (rfc GHA-038): a job no longer waits one
 GitHub long-poll (~45 s) for its repo and workflow volumes. Needs both the 0.22.0 binary and
 runner image `gha-runner:0.22.0` (the hook's job claim); with an older image the
