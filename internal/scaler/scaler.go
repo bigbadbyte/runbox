@@ -106,10 +106,11 @@ type Sizing struct {
 // Admission: the shared ledger books each runner's Need against host
 // capacity across all profiles (rfc GHA-011; nil or zero Need = none).
 type Admission struct {
-	Ledger   *Ledger
-	Need     Capacity
-	Priority int
-	MaxWait  time.Duration // waiting for room longer: warning + metric (0 = never)
+	Ledger    *Ledger
+	Need      Capacity
+	Priority  int
+	MaxWait   time.Duration // waiting for room longer: warning + metric (0 = never)
+	Advertise bool          // report what fits now, not MaxRunners (rfc GHA-041)
 }
 
 // Hooks: observers of the runner lifecycle.

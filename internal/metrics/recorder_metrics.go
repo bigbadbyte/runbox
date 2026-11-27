@@ -60,6 +60,7 @@ type runnerGauges struct {
 	pendingRemove *prometheus.GaugeVec
 	dnsFirewallOK *prometheus.GaugeVec // rfc GHA-018 drift check (no labels; absent until checked)
 	queueLength   *prometheus.GaugeVec // rfc GHA-035: waiting jobs by reason
+	advertised    *prometheus.GaugeVec // rfc GHA-041: capacity reported to the CI system
 }
 
 func newRunnerGauges() runnerGauges {
@@ -78,6 +79,7 @@ func newRunnerGauges() runnerGauges {
 		pendingRemove: gaugeVec("runners_pending_removal", "Runners whose container removal failed and is being retried.", pl()),
 		dnsFirewallOK: gaugeVec("dns_firewall_ok", "1 while the runner firewall lets runners reach the DNS forwarder (checked every dns.checkInterval; 0: another daemon on the runner network rewrote it, rfc GHA-015). Absent while unchecked.", nil),
 		queueLength:   gaugeVec("queue_length", "Jobs assigned to this profile that have no runner yet (target minus current runners), by why they wait: slots (maxRunners reached), cpus/memory/disk/memAvailable (the runner's min didn't fit, rfc GHA-011), reserved (room kept for a higher-priority profile). 0 for reasons that don't apply. rfc GHA-035.", pl("reason")),
+		advertised:    gaugeVec("advertised_capacity", "Jobs this profile tells the CI system it can take, sent on every poll. With runner.resources.advertise: admittable, its runners plus how many more of its min fit on the host now (rfc GHA-041); otherwise absent (maxRunners is sent).", pl()),
 	}
 }
 

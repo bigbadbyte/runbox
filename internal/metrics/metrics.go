@@ -88,7 +88,7 @@ func New(version string, opts ...Options) *Recorder {
 func (r *Recorder) coreCollectors() []prometheus.Collector {
 	g, c, j := &r.runnerGauges, &r.runnerCounters, &r.jobMetrics
 	return []prometheus.Collector{g.info, g.globalMax, g.globalUsed, g.desired, g.runners, g.minRunners, g.maxRunners,
-		g.listenerUp, g.runtimeInfo, g.dnsFirewallOK, g.queueLength, c.configReloads, c.started, c.removed, c.removeFails, g.pendingRemove, c.startFailures, j.jobsStarted, j.jobsCompleted, j.acquired, c.capDeferred,
+		g.listenerUp, g.runtimeInfo, g.dnsFirewallOK, g.queueLength, g.advertised, c.configReloads, c.started, c.removed, c.removeFails, g.pendingRemove, c.startFailures, j.jobsStarted, j.jobsCompleted, j.acquired, c.capDeferred,
 		j.volAttach, j.volAttachTime, j.earlyAttach, c.restarts, j.startup, j.jobDuration, j.queueWait, j.prepPhase, j.prepTotal}
 }
 
@@ -423,6 +423,14 @@ func (p *Profile) JobCompleted(result string, d time.Duration, run Run) {
 }
 
 // EarlyAttach counts one early repo-volume attach outcome (rfc GHA-038).
+// AdvertisedCapacity records the capacity reported to the CI system (rfc GHA-041).
+func (p *Profile) AdvertisedCapacity(n int) {
+	if p == nil {
+		return
+	}
+	p.r.advertised.With(p.l).Set(float64(n))
+}
+
 func (p *Profile) EarlyAttach(result string) {
 	if p == nil {
 		return
