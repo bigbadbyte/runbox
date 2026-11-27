@@ -28,7 +28,7 @@ var reloadByPrefix = map[string]string{
 	"minRunners":   ReloadLive,
 	"runner.image": ReloadLive, "runner.imageAuth": ReloadLive,
 	"runner.timeouts": ReloadLive, "runner.resources.max": ReloadLive,
-	"runner.sandbox": ReloadLive, "runner.priority": ReloadLive,
+	"runner.sandbox": ReloadLive, "runner.priority": ReloadLive, "runner.resources.advertise": ReloadLive,
 	"runner.sticky": ReloadLive, "runner.dns.fallback": ReloadLive,
 	"logLevel": ReloadLive,
 	// the profile's CI session / scale set (maxRunners: also GitHub's

@@ -54,6 +54,10 @@ func runnerMinOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return int64v(func(c *Config) *int64 { return &c.Run.Resources.Min.MemoryMB })
 			}).minimum(0),
+		mk("runner.resources.advertise", kString, "max", "What this scale set tells GitHub it can take on every poll (rfc GHA-041). max: maxRunners, always (GitHub keeps assigning jobs to a full host; they wait for room here). admittable: the runners it has plus how many more of its min fit on the host now (as admission decides, waiting profiles' room excluded), so a full host stops being given jobs and GitHub sends them to other scale sets with the same labels. Needs a min; without one it is the same as max.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return str(func(c *Config) *string { return &c.Run.Resources.Advertise })
+			}).choices("max", "admittable"),
 		mk("runner.resources.min.diskMB", kInt, "0", "Guaranteed disk per runner in MiB, booked against the host's free disk. Needs max.diskMB (the cap) >= it. 0 = no guarantee.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return int64v(func(c *Config) *int64 { return &c.Run.Resources.Min.DiskMB })

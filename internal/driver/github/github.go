@@ -106,14 +106,28 @@ func (p *Pool) Run(ctx context.Context, h ci.Handler) error {
 		return err
 	}
 	p.log.Info("listening", "scaleSet", set.Name, "id", set.ID, "labels", strings.Join(labelNames(set.Labels), ","), "max", p.spec.MaxRunners)
-	return l.Run(ctx, adapter{h})
+	return l.Run(ctx, adapter{h: h, cap: l})
 }
 
-// adapter converts scale set messages into ci.Events.
-type adapter struct{ h ci.Handler }
+// capacitySetter is the listener's live capacity (sent on every poll).
+type capacitySetter interface{ SetMaxRunners(int) }
+
+// adapter converts scale set messages into ci.Events and, when the handler
+// advertises a capacity (rfc GHA-041), hands it to the listener: GitHub reads
+// it from the next poll (X-ScaleSetMaxCapacity).
+type adapter struct {
+	h   ci.Handler
+	cap capacitySetter
+}
 
 func (a adapter) Scale(ctx context.Context, msg *scaleset.RunnerScaleSetMessage) error {
-	return a.h.HandleEvent(ctx, ToEvent(msg))
+	if err := a.h.HandleEvent(ctx, ToEvent(msg)); err != nil {
+		return err
+	}
+	if ad, ok := a.h.(ci.CapacityAdvertiser); ok && a.cap != nil {
+		a.cap.SetMaxRunners(ad.Capacity())
+	}
+	return nil
 }
 
 // ToEvent converts a scale set message (nil = poll timeout) to a ci.Event.

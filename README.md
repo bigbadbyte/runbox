@@ -872,6 +872,7 @@ E.g. busy runners per driver: `sum by (driver) (gha_scaleset_runners{state="busy
 | `gha_scaleset_global_cap_deferrals_total` | counter | starts deferred by the server-wide cap |
 | `gha_scaleset_volume_attach_total{kind,result}` | counter | repo/workflow attachments, `ok`/`error` |
 | `gha_scaleset_volume_attach_seconds{kind,phase}` | histogram | per-job volume attach latency: `scheduled` (job started until the attach runs — event-loop queueing), `mount` (the mount syscalls) (rfc GHA-035) and `claimed` (the hook's claim until the volume is attached on it, rfc GHA-038) |
+| `gha_scaleset_advertised_capacity` | gauge | jobs the profile tells GitHub it can take, sent on every poll (`runner.resources.advertise: admittable`, rfc GHA-041; absent otherwise) |
 | `gha_scaleset_volume_early_attach_total{result}` | counter | volumes attached on the job's claim before `JobStarted` (rfc GHA-038): `attached`, `confirmed`, `mismatch` / `expired` (runner killed), `no_offer` (no job of this scale set matched: waited for `JobStarted`) |
 | `gha_scaleset_profile_restarts_total` | counter | GitHub session reconnects after errors |
 | `gha_scaleset_config_reloads_total{result}` | counter | config reloads (rfc GHA-029): `applied`, `unchanged`, `invalid` (doesn't resolve; running config kept), `error` (fetch failed; running config kept). Alert on `invalid`/`error` |
@@ -1635,6 +1636,21 @@ waiting one still gets its room once the runners it's waiting for are done.
 So a waiting 30-CPU job stops new 4-CPU runners from taking the room it
 needs, but small runners may still use room it doesn't need, and nothing
 running is ever stopped.
+
+**Advertising what fits** (`runner.resources.advertise: admittable`, rfc
+GHA-041; default `max`). GitHub assigns a job to a scale set while that scale
+set reports capacity, and an assigned job is never handed back. By default a
+scale set reports `maxRunners` on every poll, so a host whose room is booked
+keeps being given jobs that only wait here, while another host with the same
+labels may be idle. With `admittable` it reports its runners (and jobs it was
+given that have no runner yet) plus how many more of its min fit on the host
+now, by the same rules as admission: the room a waiting profile needs is not
+offered. A full host then stops being given jobs and GitHub sends them to the
+other scale sets with those labels. The value GitHub acts on can be one poll
+(up to ~50 s) old, so a burst can still overfill a host a little; those jobs
+wait here as before. All profiles of a host see the same free room, so their
+sum may exceed it: each is told what fits for itself. Needs a min; without
+one it reports `maxRunners`. Gauge `gha_scaleset_advertised_capacity`.
 
 **Floors while running** (set by Docker at container create):
 
