@@ -11,8 +11,10 @@ import (
 
 func TestJobValidateListsEveryViolation(t *testing.T) {
 	j := Job{APIVersion: "v0", Kind: "Pod", Mode: "batch", Profile: "", Name: "bad name",
-		Live: LivePart{Volumes: []VolumeRef{{Kind: "repo"}, {Kind: "tmp"}}}}
-	wantViolations(t, j.Validate(), "apiVersion", "kind", "mode", "profile", "name", "live.volumes[1].kind")
+		Live: LivePart{Volumes: []VolumeRef{{Kind: "repo", MountPath: "/cache"}, {Kind: "tmp"}, {Kind: "repo", MountPath: "rel"},
+			{Kind: "repo", MountPath: "/a/../b"}, {Kind: "repo", MountPath: "/"}}}}
+	wantViolations(t, j.Validate(), "apiVersion", "kind", "mode", "profile", "name", "live.volumes[1].kind",
+		"live.volumes[2].mountPath", "live.volumes[3].mountPath", "live.volumes[4].mountPath")
 }
 
 func TestJobValidateModes(t *testing.T) {
@@ -52,7 +54,7 @@ func TestResolveOverridesInsideBounds(t *testing.T) {
 	j := execJob("a")
 	j.Start.Resources = &Resources{CPUs: 4, MemoryMB: 512}
 	j.Start.Lifetime = &Lifetime{Idle: "10m"}
-	j.Live = LivePart{Labels: map[string]string{"team": "x"}, Volumes: []VolumeRef{{Kind: "repo"}}}
+	j.Live = LivePart{Metrics: Metrics{Labels: map[string]string{"team": "x"}}, Volumes: []VolumeRef{{Kind: "repo"}}}
 	r, err := Resolve("exec", f.cfg.Profiles["exec"], j)
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +76,7 @@ func TestResolveOverridesOutOfBoundsListsEveryViolation(t *testing.T) {
 		Resources: &Resources{CPUs: 8, MemoryMB: 4096, Pids: -1, DiskMB: 10},
 		Lifetime:  &Lifetime{Idle: "1h", Max: "2h"},
 	}
-	j.Live = LivePart{Labels: map[string]string{"team": "x", "cost": "y"}, Volumes: []VolumeRef{{Kind: "workflow"}}}
+	j.Live = LivePart{Metrics: Metrics{Labels: map[string]string{"team": "x", "cost": "y"}}, Volumes: []VolumeRef{{Kind: "workflow"}}}
 	_, err := Resolve("exec", f.cfg.Profiles["exec"], j)
 	wantViolations(t, err,
 		`mode: "agent", profile "exec" runs "exec"`,
@@ -83,7 +85,7 @@ func TestResolveOverridesOutOfBoundsListsEveryViolation(t *testing.T) {
 		"resources.pids: -1 must not be negative", "resources.diskMB",
 		"priority: not overridable",
 		"lifetime.idle: 1h0m0s outside (0, 10m]", "lifetime.max: not overridable",
-		`live.volumes[0].kind: "workflow" not allowed`, `live.labels: key "cost" not allowed`)
+		`live.volumes[0].kind: "workflow" not allowed`, `live.metrics.labels: key "cost" not allowed`)
 }
 
 func TestResolveChoicesAndBadDuration(t *testing.T) {

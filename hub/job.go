@@ -2,6 +2,7 @@ package hub
 
 import (
 	"fmt"
+	"path"
 	"strings"
 )
 
@@ -68,13 +69,20 @@ type Lifetime struct {
 
 // LivePart holds fields that may change on a running sandbox.
 type LivePart struct {
-	Volumes []VolumeRef       `json:"volumes,omitempty"`
-	Labels  map[string]string `json:"labels,omitempty"` // per-run metric labels
+	Volumes []VolumeRef `json:"volumes,omitempty"`
+	Metrics Metrics     `json:"metrics,omitempty"`
 }
 
-// VolumeRef asks for a per-job volume of a kind the profile allows.
+// Metrics holds the per-run metric labels (GHA-023 §9 live.metrics).
+type Metrics struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// VolumeRef asks for a per-job volume of a kind the profile allows, mounted
+// at MountPath (absolute; empty = the frontend's default for the kind).
 type VolumeRef struct {
-	Kind string `json:"kind"` // repo | workflow
+	Kind      string `json:"kind"` // repo | workflow
+	MountPath string `json:"mountPath,omitempty"`
 }
 
 // JobPart is the job's identity, set only by the frontend from its CI
@@ -127,6 +135,9 @@ func (l LivePart) validate(v *violations) {
 	for i, vol := range l.Volumes {
 		if !volumeKinds[vol.Kind] {
 			v.add("live.volumes[%d].kind: %q (repo | workflow)", i, vol.Kind)
+		}
+		if m := vol.MountPath; m != "" && (!path.IsAbs(m) || path.Clean(m) != m || m == "/") {
+			v.add("live.volumes[%d].mountPath: %q (absolute, clean, not /)", i, m)
 		}
 	}
 }

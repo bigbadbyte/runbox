@@ -90,10 +90,17 @@
     "live": {
       "additionalProperties": false,
       "properties": {
-        "labels": {
-          "additionalProperties": {
-            "type": "string",
-            "x-sandbox-apply": "live"
+        "metrics": {
+          "additionalProperties": false,
+          "properties": {
+            "labels": {
+              "additionalProperties": {
+                "type": "string",
+                "x-sandbox-apply": "live"
+              },
+              "type": "object",
+              "x-sandbox-apply": "live"
+            }
           },
           "type": "object",
           "x-sandbox-apply": "live"
@@ -103,6 +110,10 @@
             "additionalProperties": false,
             "properties": {
               "kind": {
+                "type": "string",
+                "x-sandbox-apply": "live"
+              },
+              "mountPath": {
                 "type": "string",
                 "x-sandbox-apply": "live"
               }

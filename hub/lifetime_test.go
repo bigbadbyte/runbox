@@ -143,7 +143,7 @@ func TestUpdateLive(t *testing.T) {
 	f := newFixture(t, nil)
 	h := f.create("wisp", execJob("a"))
 	live := Job{APIVersion: APIVersion, Kind: KindJob,
-		Live: LivePart{Labels: map[string]string{"team": "a"}, Volumes: []VolumeRef{{Kind: "repo"}}},
+		Live: LivePart{Metrics: Metrics{Labels: map[string]string{"team": "a"}}, Volumes: []VolumeRef{{Kind: "repo"}}},
 		Job:  JobPart{ID: "42", Repository: "o/r"}}
 	if err := f.hub.UpdateLive(bg, "wisp", h, live); err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestUpdateLive(t *testing.T) {
 	if r := infos[0].Resolved; r.Labels["team"] != "a" || r.Job.ID != "42" || len(r.Volumes) != 1 {
 		t.Fatalf("live part not applied: %+v", r)
 	}
-	live.Live.Labels = map[string]string{"cost": "x"}
+	live.Live.Metrics.Labels = map[string]string{"cost": "x"}
 	wantViolations(t, f.hub.UpdateLive(bg, "wisp", h, live), `key "cost" not allowed`)
 }
 

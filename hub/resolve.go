@@ -103,16 +103,16 @@ func (r *resolver) live(l LivePart) ([]VolumeRef, map[string]string) {
 			}
 		}
 	}
-	if len(l.Labels) > 0 {
+	if labels := l.Metrics.Labels; len(labels) > 0 {
 		if b, ok := r.allowed(keyLabels); ok {
-			for _, k := range sortedKeys(l.Labels) {
+			for _, k := range sortedKeys(labels) {
 				if !contains(b.Allow, k) {
-					r.v.add("live.labels: key %q not allowed (%v)", k, b.Allow)
+					r.v.add("live.metrics.labels: key %q not allowed (%v)", k, b.Allow)
 				}
 			}
 		}
 	}
-	return l.Volumes, l.Labels
+	return l.Volumes, l.Metrics.Labels
 }
 
 // allowed returns key's bound, or records why the job may not override it.
