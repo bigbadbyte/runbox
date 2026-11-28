@@ -52,11 +52,11 @@ the field named, instead of being silently ignored.
 
 | Backend | Package | Properties | Notes |
 |---|---|---|---|
-| `jail` | `host` | `nested_namespaces`, `host_network` | `unshare` + `pivot_root` into read-only host binds. One merged output stream, no stdin, supports exec files. Needs root. |
+| `jail` | `host` | `nested_namespaces`, `host_network` | `unshare` + `pivot_root` into read-only host binds. Every mount step fails closed. Separate stderr, no stdin, supports exec files. Needs root. |
 | `runc` | `oci/runc` | `userns`, `syscall_filter`, `host_network`; `tenant_uid_isolation` with `Config.UIDSlots` | Detached OCI bundle on a private tmpfs; image rootfs under a per-sandbox overlay, or read-only host binds. All capabilities dropped, `no_new_privs`, seccomp filter (moby's default profile unless `Config.Seccomp` says otherwise). Needs root and a runtime binary (`runc`, `runsc`, …). |
 
 | `sysbox` | `backends/sysbox` | `userns`, `syscall_filter`, `nested_docker` | Container under `sysbox-runc`. No host network: sysbox refuses it (checked live). |
-| `gvisor` | `backends/gvisor` | `userns`, `syscall_filter`, `host_kernel_shielded` | Container under `runsc`. Unverified properties left out. |
+| `gvisor` | `backends/gvisor` | `syscall_filter`, `host_kernel_shielded` | Container under `runsc`. No `userns`: the host-side sentry and gofer run as host root (QUESTIONS.md Q11). |
 | `kata` | `backends/kata` | `userns`, `tenant_uid_isolation`, `syscall_filter`, `host_kernel_shielded`, `hardware_boundary`, `nested_docker`, `nested_namespaces` | Container under `kata` (one VM each). Preflight needs `/dev/kvm`. |
 
 `jail` has neither, so it never satisfies `hardened`; `runc` does when given uid slots.
@@ -208,6 +208,8 @@ binary. Root-only tests run only in disposable containers (`scripts/test-in-cont
 scripts/gate-sandbox.sh       # from the wisp repo root: both modules; build, vet, gofmt, -race tests, ≥90 % coverage per package
 scripts/test-docker-live.sh         # runc: contract against a private dockerd inside a throwaway sysbox container
 scripts/test-docker-live.sh sysbox  # sysbox backend on the host daemon (containers sandbox-live-*, removed after)
+scripts/test-docker-live.sh gvisor  # gvisor backend on the host daemon (needs runsc registered)
+scripts/test-command-engine-live.sh # wisp's command server end to end on an engine backend
 ```
 
 ## Limitations

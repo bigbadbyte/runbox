@@ -232,19 +232,29 @@ func failOn(c mountCall, src string) error {
 	return nil
 }
 
-func TestCreateToleratesDeviceAndPrivateFailures(t *testing.T) {
+// Every mount step fails closed, the device binds and make-private too
+// (RFC 056).
+func TestCreateFailsClosedOnDeviceAndPrivateFailures(t *testing.T) {
 	b := newTestBackend(t, testBinds)
-	fakeMounts(t, func(c mountCall) error {
-		if strings.HasPrefix(c.src, "/dev/") || c.flags&syscall.MS_PRIVATE != 0 {
-			return errors.New("EPERM")
-		}
-		return nil
-	}, true)
-	sb, err := b.Create(context.Background(), sandbox.Spec{Owner: "o", Name: "n"})
-	if err != nil {
-		t.Fatalf("device/private failures are non-fatal: %v", err)
+	for name, fail := range map[string]func(c mountCall) bool{
+		"device":  func(c mountCall) bool { return strings.HasPrefix(c.src, "/dev/") },
+		"private": func(c mountCall) bool { return c.flags&syscall.MS_PRIVATE != 0 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fakeMounts(t, func(c mountCall) error {
+				if fail(c) {
+					return errors.New("EPERM")
+				}
+				return nil
+			}, true)
+			if _, err := b.Create(context.Background(), sandbox.Spec{Owner: "o", Name: "n"}); err == nil {
+				t.Fatal("create must fail")
+			}
+			if left, _ := filepath.Glob(filepath.Join(b.tmp, "test-jail-*")); len(left) != 0 {
+				t.Fatalf("failed create left jails: %v", left)
+			}
+		})
 	}
-	_ = sb.Remove(context.Background())
 }
 
 func TestCreateRejectsBadSpecs(t *testing.T) {
@@ -306,20 +316,14 @@ func TestCreateLayoutFailureCleansUp(t *testing.T) {
 	}
 }
 
-func TestExecRunsMergesAndRejects(t *testing.T) {
+func TestExecRunsSeparatesAndRejects(t *testing.T) {
 	b := newTestBackend(t, testBinds)
 	sb, err := b.Create(context.Background(), sandbox.Spec{Owner: "o", Name: "n"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sb.Remove(context.Background()) })
-	res, err := sandbox.Run(context.Background(), sb, sandbox.ProcessSpec{
-		Args: []string{"sh", "-c", "echo out; echo err >&2; exit 4"}, Env: []string{"PATH=/usr/bin:/bin"},
-		Files: map[string]string{"etc/f": "x"},
-	}, sandbox.RunOptions{MergeStderr: true})
-	if err != nil || res.ExitCode != 4 || !strings.Contains(res.Stdout, "out") || !strings.Contains(res.Stdout, "err") {
-		t.Fatalf("run: %v %+v", err, res)
-	}
+	checkStreams(t, sb)
 	if got, _ := os.ReadFile(filepath.Join(sb.(*jail).Dir(), "etc/f")); string(got) != "x" {
 		t.Fatalf("file not written: %q", got)
 	}
@@ -343,6 +347,24 @@ func TestExecRunsMergesAndRejects(t *testing.T) {
 	}
 	if err := pr.Signal(syscall.SIGTERM); !errors.Is(err, os.ErrProcessDone) {
 		t.Fatalf("signal after exit: %v", err)
+	}
+}
+
+// checkStreams: stderr is separate, or merged into stdout when no Stderr
+// writer is given; files are written before the command starts.
+func checkStreams(t *testing.T, sb sandbox.Sandbox) {
+	t.Helper()
+	script := sandbox.ProcessSpec{
+		Args: []string{"sh", "-c", "echo out; echo err >&2; exit 4"}, Env: []string{"PATH=/usr/bin:/bin"},
+		Files: map[string]string{"etc/f": "x"},
+	}
+	res, err := sandbox.Run(context.Background(), sb, script, sandbox.RunOptions{})
+	if err != nil || res.ExitCode != 4 || strings.TrimSpace(res.Stdout) != "out" || strings.TrimSpace(res.Stderr) != "err" {
+		t.Fatalf("separate: %v %+v", err, res)
+	}
+	res, err = sandbox.Run(context.Background(), sb, script, sandbox.RunOptions{MergeStderr: true})
+	if err != nil || !strings.Contains(res.Stdout, "out") || !strings.Contains(res.Stdout, "err") || res.Stderr != "" {
+		t.Fatalf("merged: %v %+v", err, res)
 	}
 }
 

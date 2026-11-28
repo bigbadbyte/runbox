@@ -103,9 +103,10 @@ func (m *mounter) setup(binds []Bind, extra []sandbox.Mount) error {
 	}
 	m.mounts = append(m.mounts, m.jail)
 	// Private, so the read-only remounts cannot propagate to the parent
-	// (a shared /tmp would turn read-only). Non-fatal where unsupported.
+	// (a shared /tmp would turn read-only). Every mount step fails closed
+	// (RFC 056).
 	if err := mount("", m.jail, "", syscall.MS_PRIVATE|syscall.MS_REC, ""); err != nil {
-		m.log.Warn("jail: make-private failed (non-fatal)", "err", err)
+		return fmt.Errorf("make jail private: %w", err)
 	}
 	for _, b := range binds {
 		if err := m.bind(b.Src, filepath.Join(m.jail, b.Dst), true); err != nil {
@@ -115,7 +116,7 @@ func (m *mounter) setup(binds []Bind, extra []sandbox.Mount) error {
 	for _, name := range devices {
 		dst := filepath.Join(m.jail, "dev", name)
 		if err := m.bind(filepath.Join("/dev", name), dst, false); err != nil {
-			m.log.Warn("jail: device bind failed (non-fatal)", "device", name, "err", err)
+			return fmt.Errorf("device /dev/%s: %w", name, err)
 		}
 	}
 	for _, x := range extra {

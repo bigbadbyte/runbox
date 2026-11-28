@@ -105,11 +105,11 @@ func (b *Backend) Properties() sandbox.PropertySet {
 
 var features = sandbox.NewSet(
 	sandbox.FeatureNetworkNone, sandbox.FeatureNetworkHost,
-	sandbox.FeatureMounts, sandbox.FeatureReadOnlyMounts, sandbox.FeatureExecFiles,
+	sandbox.FeatureMounts, sandbox.FeatureReadOnlyMounts, sandbox.FeatureExecFiles, sandbox.FeatureStderr,
 )
 
-// Features implements sandbox.Backend. Output is one merged stream (no
-// FeatureStderr) and processes get no stdin.
+// Features implements sandbox.Backend. stderr is separate; processes get
+// no stdin.
 func (b *Backend) Features() sandbox.FeatureSet { return features }
 
 // lookPath and euid are seams for Preflight tests.

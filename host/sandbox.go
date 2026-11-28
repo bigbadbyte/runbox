@@ -38,8 +38,8 @@ func (j *jail) ID() string { return filepath.Base(j.dir) }
 // Dir returns the jail directory on the host.
 func (j *jail) Dir() string { return j.dir }
 
-// Exec implements sandbox.Sandbox. stdout and stderr are one stream,
-// written to p.Stdout. Signalling the process signals unshare; when unshare
+// Exec implements sandbox.Sandbox. stderr goes to p.Stderr, or into
+// p.Stdout when that is nil (one merged stream). Signalling the process signals unshare; when unshare
 // dies its child (PID 1 of the jail's namespace) is killed (--kill-child),
 // which ends every process in the jail.
 func (j *jail) Exec(ctx context.Context, p sandbox.ProcessSpec) (sandbox.Process, error) {
@@ -69,7 +69,11 @@ func (j *jail) Exec(ctx context.Context, p sandbox.ProcessSpec) (sandbox.Process
 	if out == nil {
 		out = io.Discard
 	}
-	cmd.Env, cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = p.Env, "/", nil, out, out
+	errw := p.Stderr
+	if errw == nil {
+		errw = out
+	}
+	cmd.Env, cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = p.Env, "/", nil, out, errw
 	return j.procs.Start(cmd)
 }
 
