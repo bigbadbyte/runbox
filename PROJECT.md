@@ -1,13 +1,29 @@
-# PROJECT.md — gha-scaleset
+# PROJECT.md — runbox
 
-Project context for `tools/gha-scaleset` (AGENTS.md §2), referenced from the
-[repository PROJECT.md](../../PROJECT.md). Not a specification: the accepted
-`GHA-*` RFC for a task defines its requirements. Operator documentation:
-[README.md](README.md).
+Project context (AGENTS.md §1). Not a specification: the accepted RFC for a task
+(`RBX-*`, or the historical `GHA-*` / `CFG-*`, see [rfc/README.md](rfc/README.md))
+defines its requirements. Operator documentation: [README.md](README.md).
+License: Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
 
-Go daemon that runs GitHub Actions runner scale sets on Docker + Sysbox,
-without Kubernetes: it long-polls GitHub for work and starts a single-use,
-Sysbox-isolated runner container (with its own dockerd) per job.
+Go daemon that runs CI runners as single-use, sandboxed boxes on one host,
+without Kubernetes: it long-polls the CI system for work and starts a
+single-use runner (by default a Sysbox container with its own dockerd) per job,
+admitted against the host's capacity. Today the CI system is GitHub Actions
+(runner scale sets); the driver interface (`internal/ci`) is meant for others
+(rfc GHA-002, GHA-023).
+
+**History.** Until 2026-12-01 this was `tools/gha-scaleset` in the private
+`bigbadbyte/lib-devops` monorepo, with its configuration library as the
+separate module `libs/go/configuration`. Both moved here with their history
+(git filter-repo); the library is now the package `internal/configuration`.
+
+**Names in transition.** The project is *runbox*; the module is
+`github.com/bigbadbyte/runbox` and the runner image
+`ghcr.io/bigbadbyte/runbox/gha-runner`. Everything else still carries the old
+name: the binary and service `gha-scaleset`, metrics `gha_scaleset_*`, config
+and paths `/etc/gha-scaleset`, `GHA_SCALESET_*` env. Renaming those breaks
+installs, dashboards and alerts, so it is its own ticket with aliases for one
+release (see PROGRESS.md).
 
 ## System map
 
@@ -110,7 +126,7 @@ A change that breaks one of these is a bug even if every test passes.
 | Ring | Packages |
 |---|---|
 | Core policy | `internal/scaler` (scaling, budget, admission ledger, job lifecycle), `internal/ci` (driver port + registry) |
-| Config | `internal/config` (option table: single source for defaults, flags, env, schema, help; reload classes `reload.go`; effective tree `tree.go`) and the module [`libs/go/configuration`](../../libs/go/configuration) (document layer, reload, git source; rfc CFG-001) |
+| Config | `internal/config` (option table: single source for defaults, flags, env, schema, help; reload classes `reload.go`; effective tree `tree.go`) and `internal/configuration` (document layer, reload, git source; rfc CFG-001; its own notes in [docs/configuration-lib/](docs/configuration-lib/)) |
 | Privilege separation | `internal/privhelper` (closed command set, validation, socket-pair transport; served by `internal/runtime/host.Serve` in the root parent, rfc GHA-026) |
 | Adapters | `internal/driver/github`, `internal/runtime` (`Backend` port, registry, capabilities, `RunnerSpec`, optional abilities, rfc GHA-022) with backends `internal/runtime/docker` (`sysbox-runc`, confined `runc`) and `internal/runtime/host` (`host`: overlay root, holder netns, systemd unit, `sandbox` helper; rfc GHA-017), `internal/regcache`, `internal/dnsfwd` (runner DNS forwarder; `Exchanger` and `AAAAPolicy` strategies), `internal/rebind` (services bind where the daemon announces, rfc GHA-020), `internal/netfw`, `internal/slices`, `internal/diskimg` (images on loop devices with direct I/O; file-system registry: ext4, btrfs), `internal/clonevol` (cloned volumes: base slots, clones, promotion; `Backend` = `Snapshotter` + `Accounting`, backend registry: btrfs, zfs; rfc GHA-032), `internal/privdrop`, `internal/resources`, `internal/metrics` |
 | Wiring | `cmd/gha-scaleset` (`daemon` struct: profiles, shared budget/ledger/cache link; config reload: `reload.go` resolve+publish, `supervisor.go` per-profile start/stop/live update, `reloadwire.go` triggers, `parentwatch.go` + `docsource.go` the source and the `user:` parent side, rfc GHA-029) |
@@ -127,7 +143,7 @@ config source type registers with `configuration.RegisterSource` (CFG-001).
 
 ## Commands
 
-Run in this directory; the [Makefile](Makefile) is authoritative.
+Run at the repository root; the [Makefile](Makefile) is authoritative.
 
 ```bash
 make gate        # everything CI enforces:
@@ -147,13 +163,15 @@ Live checks needing root, Docker, Sysbox, iptables or GitHub are scripts under
 
 ## Roadmap and release
 
-- Scope and order: the `GHA-*` RFCs in [`rfc/`](../../rfc) (backlog, wip, archive).
-- Release: bump [`VERSION`](VERSION) (SemVer) on `main`; the
-  `tools-gha-scaleset-release` workflow tests, runs the gates, builds and pushes
-  the runner image and binaries, and tags `gha-scaleset-v<version>`
-  (README "CI/CD and versioning"). Deploy to bbb-invoices: README "Deploy".
+- Scope and order: the RFCs in [`rfc/`](rfc) (backlog, wip, archive).
+- Release: bump [`VERSION`](VERSION) (SemVer) on `main`; the `release`
+  workflow tests, runs the gates, builds and pushes the runner image and
+  binaries, and tags `v<version>` (README "CI/CD and versioning"). Versions up
+  to 0.23.0 were tagged `gha-scaleset-v<version>` in lib-devops; their tags did
+  not move with the history (they point at lib-devops commits). Next: 1.0.0
+  (GA), see PROGRESS.md.
 
 ## Keeping this file current
 
-Update it when gha-scaleset's architecture, invariants, layout, commands or
-release process change, in the same change as the code.
+Update it when runbox's architecture, invariants, layout, commands or release
+process change, in the same change as the code.
