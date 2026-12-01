@@ -1,4 +1,4 @@
-// gha-scaleset: GitHub Actions runner scale set backed by ephemeral, Sysbox-isolated
+// runbox (formerly gha-scaleset): GitHub Actions runner scale set backed by ephemeral, Sysbox-isolated
 // Docker containers. One container per job; each has its own dockerd.
 package main
 
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -30,7 +31,7 @@ import (
 var version = "dev"
 
 // helperMode: this binary is also every host runner's sandbox helper (rfc
-// GHA-017; started by systemd as `gha-scaleset host-runner-sandbox <spec>`).
+// GHA-017; started by systemd as `runbox host-runner-sandbox <spec>`).
 // Also the first thing a dropped child of a serving root parent does: lock
 // itself down (rfc GHA-026), before any other code runs.
 func helperMode() {
@@ -357,5 +358,5 @@ func logStart(log *slog.Logger) {
 	if privdrop.IsChild() {
 		role = "daemon (dropped child)"
 	}
-	log.Info("gha-scaleset starting", "version", version, "role", role, "defaultRunnerImage", config.DefaultRunnerImage)
+	log.Info(brand.Name+" starting", "version", version, "role", role, "defaultRunnerImage", config.DefaultRunnerImage)
 }

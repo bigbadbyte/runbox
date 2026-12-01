@@ -13,7 +13,7 @@ name: release
 # One version V produces:
 #   - runner image   ghcr.io/<owner>/<repo>/gha-runner:V  (+ :V-<ts>-<sha>, :latest),
 #                    one multi-arch image: linux/amd64 + linux/arm64
-#   - binaries       GitHub Release vV with gha-scaleset-V-<os>-<arch>
+#   - binaries       GitHub Release vV with runbox-V-<os>-<arch>
 #                    for linux/amd64, linux/arm64, darwin/arm64 (one file per
 #                    platform: Go can't produce a single ELF+Mach-O binary), plus
 #                    config schema, deploy tarball, SHA256SUMS. Their default
@@ -177,12 +177,12 @@ jobs:
         run: |
           make binaries IMAGE='${{ steps.v.outputs.image }}' IMAGE_TAG='${{ steps.v.outputs.version }}'
           D=.dist; V='${{ steps.v.outputs.version }}'
-          "./bin/gha-scaleset-$V-linux-$(dpkg --print-architecture)" -version
+          "./bin/runbox-$V-linux-$(dpkg --print-architecture)" -version
           mkdir -p "$D"
-          cp bin/gha-scaleset-"$V"-* "$D/"
-          cp config.schema.json "$D/gha-scaleset-$V-config.schema.json"
-          tar -czf "$D/gha-scaleset-$V-deploy.tar.gz" deploy examples config.schema.json README.md LICENSE NOTICE
-          (cd "$D" && sha256sum gha-scaleset-* > SHA256SUMS && cat SHA256SUMS)
+          cp bin/runbox-"$V"-* "$D/"
+          cp config.schema.json "$D/runbox-$V-config.schema.json"
+          tar -czf "$D/runbox-$V-deploy.tar.gz" deploy examples config.schema.json README.md LICENSE NOTICE
+          (cd "$D" && sha256sum runbox-* > SHA256SUMS && cat SHA256SUMS)
 
       - name: tag + GitHub release
         if: steps.changed.outputs.release == 'true'
@@ -203,18 +203,18 @@ jobs:
 
           Runner image: \`$IMAGE:$V\` (\`$DIGEST\`), the binary's default \`runner.image\`.
 
-          Binaries: \`gha-scaleset-$V-linux-amd64\`, \`gha-scaleset-$V-linux-arm64\`, \`gha-scaleset-$V-darwin-arm64\`
+          Binaries: \`runbox-$V-linux-amd64\`, \`runbox-$V-linux-arm64\`, \`runbox-$V-darwin-arm64\`
           (macOS: no per-job volumes and no noexec volume modes; see README "Platforms").
           Runner image: multi-arch (linux/amd64, linux/arm64).
 
           Install (Linux):
           \`\`\`
           arch=\$(dpkg --print-architecture)   # amd64 | arm64
-          curl -fsSLo /usr/local/bin/gha-scaleset https://github.com/${{ github.repository }}/releases/download/$TAG/gha-scaleset-$V-linux-\$arch
-          chmod 0755 /usr/local/bin/gha-scaleset
+          curl -fsSLo /usr/local/bin/runbox https://github.com/${{ github.repository }}/releases/download/$TAG/runbox-$V-linux-\$arch
+          chmod 0755 /usr/local/bin/runbox
           docker pull $IMAGE:$V
           \`\`\`
-          Config schema: gha-scaleset-$V-config.schema.json. Examples and deploy files: gha-scaleset-$V-deploy.tar.gz.
+          Config schema: runbox-$V-config.schema.json. Examples and deploy files: runbox-$V-deploy.tar.gz.
           EOF
           # GitHub REST API: create release, then upload assets (runner has no gh CLI).
           api=https://api.github.com/repos/${{ github.repository }}
@@ -223,7 +223,7 @@ jobs:
           rel=$(curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
                   "$api/releases" -d "$body")
           upload=$(jq -r '.upload_url' <<<"$rel" | sed 's/{.*}//')
-          for f in .dist/gha-scaleset-* .dist/SHA256SUMS; do
+          for f in .dist/runbox-* .dist/SHA256SUMS; do
             curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
               --data-binary @"$f" "$upload?name=$(basename "$f")" >/dev/null
             echo "uploaded $(basename "$f")"

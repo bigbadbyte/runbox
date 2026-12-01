@@ -132,7 +132,7 @@ func newJobMetrics(o Options) jobMetrics {
 		startup:       histVec(o, "runner_startup_seconds", "Runner container start until its job started.", durBuckets, pl()),
 		jobDuration:   histVec(o, "job_duration_seconds", "Job started until completed.", durBuckets, pl()),
 		prepPhase: histVec(o, "runner_prep_phase_seconds",
-			"Job wait, per phase (sequential, add up to runner_prep_seconds): queue (GitHub), dispatch (GitHub message to the daemon, incl. waiting for a free slot), register, prepare, container (gha-scaleset), boot, config, dockerd (runner image), runner_session (runner login + GitHub assignment), job_fetch (job download), volumes (per-job volumes). Warm runners skip register..dockerd.",
+			"Job wait, per phase (sequential, add up to runner_prep_seconds): queue (GitHub), dispatch (GitHub message to the daemon, incl. waiting for a free slot), register, prepare, container (runbox), boot, config, dockerd (runner image), runner_session (runner login + GitHub assignment), job_fetch (job download), volumes (per-job volumes). Warm runners skip register..dockerd.",
 			prepBuckets, pl("phase")),
 		prepTotal: histVec(o, "runner_prep_seconds",
 			"Job handed to this scale set by GitHub (or queued, when GitHub reports it) until its first step can run: the sum of the prep phases.", prepBuckets, pl()),

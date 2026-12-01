@@ -171,7 +171,7 @@ func TestMainProtocol(t *testing.T) {
 	if out, _, code := call("", "list"); code != 0 || !strings.Contains(out, `"https://ghcr.io":"u"`) {
 		t.Fatalf("list: %d %q", code, out)
 	}
-	if out, _, _ := call("", "version"); !strings.Contains(out, "gha-scaleset") {
+	if out, _, _ := call("", "version"); !strings.Contains(out, "runbox") {
 		t.Fatalf("version %q", out)
 	}
 	if _, e, code := call("", "bogus"); code != 1 || !strings.Contains(e, "unknown command") {

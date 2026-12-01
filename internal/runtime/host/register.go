@@ -1,6 +1,7 @@
 package host
 
 import (
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"os"
 	"sync"
 
@@ -31,7 +32,7 @@ func dockerEngine() func() (Engine, Images, error) {
 func selfPath() string {
 	p, err := os.Executable()
 	if err != nil {
-		return "/usr/local/bin/gha-scaleset"
+		return "/usr/local/bin/" + brand.Name
 	}
 	return p
 }

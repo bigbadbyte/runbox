@@ -497,7 +497,7 @@ func VolumesHelp() string {
                  refs: [refs/heads/main], protectedRef: true, result: success}
               - {repo: org/app, events: [pull_request], fork: false, result: success}   # same-repo PRs
             prepare: [{type: files, delete: ['containers/.*']}]
-  Without image, uri must already be on the backend's file system (gha-scaleset creates
+  Without image, uri must already be on the backend's file system (runbox creates
   none). refs/protectedRef are read from the GitHub REST API: the App needs repository
   Actions: Read (+ Contents: Read for protectedRef); checked at start. result accepts
   success, failure, cancelled, skipped and aliases (succeeded, failed, canceled, ...).

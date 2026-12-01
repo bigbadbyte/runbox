@@ -205,7 +205,7 @@
                       "type": "string"
                     },
                     "slack": {
-                      "description": "Never used by gha-scaleset: room to log in and repair a full host. Default 1GiB.",
+                      "description": "Never used by runbox: room to log in and repair a full host. Default 1GiB.",
                       "pattern": "^(([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)|([0-9]+(\\.[0-9]+)?\\s*%))?$",
                       "type": "string"
                     },
@@ -218,7 +218,7 @@
                   "type": "object"
                 },
                 "uri": {
-                  "description": "Host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset), holding the base slots (active, latest, previous) and the live clones. Without image, it must already be on that filesystem (gha-scaleset creates none); with image.size the daemon mounts a btrfs image here. Empty base at first. Volumes with the same uri share one base.",
+                  "description": "Host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset), holding the base slots (active, latest, previous) and the live clones. Without image, it must already be on that filesystem (runbox creates none); with image.size the daemon mounts a btrfs image here. Empty base at first. Volumes with the same uri share one base.",
                   "pattern": "^/.+",
                   "type": "string"
                 }
@@ -704,7 +704,7 @@
               "properties": {
                 "enabled": {
                   "default": false,
-                  "description": "Keep this profile's runner state from job to job: root filesystem (installed packages), its Docker images/volumes and work dir (rfc GHA-026). Give the profile its own labels so only the repo/workflow it is meant for lands on it, and maxRunners: 1 (one state). Jobs then share state like volumes.shared: trusted workloads only. Reset: gha-scaleset sticky-reset -profile <p>; also automatic when the runner image changes or a runner hit a timeout or failed to start. {profile: free override} {reload: applied live}",
+                  "description": "Keep this profile's runner state from job to job: root filesystem (installed packages), its Docker images/volumes and work dir (rfc GHA-026). Give the profile its own labels so only the repo/workflow it is meant for lands on it, and maxRunners: 1 (one state). Jobs then share state like volumes.shared: trusted workloads only. Reset: runbox -sticky-reset -profile <p>; also automatic when the runner image changes or a runner hit a timeout or failed to start. {profile: free override} {reload: applied live}",
                   "type": [
                     "boolean",
                     "null"
@@ -1138,7 +1138,7 @@
                       ]
                     },
                     "slack": {
-                      "description": "Never used by gha-scaleset: room to log in and repair a full host. Default 1GiB.",
+                      "description": "Never used by runbox: room to log in and repair a full host. Default 1GiB.",
                       "pattern": "^(([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)|([0-9]+(\\.[0-9]+)?\\s*%))?$",
                       "type": [
                         "string",
@@ -1160,7 +1160,7 @@
                   ]
                 },
                 "uri": {
-                  "description": "Host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset), holding the base slots (active, latest, previous) and the live clones. Without image, it must already be on that filesystem (gha-scaleset creates none); with image.size the daemon mounts a btrfs image here. Empty base at first. Volumes with the same uri share one base.",
+                  "description": "Host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset), holding the base slots (active, latest, previous) and the live clones. Without image, it must already be on that filesystem (runbox creates none); with image.size the daemon mounts a btrfs image here. Empty base at first. Volumes with the same uri share one base.",
                   "pattern": "^/.+",
                   "type": [
                     "string",
@@ -1299,7 +1299,7 @@
   "$id": "https://github.com/bigbadbyte/runbox/config.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Config file for gha-scaleset (GitHub Actions runner scale set on Docker + Sysbox). Every key can also be set with --<dotted.key> on the CLI or GHA_SCALESET_<KEY> in the environment (precedence: defaults < file < env < flags). url and either app.* or token are required, but may come from flags/env.",
+  "description": "Config file for runbox (formerly gha-scaleset; GitHub Actions runner scale sets on Docker + Sysbox). Every key can also be set with --<dotted.key> on the CLI or GHA_SCALESET_<KEY> in the environment (precedence: defaults < file < env < flags). url and either app.* or token are required, but may come from flags/env.",
   "properties": {
     "app": {
       "additionalProperties": false,
@@ -1329,7 +1329,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/profile"
       },
-      "description": "Extra GitHub connections served by the same daemon (other orgs/repos/Apps/clients). Each entry is a profile: one scale set + listener, with its values overriding the root for that profile only. The root is the \"default\" profile (\"root\" in metrics; both names are reserved) and is active only when it has a url. CLI: --aux.<profile>.<key>, env: GHA_SCALESET_AUX_<PROFILE>_<KEY>. Global keys (root only): see gha-scaleset -h, e.g. logLevel, metrics.*, runner.runtime, runner.network, registryCache.*, dns.*. Root values are absolute limits: a profile may only lower maxRunners, runner.resources.max.*, runner.maxLifetime/idleTimeout and only raise minRunners; all profiles together never exceed the root maxRunners, and the sum of profile minRunners must fit within it. Profiles of different GitHub owners must not share volumes.shared.hostPath.",
+      "description": "Extra GitHub connections served by the same daemon (other orgs/repos/Apps/clients). Each entry is a profile: one scale set + listener, with its values overriding the root for that profile only. The root is the \"default\" profile (\"root\" in metrics; both names are reserved) and is active only when it has a url. CLI: --aux.<profile>.<key>, env: GHA_SCALESET_AUX_<PROFILE>_<KEY>. Global keys (root only): see runbox -h, e.g. logLevel, metrics.*, runner.runtime, runner.network, registryCache.*, dns.*. Root values are absolute limits: a profile may only lower maxRunners, runner.resources.max.*, runner.maxLifetime/idleTimeout and only raise minRunners; all profiles together never exceed the root maxRunners, and the sum of profile minRunners must fit within it. Profiles of different GitHub owners must not share volumes.shared.hostPath.",
       "propertyNames": {
         "not": {
           "enum": [
@@ -1401,7 +1401,7 @@
         },
         "enabled": {
           "default": true,
-          "description": "Run the runner DNS forwarder (gha-scaleset dns, own service gha-dns): caching, retrying, IPv6-aware resolver on the runner bridge (rfc GHA-018). Runners use it by default (runner.dns.use). {global: root only} {reload: graceful daemon restart}",
+          "description": "Run the runner DNS forwarder (runbox dns, own service runbox-dns): caching, retrying, IPv6-aware resolver on the runner bridge (rfc GHA-018). Runners use it by default (runner.dns.use). {global: root only} {reload: graceful daemon restart}",
           "type": "boolean"
         },
         "listen": {
@@ -1635,7 +1635,7 @@
     },
     "registryCache": {
       "additionalProperties": false,
-      "description": "Registry cache (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own unprivileged service, gha-registry-cache (gha-scaleset registry-cache); with storage.cap: hard on an ext4 image of exactly storage.limit. See examples/12-registry-cache.yaml.",
+      "description": "Registry cache (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own unprivileged service, runbox-registry-cache (runbox registry-cache); with storage.cap: hard on an ext4 image of exactly storage.limit. See examples/12-registry-cache.yaml.",
       "properties": {
         "control": {
           "default": "/run/gha-registry-cache/control.sock",
@@ -1651,7 +1651,7 @@
         },
         "enabled": {
           "default": false,
-          "description": "Run pulls of runner.registries through the registry cache (gha-scaleset registry-cache, own service). Caches public and private images; a runner gets cached content only after the upstream registry accepted that runner's own credentials (rfc GHA-006). {global: root only} {reload: graceful daemon restart}",
+          "description": "Run pulls of runner.registries through the registry cache (runbox registry-cache, own service). Caches public and private images; a runner gets cached content only after the upstream registry accepted that runner's own credentials (rfc GHA-006). {global: root only} {reload: graceful daemon restart}",
           "type": "boolean"
         },
         "eviction": {
@@ -1787,7 +1787,7 @@
               "type": "string"
             },
             "image": {
-              "description": "With cap: hard, the ext4 image file holding the cache, loop-mounted at registryCache.dir on the host by gha-registry-cache-storage.service (gha-scaleset registry-cache-storage, root) before the cache starts. Empty: <dir>.img. \"none\": plain directory (the limit is then only enforced by the cache itself, not by the filesystem). Grows online when the limit grows; shrinking is refused. {global: root only} {reload: graceful daemon restart}",
+              "description": "With cap: hard, the ext4 image file holding the cache, loop-mounted at registryCache.dir on the host by runbox-registry-cache-storage.service (runbox registry-cache-storage, root) before the cache starts. Empty: <dir>.img. \"none\": plain directory (the limit is then only enforced by the cache itself, not by the filesystem). Grows online when the limit grows; shrinking is refused. {global: root only} {reload: graceful daemon restart}",
               "pattern": "^(/.*)?$",
               "type": "string"
             },
@@ -2085,7 +2085,7 @@
           "properties": {
             "enabled": {
               "default": false,
-              "description": "Keep this profile's runner state from job to job: root filesystem (installed packages), its Docker images/volumes and work dir (rfc GHA-026). Give the profile its own labels so only the repo/workflow it is meant for lands on it, and maxRunners: 1 (one state). Jobs then share state like volumes.shared: trusted workloads only. Reset: gha-scaleset sticky-reset -profile <p>; also automatic when the runner image changes or a runner hit a timeout or failed to start. {profile: free override} {reload: applied live}",
+              "description": "Keep this profile's runner state from job to job: root filesystem (installed packages), its Docker images/volumes and work dir (rfc GHA-026). Give the profile its own labels so only the repo/workflow it is meant for lands on it, and maxRunners: 1 (one state). Jobs then share state like volumes.shared: trusted workloads only. Reset: runbox -sticky-reset -profile <p>; also automatic when the runner image changes or a runner hit a timeout or failed to start. {profile: free override} {reload: applied live}",
               "type": "boolean"
             }
           },
@@ -2211,6 +2211,6 @@
       "type": "object"
     }
   },
-  "title": "gha-scaleset configuration",
+  "title": "runbox configuration",
   "type": "object"
 }

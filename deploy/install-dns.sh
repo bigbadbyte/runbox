@@ -17,8 +17,8 @@ id gha-dns >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /none
 install -m 0644 deploy/gha-dns.service /etc/systemd/system/gha-dns.service
 install -d -m 0711 /etc/gha-scaleset
 install -m 0640 -o root -g gha-dns "$CFG" /etc/gha-scaleset/dns.yaml
-enabled=$(/usr/local/bin/gha-scaleset dns-config -config /etc/gha-scaleset/dns.yaml -key dns.enabled)
-listen=$(/usr/local/bin/gha-scaleset dns-config -config /etc/gha-scaleset/dns.yaml -key dns.listen)
+enabled=$(/usr/local/bin/runbox dns-config -config /etc/gha-scaleset/dns.yaml -key dns.enabled)
+listen=$(/usr/local/bin/runbox dns-config -config /etc/gha-scaleset/dns.yaml -key dns.listen)
 # the daemon registers runners over the control socket
 id gha-scaleset >/dev/null 2>&1 && usermod -aG gha-dns gha-scaleset
 systemctl daemon-reload

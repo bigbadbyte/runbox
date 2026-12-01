@@ -1,6 +1,6 @@
 package config
 
-// Profiles: one gha-scaleset process can serve several GitHub connections
+// Profiles: one runbox process can serve several GitHub connections
 // (orgs, repos, Apps, installations). Each profile = one scale set + listener.
 //
 //   - The root of the config is the "default" profile. It is active only when
@@ -140,7 +140,7 @@ func Resolve(root *Config, env, flags []AuxOverride) (*Resolved, error) {
 }
 
 // ResolveWithoutSecrets resolves like Resolve but never reads secret files
-// (the GitHub App key). For `gha-scaleset registry-cache`, which runs as an
+// (the GitHub App key). For `runbox registry-cache`, which runs as an
 // unprivileged user and only needs the registry cache section and runner.registries.
 func ResolveWithoutSecrets(root *Config, env, flags []AuxOverride) (*Resolved, error) {
 	return resolve(HostCapabilities(), root, env, flags, true)

@@ -1,5 +1,5 @@
 // docker-credential-gha relays the job's Docker logins to the registry cache
-// of a gha-scaleset runner (rfc GHA-006), so the cache can check the job's
+// of a runbox runner (rfc GHA-006), so the cache can check the job's
 // access upstream and serve cached private images.
 //
 // Since rfc GHA-021 it runs as `docker-credential-gha watch` (started by the
@@ -187,7 +187,7 @@ var commands = map[string]func(in []byte, out io.Writer) error{
 	"erase": erase,
 	"list":  list,
 	"version": func(_ []byte, out io.Writer) error {
-		_, err := fmt.Fprintln(out, "docker-credential-gha (gha-scaleset)")
+		_, err := fmt.Fprintln(out, "docker-credential-gha (runbox)")
 		return err
 	},
 	"watch": func([]byte, io.Writer) error {

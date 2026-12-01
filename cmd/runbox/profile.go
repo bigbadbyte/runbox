@@ -223,7 +223,7 @@ func (d *daemon) preflight(ctx context.Context) ([]readyProfile, error) {
 	if d.res.RegistryCache.Enabled {
 		if err := probeCache(ctx, d.res, d.log); err != nil {
 			// Not fatal: runners fall back to direct pulls; start order of
-			// gha-registry-cache and gha-scaleset must not matter.
+			// runbox-registry-cache and runbox must not matter.
 			d.log.Warn("registry cache check failed; runners will pull directly until it works", "err", err)
 		} else {
 			d.log.Info("registry cache ok", "listen", d.res.RegistryCache.Listen)
@@ -232,7 +232,7 @@ func (d *daemon) preflight(ctx context.Context) ([]readyProfile, error) {
 	if d.res.DNS.Enabled && anyForwarder(d.res) {
 		if err := probeDNS(ctx, d.res); err != nil {
 			// Not fatal: runners fall back to the host's resolvers
-			// (runner.dns.fallback); start order of gha-dns and gha-scaleset must not matter.
+			// (runner.dns.fallback); start order of runbox-dns and runbox must not matter.
 			d.log.Warn("DNS forwarder check failed; runners resolve through the fallback until it works", "err", err)
 		} else {
 			d.log.Info("DNS forwarder ok", "listen", d.res.DNS.Listen)

@@ -37,7 +37,7 @@ func main() {
 	}
 	dk, err := dockerbackend.NewDocker()
 	must(err, "docker")
-	st := runtime.HostStager{Dir: "/run/gha-scaleset/stage-probe"}
+	st := runtime.HostStager{Dir: "/run/runbox/stage-probe"}
 	stage := func(key, src string, f runtime.Flags) string {
 		p, err := st.Stage(key, src, f)
 		must(err, "stage "+key)

@@ -320,7 +320,7 @@ func checkClonePool(x config.NamedVolume) error {
 	}
 	hint := " (or set source.clone.image.size: the daemon then creates and mounts a btrfs image there when it starts as root)"
 	if cs.Managed() {
-		hint = " (source.clone.image is set: the image is mounted by the root phase; start gha-scaleset as root, with user: to drop privileges)"
+		hint = " (source.clone.image is set: the image is mounted by the root phase; start runbox as root, with user: to drop privileges)"
 	}
 	if st, err := os.Stat(cs.URI); err != nil || !st.IsDir() {
 		return fmt.Errorf("%s.uri %s must be an existing directory on %s%s", key, cs.URI, cs.Backend, hint)

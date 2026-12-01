@@ -11,7 +11,7 @@ After=local-fs.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/bin/gha-scaleset registry-cache-storage -owner gha-registry-cache -config /etc/gha-scaleset/registry-cache.yaml
+ExecStart=/usr/local/bin/runbox registry-cache-storage -owner gha-registry-cache -config /etc/gha-scaleset/registry-cache.yaml
 # The image stays mounted while the cache is down, but is unmounted when
 # this unit is stopped explicitly (e.g. before deleting/recreating the image).
 ExecStop=-/bin/umount /srv/gha/registry-cache

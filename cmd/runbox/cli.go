@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"os"
 
 	"github.com/bigbadbyte/runbox/internal/config"
@@ -21,7 +22,7 @@ type cliFlags struct {
 }
 
 func newFlagSet() (*flag.FlagSet, *cliFlags) {
-	fs := flag.NewFlagSet("gha-scaleset", flag.ExitOnError)
+	fs := flag.NewFlagSet(brand.Name, flag.ExitOnError)
 	f := &cliFlags{
 		cfgPath:     fs.String("config", "", "YAML config file (optional; every key can also be given as a flag below)"),
 		check:       fs.Bool("check", false, "validate config, docker, runner network + firewall (installed rules == config), registry cache and GitHub credentials, then exit"),
@@ -42,17 +43,19 @@ func newFlagSet() (*flag.FlagSet, *cliFlags) {
 
 func usage(fs *flag.FlagSet) {
 	out := fs.Output()
-	fmt.Fprintf(out, "gha-scaleset %s: GitHub Actions runner scale sets on Docker (Sysbox by default; runc, host for trusted jobs)\n\n"+
-		"Usage: gha-scaleset [-config file.yaml] [--<option> value ...] [--aux.<profile>.<option> value ...]\n"+
-		"       gha-scaleset registry-cache -config file.yaml          registry cache service (gha-registry-cache.service)\n"+
-		"       gha-scaleset registry-cache-storage [-owner u] -config f  root: create/grow/mount the cache disk image (gha-registry-cache-storage.service)\n"+
-		"       gha-scaleset registry-cache-config -config f -key k    print one resolved registryCache value (scripts)\n"+
-		"       gha-scaleset dns -config file.yaml                     runner DNS forwarder service (gha-dns.service, rfc GHA-018)\n"+
-		"       gha-scaleset dns-config -config f -key k               print one resolved dns value (scripts)\n"+
-		"Old names (< 0.6.0) still work: gateway, gateway-config, gateway: in YAML, --gateway.*, GHA_SCALESET_GATEWAY_*.\n\n"+
-		"Every config key is also a flag (--<dotted.key>) and an env variable (GHA_SCALESET_<KEY>,\n"+
+	fmt.Fprintf(out, "runbox %s: single-use CI runners in sandboxes on one host; GitHub Actions runner scale sets\n"+
+		"on Docker (Sysbox by default; runc, host for trusted jobs). Formerly gha-scaleset.\n\n"+
+		"Usage: runbox [-config file.yaml] [--<option> value ...] [--aux.<profile>.<option> value ...]\n"+
+		"       runbox registry-cache -config file.yaml          registry cache service (runbox-registry-cache.service)\n"+
+		"       runbox registry-cache-storage [-owner u] -config f  root: create/grow/mount the cache disk image (runbox-registry-cache-storage.service)\n"+
+		"       runbox registry-cache-config -config f -key k    print one resolved registryCache value (scripts)\n"+
+		"       runbox dns -config file.yaml                     runner DNS forwarder service (runbox-dns.service, rfc GHA-018)\n"+
+		"       runbox dns-config -config f -key k               print one resolved dns value (scripts)\n"+
+		"Old names still work in 1.x, with a warning: GHA_SCALESET_* env (rfc RBX-001); gateway, gateway-config,\n"+
+		"gateway: in YAML, --gateway.* (< 0.6.0).\n\n"+
+		"Every config key is also a flag (--<dotted.key>) and an env variable (RUNBOX_<KEY>,\n"+
 		"dots -> underscores). Precedence: defaults < config file < env < flags.\n"+
-		"Schema: gha-scaleset -print-schema. Effective config: gha-scaleset -print-config ...\n"+
+		"Schema: runbox -print-schema. Effective config: runbox -print-config ...\n"+
 		"Exception: config.* (where the config comes from, how often it is re-read) is flags/env only,\n"+
 		"never in a config file; with --config.src.type git the file is fetched into -config (rfc GHA-029).\n\n", version)
 	fmt.Fprint(out, config.ProfileRulesHelp())
@@ -76,11 +79,11 @@ type mode struct {
 
 // parseMode strips the subcommand (and its own flags) from args.
 //
-//	gha-scaleset registry-cache [flags]              (alias: gateway)
-//	gha-scaleset registry-cache-storage [-owner u]   ExecStartPre of the cache unit
-//	gha-scaleset registry-cache-config -key k        one value for scripts, no secrets
+//	runbox registry-cache [flags]              (alias: gateway)
+//	runbox registry-cache-storage [-owner u]   ExecStartPre of the cache unit
+//	runbox registry-cache-config -key k        one value for scripts, no secrets
 func parseMode(args []string) (mode, []string) {
-	m := mode{storageOwner: "gha-registry-cache"}
+	m := mode{storageOwner: brand.RegistryCacheUser}
 	if len(args) == 0 {
 		return m, args
 	}

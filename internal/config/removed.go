@@ -84,7 +84,7 @@ func checkRemovedArgs(args []string) error {
 	return nil
 }
 
-// CheckRemovedArgs is checkRemovedArgs for cmd/gha-scaleset (before parsing).
+// CheckRemovedArgs is checkRemovedArgs for cmd/runbox (before parsing).
 func CheckRemovedArgs(args []string) error { return checkRemovedArgs(args) }
 
 // checkRemovedEnv rejects GHA_SCALESET_RUNNER_<OLD> and

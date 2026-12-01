@@ -25,7 +25,7 @@ import (
 	"github.com/bigbadbyte/runbox/internal/regcache"
 )
 
-// runRegistryCache is `gha-scaleset registry-cache`: the registry cache service (rfc
+// runRegistryCache is `runbox registry-cache`: the registry cache service (rfc
 // GHA-006). It reads the same config as the daemon, needs no Docker access and
 // no privileges: only its cache dir, its listen address and the control socket.
 func runRegistryCache(res *config.Resolved, log *slog.Logger) error {
@@ -203,7 +203,7 @@ func startListen(b *rebind.Binder, spec config.ListenSpec, key string, log *slog
 	if l, ok, err := b.Restore(); err != nil {
 		log.Warn("remembered listen address not usable; waiting for the daemon", "listen", l.Addr, "err", err)
 	} else if !ok {
-		log.Info(key + ": auto; waiting for gha-scaleset to announce the runner network's gateway IP")
+		log.Info(key + ": auto; waiting for runbox to announce the runner network's gateway IP")
 	}
 }
 
@@ -289,7 +289,7 @@ func cacheValue(res *config.Resolved, key string) (string, error) {
 	return "", fmt.Errorf("unknown registry cache key %q", key)
 }
 
-// prepareCacheStorage is `gha-scaleset registry-cache-storage`: the root
+// prepareCacheStorage is `runbox registry-cache-storage`: the root
 // ExecStartPre of the registry cache unit. Creates the cache dir and, with
 // cap: hard (default), the ext4 image of exactly the limit, loop-mounted at
 // the dir (grown online when the limit grew; shrinking refused). An existing
@@ -357,7 +357,7 @@ func mountCacheImage(g config.RegistryCacheConfig, img string, sizeMB int64, log
 	// dir would silently leave the cache on the host disk.
 	if !isMountpoint(g.Dir) {
 		old.restore(g.Dir)
-		return "", fmt.Errorf("%s is not mounted at %s after setup (running in a private mount namespace? use gha-registry-cache-storage.service, not ExecStartPre=+ of the sandboxed unit)", img, g.Dir)
+		return "", fmt.Errorf("%s is not mounted at %s after setup (running in a private mount namespace? use runbox-registry-cache-storage.service, not ExecStartPre=+ of the sandboxed unit)", img, g.Dir)
 	}
 	return action, old.copyInto(g.Dir, log)
 }

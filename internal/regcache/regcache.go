@@ -573,7 +573,7 @@ func writeErr(w http.ResponseWriter, code int, errCode, msg string) {
 		// Registries always challenge on 401; clients (containerd, BuildKit,
 		// go-containerregistry) treat a bare 401 as a hard error instead of
 		// "this mirror can't serve it" and fall back less predictably.
-		w.Header().Set("WWW-Authenticate", `Basic realm="gha-scaleset registry cache"`)
+		w.Header().Set("WWW-Authenticate", `Basic realm="runbox registry cache"`)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)

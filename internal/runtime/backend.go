@@ -90,7 +90,7 @@ type PidSource interface {
 
 // StickyResetter drops a sticky key's kept state (rfc GHA-026): when a
 // runner of it failed to start or was removed by a timeout (the state may
-// be the cause), and on request (gha-scaleset sticky-reset).
+// be the cause), and on request (runbox -sticky-reset).
 type StickyResetter interface {
 	StickyReset(ctx context.Context, key string) error
 }

@@ -584,7 +584,7 @@ func TestLabelHelpers(t *testing.T) {
 
 func TestSysInfo(t *testing.T) {
 	si := sysInfo("1.2.3", 9)
-	want := scaleset.SystemInfo{System: "gha-scaleset", Subsystem: "docker-sysbox", Version: "1.2.3", CommitSHA: "NA", ScaleSetID: 9}
+	want := scaleset.SystemInfo{System: "runbox", Subsystem: "docker-sysbox", Version: "1.2.3", CommitSHA: "NA", ScaleSetID: 9}
 	if si != want {
 		t.Fatalf("sysInfo = %+v", si)
 	}

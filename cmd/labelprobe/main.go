@@ -17,7 +17,7 @@ import (
 )
 
 func main() {
-	cfgPath := flag.String("config", "/home/bbb/gha-scaleset/config.yaml", "")
+	cfgPath := flag.String("config", "/etc/runbox/config.yaml", "")
 	labels := flag.String("labels", "self-hosted,linux,x64", "")
 	flag.Parse()
 	cfg, err := config.Load(*cfgPath)
@@ -28,7 +28,7 @@ func main() {
 	c, err := scaleset.NewClientWithGitHubApp(scaleset.ClientWithGitHubAppConfig{
 		GitHubConfigURL: cfg.URL,
 		GitHubAppAuth:   scaleset.GitHubAppAuth{ClientID: cfg.App.ClientID, InstallationID: cfg.App.InstallationID, PrivateKey: cfg.App.PrivateKey},
-		SystemInfo:      scaleset.SystemInfo{System: "gha-scaleset-labelprobe"},
+		SystemInfo:      scaleset.SystemInfo{System: "runbox-labelprobe"},
 	})
 	if err != nil {
 		fmt.Println(err)

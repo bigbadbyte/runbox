@@ -62,7 +62,7 @@ func (d *daemon) firewallCheckLoop(ctx context.Context, run netfw.Runner) {
 			d.checkUnavailable(err)
 			return // can't read the firewall (unprivileged): unknown, not "missing"
 		case len(miss) > 0 && okBefore:
-			d.log.Warn("runner firewall no longer lets runners reach the DNS forwarder (another gha-scaleset on this runner network rewrote it? rfc GHA-015); runners use the fallback; restart gha-scaleset to restore",
+			d.log.Warn("runner firewall no longer lets runners reach the DNS forwarder (another runbox on this runner network rewrote it? rfc GHA-015); runners use the fallback; restart runbox to restore",
 				"missing", len(miss), "chain", netfw.ChainHost)
 		case len(miss) == 0 && !okBefore:
 			d.log.Info("runner firewall opens the DNS forwarder again")

@@ -123,6 +123,6 @@ var reloadTitles = map[string]string{
 
 const reloadIntroHelp = `
 Config reload (rfc GHA-029): the config is re-read every config.interval and
-on SIGHUP (systemctl reload gha-scaleset), from config.src (git) or the local
+on SIGHUP (systemctl reload runbox), from config.src (git) or the local
 -config file. A change takes effect without a restart where possible:
 `

@@ -9,7 +9,7 @@ func dnsOptions() []option {
 
 func dnsServiceOptions() []option {
 	return []option{
-		mk("dns.enabled", kBool, "true", "Run the runner DNS forwarder (gha-scaleset dns, own service gha-dns): caching, retrying, IPv6-aware resolver on the runner bridge (rfc GHA-018). Runners use it by default (runner.dns.use).",
+		mk("dns.enabled", kBool, "true", "Run the runner DNS forwarder (runbox dns, own service runbox-dns): caching, retrying, IPv6-aware resolver on the runner bridge (rfc GHA-018). Runners use it by default (runner.dns.use).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.DNS.Enabled })
 			}).root(),

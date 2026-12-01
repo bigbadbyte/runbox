@@ -45,7 +45,7 @@ func configSrcOptions() []option {
 			func(c *Config) *string { return &c.ConfigSource.Src.URL }),
 		s("config.src.ref", "Branch or tag (default: the remote's default branch). The fetched document may change it (applied only after a fetch with it succeeds).",
 			func(c *Config) *string { return &c.ConfigSource.Src.Ref }),
-		s("config.src.path", "File in the repository, e.g. hosts/bbb-invoices/gha-scaleset.yaml. The fetched document may change it (applied only after a fetch with it succeeds).",
+		s("config.src.path", "File in the repository, e.g. hosts/bbb-invoices/runbox.yaml. The fetched document may change it (applied only after a fetch with it succeeds).",
 			func(c *Config) *string { return &c.ConfigSource.Src.Path }),
 		s("config.src.identity", "HTTPS: user name (GitHub: any, e.g. x-access-token); SSH: user (default git).",
 			func(c *Config) *string { return &c.ConfigSource.Src.Identity }),

@@ -81,7 +81,7 @@ func setupCloneImages(res *config.Resolved, log *slog.Logger) error {
 			return fmt.Errorf("cloned volume image %s: %w", im.File, err)
 		}
 		if !isMountpoint(im.Mount) {
-			return errors.New(im.File + " is not mounted at " + im.Mount + " after setup (gha-scaleset.service must not use mount-namespace sandboxing)")
+			return errors.New(im.File + " is not mounted at " + im.Mount + " after setup (runbox.service must not use mount-namespace sandboxing)")
 		}
 		if err := chownImage(res, im.File); err != nil { // the dropped daemon grows it on reload
 			return fmt.Errorf("cloned volume image %s: %w", im.File, err)

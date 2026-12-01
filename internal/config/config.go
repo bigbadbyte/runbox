@@ -1,4 +1,4 @@
-// Package config loads gha-scaleset configuration from (lowest to highest
+// Package config loads runbox configuration from (lowest to highest
 // precedence) built-in defaults, an optional YAML file, and CLI flags.
 //
 // Every option is declared once in the options table (options.go); that table

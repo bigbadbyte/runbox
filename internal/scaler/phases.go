@@ -18,11 +18,11 @@ import (
 //	dispatch       GitHub -> daemon: scale set got the job -> daemon starts a
 //	               runner for it (message delivery; includes waiting for a
 //	               free slot when maxRunners is reached)
-//	admission      gha-scaleset: waiting for room for the runner's min
+//	admission      runbox: waiting for room for the runner's min
 //	               (rfc GHA-011; absent when there was room right away)
-//	register       gha-scaleset: JIT registration at GitHub (API call)
-//	prepare        gha-scaleset: volume slots, disk image, registry cache token
-//	container      gha-scaleset: docker create + start (Sysbox)
+//	register       runbox: JIT registration at GitHub (API call)
+//	prepare        runbox: volume slots, disk image, registry cache token
+//	container      runbox: docker create + start (Sysbox)
 //	boot           runner image: container start -> entrypoint running
 //	config         runner image: iptables backend, daemon.json, registry config
 //	dockerd        runner image: private dockerd start -> ready
@@ -35,7 +35,7 @@ import (
 // Exported as gha_scaleset_runner_prep_phase_seconds{phase}; the job's wait
 // (queued, or else handed to the scale set -> first step) as
 // gha_scaleset_runner_prep_seconds. register+prepare+container is
-// gha-scaleset's own work; dispatch is GitHub's message latency plus any
+// runbox's own work; dispatch is GitHub's message latency plus any
 // slot wait. A runner that was already up when the job came (minRunners)
 // has no register..dockerd phases on the critical path; those are skipped.
 var PrepPhases = []string{"queue", "dispatch", "admission", "register", "prepare", "container", "boot", "config", "dockerd", "runner_start", "runner_session", "job_fetch", "volumes"}

@@ -36,7 +36,7 @@ const envStage = "GHA_HOST_RUNNER_STAGE"
 // the entrypoint. Returns the exit code.
 func Helper(args []string) int {
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: gha-scaleset host-runner-sandbox <spec.json>")
+		fmt.Fprintln(os.Stderr, "usage: runbox host-runner-sandbox <spec.json>")
 		return 64
 	}
 	var err error

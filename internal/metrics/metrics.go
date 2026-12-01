@@ -1,4 +1,4 @@
-// Package metrics exposes gha-scaleset state in Prometheus format on /metrics.
+// Package metrics exposes runbox state in Prometheus format on /metrics.
 //
 // All per-profile series carry profile="<root|aux name>", scale_set="<name>"
 // and driver="<CI driver>" (ProfileID; rfc GHA-017).

@@ -22,7 +22,7 @@ test:
 # size caps (§2.6), coverage floor (§3.2), schema up to date.
 gate: test sizecaps cover
 	@out=$$(gofmt -l cmd internal); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
-	go run ./cmd/gha-scaleset -print-schema | diff -q - config.schema.json
+	go run ./cmd/runbox -print-schema | diff -q - config.schema.json
 
 # Hard size caps; exceptions (with reasons) in sizecaps-exceptions.txt.
 sizecaps:
@@ -45,23 +45,23 @@ ci:
 # Compile-check every release platform.
 cross:
 	@set -e; for p in $(PLATFORMS); do \
-	  echo "build $$p"; GOOS=$${p%/*} GOARCH=$${p#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/gha-scaleset; \
+	  echo "build $$p"; GOOS=$${p%/*} GOARCH=$${p#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/runbox; \
 	done
 
 build:
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/gha-scaleset ./cmd/gha-scaleset
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/runbox ./cmd/runbox
 
 dist: test build
 
-# bin/gha-scaleset-<version>-<os>-<arch> for every platform, after the tests.
+# bin/runbox-<version>-<os>-<arch> for every platform, after the tests.
 dist-all: test binaries
 
 # The release binaries only (CI: the tests ran in an earlier step).
 binaries:
 	@set -e; for p in $(PLATFORMS); do \
-	  os=$${p%/*}; arch=$${p#*/}; out=bin/gha-scaleset-$(VERSION)-$$os-$$arch; \
+	  os=$${p%/*}; arch=$${p#*/}; out=bin/runbox-$(VERSION)-$$os-$$arch; \
 	  echo "build $$out"; \
-	  GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $$out ./cmd/gha-scaleset; \
+	  GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $$out ./cmd/runbox; \
 	done
 
 REVISION   ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
@@ -76,7 +76,7 @@ image-multiarch:
 
 # Regenerate config.schema.json from the option table (a test fails if stale).
 schema:
-	go run ./cmd/gha-scaleset -print-schema > config.schema.json
+	go run ./cmd/runbox -print-schema > config.schema.json
 
 lint:
 	shellcheck -S warning deploy/*.sh image/*.sh examples/*.sh

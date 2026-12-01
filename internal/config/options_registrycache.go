@@ -16,7 +16,7 @@ func registrycacheOptions() []option {
 // cacheServiceOptions: where the registry cache runs.
 func cacheServiceOptions() []option {
 	return []option{
-		mk("registryCache.enabled", kBool, "false", "Run pulls of runner.registries through the registry cache (gha-scaleset registry-cache, own service). Caches public and private images; a runner gets cached content only after the upstream registry accepted that runner's own credentials (rfc GHA-006).",
+		mk("registryCache.enabled", kBool, "false", "Run pulls of runner.registries through the registry cache (runbox registry-cache, own service). Caches public and private images; a runner gets cached content only after the upstream registry accepted that runner's own credentials (rfc GHA-006).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.RegistryCache.Enabled })
 			}),
@@ -50,7 +50,7 @@ func cacheStorageOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.RegistryCache.Storage.Preallocate })
 			}),
-		mk("registryCache.storage.image", kString, "", "With cap: hard, the ext4 image file holding the cache, loop-mounted at registryCache.dir on the host by gha-registry-cache-storage.service (gha-scaleset registry-cache-storage, root) before the cache starts. Empty: <dir>.img. \"none\": plain directory (the limit is then only enforced by the cache itself, not by the filesystem). Grows online when the limit grows; shrinking is refused.",
+		mk("registryCache.storage.image", kString, "", "With cap: hard, the ext4 image file holding the cache, loop-mounted at registryCache.dir on the host by runbox-registry-cache-storage.service (runbox registry-cache-storage, root) before the cache starts. Empty: <dir>.img. \"none\": plain directory (the limit is then only enforced by the cache itself, not by the filesystem). Grows online when the limit grows; shrinking is refused.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.RegistryCache.Storage.Image })
 			}),

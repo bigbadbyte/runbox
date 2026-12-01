@@ -150,7 +150,7 @@ func (l *Ledger) TryBook(profile, key string, need Capacity, priority int) *Refu
 		if avail, ok := l.memAvail(); ok && avail < need.MemoryMB {
 			l.claimLocked(profile, need, priority)
 			return &Refusal{Short: []string{"memAvailable"}, Need: need, Free: Capacity{CPUs: free.CPUs, MemoryMB: avail, DiskMB: free.DiskMB},
-				Holders: "outside gha-scaleset (MemAvailable)"}
+				Holders: "outside runbox (MemAvailable)"}
 		}
 	}
 	if blocker, short := l.blockedByLocked(profile, need, priority); blocker != "" {

@@ -18,20 +18,20 @@ func TestParseMode(t *testing.T) {
 		want mode
 		rest []string
 	}{
-		{nil, mode{storageOwner: "gha-registry-cache"}, nil},
-		{[]string{"-config", "x"}, mode{storageOwner: "gha-registry-cache"}, []string{"-config", "x"}},
-		{[]string{"registry-cache", "-config", "x"}, mode{cache: true, storageOwner: "gha-registry-cache"}, []string{"-config", "x"}},
-		{[]string{"gateway", "-config", "x"}, mode{cache: true, storageOwner: "gha-registry-cache"}, []string{"-config", "x"}},
+		{nil, mode{storageOwner: "runbox-registry-cache"}, nil},
+		{[]string{"-config", "x"}, mode{storageOwner: "runbox-registry-cache"}, []string{"-config", "x"}},
+		{[]string{"registry-cache", "-config", "x"}, mode{cache: true, storageOwner: "runbox-registry-cache"}, []string{"-config", "x"}},
+		{[]string{"gateway", "-config", "x"}, mode{cache: true, storageOwner: "runbox-registry-cache"}, []string{"-config", "x"}},
 		{[]string{"registry-cache-storage", "-owner", "cache", "-config", "x"},
 			mode{cache: true, storage: true, storageOwner: "cache"}, []string{"-config", "x"}},
 		{[]string{"registry-cache-storage", "-config", "x"},
-			mode{cache: true, storage: true, storageOwner: "gha-registry-cache"}, []string{"-config", "x"}},
+			mode{cache: true, storage: true, storageOwner: "runbox-registry-cache"}, []string{"-config", "x"}},
 		{[]string{"registry-cache-config", "-config", "x", "-key", "registryCache.dir"},
-			mode{cache: true, storageOwner: "gha-registry-cache", cacheKey: "registryCache.dir"}, []string{"-config", "x"}},
+			mode{cache: true, storageOwner: "runbox-registry-cache", cacheKey: "registryCache.dir"}, []string{"-config", "x"}},
 		{[]string{"gateway-config", "-key", "gateway.dir"},
-			mode{cache: true, storageOwner: "gha-registry-cache", cacheKey: "gateway.dir"}, nil},
+			mode{cache: true, storageOwner: "runbox-registry-cache", cacheKey: "gateway.dir"}, nil},
 		{[]string{"registry-cache-config", "-key"}, // no value: kept as an arg
-			mode{cache: true, storageOwner: "gha-registry-cache"}, []string{"-key"}},
+			mode{cache: true, storageOwner: "runbox-registry-cache"}, []string{"-key"}},
 	} {
 		m, rest := parseMode(c.args)
 		if m != c.want || !reflect.DeepEqual(rest, c.rest) {

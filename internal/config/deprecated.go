@@ -189,7 +189,7 @@ func renameDeprecatedArgs(args []string) []string {
 	return out
 }
 
-// RenameDeprecatedArgs is renameDeprecatedArgs for cmd/gha-scaleset (before
+// RenameDeprecatedArgs is renameDeprecatedArgs for cmd/runbox (before
 // the flag set parses).
 func RenameDeprecatedArgs(args []string) []string { return renameDeprecatedArgs(args) }
 

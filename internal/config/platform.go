@@ -2,7 +2,7 @@ package config
 
 // Platform support.
 //
-// gha-scaleset itself is portable Go: it talks to GitHub and to a Docker API.
+// runbox itself is portable Go: it talks to GitHub and to a Docker API.
 // Two features need the daemon to perform mounts in the SAME Linux kernel that
 // runs the runner containers, which is only the case when the daemon runs on a
 // Linux host:
@@ -53,7 +53,7 @@ func (caps Capabilities) check(profile string, c *Config) []error {
 	for _, n := range []string{VolRepo, VolWorkflow} {
 		if v := c.Volumes.Get(n); v.HostPath != "" && !caps.JobVolumes {
 			errs = append(errs, fmt.Errorf("%svolumes.%s: per-job volumes are not supported on %s (they need host mounts into the "+
-				"runner's Linux kernel; run gha-scaleset on Linux, e.g. inside the Docker VM, to use them). Set hostPath: \"\" to disable",
+				"runner's Linux kernel; run runbox on Linux, e.g. inside the Docker VM, to use them). Set hostPath: \"\" to disable",
 				pfx, n, caps.OS))
 		}
 	}
@@ -112,7 +112,7 @@ func PlatformHelp() string {
   volumes with rwx/rx/rw/r... modes incl. read-only, core metrics) works on every platform.
   On macOS the daemon drives a Docker engine inside a Linux VM (OrbStack, Colima,
   Lima): runners are Linux containers there. For Sysbox isolation the VM must run
-  Sysbox; for the features marked NO, run gha-scaleset inside that Linux VM instead.
+  Sysbox; for the features marked NO, run runbox inside that Linux VM instead.
 `)
 	return b.String()
 }

@@ -21,8 +21,8 @@ import (
 	"github.com/bigbadbyte/runbox/internal/rebind"
 )
 
-// runDNS is `gha-scaleset dns`: the runner DNS forwarder service (rfc
-// GHA-018, unit gha-dns). It reads the same config as the daemon, needs no
+// runDNS is `runbox dns`: the runner DNS forwarder service (rfc
+// GHA-018, unit runbox-dns). It reads the same config as the daemon, needs no
 // Docker access and only CAP_NET_BIND_SERVICE (port 53).
 func runDNS(res *config.Resolved, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

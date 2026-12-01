@@ -19,8 +19,8 @@ install -m 0644 deploy/gha-registry-cache-storage.service /etc/systemd/system/gh
 install -m 0640 -o root -g gha-registry-cache "$CFG" /etc/gha-scaleset/registry-cache.yaml
 # /etc/gha-scaleset is 0700 for the App key; let gha-registry-cache traverse to its file only
 chmod 0711 /etc/gha-scaleset
-dir=$(/usr/local/bin/gha-scaleset registry-cache-config -config /etc/gha-scaleset/registry-cache.yaml -key registryCache.dir)
-port=$(/usr/local/bin/gha-scaleset registry-cache-config -config /etc/gha-scaleset/registry-cache.yaml -key registryCache.port)
+dir=$(/usr/local/bin/runbox registry-cache-config -config /etc/gha-scaleset/registry-cache.yaml -key registryCache.dir)
+port=$(/usr/local/bin/runbox registry-cache-config -config /etc/gha-scaleset/registry-cache.yaml -key registryCache.port)
 if [[ "$dir" != /srv/gha/registry-cache ]]; then
   sed -i "s#^ReadWritePaths=.*#ReadWritePaths=-$dir#" /etc/systemd/system/gha-registry-cache.service
   sed -i "s#^ExecStop=-/bin/umount .*#ExecStop=-/bin/umount $dir#" /etc/systemd/system/gha-registry-cache-storage.service

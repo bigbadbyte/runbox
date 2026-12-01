@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install gha-scaleset on the host. Does NOT start it and does NOT restart docker.
+# Install runbox (formerly gha-scaleset) on the host. Does NOT start it and does NOT restart docker.
 # Run from the unpacked release dir:  sudo ./deploy/install.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,7 +8,9 @@ cd "$(dirname "$0")/.."
 docker info --format '{{json .Runtimes}}' | grep -q sysbox-runc || { echo "sysbox-runc not registered in docker"; exit 1; }
 systemctl is-active --quiet sysbox || { echo "sysbox service not active"; exit 1; }
 
-install -m 0755 bin/gha-scaleset /usr/local/bin/gha-scaleset
+install -m 0755 bin/runbox /usr/local/bin/runbox
+# The 0.2x name keeps working through 1.x (scripts, units of older installs).
+ln -sfn runbox /usr/local/bin/gha-scaleset
 install -d -m 0755 /opt/gha-scaleset
 install -m 0755 deploy/setup-network.sh /opt/gha-scaleset/setup-network.sh   # legacy fallback only
 install -m 0644 README.md /opt/gha-scaleset/README.md
@@ -46,6 +48,6 @@ systemctl daemon-reload
 echo
 echo "Installed. Next:"
 echo "  1. put the GitHub App key in /etc/gha-scaleset/app.pem (0600) and edit /etc/gha-scaleset/config.yaml"
-echo "  2. gha-scaleset -config /etc/gha-scaleset/config.yaml -check   (also checks network + firewall)"
+echo "  2. runbox -config /etc/gha-scaleset/config.yaml -check   (also checks network + firewall)"
 echo "  3. sudo ./deploy/install-dns.sh /etc/gha-scaleset/config.yaml && systemctl enable --now gha-dns   (runner DNS forwarder, on by default)"
 echo "  4. systemctl enable --now gha-scaleset && journalctl -fu gha-scaleset"

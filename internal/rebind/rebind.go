@@ -32,7 +32,7 @@ type Listen struct {
 // Sources of the current address.
 const (
 	SourceConfig = "config" // explicit listen in the config
-	SourceDaemon = "daemon" // announced by gha-scaleset
+	SourceDaemon = "daemon" // announced by the runbox daemon
 	SourceState  = "state"  // remembered from the last announcement
 )
 

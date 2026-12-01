@@ -20,7 +20,7 @@ RuntimeDirectoryMode=0750
 # rfc GHA-020), so a restart binds it without waiting for the daemon.
 StateDirectory=gha-registry-cache
 StateDirectoryMode=0700
-ExecStart=/usr/local/bin/gha-scaleset registry-cache -config /etc/gha-scaleset/registry-cache.yaml
+ExecStart=/usr/local/bin/runbox registry-cache -config /etc/gha-scaleset/registry-cache.yaml
 Restart=always
 RestartSec=5
 TimeoutStopSec=30

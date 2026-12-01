@@ -13,7 +13,7 @@ Type=simple
 # with `user:` re-runs itself unprivileged keeping only the capabilities
 # per-job volumes / disk images need (rfc GHA-009). No ExecStartPre needed;
 # deploy/setup-network.sh is a legacy fallback for daemons that don't run as root.
-ExecStart=/usr/local/bin/gha-scaleset -config /etc/gha-scaleset/config.yaml
+ExecStart=/usr/local/bin/runbox -config /etc/gha-scaleset/config.yaml
 # Re-read the config now (rfc GHA-029; also every config.interval). Changes
 # apply in-process; keys that need root restart the daemon gracefully
 # (exit 75, Restart=always), busy runners are adopted. Config from git:

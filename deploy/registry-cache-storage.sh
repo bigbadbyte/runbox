@@ -14,7 +14,7 @@
 # shrinking is refused (stop the registry cache, move or delete the image).
 set -euo pipefail
 CFG=${1:?config}
-BIN=${GHA_SCALESET_BIN:-/usr/local/bin/gha-scaleset}
+BIN=${GHA_SCALESET_BIN:-/usr/local/bin/runbox}
 USER_=${GHA_REGISTRY_CACHE_USER:-gha-registry-cache}
 
 val() { "$BIN" registry-cache-config -config "$CFG" -key "$1"; }

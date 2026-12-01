@@ -19,7 +19,7 @@ import (
 // GHA-022 guard: for every example config, the runner template each profile
 // gets (what the daemon asks the runtime to start) and the scaler's
 // admission inputs. A runtime refactor must not change it; regenerate only
-// for an intended change: go test ./cmd/gha-scaleset -run TestGoldenRunnerSpecs -update
+// for an intended change: go test ./cmd/runbox -run TestGoldenRunnerSpecs -update
 var updateGolden = flag.Bool("update", false, "rewrite golden files")
 
 func TestGoldenRunnerSpecs(t *testing.T) {

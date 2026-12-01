@@ -194,7 +194,7 @@ func (d *Docker) CheckRuntimeSupport(ctx context.Context, img, runtimeName strin
 			return nil
 		}
 	}
-	return fmt.Errorf("runner image %s supports runtimes %q (label %s), not %q; use a runner image that supports it (>= the gha-scaleset release that added it)",
+	return fmt.Errorf("runner image %s supports runtimes %q (label %s), not %q; use a runner image that supports it (>= the release that added it)",
 		img, have, LabelRuntimes, runtimeName)
 }
 

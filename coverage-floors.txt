@@ -3,7 +3,7 @@
 # Only for code that can't be exercised without a real host; every entry is
 # reviewed. `make cover` fails if an entry matches no package or its floor is
 # more than 10 points below the actual coverage (floors only go up).
-cmd/gha-scaleset 75 daemon wiring: root setup (iptables, systemd slices, privilege drop) and loop-mounted cache storage need root/Docker; covered by the live checks in docs/spikes
+cmd/runbox 75 daemon wiring: root setup (iptables, systemd slices, privilege drop) and loop-mounted cache storage need root/Docker; covered by the live checks in docs/spikes
 cmd/labelprobe 0 manual diagnostic against the GitHub API (not shipped)
 cmd/volprobe 0 manual live volume check on a host with Sysbox (not shipped)
 internal/testutil 0 test fakes; exercised by the tests of the packages that use them

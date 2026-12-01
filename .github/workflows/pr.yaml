@@ -75,7 +75,7 @@ jobs:
 
       - name: build (host) + cross-compile every release platform
         run: |
-          make build && ./bin/gha-scaleset -version
+          make build && ./bin/runbox -version
           make cross
 
       - name: shellcheck

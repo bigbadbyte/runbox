@@ -18,8 +18,8 @@ func Schema() []byte {
 	root := obj()
 	root["$schema"] = "https://json-schema.org/draft/2020-12/schema"
 	root["$id"] = SchemaID
-	root["title"] = "gha-scaleset configuration"
-	root["description"] = "Config file for gha-scaleset (GitHub Actions runner scale set on Docker + Sysbox). " +
+	root["title"] = "runbox configuration"
+	root["description"] = "Config file for runbox (formerly gha-scaleset; GitHub Actions runner scale sets on Docker + Sysbox). " +
 		"Every key can also be set with --<dotted.key> on the CLI or GHA_SCALESET_<KEY> in the environment " +
 		"(precedence: defaults < file < env < flags). url and either app.* or token are required, but may come from flags/env."
 	addOptions(root, func(o option) bool { return !o.cliOnlyKey }) // config.*: CLI/env only (rfc GHA-029)
@@ -85,7 +85,7 @@ func auxSchema() map[string]any {
 			"Each entry is a profile: one scale set + listener, with its values overriding the root for that profile only. " +
 			"The root is the \"default\" profile (\"root\" in metrics; both names are reserved) and is active only when it has a url. " +
 			"CLI: --aux.<profile>.<key>, env: GHA_SCALESET_AUX_<PROFILE>_<KEY>. " +
-			"Global keys (root only): see gha-scaleset -h, e.g. logLevel, metrics.*, runner.runtime, runner.network, registryCache.*, dns.*. Root values are absolute limits: " +
+			"Global keys (root only): see runbox -h, e.g. logLevel, metrics.*, runner.runtime, runner.network, registryCache.*, dns.*. Root values are absolute limits: " +
 			"a profile may only lower maxRunners, runner.resources.max.*, runner.maxLifetime/idleTimeout and only raise " +
 			"minRunners; all profiles together never exceed the root maxRunners, and the sum of profile minRunners must fit within it. " +
 			"Profiles of different GitHub owners must not share volumes.shared.hostPath.",
@@ -97,7 +97,7 @@ func auxSchema() map[string]any {
 var sectionDesc = map[string]string{
 	"app":           "GitHub App credentials (recommended). Set all three, or use token instead.",
 	"runner":        "How each per-job runner container is created.",
-	"registryCache": "Registry cache (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own unprivileged service, gha-registry-cache (gha-scaleset registry-cache); with storage.cap: hard on an ext4 image of exactly storage.limit. See examples/12-registry-cache.yaml.",
+	"registryCache": "Registry cache (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own unprivileged service, runbox-registry-cache (runbox registry-cache); with storage.cap: hard on an ext4 image of exactly storage.limit. See examples/12-registry-cache.yaml.",
 	"storage":       "Cache size bound.",
 	"eviction":      "What the sweeper removes when the cache is above highWater.",
 }
@@ -167,7 +167,7 @@ func cloneSourceSchema() map[string]any {
 	c := clone["properties"].(map[string]any)
 	clone["required"] = []string{"uri"}
 	c["backend"] = map[string]any{"type": "string", "enum": clonevol.Names(), "default": "btrfs", "description": "Copy-on-write provider. " + cloneBackendSummary() + ". uri must be on that backend's file system (or use image)."}
-	c["uri"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset), holding the base slots (active, latest, previous) and the live clones. Without image, it must already be on that filesystem (gha-scaleset creates none); with image.size the daemon mounts a btrfs image here. Empty base at first. Volumes with the same uri share one base."}
+	c["uri"] = map[string]any{"type": "string", "pattern": "^/.+", "description": "Host directory ON the backend's filesystem (btrfs: any directory on a btrfs mount; zfs: the mountpoint of a dataset), holding the base slots (active, latest, previous) and the live clones. Without image, it must already be on that filesystem (runbox creates none); with image.size the daemon mounts a btrfs image here. Empty base at first. Volumes with the same uri share one base."}
 	c["maxSize"] = sizeSchema("A base never exceeds this: a larger prepared clone is not promoted (logged, counted). Smaller than the volume's maxSize. Empty = unlimited.")
 	img := obj()
 	img["description"] = "Daemon-managed btrfs image for hosts without a spare disk: at start (as root) the daemon creates a sparse image file, formats it btrfs and loop-mounts it at uri (direct I/O, discard=async so deleted clones free space in the file). Slower than a real disk; backend btrfs only. Off unless size is set."
@@ -183,7 +183,7 @@ func cloneSourceSchema() map[string]any {
 	lvl := func(d string) map[string]any {
 		return map[string]any{"type": "string", "pattern": "^(([0-9]+(\\.[0-9]+)?\\s*([KMGT]i?B?)?)|([0-9]+(\\.[0-9]+)?\\s*%))?$", "description": d}
 	}
-	spp["slack"] = lvl("Never used by gha-scaleset: room to log in and repair a full host. Default 1GiB.")
+	spp["slack"] = lvl("Never used by runbox: room to log in and repair a full host. Default 1GiB.")
 	spp["reserve"] = lvl("Below it no clone is made and nothing is promoted; profiles mounting the volume start no runner (jobs stay queued, queue_length reason space); resumes above 1.5 x. Default min(5GiB, 20%).")
 	spp["warn"] = lvl("Below it: alarm only (log line, gha_scaleset_volume_fs_below{level=warn}). Default 20%.")
 	c["space"] = sp

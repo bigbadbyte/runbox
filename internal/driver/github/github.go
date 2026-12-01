@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"log/slog"
 	"os"
 	"strconv"
@@ -409,7 +410,7 @@ func labelNames(ls []scaleset.Label) []string {
 }
 
 func sysInfo(version string, id int) scaleset.SystemInfo {
-	return scaleset.SystemInfo{System: "gha-scaleset", Subsystem: "docker-sysbox", Version: version, CommitSHA: "NA", ScaleSetID: id}
+	return scaleset.SystemInfo{System: brand.Name, Subsystem: "docker-sysbox", Version: version, CommitSHA: "NA", ScaleSetID: id}
 }
 
 func runIDString(id int64) string {

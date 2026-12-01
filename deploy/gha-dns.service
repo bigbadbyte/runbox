@@ -18,7 +18,7 @@ RuntimeDirectoryMode=0750
 # rfc GHA-020), so a restart binds it without waiting for the daemon.
 StateDirectory=gha-dns
 StateDirectoryMode=0700
-ExecStart=/usr/local/bin/gha-scaleset dns -config /etc/gha-scaleset/dns.yaml
+ExecStart=/usr/local/bin/runbox dns -config /etc/gha-scaleset/dns.yaml
 Restart=always
 RestartSec=2
 TimeoutStopSec=10
