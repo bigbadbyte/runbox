@@ -38,7 +38,7 @@ type RunnerSpec struct {
 	Env map[string]string
 	// Entrypoint overrides the image entrypoint (diagnostics only; empty = image default).
 	Entrypoint []string
-	// DNS: servers the runner (and, via GHA_RUNNER_DNS, its own dockerd's
+	// DNS: servers the runner (and, via RUNBOX_DNS, its own dockerd's
 	// containers) resolve through, in order; empty = Docker's default (rfc GHA-018).
 	DNS         []string
 	RunnerState // rfc GHA-026: sandbox and sticky (promoted: s.Sandbox, s.Sticky)
@@ -83,7 +83,7 @@ type ResourceLimits struct {
 	MemoryMB  int64
 	PidsLimit int64
 	// Slice: systemd slice the runner runs in (rfc GHA-009 limits), e.g.
-	// gha-runners-default.slice. "" = the backend's default.
+	// runbox-runners-default.slice. "" = the backend's default.
 	Slice string
 	// Floors (rfc GHA-011): CPUShares -> cpu.weight (1024 per guaranteed
 	// CPU, 0 = Docker default), MemoryLowMB -> memory.low (0 = none).

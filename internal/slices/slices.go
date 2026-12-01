@@ -1,6 +1,6 @@
 // Package slices creates the systemd slices that cap all runners together
-// (rfc GHA-009): gha-runners.slice (root limits) and one sub-slice per
-// profile, gha-runners-<profile>.slice (profile limits). Runners are started
+// (rfc GHA-009): runbox-runners.slice (root limits) and one sub-slice per
+// profile, runbox-runners-<profile>.slice (profile limits). Runners are started
 // with --cgroup-parent=<profile slice>.
 //
 // Slices are transient units written as drop-in files under

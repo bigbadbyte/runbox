@@ -324,7 +324,7 @@
           "properties": {
             "cpus": {
               "default": 0,
-              "description": "Total CPUs all runners may use together (root: server-wide slice gha-runners.slice; profile: its own sub-slice, may only lower the root's). 0 = no cap. {profile: may only lower root value} {reload: graceful daemon restart}",
+              "description": "Total CPUs all runners may use together (root: server-wide slice runbox-runners.slice; profile: its own sub-slice, may only lower the root's). 0 = no cap. {profile: may only lower root value} {reload: graceful daemon restart}",
               "minimum": 0,
               "type": [
                 "number",
@@ -618,7 +618,7 @@
                     },
                     "memoryMB": {
                       "default": 0,
-                      "description": "Guaranteed memory per runner in MiB: booked like min.cpus (plus a check of MemAvailable) and protected from reclaim (memory.low; runners then run in gha-runners.slice). <= max.memoryMB. 0 = no guarantee. {profile: free override} {reload: graceful daemon restart}",
+                      "description": "Guaranteed memory per runner in MiB: booked like min.cpus (plus a check of MemAvailable) and protected from reclaim (memory.low; runners then run in runbox-runners.slice). <= max.memoryMB. 0 = no guarantee. {profile: free override} {reload: graceful daemon restart}",
                       "minimum": 0,
                       "type": [
                         "integer",
@@ -1515,7 +1515,7 @@
       "properties": {
         "cpus": {
           "default": 0,
-          "description": "Total CPUs all runners may use together (root: server-wide slice gha-runners.slice; profile: its own sub-slice, may only lower the root's). 0 = no cap. {profile: may only lower root value} {reload: graceful daemon restart}",
+          "description": "Total CPUs all runners may use together (root: server-wide slice runbox-runners.slice; profile: its own sub-slice, may only lower the root's). 0 = no cap. {profile: may only lower root value} {reload: graceful daemon restart}",
           "minimum": 0,
           "type": "number"
         },
@@ -2008,7 +2008,7 @@
                 },
                 "memoryMB": {
                   "default": 0,
-                  "description": "Guaranteed memory per runner in MiB: booked like min.cpus (plus a check of MemAvailable) and protected from reclaim (memory.low; runners then run in gha-runners.slice). <= max.memoryMB. 0 = no guarantee. {profile: free override} {reload: graceful daemon restart}",
+                  "description": "Guaranteed memory per runner in MiB: booked like min.cpus (plus a check of MemAvailable) and protected from reclaim (memory.low; runners then run in runbox-runners.slice). <= max.memoryMB. 0 = no guarantee. {profile: free override} {reload: graceful daemon restart}",
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -2049,7 +2049,7 @@
                 },
                 "userns": {
                   "default": false,
-                  "description": "runtime host: runners run in a user namespace (rfc GHA-026 §5). Root in the runner is an unprivileged uid on the host, so a deliberate escape is stopped; dockerd, nested and privileged containers, apt and bwrap still work. Needs Linux >= 5.11 and the line gha-host-runners:1879048192:4194304 in /etc/subuid and /etc/subgid (deploy/install.sh adds it; preflight checks it): 64 ranges of 65536 ids, one per running runner, so other tools never hand them out. Give such a profile its own labels: a job asking only for self-hosted may land on any profile. {global: root only} {reload: graceful daemon restart}",
+                  "description": "runtime host: runners run in a user namespace (rfc GHA-026 §5). Root in the runner is an unprivileged uid on the host, so a deliberate escape is stopped; dockerd, nested and privileged containers, apt and bwrap still work. Needs Linux >= 5.11 and the line runbox-host-runners:1879048192:4194304 (or the 0.2x gha-host-runners one) in /etc/subuid and /etc/subgid (deploy/install.sh adds it; preflight checks it): 64 ranges of 65536 ids, one per running runner, so other tools never hand them out. Give such a profile its own labels: a job asking only for self-hosted may land on any profile. {global: root only} {reload: graceful daemon restart}",
                   "type": "boolean"
                 }
               },

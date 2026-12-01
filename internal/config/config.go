@@ -31,7 +31,7 @@ type Config struct {
 	Volumes VolumesConfig `yaml:"volumes"`
 
 	// Limits: total CPU/memory of all runners (root: server-wide slice
-	// gha-runners.slice; profile: its own sub-slice, may only lower).
+	// runbox-runners.slice; profile: its own sub-slice, may only lower).
 	Limits LimitsConfig `yaml:"limits"`
 
 	Global `yaml:",inline"`
@@ -189,7 +189,7 @@ type PerRunMetrics struct {
 // it with runner.registries.
 type RegistryCacheConfig struct {
 	Enabled bool `yaml:"enabled"`
-	// Listen is the address runners reach (the gha-ci gateway IP).
+	// Listen is the address runners reach (the runner network's gateway IP).
 	Listen string `yaml:"listen"`
 	// Control is the daemon <-> registry cache unix socket.
 	Control string `yaml:"control"`

@@ -198,7 +198,7 @@ type Variant struct {
 	// namespaces (bwrap) need, without host devices: all capabilities but
 	// SYS_MODULE, SYS_RAWIO, SYS_BOOT; seccomp, AppArmor and the /proc, /sys
 	// masks lifted (the image's entrypoint re-protects /proc and delegates
-	// cgroups, told by GHA_RUNNER_CONFINED=1); Docker's default device
+	// cgroups, told by RUNBOX_CONFINED=1); Docker's default device
 	// cgroup kept, so no block device is visible or creatable.
 	Confined bool
 	// DockerVolume: give /var/lib/docker its own volume (removed with the

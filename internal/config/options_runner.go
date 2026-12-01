@@ -57,7 +57,7 @@ func sandboxOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return int64v(func(c *Config) *int64 { return &c.Run.Sandbox.Host.RunMB })
 			}).root().minimum(0),
-		mk("runner.sandbox.host.userns", kBool, "false", "runtime host: runners run in a user namespace (rfc GHA-026 §5). Root in the runner is an unprivileged uid on the host, so a deliberate escape is stopped; dockerd, nested and privileged containers, apt and bwrap still work. Needs Linux >= 5.11 and the line gha-host-runners:1879048192:4194304 in /etc/subuid and /etc/subgid (deploy/install.sh adds it; preflight checks it): 64 ranges of 65536 ids, one per running runner, so other tools never hand them out. Give such a profile its own labels: a job asking only for self-hosted may land on any profile.",
+		mk("runner.sandbox.host.userns", kBool, "false", "runtime host: runners run in a user namespace (rfc GHA-026 §5). Root in the runner is an unprivileged uid on the host, so a deliberate escape is stopped; dockerd, nested and privileged containers, apt and bwrap still work. Needs Linux >= 5.11 and the line runbox-host-runners:1879048192:4194304 (or the 0.2x gha-host-runners one) in /etc/subuid and /etc/subgid (deploy/install.sh adds it; preflight checks it): 64 ranges of 65536 ids, one per running runner, so other tools never hand them out. Give such a profile its own labels: a job asking only for self-hosted may land on any profile.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.Run.Sandbox.Host.Userns })
 			}).root(),

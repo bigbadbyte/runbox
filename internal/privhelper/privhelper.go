@@ -52,7 +52,7 @@ type Request struct {
 	Sticky     string  `json:"sticky,omitempty"`     // PrepareRoot, StickyReset: the key
 	Spec       []byte  `json:"spec,omitempty"`       // PrepareRoot: the sandbox spec (JSON), validated by the helper
 	Path       string  `json:"path,omitempty"`       // ReadFile: absolute path inside the runner
-	Unit       string  `json:"unit,omitempty"`       // unit ops: gha-host-runner-<12 hex>
+	Unit       string  `json:"unit,omitempty"`       // unit ops: runbox-host-runner-<12 hex> (gha- for 0.2x runners)
 	Slice      string  `json:"slice,omitempty"`      // StartUnit: one of the slices the root phase created
 	NetPid     int     `json:"netPid,omitempty"`     // StartUnit: the runner's holder
 	CPUs       float64 `json:"cpus,omitempty"`       // StartUnit limits

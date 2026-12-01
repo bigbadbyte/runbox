@@ -50,7 +50,7 @@ func runnerMinOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return float(func(c *Config) *float64 { return &c.Run.Resources.Min.CPUs })
 			}).minimum(0),
-		mk("runner.resources.min.memoryMB", kInt, "0", "Guaranteed memory per runner in MiB: booked like min.cpus (plus a check of MemAvailable) and protected from reclaim (memory.low; runners then run in gha-runners.slice). <= max.memoryMB. 0 = no guarantee.",
+		mk("runner.resources.min.memoryMB", kInt, "0", "Guaranteed memory per runner in MiB: booked like min.cpus (plus a check of MemAvailable) and protected from reclaim (memory.low; runners then run in runbox-runners.slice). <= max.memoryMB. 0 = no guarantee.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return int64v(func(c *Config) *int64 { return &c.Run.Resources.Min.MemoryMB })
 			}).minimum(0),
@@ -102,7 +102,7 @@ func hostOptions() []option {
 // limitsOptions: all runners together (systemd slices).
 func limitsOptions() []option {
 	return []option{
-		mk("limits.cpus", kNumber, "0", "Total CPUs all runners may use together (root: server-wide slice gha-runners.slice; profile: its own sub-slice, may only lower the root's). 0 = no cap.",
+		mk("limits.cpus", kNumber, "0", "Total CPUs all runners may use together (root: server-wide slice runbox-runners.slice; profile: its own sub-slice, may only lower the root's). 0 = no cap.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return float(func(c *Config) *float64 { return &c.Limits.CPUs })
 			}).minimum(0).unlimitedCeiling(),

@@ -75,7 +75,7 @@ func main() {
 	}()
 	owner := runtime.OwnerKey("volprobe", "probe")
 	id, err := dk.Start(ctx, dockerbackend.Variant{OCIRuntime: "sysbox-runc"}, runtime.RunnerSpec{
-		Name: name, Owner: owner, Profile: "volprobe", ScaleSet: "probe", Image: *img, Network: "gha-ci",
+		Name: name, Owner: owner, Profile: "volprobe", ScaleSet: "probe", Image: *img, Network: "runbox",
 		CPUs: 1, MemoryMB: 1024, PidsLimit: 1024, Env: map[string]string{"ACTIONS_RUNNER_INPUT_JITCONFIG": "unused"}, Mounts: mounts, JobSlots: slots,
 		Entrypoint: []string{"sleep", "300"}, // keep alive; the real entrypoint would exit on the fake JIT config
 	})
@@ -113,7 +113,7 @@ func main() {
 		}
 		fmt.Printf("%s %-44s -> %s\n", res, desc, strings.ReplaceAll(got, "\n", " | "))
 	}
-	check("hook sees per-job volumes", "1001", "/usr/local/bin/gha-job-started.sh", "job volumes ready")
+	check("hook sees per-job volumes", "1001", "/usr/local/bin/runbox-job-started.sh", "job volumes ready")
 	check("shared rw", "1001", "echo s > /mnt/shared/p && echo ok", "ok")
 	check("shared nosuid,nodev", "1001", "findmnt -no OPTIONS /mnt/shared", "nosuid,nodev")
 	check("extra rx: exec ok", "1001", "/opt/rx/tool.sh", "TOOL-RAN")

@@ -46,7 +46,7 @@ type Reader struct {
 	// devNames maps "major:minor" to a device name (from /proc/partitions).
 	devNames map[string]string
 	// dirs caches container id -> cgroup dir found outside system.slice
-	// (runners in gha-runners*.slice; rfc GHA-009/GHA-011).
+	// (runners in runbox-runners*.slice; rfc GHA-009/GHA-011).
 	mu   sync.Mutex
 	dirs map[string]string
 }
@@ -57,7 +57,7 @@ func NewReader() *Reader { return &Reader{Root: "/sys/fs/cgroup", Proc: "/proc"}
 // CgroupDir returns the cgroup v2 directory of a Docker container (systemd
 // cgroup driver: <parent slice>/docker-<id>.scope). Runners without a slice
 // are in system.slice; with limits.* or a resources.min they are in
-// gha.slice/gha-runners.slice/gha-runners-<profile>.slice. Found paths are
+// runbox.slice/runbox-runners.slice/runbox-runners-<profile>.slice (or gha-, 0.2x). Found paths are
 // cached; a container not found anywhere gets the system.slice path (Read
 // then reports it as gone).
 func (r *Reader) CgroupDir(containerID string) string {
