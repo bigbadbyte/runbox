@@ -246,7 +246,7 @@ func TestNewScalerWiring(t *testing.T) {
 	if b := d.ledger.Booked(); b.CPUs != 1.5 || b.MemoryMB != 1024 {
 		t.Fatalf("ledger must book the profile's min (Need): %+v", b)
 	}
-	if m := scrape(t, rec); !strings.Contains(m, "gha_scaleset_global_runners 1") {
+	if m := scrape(t, rec); !strings.Contains(m, "runbox_global_runners 1") {
 		t.Fatalf("BudgetMetrics not wired to the recorder:\n%s", grepLines(m, "global_runners"))
 	}
 	// shared budget: a second profile can't start above the root cap
@@ -311,7 +311,7 @@ func TestNewScalerAdmissionPriorityAndMaxWait(t *testing.T) {
 	sc := startOne(t, d, testutil.NewFake(), p, rec.Profile(metricsID(p)), 1)
 	time.Sleep(time.Millisecond)
 	_ = sc.HandleEvent(context.Background(), ci.Event{Demand: 1})
-	if m := scrape(t, rec); !strings.Contains(m, `gha_scaleset_admission_overdue_total{driver="testfake",profile="w",scale_set="w-ci"} 1`) {
+	if m := scrape(t, rec); !strings.Contains(m, `runbox_admission_overdue_total{driver="testfake",profile="w",scale_set="w-ci"} 1`) {
 		t.Fatalf("maxWait not passed through:\n%s", grepLines(m, "admission"))
 	}
 }
@@ -548,10 +548,10 @@ func TestSetupShared(t *testing.T) {
 		t.Fatalf("resource metrics on=%v, want %v", d.shared.res != nil, cgroupV2Host())
 	}
 	waitFor(t, func() bool {
-		return strings.Contains(scrape(t, rec), `gha_scaleset_host_allocatable{resource="cpus"} 8`)
+		return strings.Contains(scrape(t, rec), `runbox_host_allocatable{resource="cpus"} 8`)
 	})
 	m := scrape(t, rec)
-	if !strings.Contains(m, "gha_scaleset_global_max_runners 3") {
+	if !strings.Contains(m, "runbox_global_max_runners 3") {
 		t.Fatalf("global max not exported:\n%s", grepLines(m, "global"))
 	}
 	w := httptest.NewRecorder()
@@ -581,7 +581,7 @@ func TestMetricsID(t *testing.T) {
 	rec := metrics.New("test")
 	d := &daemon{log: discard(), rec: rec}
 	startOne(t, d, testutil.NewFake(), root, rec.Profile(metricsID(root)), 1)
-	if m := scrape(t, rec); !strings.Contains(m, `gha_scaleset_runners_started_total{driver="testfake",profile="root",scale_set="bbb-ci"} 1`) {
+	if m := scrape(t, rec); !strings.Contains(m, `runbox_runners_started_total{driver="testfake",profile="root",scale_set="bbb-ci"} 1`) {
 		t.Fatalf("root profile series:\n%s", grepLines(m, "runners_started"))
 	}
 }
@@ -599,8 +599,8 @@ func TestLedgerMetrics(t *testing.T) {
 	cancel()
 	ledgerMetrics(ctx, l, rec) // exports once, then returns on ctx
 	m := scrape(t, rec)
-	for _, want := range []string{`gha_scaleset_host_allocatable{resource="cpus"} 4`, `gha_scaleset_host_booked{resource="cpus"} 1`,
-		`gha_scaleset_host_allocatable{resource="memory"} 1.073741824e+09`} {
+	for _, want := range []string{`runbox_host_allocatable{resource="cpus"} 4`, `runbox_host_booked{resource="cpus"} 1`,
+		`runbox_host_allocatable{resource="memory"} 1.073741824e+09`} {
 		if !strings.Contains(m, want) {
 			t.Errorf("missing %s:\n%s", want, grepLines(m, "host_"))
 		}

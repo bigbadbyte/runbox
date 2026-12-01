@@ -43,19 +43,19 @@ func TestCloneCollector(t *testing.T) {
 	reg.MustRegister(c)
 	got := strings.Join(series(t, reg), "\n")
 	want := strings.Join([]string{
-		"gha_scaleset_volume_base_age_seconds{uri=/srv/d,volume=dockerdata} 60",
-		"gha_scaleset_volume_base_bytes{backend=btrfs,slot=active,uri=/srv/d,volume=dockerdata} 4096",
-		"gha_scaleset_volume_clone_bytes{kind=own,runner=r1,uri=/srv/d,volume=dockerdata} 16",
-		"gha_scaleset_volume_clone_bytes{kind=total,runner=r1,uri=/srv/d,volume=dockerdata} 4112",
-		"gha_scaleset_volume_clone_size_limit_bytes{uri=/srv/d,volume=dockerdata} 2048",
-		"gha_scaleset_volume_fs_below{layer=pool,level=reserve,uri=/srv/d,volume=dockerdata} 0",
-		"gha_scaleset_volume_fs_below{layer=pool,level=warn,uri=/srv/d,volume=dockerdata} 1",
-		"gha_scaleset_volume_fs_free_bytes{layer=pool,uri=/srv/d,volume=dockerdata} 100",
-		"gha_scaleset_volume_fs_level_bytes{layer=pool,level=reserve,uri=/srv/d,volume=dockerdata} 50",
-		"gha_scaleset_volume_fs_level_bytes{layer=pool,level=slack,uri=/srv/d,volume=dockerdata} 10",
-		"gha_scaleset_volume_fs_level_bytes{layer=pool,level=warn,uri=/srv/d,volume=dockerdata} 200",
-		"gha_scaleset_volume_fs_used_bytes{layer=pool,uri=/srv/d,volume=dockerdata} 900",
-		"gha_scaleset_volume_size_limit_bytes{uri=/srv/d,volume=dockerdata} 8192",
+		"runbox_volume_base_age_seconds{uri=/srv/d,volume=dockerdata} 60",
+		"runbox_volume_base_bytes{backend=btrfs,slot=active,uri=/srv/d,volume=dockerdata} 4096",
+		"runbox_volume_clone_bytes{kind=own,runner=r1,uri=/srv/d,volume=dockerdata} 16",
+		"runbox_volume_clone_bytes{kind=total,runner=r1,uri=/srv/d,volume=dockerdata} 4112",
+		"runbox_volume_clone_size_limit_bytes{uri=/srv/d,volume=dockerdata} 2048",
+		"runbox_volume_fs_below{layer=pool,level=reserve,uri=/srv/d,volume=dockerdata} 0",
+		"runbox_volume_fs_below{layer=pool,level=warn,uri=/srv/d,volume=dockerdata} 1",
+		"runbox_volume_fs_free_bytes{layer=pool,uri=/srv/d,volume=dockerdata} 100",
+		"runbox_volume_fs_level_bytes{layer=pool,level=reserve,uri=/srv/d,volume=dockerdata} 50",
+		"runbox_volume_fs_level_bytes{layer=pool,level=slack,uri=/srv/d,volume=dockerdata} 10",
+		"runbox_volume_fs_level_bytes{layer=pool,level=warn,uri=/srv/d,volume=dockerdata} 200",
+		"runbox_volume_fs_used_bytes{layer=pool,uri=/srv/d,volume=dockerdata} 900",
+		"runbox_volume_size_limit_bytes{uri=/srv/d,volume=dockerdata} 8192",
 	}, "\n")
 	if got != want { // latest and the host layer unknown: left out
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -85,15 +85,15 @@ func TestCloneEvents(t *testing.T) {
 	nilP.CloneSetup("v", 1)
 	var lines []string
 	for _, l := range series(t, r.reg) {
-		if strings.HasPrefix(l, "gha_scaleset_volume_") {
+		if strings.HasPrefix(l, "runbox_volume_") {
 			lines = append(lines, l)
 		}
 	}
 	got := strings.Join(lines, "\n")
 	for _, w := range []string{
-		"gha_scaleset_volume_refresh_total{driver=github,profile=root,reason=too_large,result=skipped,scale_set=ci,volume=dockerdata} 1",
-		"gha_scaleset_volume_refresh_total{driver=github,profile=root,reason=,result=promoted,scale_set=ci,volume=dockerdata} 1",
-		"gha_scaleset_volume_clone_seconds{driver=github,profile=root,scale_set=ci,volume=dockerdata} 1",
+		"runbox_volume_refresh_total{driver=github,profile=root,reason=too_large,result=skipped,scale_set=ci,volume=dockerdata} 1",
+		"runbox_volume_refresh_total{driver=github,profile=root,reason=,result=promoted,scale_set=ci,volume=dockerdata} 1",
+		"runbox_volume_clone_seconds{driver=github,profile=root,scale_set=ci,volume=dockerdata} 1",
 	} {
 		if !strings.Contains(got, w) {
 			t.Errorf("missing %s in:\n%s", w, got)

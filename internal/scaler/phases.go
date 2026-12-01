@@ -32,9 +32,9 @@ import (
 //	job_fetch      runner + GitHub: assigned -> job downloaded, hook runs
 //	volumes        job-started hook: waiting for per-job volumes
 //
-// Exported as gha_scaleset_runner_prep_phase_seconds{phase}; the job's wait
+// Exported as runbox_runner_prep_phase_seconds{phase}; the job's wait
 // (queued, or else handed to the scale set -> first step) as
-// gha_scaleset_runner_prep_seconds. register+prepare+container is
+// runbox_runner_prep_seconds. register+prepare+container is
 // runbox's own work; dispatch is GitHub's message latency plus any
 // slot wait. A runner that was already up when the job came (minRunners)
 // has no register..dockerd phases on the critical path; those are skipped.

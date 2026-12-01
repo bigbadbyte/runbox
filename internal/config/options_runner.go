@@ -21,7 +21,7 @@ func timeoutOptions() []option {
 			func(c *Config) *Duration { return &c.Run.Timeouts.Lifetime }).ceiling(),
 		d("stop", "30s", "How long one removal attempt may take (stop, then kill); a failed attempt is retried and the runner keeps its slot. Sticky runners get at least 10m (their state is saved first).",
 			func(c *Config) *Duration { return &c.Run.Timeouts.Stop }).ceiling(),
-		d("admission", "0s", "A runner waiting longer than this for room (its runner.resources.min) logs a warning and counts in gha_scaleset_admission_overdue_total; it keeps waiting (nothing is evicted). 0 = never warn. Was runner.resources.maxWait.",
+		d("admission", "0s", "A runner waiting longer than this for room (its runner.resources.min) logs a warning and counts in runbox_admission_overdue_total; it keeps waiting (nothing is evicted). 0 = never warn. Was runner.resources.maxWait.",
 			func(c *Config) *Duration { return &c.Run.Timeouts.Admission }),
 	}
 }

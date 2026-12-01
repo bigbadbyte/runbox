@@ -310,7 +310,7 @@ dns:
 # Prometheus /metrics (+ /healthz, /readyz). Keep it on localhost or firewalled.
 metrics:
   listen: 127.0.0.1:9464
-  # workflow_run_id, job_id, event on every gha_scaleset_runner_* series (no
+  # workflow_run_id, job_id, event on every runbox_runner_* series (no
   # job_info join needed). No extra daemon series; changes the label set.
   runLabels: true
   # exemplars {workflow_run_id, runner, event} on the job histograms; served
@@ -319,8 +319,11 @@ metrics:
   # native histograms next to the classic _bucket series (protobuf scrape
   # only; text scrapers like vmagent/Vector see no change).
   nativeHistograms: false
-  # Per-workflow-run job histograms gha_scaleset_run_job_* (labels +
-  # workflow_run_id, event), next to the unchanged gha_scaleset_job_*. High
+  # also serve every metric under its pre-1.0 name runbox_* (1.x;
+  # turn off once dashboards and alerts use runbox_*).
+  legacyNames: true
+  # Per-workflow-run job histograms runbox_run_job_* (labels +
+  # workflow_run_id, event), next to the unchanged runbox_job_*. High
   # cardinality (~85 series per job): off by default. ttl/maxRuns bound the
   # daemon and the scrape, not Prometheus' retention (README "Per workflow run").
   perRun:

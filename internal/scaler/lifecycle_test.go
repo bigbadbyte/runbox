@@ -797,7 +797,7 @@ func TestRunnerImageRecorded(t *testing.T) {
 	rec := httptest.NewRecorder()
 	m.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
 	b := rec.Body
-	if !strings.Contains(b.String(), `gha_scaleset_runner_image_info{driver="github",image="ghcr.io/x/gha-runner:0.21.1",profile="default",scale_set="ci",version="fake-0.21.1"} 2`) {
+	if !strings.Contains(b.String(), `runbox_runner_image_info{driver="github",image="ghcr.io/x/gha-runner:0.21.1",profile="default",scale_set="ci",version="fake-0.21.1"} 2`) {
 		t.Fatalf("metric missing:\n%s", grepLines(b.String(), "runner_image_info"))
 	}
 }

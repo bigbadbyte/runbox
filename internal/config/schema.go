@@ -185,7 +185,7 @@ func cloneSourceSchema() map[string]any {
 	}
 	spp["slack"] = lvl("Never used by runbox: room to log in and repair a full host. Default 1GiB.")
 	spp["reserve"] = lvl("Below it no clone is made and nothing is promoted; profiles mounting the volume start no runner (jobs stay queued, queue_length reason space); resumes above 1.5 x. Default min(5GiB, 20%).")
-	spp["warn"] = lvl("Below it: alarm only (log line, gha_scaleset_volume_fs_below{level=warn}). Default 20%.")
+	spp["warn"] = lvl("Below it: alarm only (log line, runbox_volume_fs_below{level=warn}). Default 20%.")
 	c["space"] = sp
 	c["refresh"] = refreshSchema()
 	return src

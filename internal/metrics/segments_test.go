@@ -38,13 +38,13 @@ func TestSegments(t *testing.T) {
 	r.AddSegment("registry_cache", gw)
 
 	_, all := scrapeSeg(t, r, "")
-	for _, want := range []string{"gha_scaleset_build_info", "go_goroutines", "gha_scaleset_registry_cache_up 1", "gha_scaleset_registry_cache_blob_hits_total 7", "gha_scaleset_registry_cache_stale_served_total 2"} {
+	for _, want := range []string{"runbox_build_info", "go_goroutines", "runbox_registry_cache_up 1", "runbox_registry_cache_blob_hits_total 7", "runbox_registry_cache_stale_served_total 2"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("default scrape lacks %q", want)
 		}
 	}
 	_, onlyGW := scrapeSeg(t, r, "?segments=registry_cache")
-	if strings.Contains(onlyGW, "go_goroutines") || strings.Contains(onlyGW, "gha_scaleset_build_info") || !strings.Contains(onlyGW, "registry_cache_used_bytes 1024") {
+	if strings.Contains(onlyGW, "go_goroutines") || strings.Contains(onlyGW, "runbox_build_info") || !strings.Contains(onlyGW, "registry_cache_used_bytes 1024") {
 		t.Errorf("segments=registry_cache leaked other segments or lacks it:\n%s", onlyGW)
 	}
 	_, coreGo := scrapeSeg(t, r, "?segments=core,go")
@@ -65,7 +65,7 @@ func TestRegistryCacheDown(t *testing.T) {
 	gw.MustRegister(NewRegistryCacheCollector(fakeStats{err: errors.New("no socket")}))
 	r.AddSegment("registry_cache", gw)
 	_, out := scrapeSeg(t, r, "?segments=registry_cache")
-	if !strings.Contains(out, "gha_scaleset_registry_cache_up 0") || strings.Contains(out, "blob_hits") {
+	if !strings.Contains(out, "runbox_registry_cache_up 0") || strings.Contains(out, "blob_hits") {
 		t.Errorf("registry cache down: %s", out)
 	}
 }

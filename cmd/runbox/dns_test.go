@@ -180,11 +180,11 @@ func TestFirewallCheckLoop(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { d.firewallCheckLoop(ctx, run); close(done) }()
-	waitFor(t, func() bool { return strings.Contains(scrape(t, rec), "gha_scaleset_dns_firewall_ok 1") })
+	waitFor(t, func() bool { return strings.Contains(scrape(t, rec), "runbox_dns_firewall_ok 1") })
 	mu.Lock()
 	installed = "-A GHA-CI-IN -d 10.213.0.1/32 -p tcp -m tcp --dport 5500 -j RETURN\n"
 	mu.Unlock()
-	waitFor(t, func() bool { return strings.Contains(scrape(t, rec), "gha_scaleset_dns_firewall_ok 0") })
+	waitFor(t, func() bool { return strings.Contains(scrape(t, rec), "runbox_dns_firewall_ok 0") })
 	waitFor(t, func() bool { return strings.Contains(buf.String(), "no longer lets runners reach the DNS forwarder") })
 	cancel()
 	<-done
@@ -197,7 +197,7 @@ func TestFirewallCheckLoop(t *testing.T) {
 	log2, buf2 := bufLogger()
 	d2 := &daemon{log: log2, res: res, rec: rec2}
 	d2.firewallCheckLoop(context.Background(), func(...string) (string, error) { return "", errors.New("Permission denied (you must be root)") })
-	if !strings.Contains(buf2.String(), "firewall check off") || strings.Contains(scrape(t, rec2), "gha_scaleset_dns_firewall_ok 0") {
+	if !strings.Contains(buf2.String(), "firewall check off") || strings.Contains(scrape(t, rec2), "runbox_dns_firewall_ok 0") {
 		t.Fatalf("unreadable firewall: %s", buf2.String())
 	}
 }

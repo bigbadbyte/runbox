@@ -15,8 +15,8 @@ import (
 )
 
 // PerRun keeps per-workflow-run job histograms (rfc GHA-013):
-// gha_scaleset_run_job_* and gha_scaleset_run_job_container_*, the labels of
-// the matching gha_scaleset_job_* family plus workflow_run_id and event.
+// runbox_run_job_* and runbox_run_job_container_*, the labels of
+// the matching runbox_job_* family plus workflow_run_id and event.
 //
 // It stores observations, not buckets: each job adds one value per family
 // and label set, kept ttl after the job ended, persisted to a file so a
@@ -65,7 +65,7 @@ func NewPerRun(ttl time.Duration, maxRuns int, path string, log func(string, ...
 }
 
 // family registers a histogram family: name is the part after
-// gha_scaleset_run_ (e.g. job_cpu_seconds), labels those of the source family.
+// runbox_run_ (e.g. job_cpu_seconds), labels those of the source family.
 func (p *PerRun) family(name, help string, labels []string, buckets []float64) {
 	if p == nil {
 		return

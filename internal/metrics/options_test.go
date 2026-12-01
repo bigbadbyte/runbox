@@ -49,13 +49,13 @@ func TestRunLabels(t *testing.T) {
 		_, src, rec := collectorRec(t, Options{RunLabels: on})
 		src.rs = []RunnerSnapshot{runSnap("1001")}
 		_, out := scrapeSeg(t, rec, "?segments=runners")
-		cpu := grepLines(out, "gha_scaleset_runner_cpu_seconds_total{")
+		cpu := grepLines(out, "runbox_runner_cpu_seconds_total{")
 		has := strings.Contains(cpu, `workflow_run_id="1001"`) && strings.Contains(cpu, `job_id="job-1001"`) && strings.Contains(cpu, `event="push"`)
 		if has != on {
 			t.Errorf("runLabels=%v: runner series %s", on, cpu)
 		}
 		// job_info has them either way, exactly once
-		info := grepLines(out, "gha_scaleset_runner_job_info{")
+		info := grepLines(out, "runbox_runner_job_info{")
 		if strings.Count(info, "workflow_run_id=") != 1 || !strings.Contains(info, `workflow_run_id="1001"`) {
 			t.Errorf("runLabels=%v: job_info %s", on, info)
 		}
@@ -72,8 +72,8 @@ func TestExemplars(t *testing.T) {
 	}
 	// exemplar label order is not fixed (map): check each label
 	for metric, val := range map[string]string{
-		`gha_scaleset_job_cpu_seconds_bucket{`:      `} 5.0 `, // job cpu = 5 s
-		`gha_scaleset_job_duration_seconds_bucket{`: `} 90.0 `,
+		`runbox_job_cpu_seconds_bucket{`:      `} 5.0 `, // job cpu = 5 s
+		`runbox_job_duration_seconds_bucket{`: `} 90.0 `,
 	} {
 		var hit string
 		for _, l := range strings.Split(out, "\n") {
@@ -93,7 +93,7 @@ func TestExemplars(t *testing.T) {
 	if !strings.HasPrefix(ct, "text/plain") || strings.Contains(txt, "# {") {
 		t.Errorf("text format changed: %q", ct)
 	}
-	if !strings.Contains(txt, "gha_scaleset_jobs_completed_total{") || !strings.Contains(out, "gha_scaleset_jobs_completed_total{") {
+	if !strings.Contains(txt, "runbox_jobs_completed_total{") || !strings.Contains(out, "runbox_jobs_completed_total{") {
 		t.Error("counter names differ between formats")
 	}
 }
@@ -135,10 +135,10 @@ func TestNativeHistograms(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"gha_scaleset_job_cpu_seconds", "gha_scaleset_run_job_cpu_seconds", "gha_scaleset_job_duration_seconds", "gha_scaleset_job_container_cpu_seconds"} {
+		for _, name := range []string{"runbox_job_cpu_seconds", "runbox_run_job_cpu_seconds", "runbox_job_duration_seconds", "runbox_job_container_cpu_seconds"} {
 			h := histOf(mfs, name)
 			if h == nil {
-				if name == "gha_scaleset_job_container_cpu_seconds" {
+				if name == "runbox_job_container_cpu_seconds" {
 					continue // no nested containers in this fixture
 				}
 				t.Fatalf("native=%v: %s missing", on, name)
@@ -152,7 +152,7 @@ func TestNativeHistograms(t *testing.T) {
 			}
 		}
 		_, txt := scrapeAs(t, rec, "", "")
-		if !strings.Contains(txt, `gha_scaleset_run_job_cpu_seconds_bucket{`) || !strings.Contains(txt, `gha_scaleset_job_cpu_seconds_bucket{`) {
+		if !strings.Contains(txt, `runbox_run_job_cpu_seconds_bucket{`) || !strings.Contains(txt, `runbox_job_cpu_seconds_bucket{`) {
 			t.Errorf("native=%v: text exposition lost _bucket", on)
 		}
 	}

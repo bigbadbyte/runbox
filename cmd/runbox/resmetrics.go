@@ -254,7 +254,7 @@ func mountSourceOf(id, target string) string {
 
 // metricsOptions maps the metrics.* switches (rfc GHA-013).
 func metricsOptions(mc config.MetricsConfig) metrics.Options {
-	return metrics.Options{Exemplars: mc.Exemplars, NativeHistograms: mc.NativeHistograms, RunLabels: mc.RunLabels}
+	return metrics.Options{Exemplars: mc.Exemplars, NativeHistograms: mc.NativeHistograms, RunLabels: mc.RunLabels, LegacyNames: mc.LegacyNames}
 }
 
 // cgroupReader is shared by the collector and upperDir (one path cache).

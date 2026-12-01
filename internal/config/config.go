@@ -172,9 +172,11 @@ type MetricsConfig struct {
 	Exemplars bool `yaml:"exemplars"`
 	// NativeHistograms: native form next to the classic _bucket series.
 	NativeHistograms bool `yaml:"nativeHistograms"`
+	// LegacyNames: also serve gha_scaleset_* (1.x; rfc RBX-001).
+	LegacyNames bool `yaml:"legacyNames"`
 }
 
-// PerRunMetrics: gha_scaleset_run_job_* histograms labelled with
+// PerRunMetrics: runbox_run_job_* histograms labelled with
 // workflow_run_id. Off by default (high cardinality).
 type PerRunMetrics struct {
 	Enabled bool     `yaml:"enabled"`

@@ -42,7 +42,7 @@ func (d *daemon) setupDNS(ctx context.Context, rt runtime.Backend) {
 // firewallCheckLoop checks every dns.checkInterval that the runner firewall
 // still opens the forwarder's port (another daemon on the same runner
 // network rewrites the chain from its own config, rfc GHA-015). It warns on
-// change and exports gha_scaleset_dns_firewall_ok; it never re-adds rules.
+// change and exports runbox_dns_firewall_ok; it never re-adds rules.
 func (d *daemon) firewallCheckLoop(ctx context.Context, run netfw.Runner) {
 	gw, ok := d.dnsGateway()
 	if !ok {
@@ -81,7 +81,7 @@ func (d *daemon) firewallCheckLoop(ctx context.Context, run netfw.Runner) {
 // daemon has no CAP_NET_ADMIN). Not a failure; the forwarder's
 // silent_clients metric covers runners that can't reach it.
 func (d *daemon) checkUnavailable(err error) {
-	d.log.Info("DNS forwarder firewall check off: can't read the runner firewall as this user (gha_scaleset_dns_silent_clients shows runners that can't reach the forwarder)",
+	d.log.Info("DNS forwarder firewall check off: can't read the runner firewall as this user (runbox_dns_silent_clients shows runners that can't reach the forwarder)",
 		"err", err)
 }
 

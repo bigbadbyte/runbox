@@ -33,7 +33,7 @@ func dnsServiceOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return integer(func(c *Config) *int { return &c.DNS.Attempts })
 			}).minimum(1).root(),
-		mk("dns.checkInterval", kDuration, "2m", "How often the daemon checks that the firewall still lets runners reach the forwarder (another daemon on the same runner network may rewrite the chain; rfc GHA-015). A missing rule logs a warning and sets gha_scaleset_dns_firewall_ok 0.",
+		mk("dns.checkInterval", kDuration, "2m", "How often the daemon checks that the firewall still lets runners reach the forwarder (another daemon on the same runner network may rewrite the chain; rfc GHA-015). A missing rule logs a warning and sets runbox_dns_firewall_ok 0.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return dur(func(c *Config) *Duration { return &c.DNS.CheckInterval })
 			}).root(),

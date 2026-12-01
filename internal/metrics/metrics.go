@@ -22,8 +22,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-const ns = "gha_scaleset"
-
 // Recorder holds all metrics. Create with New.
 type Recorder struct {
 	reg *prometheus.Registry // segment "core"
@@ -147,7 +145,7 @@ func (r *Recorder) Handler() http.Handler {
 		}
 		// OpenMetrics (only format with exemplars) when the scraper asks for
 		// it; protobuf (native histograms) is negotiated by promhttp anyway.
-		promhttp.HandlerFor(g, promhttp.HandlerOpts{EnableOpenMetrics: r.opts.Exemplars}).ServeHTTP(w, req)
+		promhttp.HandlerFor(r.opts.withLegacy(g), promhttp.HandlerOpts{EnableOpenMetrics: r.opts.Exemplars}).ServeHTTP(w, req)
 	})
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {

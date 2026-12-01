@@ -64,7 +64,7 @@ volumes:
           slack: 1GiB              # never used: room to log in and repair
           reserve: 5GiB            # below: profiles using the volume start no runner (jobs queue), no
                                    # promotion; resumes above 1.5 x. Default min(5GiB, 20%)
-          warn: 20%                # below: alarm (log, gha_scaleset_volume_fs_below{level="warn"})
+          warn: 20%                # below: alarm (log, runbox_volume_fs_below{level="warn"})
         refresh:
           interval: 10m            # a new base becomes visible no sooner than this
           when:                    # rules ORed, fields ANDed, anchored patterns

@@ -81,9 +81,9 @@ func TestPrepReportedOnJobStart(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		out := string(b)
-		if strings.Contains(out, `gha_scaleset_runner_prep_seconds_count{driver="github",profile="root",scale_set="ci"} 1`) {
+		if strings.Contains(out, `runbox_runner_prep_seconds_count{driver="github",profile="root",scale_set="ci"} 1`) {
 			for _, ph := range []string{"register", "prepare", "container", "dockerd"} {
-				if !strings.Contains(out, `gha_scaleset_runner_prep_phase_seconds_count{driver="github",phase="`+ph+`",profile="root",scale_set="ci"} 1`) {
+				if !strings.Contains(out, `runbox_runner_prep_phase_seconds_count{driver="github",phase="`+ph+`",profile="root",scale_set="ci"} 1`) {
 					t.Errorf("phase %s not exported", ph)
 				}
 			}

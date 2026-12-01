@@ -35,34 +35,34 @@ func TestDNSCollector(t *testing.T) {
 	rec.SetDNSFirewallOK(true)
 	_, out := scrapeSeg(t, rec, "?segments=dns,core")
 	for _, want := range []string{
-		`gha_scaleset_dns_up 1`,
-		`gha_scaleset_dns_firewall_ok 1`,
-		`gha_scaleset_dns_cache_entries 12`,
-		`gha_scaleset_dns_clients 3`,
-		`gha_scaleset_dns_silent_clients 1`,
-		`gha_scaleset_dns_unknown_clients_total 2`,
-		`gha_scaleset_dns_refused_sources_total 4`,
-		`gha_scaleset_dns_coalesced_total 5`,
-		`gha_scaleset_dns_queries_total{driver="github",profile="root",qtype="A",rcode="NOERROR",scale_set="bbb-ci"} 9`,
-		`gha_scaleset_dns_cache_hits_total{driver="github",profile="root",scale_set="bbb-ci"} 7`,
-		`gha_scaleset_dns_cache_misses_total{driver="github",profile="root",scale_set="bbb-ci"} 3`,
-		`gha_scaleset_dns_stale_served_total{driver="github",profile="root",scale_set="bbb-ci"} 1`,
-		`gha_scaleset_dns_aaaa_filtered_total{driver="github",profile="root",scale_set="bbb-ci"} 2`,
-		`gha_scaleset_dns_upstream_queries_total{result="timeout",upstream="192.0.2.10:53"} 1`,
-		`gha_scaleset_dns_upstream_duration_seconds_bucket{upstream="192.0.2.10:53",le="0.025"} 3`,
-		`gha_scaleset_dns_upstream_duration_seconds_count{upstream="192.0.2.10:53"} 3`,
-		`gha_scaleset_dns_query_duration_seconds_bucket{driver="github",profile="root",scale_set="bbb-ci",source="cache",le="0.0005"} 3`,
-		`gha_scaleset_dns_query_duration_seconds_count{driver="github",profile="root",scale_set="bbb-ci",source="cache"} 7`,
-		`gha_scaleset_dns_listening{addr="10.213.0.1:53"} 1`,
-		`gha_scaleset_dns_start_time_seconds 1.76286e+09`,
-		`gha_scaleset_dns_upstream_info{upstream="192.0.2.11:53"} 1`,
-		`gha_scaleset_dns_upstream_changes_total 1`,
-		`gha_scaleset_dns_upstream_inflight 2`,
-		`gha_scaleset_dns_tcp_queries_total 6`,
-		`gha_scaleset_dns_truncated_total 1`,
-		`gha_scaleset_dns_cache_evictions_total 8`,
-		`gha_scaleset_dns_cache_capacity 50000`,
-		`gha_scaleset_dns_dropped_total{reason="overload"} 3`,
+		`runbox_dns_up 1`,
+		`runbox_dns_firewall_ok 1`,
+		`runbox_dns_cache_entries 12`,
+		`runbox_dns_clients 3`,
+		`runbox_dns_silent_clients 1`,
+		`runbox_dns_unknown_clients_total 2`,
+		`runbox_dns_refused_sources_total 4`,
+		`runbox_dns_coalesced_total 5`,
+		`runbox_dns_queries_total{driver="github",profile="root",qtype="A",rcode="NOERROR",scale_set="bbb-ci"} 9`,
+		`runbox_dns_cache_hits_total{driver="github",profile="root",scale_set="bbb-ci"} 7`,
+		`runbox_dns_cache_misses_total{driver="github",profile="root",scale_set="bbb-ci"} 3`,
+		`runbox_dns_stale_served_total{driver="github",profile="root",scale_set="bbb-ci"} 1`,
+		`runbox_dns_aaaa_filtered_total{driver="github",profile="root",scale_set="bbb-ci"} 2`,
+		`runbox_dns_upstream_queries_total{result="timeout",upstream="192.0.2.10:53"} 1`,
+		`runbox_dns_upstream_duration_seconds_bucket{upstream="192.0.2.10:53",le="0.025"} 3`,
+		`runbox_dns_upstream_duration_seconds_count{upstream="192.0.2.10:53"} 3`,
+		`runbox_dns_query_duration_seconds_bucket{driver="github",profile="root",scale_set="bbb-ci",source="cache",le="0.0005"} 3`,
+		`runbox_dns_query_duration_seconds_count{driver="github",profile="root",scale_set="bbb-ci",source="cache"} 7`,
+		`runbox_dns_listening{addr="10.213.0.1:53"} 1`,
+		`runbox_dns_start_time_seconds 1.76286e+09`,
+		`runbox_dns_upstream_info{upstream="192.0.2.11:53"} 1`,
+		`runbox_dns_upstream_changes_total 1`,
+		`runbox_dns_upstream_inflight 2`,
+		`runbox_dns_tcp_queries_total 6`,
+		`runbox_dns_truncated_total 1`,
+		`runbox_dns_cache_evictions_total 8`,
+		`runbox_dns_cache_capacity 50000`,
+		`runbox_dns_dropped_total{reason="overload"} 3`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s", want)
@@ -70,7 +70,7 @@ func TestDNSCollector(t *testing.T) {
 	}
 	src.err = errors.New("down")
 	_, out = scrapeSeg(t, rec, "?segments=dns")
-	if !strings.Contains(out, "gha_scaleset_dns_up 0") || strings.Contains(out, "dns_queries_total") {
+	if !strings.Contains(out, "runbox_dns_up 0") || strings.Contains(out, "dns_queries_total") {
 		t.Errorf("forwarder down: only up 0\n%s", out)
 	}
 	var nilRec *Recorder
@@ -83,7 +83,7 @@ func TestDNSCollectorNotListening(t *testing.T) {
 	reg.MustRegister(NewDNSCollector(&fakeDNSStats{s: dnsfwd.Snapshot{Up: true}}))
 	rec := New("1")
 	rec.AddSegment("dns", reg)
-	if _, out := scrapeSeg(t, rec, "?segments=dns"); !strings.Contains(out, `gha_scaleset_dns_listening{addr=""} 0`) {
+	if _, out := scrapeSeg(t, rec, "?segments=dns"); !strings.Contains(out, `runbox_dns_listening{addr=""} 0`) {
 		t.Fatalf("not listening:\n%s", out)
 	}
 }

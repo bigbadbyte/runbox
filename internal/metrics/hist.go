@@ -18,10 +18,14 @@ type Options struct {
 	NativeHistograms bool
 	// RunLabels: workflow_run_id, job_id, event on every runner series.
 	RunLabels bool
+	// LegacyNames: also serve every family under its 0.2x name
+	// (gha_scaleset_*; rfc RBX-001).
+	LegacyNames bool
 }
 
-// DefaultOptions: exemplars on, the rest off (config defaults).
-var DefaultOptions = Options{Exemplars: true}
+// DefaultOptions: exemplars and legacy names on, the rest off (config
+// defaults).
+var DefaultOptions = Options{Exemplars: true, LegacyNames: true}
 
 // Native histogram shape: factor 1.1 = schema 3 (buckets ~9% wide), at most
 // 160 buckets per histogram (resolution is lowered beyond that, never reset).

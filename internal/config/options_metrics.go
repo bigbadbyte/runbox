@@ -7,11 +7,15 @@ func metricsOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Metrics.Listen })
 			}).root(),
-		mk("metrics.runLabels", kBool, "false", "Add workflow_run_id, job_id and event to every gha_scaleset_runner_* and runner_container_* series, so no join with gha_scaleset_runner_job_info is needed. No extra series in the daemon (a runner runs one job), but it changes the label set of all runner series (recording rules and dashboards matching exact label sets) and an idle runner's series restart when it picks up its job (rfc GHA-013).",
+		mk("metrics.runLabels", kBool, "false", "Add workflow_run_id, job_id and event to every runbox_runner_* and runner_container_* series, so no join with runbox_runner_job_info is needed. No extra series in the daemon (a runner runs one job), but it changes the label set of all runner series (recording rules and dashboards matching exact label sets) and an idle runner's series restart when it picks up its job (rfc GHA-013).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.Metrics.RunLabels })
 			}).root(),
-		mk("metrics.exemplars", kBool, "true", "Attach an exemplar {workflow_run_id, runner, event} to every observation of the job histograms (gha_scaleset_job_*, job_container_*, job_duration/queue, runner_startup/prep): which run is behind a bucket, no extra series. Served in the OpenMetrics format when the scraper asks for it (Prometheus stores them with --enable-feature=exemplar-storage, others ignore them). false: plain text format only, as before 0.10.0. Note: OpenMetrics writes le=\"16.0\" where text has le=\"16\"; Prometheus stores what it gets, so its _bucket series start anew once (histogram_quantile / sum by (le) unaffected).",
+		mk("metrics.legacyNames", kBool, "true", "Also serve every metric under its name before 1.0.0 (runbox_* next to runbox_*), so dashboards, alerts and recording rules keep working while they are moved over. Doubles the scrape size. Default true through 1.x; removed in 2.0.0 (rfc RBX-001).",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return boolean(func(c *Config) *bool { return &c.Metrics.LegacyNames })
+			}).root(),
+		mk("metrics.exemplars", kBool, "true", "Attach an exemplar {workflow_run_id, runner, event} to every observation of the job histograms (runbox_job_*, job_container_*, job_duration/queue, runner_startup/prep): which run is behind a bucket, no extra series. Served in the OpenMetrics format when the scraper asks for it (Prometheus stores them with --enable-feature=exemplar-storage, others ignore them). false: plain text format only, as before 0.10.0. Note: OpenMetrics writes le=\"16.0\" where text has le=\"16\"; Prometheus stores what it gets, so its _bucket series start anew once (histogram_quantile / sum by (le) unaffected).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.Metrics.Exemplars })
 			}).root(),
@@ -19,7 +23,7 @@ func metricsOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.Metrics.NativeHistograms })
 			}).root(),
-		mk("metrics.perRun.enabled", kBool, "false", "Also export the per-job histograms per workflow run: gha_scaleset_run_job_* (and run_job_container_*) with workflow_run_id and event labels, next to the unchanged gha_scaleset_job_* ones. High cardinality: ~85 series per job (~2 KiB daemon memory, ~18 KiB of /metrics); Prometheus keeps scraped series for its own retention regardless of metrics.perRun.ttl. Off by default (rfc GHA-013).",
+		mk("metrics.perRun.enabled", kBool, "false", "Also export the per-job histograms per workflow run: runbox_run_job_* (and run_job_container_*) with workflow_run_id and event labels, next to the unchanged runbox_job_* ones. High cardinality: ~85 series per job (~2 KiB daemon memory, ~18 KiB of /metrics); Prometheus keeps scraped series for its own retention regardless of metrics.perRun.ttl. Off by default (rfc GHA-013).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.Metrics.PerRun.Enabled })
 			}).root(),

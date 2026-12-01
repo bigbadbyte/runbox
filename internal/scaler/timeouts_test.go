@@ -43,7 +43,7 @@ func TestStartTimeout(t *testing.T) {
 	if !found[booted] || found[stuck] || len(left) != 2 {
 		t.Fatalf("booted kept, stuck replaced: have %v (booted %s stuck %s)", left, booted, stuck)
 	}
-	if !contains(scrapeAll(t, rec), `gha_scaleset_runners_removed_total{driver="github",profile="root",reason="start_timeout",scale_set="ci"} 1`) {
+	if !contains(scrapeAll(t, rec), `runbox_runners_removed_total{driver="github",profile="root",reason="start_timeout",scale_set="ci"} 1`) {
 		t.Fatal("start_timeout reason not counted")
 	}
 }

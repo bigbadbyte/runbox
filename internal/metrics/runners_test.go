@@ -51,12 +51,12 @@ func TestRunnerCollector(t *testing.T) {
 	rec.AddSegment("runners", reg)
 	_, out := scrapeSeg(t, rec, "?segments=runners")
 	for _, want := range []string{
-		`gha_scaleset_runner_cpu_seconds_total{driver="github",job="test",mode="user",profile="root",repo="bigbadbyte/lib-devops",runner="gha-bbb-ci-1",scale_set="bbb-ci",workflow="ci.yml"} 4`,
-		`gha_scaleset_runner_cpu_limit_cores{`,
-		`gha_scaleset_runner_memory_bytes{driver="github",job="test",profile="root",repo="bigbadbyte/lib-devops",runner="gha-bbb-ci-1",scale_set="bbb-ci",type="anon",workflow="ci.yml"} 1.048576e+06`,
-		`gha_scaleset_runner_io_bytes_total{device="8:0"`,
-		`gha_scaleset_runner_disk_used_bytes{`,
-		`gha_scaleset_runner_job_info{driver="github",event="",job="test",job_id="42",job_mode="host",profile="root",repo="bigbadbyte/lib-devops",run_id="42"`,
+		`runbox_runner_cpu_seconds_total{driver="github",job="test",mode="user",profile="root",repo="bigbadbyte/lib-devops",runner="gha-bbb-ci-1",scale_set="bbb-ci",workflow="ci.yml"} 4`,
+		`runbox_runner_cpu_limit_cores{`,
+		`runbox_runner_memory_bytes{driver="github",job="test",profile="root",repo="bigbadbyte/lib-devops",runner="gha-bbb-ci-1",scale_set="bbb-ci",type="anon",workflow="ci.yml"} 1.048576e+06`,
+		`runbox_runner_io_bytes_total{device="8:0"`,
+		`runbox_runner_disk_used_bytes{`,
+		`runbox_runner_job_info{driver="github",event="",job="test",job_id="42",job_mode="host",profile="root",repo="bigbadbyte/lib-devops",run_id="42"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s", want)
@@ -66,14 +66,14 @@ func TestRunnerCollector(t *testing.T) {
 	c.Finish(testID, src.rs[0])
 	src.rs = nil
 	_, out = scrapeSeg(t, rec, "?segments=runners")
-	if strings.Contains(out, "gha_scaleset_runner_cpu_seconds_total") {
+	if strings.Contains(out, "runbox_runner_cpu_seconds_total") {
 		t.Error("series of a removed runner still exported")
 	}
 	for _, want := range []string{
-		`gha_scaleset_job_cpu_seconds_count{driver="github",job="test",job_mode="host",profile="root",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml"} 1`,
-		`gha_scaleset_job_cpu_seconds_sum{driver="github",job="test",job_mode="host",profile="root",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml"} 5`,
-		`gha_scaleset_job_io_bytes_sum{driver="github",job="test",job_mode="host",op="write"`,
-		`gha_scaleset_job_memory_peak_bytes_count{`,
+		`runbox_job_cpu_seconds_count{driver="github",job="test",job_mode="host",profile="root",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml"} 1`,
+		`runbox_job_cpu_seconds_sum{driver="github",job="test",job_mode="host",profile="root",repo="bigbadbyte/lib-devops",scale_set="bbb-ci",workflow="ci.yml"} 5`,
+		`runbox_job_io_bytes_sum{driver="github",job="test",job_mode="host",op="write"`,
+		`runbox_job_memory_peak_bytes_count{`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing per-job %s", want)
@@ -82,7 +82,7 @@ func TestRunnerCollector(t *testing.T) {
 	// a runner that never ran a job is not summarised
 	c.Finish(testID, RunnerSnapshot{Name: "idle", Container: "cid1"})
 	_, out = scrapeSeg(t, rec, "?segments=runners")
-	if strings.Count(out, "gha_scaleset_job_cpu_seconds_count") != 1 {
+	if strings.Count(out, "runbox_job_cpu_seconds_count") != 1 {
 		t.Error("idle runner summarised")
 	}
 }
@@ -137,10 +137,10 @@ func TestNestedContainers(t *testing.T) {
 	rec.AddSegment("runners", reg)
 	_, out := scrapeSeg(t, rec, "?segments=runners")
 	for _, want := range []string{
-		`gha_scaleset_runner_container_cpu_seconds_total{container="1f2e3d_node22_aa11bb",driver="github",image="node:22",job="test",job_mode="container",mode="user",profile="root",repo="o/r",role="job",runner="gha-bbb-ci-1",scale_set="bbb-ci",service="",workflow="ci.yml"} 3`,
-		`gha_scaleset_runner_container_memory_peak_bytes{container="63ceaa62272b4c4ca3c3e825ac925f3c_postgres16_cc22dd",driver="github",image="postgres:16",job="test",job_mode="container",profile="root",repo="o/r",role="service",runner="gha-bbb-ci-1",scale_set="bbb-ci",service="db",workflow="ci.yml"} 4.194304e+06`,
+		`runbox_runner_container_cpu_seconds_total{container="1f2e3d_node22_aa11bb",driver="github",image="node:22",job="test",job_mode="container",mode="user",profile="root",repo="o/r",role="job",runner="gha-bbb-ci-1",scale_set="bbb-ci",service="",workflow="ci.yml"} 3`,
+		`runbox_runner_container_memory_peak_bytes{container="63ceaa62272b4c4ca3c3e825ac925f3c_postgres16_cc22dd",driver="github",image="postgres:16",job="test",job_mode="container",profile="root",repo="o/r",role="service",runner="gha-bbb-ci-1",scale_set="bbb-ci",service="db",workflow="ci.yml"} 4.194304e+06`,
 		`role="step"`,
-		`gha_scaleset_runner_job_info{driver="github",event="",job="test",job_id=`, `job_mode="container"`,
+		`runbox_runner_job_info{driver="github",event="",job="test",job_id=`, `job_mode="container"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s", want)
@@ -152,15 +152,15 @@ func TestNestedContainers(t *testing.T) {
 	src.rs = nil
 	_, out = scrapeSeg(t, rec, "?segments=runners")
 	for _, want := range []string{
-		`gha_scaleset_job_container_cpu_seconds_count{driver="github",image="alpine:3.20",job="test",job_mode="container",profile="root",repo="o/r",role="step",scale_set="bbb-ci",workflow="ci.yml"} 1`,
-		`gha_scaleset_job_container_memory_peak_bytes_count{driver="github",image="postgres:16",job="test",job_mode="container",profile="root",repo="o/r",role="service",scale_set="bbb-ci",workflow="ci.yml"} 1`,
-		`gha_scaleset_job_cpu_seconds_count{driver="github",job="test",job_mode="container",profile="root",repo="o/r",scale_set="bbb-ci",workflow="ci.yml"} 1`,
+		`runbox_job_container_cpu_seconds_count{driver="github",image="alpine:3.20",job="test",job_mode="container",profile="root",repo="o/r",role="step",scale_set="bbb-ci",workflow="ci.yml"} 1`,
+		`runbox_job_container_memory_peak_bytes_count{driver="github",image="postgres:16",job="test",job_mode="container",profile="root",repo="o/r",role="service",scale_set="bbb-ci",workflow="ci.yml"} 1`,
+		`runbox_job_cpu_seconds_count{driver="github",job="test",job_mode="container",profile="root",repo="o/r",scale_set="bbb-ci",workflow="ci.yml"} 1`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing per-job %s", want)
 		}
 	}
-	if strings.Contains(out, "gha_scaleset_runner_container_cpu_seconds_total") {
+	if strings.Contains(out, "runbox_runner_container_cpu_seconds_total") {
 		t.Error("live nested series must go with the runner")
 	}
 }
@@ -178,7 +178,7 @@ func TestJobModeHost(t *testing.T) {
 	rec := New("1")
 	rec.AddSegment("runners", reg)
 	_, out := scrapeSeg(t, rec, "?segments=runners")
-	if !strings.Contains(out, `gha_scaleset_job_cpu_seconds_count{driver="github",job="j",job_mode="host",`) {
+	if !strings.Contains(out, `runbox_job_cpu_seconds_count{driver="github",job="j",job_mode="host",`) {
 		t.Fatalf("plain job not job_mode=host:\n%s", out)
 	}
 }
@@ -199,7 +199,7 @@ func TestFinishAfterContainerExited(t *testing.T) {
 	rec := New("1")
 	rec.AddSegment("runners", reg)
 	_, out := scrapeSeg(t, rec, "?segments=runners")
-	if !strings.Contains(out, `gha_scaleset_job_cpu_seconds_sum{driver="github",job="j",job_mode="host",profile="root",repo="o/r",scale_set="bbb-ci",workflow="w.yml"} 5`) {
+	if !strings.Contains(out, `runbox_job_cpu_seconds_sum{driver="github",job="j",job_mode="host",profile="root",repo="o/r",scale_set="bbb-ci",workflow="w.yml"} 5`) {
 		t.Fatalf("job summary lost when the runner exited first:\n%s", out)
 	}
 }

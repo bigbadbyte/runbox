@@ -564,12 +564,12 @@ func TestScalerRecordsMetrics(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	for _, w := range []string{
-		`gha_scaleset_runners_started_total{driver="github",profile="root",scale_set="ci"} 2`,
-		`gha_scaleset_jobs_completed_total{driver="github",profile="root",result="failed",scale_set="ci"} 1`,
-		`gha_scaleset_runner_startup_seconds_sum{driver="github",profile="root",scale_set="ci"} 40`,
-		`gha_scaleset_job_duration_seconds_sum{driver="github",profile="root",scale_set="ci"} 120`,
-		`gha_scaleset_runners_removed_total{driver="github",profile="root",reason="job_completed",scale_set="ci"} 1`,
-		`gha_scaleset_desired_runners{driver="github",profile="root",scale_set="ci"} 1`,
+		`runbox_runners_started_total{driver="github",profile="root",scale_set="ci"} 2`,
+		`runbox_jobs_completed_total{driver="github",profile="root",result="failed",scale_set="ci"} 1`,
+		`runbox_runner_startup_seconds_sum{driver="github",profile="root",scale_set="ci"} 40`,
+		`runbox_job_duration_seconds_sum{driver="github",profile="root",scale_set="ci"} 120`,
+		`runbox_runners_removed_total{driver="github",profile="root",reason="job_completed",scale_set="ci"} 1`,
+		`runbox_desired_runners{driver="github",profile="root",scale_set="ci"} 1`,
 	} {
 		if !strings.Contains(string(body), w) {
 			t.Errorf("missing %s", w)

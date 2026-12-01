@@ -81,7 +81,7 @@ type CloneCollector struct {
 
 // NewCloneCollector returns an empty collector (register pools with Add).
 func NewCloneCollector() *CloneCollector {
-	n := func(s string) string { return "gha_scaleset_volume_" + s }
+	n := func(s string) string { return prometheus.BuildFQName(ns, "volume", s) }
 	vl := []string{"volume", "uri"}
 	ll := []string{"volume", "uri", "layer"}
 	return &CloneCollector{pools: map[string]func() CloneStats{},

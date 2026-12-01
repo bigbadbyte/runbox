@@ -93,7 +93,7 @@ registryCache:
 
 metrics:
   # registry cache series: /metrics?segments=registry_cache
-  #   gha_scaleset_registry_cache_{up,used_bytes,limit_bytes,objects,
+  #   runbox_registry_cache_{up,used_bytes,limit_bytes,objects,
   #   blob_hits_total,blob_misses_total,bytes_served_total,upstream_bytes_total,
   #   refused_total,stale_served_total,pinned_bytes,...}
   #   ..._rule_bytes{rule="<index>:<match>"|"default"}

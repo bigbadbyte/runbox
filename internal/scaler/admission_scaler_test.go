@@ -15,7 +15,7 @@ import (
 	"github.com/bigbadbyte/runbox/internal/testutil"
 )
 
-// queueLen scrapes gha_scaleset_queue_length{reason=...} for the given profile.
+// queueLen scrapes runbox_queue_length{reason=...} for the given profile.
 func queueLen(t *testing.T, rec *metrics.Recorder, reason string) float64 {
 	t.Helper()
 	srv := httptest.NewServer(rec.Handler())
@@ -26,7 +26,7 @@ func queueLen(t *testing.T, rec *metrics.Recorder, reason string) float64 {
 	}
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	re := regexp.MustCompile(`gha_scaleset_queue_length\{[^}]*reason="` + reason + `"[^}]*\} ([0-9.]+)`)
+	re := regexp.MustCompile(`runbox_queue_length\{[^}]*reason="` + reason + `"[^}]*\} ([0-9.]+)`)
 	m := re.FindStringSubmatch(string(b))
 	if m == nil {
 		return -1

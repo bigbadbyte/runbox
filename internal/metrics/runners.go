@@ -50,13 +50,13 @@ type RunnerCollector struct {
 	log    func(msg string, args ...any)
 }
 
-// runnerDescs are the per-runner series (gha_scaleset_runner_*).
+// runnerDescs are the per-runner series (runbox_runner_*).
 type runnerDescs struct {
 	cpu, throttled, cpuLimit, pressure, mem, memPeak, memLimit, oom, ioBytes, ioOps,
 	netBytes, netPackets, netErrors, diskUsed, info *prometheus.Desc
 }
 
-// jobHists are the per-job summary histograms (gha_scaleset_job_*).
+// jobHists are the per-job summary histograms (runbox_job_*).
 type jobHists struct {
 	jobCPU, jobMemPeak, jobIO, jobNet, jobDisk *prometheus.HistogramVec
 }
@@ -72,7 +72,7 @@ func (c *RunnerCollector) SetLogger(log func(msg string, args ...any)) {
 }
 
 // EnablePerRun also records every job summary per workflow run into p
-// (families gha_scaleset_run_job_*, same buckets as gha_scaleset_job_*).
+// (families runbox_run_job_*, same buckets as runbox_job_*).
 // p is a collector of its own: register it (segment "per_run").
 func (c *RunnerCollector) EnablePerRun(p *PerRun) {
 	jl := pl("repo", "workflow", "job", "job_mode")
