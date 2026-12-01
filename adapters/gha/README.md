@@ -1,0 +1,280 @@
+# sandbox-adapter-gha
+
+GitHub Actions runners as sysbox sandboxes, through the sandbox module's `hub`
+([RFC 061](../../../rfc/backlog/061-sandbox-module-own-repo.md)). This is gha-scaleset's CI
+side, ported from gha-scaleset 0.21.3 plus 0.23.0's capacity advertising, running on the shared
+module instead of gha-scaleset's own `internal/runtime`. One process serves one scale set.
+
+Status: **workspace only**. The module lives in wisp for now (`libs/go/sandbox-adapter-gha`,
+uncommitted). Its final home is RFC 061 Open question 1.
+
+## Layout
+
+| Package | What it does |
+|---|---|
+| `ci` | CI driver registry and types (ported verbatim). |
+| `driver/github` | GitHub scale-set driver: session, job offers, JIT registrations (ported). |
+| `scaler` | Runner count, idle timeout, revoke, adoption after a restart. |
+| `config` | gha-scaleset 0.23.0's config, ported verbatim (keys, env, flags, aux, schema), plus `adapter.go` (helpers) and `ported.go` (refuses features not ported yet). |
+| `runtime`, `clonevol` | Runtime capability registry and cloned volumes (ported from gha-scaleset). |
+| `app` | Hub profile/client for runners, session loop with backoff, tick loop. |
+| `metrics` | Prometheus series under gha-scaleset's names; `/metrics`, `/healthz`, `/readyz`. |
+| `netfw`, `hostnet` | Firewall rules and host detection (ported verbatim from gha-scaleset). |
+| `netsetup`, `netsetup/dockernet` | `-setup-network`: adopt/create the runner network, install the firewall. |
+| `slices` | systemd runner slices for `limits.*` and mins (ported verbatim). |
+| `stage` | Staging mounts for volume flags (gha-scaleset's stager): `Host` mounts (root phase), `Checker` only verifies (main process). |
+| `jobvol` | Per-job volumes: slots, ID-mapped attach, release (ported from gha-scaleset). |
+| `privdrop` | Privilege drop for `user:` (ported from gha-scaleset). |
+| `privhelper` | The root parent's service for the dropped child: per-job volumes, runner disks, cloned volumes (socket pair, validated requests). |
+| `clonemgr` | Root side of cloned volumes: pools, managed images, staging, promotion, base swaps, rollback. |
+| `cmd/sandbox-adapter-gha` | `main`: Docker engine, runtime backends (sysbox, confined runc), preflight, hub, GitHub. |
+
+## Run
+
+```sh
+sandbox-adapter-gha [-config file.yaml] [--<key> value ...]          # serve
+sandbox-adapter-gha ... -check                                       # check and exit
+sandbox-adapter-gha ... -setup-network [-check]                      # as root
+sandbox-adapter-gha -version | -print-schema | ... -print-config     # print and exit
+```
+
+The config is gha-scaleset's: the same keys, defaults, validation and JSON Schema. Each value
+comes from (later wins) the default, the file, the env `GHA_SCALESET_<KEY>`, then the flag
+`--<key>`. Deprecated keys are renamed with a warning, removed ones are errors, as in
+gha-scaleset. Example with comments: `deploy/config.example.yaml`; a systemd unit is next to it
+and runs `-check` before start.
+
+```yaml
+url: https://github.com/acme            # org or repo
+name: bbb-ci                             # scale set name; also a label
+maxRunners: 4
+app: {clientID: Iv1.x, installationID: 1, privateKeyFile: /etc/sandbox-adapter-gha/app.pem}
+runner:
+  network: gha-ci                        # made by -setup-network or the operator
+  registries: [docker.io, ghcr.io]       # pulled through the registry cache
+  resources:
+    max: {cpus: 4, memoryMB: 10240, pids: 16384}   # limits
+    min: {cpus: 2, memoryMB: 4096}       # optional: admission and floors, see below
+    advertise: admittable                # max (default) | admittable
+  timeouts: {idle: 30m, lifetime: 6h, start: 0s, job: 0s, stop: 30s}
+host: {reserve: {cpus: 2, memoryMB: 8192}}
+registryCache: {enabled: true}
+```
+
+**Fail closed.** A key whose feature isn't ported yet (`config.Unported`: e.g.
+`config.*`,
+per-run metrics) must stay at its default, and only one profile is allowed (no `aux`).
+Otherwise load fails and names the key. The same goes for features the runtime registration
+(`app/runtime.go`) doesn't declare. So a config never runs with a feature quietly missing.
+
+Credentials: `app.*` (the key file is read at load) or `token` (best given as
+`GHA_SCALESET_TOKEN`). The job store lives in `$STATE_DIRECTORY` (systemd's `StateDirectory`),
+else `/var/lib/sandbox-adapter-gha` if it can be created, else memory only (as in gha-scaleset).
+Logs go to stdout per `logLevel` / `logFormat`.
+
+**Floors.** With `runner.resources.min` set, each runner also gets gha-scaleset's floors:
+`cpu.weight` of 1024 per min CPU (0.1 CPU when only a memory min is set), `memory.low` =
+`min.memoryMB`, and an IO weight of 100 per CPU when the BFQ disk scheduler is active (Docker
+fails the start without it, so it's skipped then). These pass through the sandbox module as
+`sandbox.Limits` floors (feature `limits.floors`).
+
+**Filesystem and IO.** `runner.sandbox.{tmpMB,tmpNoexec,shmMB,readOnly}` become the module's
+`sandbox.FS`: a tmpfs `/tmp` (counts against memory), the `/dev/shm` size, and paths made
+read-only even for the runner's root. `runner.resources.max.io*` throttle reads and writes on
+the whole disk holding `/var/lib/docker` (found at start, as gha-scaleset does; a start
+fails if it can't be found), or the disk holding the disk images when the disk is capped.
+
+**Capped disk.** With `runner.resources.max.diskMB` each runner gets its own ext4 image of
+exactly that size (`<state dir>/disks/<runner>.img`, loop-mounted), and its `/var/lib/docker`
+and `/home/runner/_work` live on it: a job that fills its disk fails, the host doesn't. The
+image is made before the runner starts and deleted once it is gone; images of runners that no
+longer exist are removed at start. Loop mounts need root: with `user:` the root parent makes
+them on request (see below). `runner.resources.min.diskMB` is booked against
+`host.capacity.diskMB` (default: free space of the state dir) minus `host.reserve.diskMB`.
+
+**Runner slices.** With `limits.*` or a `runner.resources.min` set, `-setup-network` (root) also
+writes gha-scaleset's systemd slices, `gha-runners.slice` and `gha-runners-default.slice`
+(same names and units as gha-scaleset, so they replace each other), and runners start under
+the profile's slice (module `Limits.Parent`). With a min, the root slice gets `memory.low` =
+allocatable memory and a CPU weight against `system.slice`.
+
+## How it maps onto the hub
+
+- Hub client, profile and owner are all `gha`. Runner containers are named
+  `sandbox-gha.gha.<runner>`, and runner names are `namePrefix` + 8 hex digits.
+- The profile is agent mode on the `sysbox` backend. Its `Prepare` hook sets the init to the
+  image entrypoint (`tini -- gha-entrypoint`), adds `GHA_RUNNER_DNS` when runners use the DNS
+  forwarder, and keeps the runner's registry cache token as the sandbox label
+  `registry-cache-token`. The JIT config and the cache env go in as the init's environment.
+- **The hub** handles admission (with `runner.resources.min` set: the min is booked against
+  `host.capacity - host.reserve` and needs MemAvailable, as in gha-scaleset), `maxRunners` (client `MaxSandboxes`), `timeouts.lifetime`
+  (profile `Max`), `timeouts.stop` (`StopGrace`), and removing a runner when its init exits.
+- **The scaler** handles the CI side: target = min(max, min + demand), the idle timeout (a busy
+  runner is never idle), the job timeout, and revoking registrations of runners that never took
+  a job.
+- Restart: the hub adopts the running containers. The scaler takes them over as busy, so they
+  are never idle-removed or revoked. They go when their runner exits, or `timeouts.job` after
+  adoption (gha-scaleset's rule). The job store (`<state dir>/jobs-root__<name>.json`,
+  gha-scaleset's file) keeps each runner's job (repo, workflow, job, run id, event, result)
+  across restarts, so an adopted runner still knows its job. On shutdown, idle
+  runners are removed. Busy ones, and idle ones younger than 2 minutes (a job may already be
+  assigned), are left for the next process.
+
+## Advertising what fits
+
+`runner.resources.advertise: admittable` is gha-scaleset 0.23.0's capacity advertising (rfc
+GHA-041). GitHub keeps assigning jobs to a scale set while it reports capacity, and an assigned
+job is never handed back. With the default `max`, a full host keeps reporting `maxRunners` and
+gets jobs that only wait there, while another host with the same labels sits idle. With
+`admittable`, after every GitHub message the scale set reports its runners (or the jobs it was
+given, whichever is more) plus how many more mins fit on the host now, capped at `maxRunners`.
+GitHub then sends the rest to the other hosts. It needs `runner.resources.min`; without one it
+is the same as `max`. The GitHub driver passes the number to the listener, which sends it on the
+next poll. Gauge: `gha_scaleset_advertised_capacity`.
+
+## Metrics
+
+With `metrics.listen` set, the adapter serves `/metrics`, `/healthz` and `/readyz`. `/readyz`
+turns 200 once leftover runners are adopted. The series use gha-scaleset's names and labels
+(`gha_scaleset_*`, labels `profile="root"`, `scale_set`, `driver`), so its dashboards keep
+working: runners started/removed (by `reason`)/failed, jobs started/completed (by `result`),
+job duration, desired/min/max runners, runners by state, pending removals, listener up,
+advertised capacity, build info, plus Go and process metrics. The prep-phase and volume series
+are not exported (those features are missing). The registry cache and DNS forwarder export
+their own series, as with gha-scaleset.
+
+## Firewall drift check
+
+Another daemon on the same runner network can rewrite the `GHA-CI-IN` chain from its own config
+and drop the rules that let runners reach the DNS forwarder (rfc GHA-015). As in gha-scaleset,
+the adapter checks every `dns.checkInterval` (default `2m`, at least `10s`) that the tcp and udp
+rules for the forwarder's port are still there. It only reads; it never re-adds rules (rerun
+`-setup-network` or restart to restore). A missing rule logs a warning and sets
+`gha_scaleset_dns_firewall_ok` to 0 (absent until the first check). If the adapter can't read
+the chain (no CAP_NET_ADMIN, the usual case for the unprivileged service), the check logs that
+once and turns itself off.
+
+## Start timeout
+
+`runner.timeouts.start` (default `0s` = off, else 1m..lifetime) is gha-scaleset's rule (rfc
+GHA-026): a runner whose image hasn't written a `runner_start <unix seconds>` line to
+`/run/gha-phases` that long after it was created is stuck at boot (image pull, registration,
+inner dockerd) and is replaced. Removal reason `start_timeout`. Every tick the scaler reads the
+file of runners that haven't booted yet, through the hub (`hub.ReadFile`, Docker's archive API;
+5s per read, no capabilities needed). Busy and adopted runners count as booted. The adapter
+refuses to start with the timeout on if the backend can't read files. gha-scaleset's fallback
+through `/proc/<pid>/root` (needs root) is not ported; it matters only with volume mounts.
+
+## Volumes
+
+`volumes.shared` and extra volumes work as in gha-scaleset (its README §Volumes: keys, modes,
+`flags`, `unsafe`). Every runner gets them at start; `shared` sets `RUNNER_SHARED_DIR`.
+Read-only alone is Docker's bind option. `noexec`, and `nosuid,nodev` on `shared`, need a
+staging mount: the host path bound once with the flags under `/run/sandbox-adapter-gha/stage`,
+which the runner then binds (sysbox keeps the flags locked inside). Mounting needs root, so the
+root phase (`-setup-network`) makes them; the unprivileged main process only checks that each one
+is there and still binds its source, and refuses to start otherwise ("restart to re-stage").
+Host dirs must exist (`shared`: owned by 1001:1001); unsafe volumes log a warning.
+
+Cloned volumes (`source.clone`) work as in gha-scaleset (rfc GHA-032): each runner gets a
+writable btrfs/zfs snapshot of the volume's active base, bound at its `mountPath` (through a
+staging mount, as they are always nosuid,nodev). A finished job that matches `refresh.when`
+makes its clone the next base; it becomes active at most once per `refresh.interval`. Below
+the free-space reserve new runners wait (jobs stay queued) and nothing is promoted. Snapshots,
+quotas and mounts need root: the root phase makes the managed image (`source.clone.image`)
+and enables quotas; with `user:` the root parent does the clones for the child (below). Rules
+on refs read the run from GitHub, so they need `actions:read`; `-check` verifies it.
+`-volume-rollback <volume>` (as root) makes the previous base active again.
+
+Per-job volumes (`repo`, `workflow`) work as in gha-scaleset: each runner starts with an empty
+receiving slot per volume (`<hostPath>/.slots/<runner>`, propagation rslave), and when a job
+starts the adapter mounts `<hostPath>/<owner>/<repo>` (or `.../<workflow>`) into it, ID-mapped
+to the runner's user namespace. That needs root, so they need the service started as root.
+The repo volume (and the workflow volume when the run has one workflow) is attached early, on
+the job's own claim (`job_claim` in `/run/gha-phases`), when it matches a job this pool was given;
+the start message then confirms it, and a contradiction or no start message within 2 minutes
+kills the runner (gha-scaleset rfc GHA-038).
+
+## Privileges (`user:`)
+
+Like gha-scaleset, the service starts as root: the root phase (firewall, slices, staging mounts)
+runs in-process. With `user:` set, the adapter then re-runs itself as that user with no
+capability at all. The root parent stays only to do per-job volume mounts, runner disks and
+cloned volumes for it, over a private socket; it checks every request (runner name prefix,
+volume name or kind, key, pid) first, and refuses operations of features the config doesn't use.
+The child only says which runner's clone may become the next base; it can't name paths.
+The user needs the groups `docker`, `gha-dns` and `gha-registry-cache`, and must be able to
+execute the binary (install it in `/usr/local/bin`). See `deploy/sandbox-adapter-gha.service`.
+
+## Not in this first cut
+
+Many gha-scaleset features are not ported yet, among them
+the per-runner and prep-phase metrics, multiple profiles, other
+runtimes, and config reload. Production uses all of them, so the adapter replaces gha-scaleset
+only once every row in [PARITY.md](PARITY.md) is done (QUESTIONS Q13).
+
+## Runner network and firewall
+
+`sandbox-adapter-gha -setup-network`, run as root, is gha-scaleset's network step (`netfw` and
+`hostnet` are ported verbatim). It adopts `runner.network`, or creates it as a bridge with no
+container-to-container traffic and no IPv6. Then it installs the `GHA-CI` / `GHA-CI-IN`
+iptables chains:
+
+- Runners may reach the internet, the host's upstream DNS servers (port 53), and the
+  `network.allow` entries.
+- Every other private or special range (LAN, host, link-local) is refused straight away. A
+  blocked connection fails at once instead of hanging.
+- On the host, runners reach only the gateway ports of the services they use (registry cache
+  tcp 5500, DNS forwarder udp+tcp 53), replies, and `network.allow` entries that are host
+  addresses. A `listen` address that isn't the network's gateway stops the setup.
+
+The rules are swapped in with no moment where runners are unfiltered, and running it again is
+safe. With `-check` it only verifies. The systemd unit runs it as root before every start, and
+the adapter itself runs without root. **Without this step a CI job can reach the LAN and
+services on the host.**
+
+```yaml
+network:
+  allow: [192.168.1.5:443, 10.0.5.0/24]   # <ip|cidr>[:<port>[/tcp|/udp]]
+```
+
+## Registry cache and DNS forwarder
+
+The adapter uses gha-scaleset's own services, `gha-registry-cache` and `gha-dns`. It does not
+run them; it is their daemon side, like gha-scaleset (the keys and defaults are gha-scaleset's):
+
+- **Listen address.** `listen: auto` means the runner network's gateway (e.g. `10.213.0.1:53`).
+  The adapter tells each service that address over its control socket at start and every 30 s
+  (rfc GHA-020), so a restarted service binds again.
+- **Registry cache** (`registryCache.enabled`, default off, plus `runner.registries`). Each
+  runner gets its own random token. It is registered with the cache before the runner starts
+  and removed when the runner is gone, and the whole set is re-sent every 30 s. The runner gets
+  `GHA_REGISTRY_CACHE_URL/TOKEN/REGISTRIES` (and the old `GHA_GATEWAY_*` names). The token is
+  also a sandbox label, so a restarted adapter re-registers the runners it adopts. If the cache
+  is down, runners pull directly.
+- **DNS forwarder** (`dns.enabled`, default on; `runner.dns.use: auto|forwarder|host`). Runners
+  resolve through the forwarder, then (`fallback: true`) the host's upstream servers. The adapter
+  tells the forwarder its runners' IPs, with labels `profile="root"`, `scale_set`,
+  `driver="github"` and the `aaaa` policy, at every runner change and every 30 s. A runner the
+  forwarder doesn't know yet still gets answers (any address on the runner subnet).
+  `use: host` keeps the engine's default DNS.
+
+The control sockets are `0660`, group `gha-registry-cache` / `gha-dns`, so the adapter's user
+needs those groups (the unit in `deploy/` has them). Service-side settings (upstreams, cache
+sizes, storage) stay in gha-scaleset's service config.
+
+## Gate
+
+`scripts/gate-sandbox.sh` (repo root) builds, vets and formats this module, checks it imports
+neither wisp nor gha-scaleset, and runs `-race` tests with the 90 % per-package coverage floor.
+`scripts/test-gha-adapter-live.sh` runs one real runner (the runner image, sysbox, host daemon,
+network `gha-ci`) through the hub and scaler with a fake CI pool. The runner rejects the fake JIT
+config and exits, then the test checks that the hub removed it and the scaler revoked it. Its
+containers are named `sandbox-live-gha-live.gha.*` and are removed afterwards.
+`scripts/test-gha-adapter-live.sh firewall` runs the real iptables in a throwaway container. It
+has its own network namespace and only `NET_ADMIN`/`NET_RAW`, so the host firewall is never
+touched. The test applies the rules twice, checks them, and checks that a missing jump is
+caught.
+
+The module needs Go 1.27.3 (`github.com/actions/scaleset` v0.5.0); the sandbox module stays on
+1.25 and is used through `replace` lines.

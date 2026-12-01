@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/runbox"
 )
 
 func TestJobValidateListsEveryViolation(t *testing.T) {

@@ -33,8 +33,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/engine"
 )
 
 // Name is the backend name.

@@ -7,8 +7,8 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/engine"
 )
 
 // Pid is the running container's init pid; a stopped one is ErrStopped, a

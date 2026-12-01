@@ -1,10 +1,10 @@
-module github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine/docker
+module github.com/bigbadbyte/runbox/engine/docker
 
 go 1.25.0
 
-require github.com/bigbadbyte/lib-devops/libs/go/sandbox v0.0.0
+require github.com/bigbadbyte/runbox v0.0.0
 
-replace github.com/bigbadbyte/lib-devops/libs/go/sandbox => ../..
+replace github.com/bigbadbyte/runbox => ../..
 
 require (
 	github.com/Microsoft/go-winio v0.6.2 // indirect

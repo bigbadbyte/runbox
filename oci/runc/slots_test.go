@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/uidslots"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/uidslots"
 )
 
 var testBlock = uidslots.Block{Owner: "wisp-sandbox", Base: 200000, Size: 1000, Slots: 4}

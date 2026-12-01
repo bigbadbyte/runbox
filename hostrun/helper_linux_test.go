@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/hostrun/rootplan"
+	"github.com/bigbadbyte/runbox/hostrun/rootplan"
 )
 
 // helperRig fakes the helper's kernel side; the "child" is /bin/sh

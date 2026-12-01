@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/proc"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/safefs"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/internal/proc"
+	"github.com/bigbadbyte/runbox/safefs"
 )
 
 // jail is one sandbox: a mounted jail directory. Every Exec runs a new

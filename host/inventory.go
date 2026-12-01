@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/inventory"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/internal/inventory"
 )
 
 // ownerFile is the owner record at the top of each jail directory. It lets a

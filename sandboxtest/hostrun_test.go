@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/sandboxtest"
+	"github.com/bigbadbyte/runbox/engine"
+	"github.com/bigbadbyte/runbox/sandboxtest"
 )
 
 func TestEngineImageExporter(t *testing.T) {

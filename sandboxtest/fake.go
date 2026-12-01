@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/runbox"
 )
 
 // Handler runs one process for a fake sandbox.

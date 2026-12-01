@@ -8,8 +8,8 @@
 package sysbox
 
 import (
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/engine"
 )
 
 // Name is the backend name; Runtime the engine runtime it uses.

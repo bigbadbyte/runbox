@@ -1,0 +1,123 @@
+# Parity with gha-scaleset 0.23.0
+
+The adapter replaces gha-scaleset only when every row below is **done** (QUESTIONS Q13:
+production uses all of them; nothing may degrade). Keys, names and defaults are
+gha-scaleset's. Reference: `tools/gha-scaleset` at lib-devops 0.23.0.
+
+The config package is gha-scaleset's, ported verbatim, so every key below already parses,
+validates and has its env/flag form. A **todo** key is refused at load unless it is at its
+default (`config.CheckPorted`, or the runtime capabilities in `app/runtime.go`): fail closed.
+
+Status: **done**, **todo** (planned design noted), **service** (belongs to the
+`gha-dns` / `gha-registry-cache` services, which keep running from gha-scaleset's binary).
+
+## Config keys (99)
+
+| Key(s) | Status | Notes / plan |
+|---|---|---|
+| `url`, `name`, `labels`, `runnerGroup`, `minRunners`, `maxRunners` | done | |
+| `app.clientID`, `app.installationID`, `app.privateKeyFile` | done | |
+| `app.privateKey`, `token`; env `GHA_SCALESET_*`, flags `--<key>` | done | |
+| `driver` | done | only `github` is registered |
+| `logLevel`, `logFormat` | done | |
+| `user` | done | `privdrop` (ported): started as root, the root phase runs in-process, then the adapter re-runs itself as `user` with **no** capability; the root parent serves per-job volume operations over a socket pair (`privhelper`, validated requests only). Unreachable binary refused; state dir chowned; root-only files handed over. Config reload (`config.*`) not yet |
+| `config.interval`, `config.timeout`, `config.src.origins` | todo | reload + config from git (lib-devops `libs/go/configuration`) |
+| `metrics.listen` | done | |
+| `metrics.runLabels`, `exemplars`, `nativeHistograms`, `perRun.*` | todo | per-run metrics |
+| `network.allow` | done | `-setup-network` |
+| `host.capacity.{cpus,memoryMB}`, `host.reserve.{cpus,memoryMB}` | done | |
+| `host.capacity.diskMB`, `host.reserve.diskMB` | done | `app.HostCapacity`: free space of the state dir, else `/var/lib/docker`, else `/` (gha-scaleset's order), minus the reserve; hub `Ledger.DiskMB` |
+| `limits.cpus`, `limits.memoryMB` | done | `slices` (verbatim): `gha-runners.slice` + `gha-runners-<profile>.slice`, written by `-setup-network` (root), also with a min (protection); runners get `sandbox.Limits.Parent` (`limits.parent`, Docker `CgroupParent`) |
+| `runner.image`, `runner.network`, `runner.namePrefix`, `runner.registries`, `runner.dns.*` | done | |
+| `runner.resources.max.{cpus,memoryMB,pids}` | done | |
+| `runner.resources.max.diskMB`, `min.diskMB` | done | `rundisk`: ext4 image per runner (`diskimg`, ported) at `<state>/disks/<runner>.img`, bound at `/var/lib/docker` and `/home/runner/_work`; admission books `min.diskMB`. Differs from gha-scaleset in where the root work runs: with `user:` the root helper does the loop mounts (`disk.*` ops), the dropped process keeps no capability (gha-scaleset keeps CAP_SYS_ADMIN in it). `TestLiveDisk` passed as root in a throwaway container |
+| `runner.resources.max.io{Read,Write}{MBps,IOPS}` | done | `sandbox.Limits.IO` (feature `limits.io`): Docker blkio throttles on the whole disk of `/var/lib/docker`, or of the state dir holding the disk images when the disk is capped |
+| `runner.resources.min.{cpus,memoryMB}`, `advertise` | done | admission; floors (cpu.weight, memory.low, BFQ io weight) via `sandbox.Limits` |
+| `runner.timeouts.{idle,lifetime,job,start,stop}` | done | |
+| `runner.timeouts.admission` | done | scaler: warn + `admission_overdue_total` once per wait (nothing evicted) |
+| `runner.priority` | todo | multi-profile admission order |
+| `runner.registryMirror` | done | `DOCKERD_REGISTRY_MIRROR`; gateway port opened; unreachable private mirror refused by `-setup-network` |
+| `runner.imageAuth.{username,password,passwordFile}` | done | `engine.Options.ImageAuth` (module `engine.AuthPuller`); default image only, never reaches a runner |
+| runners may use sudo (no `no-new-privileges`, as gha-scaleset) | done | module `engine.Options.PrivilegeGain` |
+| `runner.runtime`, `runner.allowedRuntimes`: sysbox-runc, runc | done | `app.Runtimes`: sysbox-runc → module `sysbox`; runc → module `confined` (gha-scaleset's Confined variant, env `GHA_RUNNER_CONFINED=1`, no per-job volumes). Image labels `contract`/`runtimes` checked at start; "NOT isolated" warning; running runners of the other runtime are adopted (`hub.Profile.Adopts`) |
+| `runner.runtime: host` | partial | module backend `libs/sandbox/hostrun` (QUESTIONS Q16): runner = systemd unit `gha-host-runner-*` in its own namespaces over an overlay of the unpacked runner image, network from a holder container; `app/host.go` registers it (caps as gha-scaleset's, no per-job volumes, disk cap or IO limits); this binary is the sandbox helper (`host-runner-sandbox`); dropped child: root parent serves `host.*` ops (`privhelper.HostPolicy`: own prefix, unit prefix, configured slices, sticky key; binds only configured volumes, staging mounts, slot trees). `hostrun.TestLiveSandbox` passed as root in a throwaway runc container (real unpack, overlay, two-stage helper, pivot, caps dropped, cleanup; unit started without systemd). Todo: a real runner under systemd on a host |
+| `runner.sandbox.{tmpMB,tmpNoexec,shmMB,readOnly}` | done | `sandbox.FS` (features `fs.tmpfs`, `fs.shm`, `fs.readonly`); checked live under sysbox |
+| `runner.sandbox.host.{dir,runMB,userns}` | done | `app.HostOptionsOf`; `userns`: gha-scaleset's id block `gha-host-runners:1879048192:4194304` (`app.HostUsernsBlock`, slots under `<dir>/userns`), checked at preflight; confinement reported as userns |
+| `runner.sticky.enabled` | done | module `Spec.Keep` (`app.Keep`, KeepPrefix `gha-sticky`): root committed on removal to `gha-sticky/gha.default_<scale set>:latest`, Docker data in volume `gha-sticky-gha.default_<scale set>-docker` (none with the disk cap); stale base resets; scaler `ResetKept` after a failed create, start timeout or job timeout; removal attempt ≥ 10m (`app.RemoveTimeout`); live-checked (`TestLiveKeep`, runc and host sysbox). Names carry the owner `gha.`, so gha-scaleset's kept state isn't reused: the first sticky runner after the switch starts fresh (QUESTIONS Q15) |
+| `volumes.shared`, extra volumes (mode, flags, unsafe) | done | `app.StartMounts`; staging (`stage`) in the root phase, checked by the main process; `RUNNER_SHARED_DIR`; live-checked in sysbox |
+| `volumes.repo`, `volumes.workflow` | partial | `jobvol` (ported): per-runner slots `<hostPath>/.slots/<runner>` as module `Receive` mounts, ID-mapped attach on JobStarted (init pid from `hub.Pider`), release when the runner goes, stale slots cleaned after adoption; through `privhelper` when dropped; early attach on the job's `job_claim` (rfc GHA-038: offer book, confirm on start, kill on mismatch or after 2 min; `scaler/early.go`); metrics `volume_attach_total`, `volume_attach_seconds`, `volume_early_attach_total`. Todo: live attach into a real runner (can't run inside sysbox: open_tree ENOSYS) |
+| `volumes.<n>.source.clone.*` | done | `clonevol` (ported) under root-side `clonemgr` (pools per uri, managed btrfs image, quotas, staging, promote, swap loop, space gate); through `privhelper` `clone.*` when dropped; the unprivileged side decides promotion (rules + run ref from GitHub, `app/clones.go`); scaler `RunnerVolume` hooks (prepare before the sandbox, result wait, stale cleanup, `QueueReason` "space"); live-checked on a real btrfs image (`clonemgr/live_linux_test.go`). Metrics todo (step 3) |
+| `aux.<name>.*` | todo | multi-profile (ceiling/floor/free rules, global max) |
+| `dns.{upstreams,timeout,attempts,cache.*}` | service | `gha-dns` config |
+| `dns.{enabled,listen,control,checkInterval}` | done | |
+| `registryCache.{enabled,listen,control}` | done | |
+| `registryCache.{dir,storage.*,eviction.*,rules,staleOnError,staleMaxAge,upstreamTimeout}` | service | `gha-registry-cache` config |
+
+## Flags
+
+| Flag | Status |
+|---|---|
+| `-config`, `-check` | done |
+| `-version`, `-print-config`, `-print-schema` | done |
+| `-volume-rollback` | done |
+| `-sticky-reset` | done (single profile: needs no `-profile` until `aux` is ported) |
+| `-kill-busy-on-exit` | done (`scaler.Options.KillBusyOnExit`) |
+| `-delete-scaleset` | done (`ci.Pool.Delete`; skips root phase, drop and metrics as gha-scaleset; single profile: needs no `-profile` until `aux` is ported) |
+| `-profile` | todo (with `aux`) |
+| `-setup-network` | adapter-only (gha-scaleset does this in its root phase) |
+
+## Metrics (`gha_scaleset_*`)
+
+Done: `build_info`, `desired_runners`, `runners`, `min_runners`, `max_runners`, `listener_up`,
+`runners_pending_removal`, `advertised_capacity`, `runners_{started,removed}_total`,
+`runner_{start,remove}_failures_total`, `jobs_{started,completed}_total`, `duration_seconds`,
+`dns_firewall_ok`, `admission_overdue_total`.
+
+Todo:
+- admission: `admission_deferred_total`, `admission_wait_seconds`, `global_runners`,
+  `global_max_runners`, `global_cap_deferrals_total`, `profile_restarts_total`, `config_reloads_total`
+- jobs: `jobs_acquired_total`, `job_duration_seconds`, `job_queue_seconds`, `runner_startup_seconds`
+- per-runner resources (`runner_*`): cpu, throttled, memory, peak, limit, oom, io, network,
+  pressure, disk used
+- per-job (`job_*`): cpu, container cpu, memory peak, io, network, disk; `runner_job_info`
+- per-run (`run_job_*`, `metrics.perRun`)
+- prep phases: `runner_prep_seconds`, `runner_prep_phase_seconds` (`/run/gha-phases`)
+- `runner_image_info`, `runtime_info`
+- volumes: clone metrics (`volume_attach_{seconds,total}`, `volume_early_attach_total` done)
+  (`volume_clone_seconds`, `volume_refresh_total`, sizes, `fs_*`)
+- `registry_cache_*`, `dns_*` other than `dns_firewall_ok`: **service** (exported by the services)
+
+## Order
+
+1. Config shape (done: verbatim config, `max.*`, logging, `driver`, inline secrets + env,
+   one-shot flags, `runner.registryMirror`, `runner.imageAuth`).
+2. Module abilities (done: floors, tmpfs `/tmp`, shm size, read-only paths, IO limits, cgroup
+   parent, so `runner.sandbox.*`, `max.io*`, `limits.*`). Mount propagation (job slots, rslave)
+   moves to step 4, where the job slots need it.
+3. Metrics: jobs/admission, prep phases, per-runner and per-job resources, per-run.
+4. Volumes: start volumes + staging (done), then job volumes (slots, ID-mapped attach, early attach) (done).
+5. Capped disk (done), cloned volumes (done), sticky runners (done).
+6. Runtimes (`runc`, `host`), multi-profile, privilege model (`user`), config reload/source.
+
+## Target runtimes
+
+gha-scaleset's runtimes and what each can do (generated by the config tests from the test
+registration, which carries gha-scaleset's capabilities; `UPDATE_README=1 go test ./config -run Readme`).
+The adapter registers a runtime only with what it has ported.
+
+<!-- runtimes:begin -->
+| Capability | `host` | `runc` | `sysbox-runc` |
+|---|---|---|---|
+| Isolation | process | container | container+userns |
+| Nested Docker (own `dockerd`) | yes | yes | yes |
+| Nested namespaces in jobs (bwrap) | yes | yes | **no** |
+| `volumes.repo`, `volumes.workflow` (per-job) | **no** | **no** | yes |
+| `volumes.shared`, extra volumes | yes | yes | yes |
+| noexec/nosuid/nodev volumes | yes | yes | yes |
+| `runner.resources.max.diskMB` | **no** | yes | yes |
+| `runner.resources.min` floors | yes | yes | yes |
+| `runner.resources.max.io*` | **no** | yes | yes |
+| Per-runner resource metrics | yes | yes | yes |
+| `runner.sticky` (state kept between jobs) | yes | yes | yes |
+| With `user:` | yes (root parent serves runner starts) | yes | yes |
+<!-- runtimes:end -->

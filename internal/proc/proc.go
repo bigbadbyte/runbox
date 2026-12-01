@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/runbox"
 )
 
 // WaitDelay bounds how long Wait drains output after the command ended, so a

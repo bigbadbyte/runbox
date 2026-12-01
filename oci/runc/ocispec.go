@@ -1,8 +1,8 @@
 package runc
 
 import (
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/seccomp"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/seccomp"
 )
 
 // The subset of the OCI runtime spec (config.json) the driver writes. It is

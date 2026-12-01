@@ -23,7 +23,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/runbox"
 )
 
 // Block is the reserved id block.

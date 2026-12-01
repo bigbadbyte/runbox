@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/testenv"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/sandboxtest"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/seccomp"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/internal/testenv"
+	"github.com/bigbadbyte/runbox/sandboxtest"
+	"github.com/bigbadbyte/runbox/seccomp"
 )
 
 func TestMain(m *testing.M) {

@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/inventory"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/internal/inventory"
 )
 
 // List implements sandbox.Inventory: owner's containers of this backend,

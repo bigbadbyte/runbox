@@ -12,7 +12,7 @@ import (
 func Schema() ([]byte, error) {
 	root := schemaOf(reflect.TypeOf(Job{}), "")
 	root["$schema"] = "https://json-schema.org/draft/2020-12/schema"
-	root["$id"] = "https://github.com/bigbadbyte/lib-devops/libs/go/sandbox/hub/job.v1.schema.json"
+	root["$id"] = "https://github.com/bigbadbyte/runbox/hub/job.v1.schema.json"
 	root["title"] = KindJob + " " + APIVersion
 	props := root["properties"].(map[string]any)
 	props["apiVersion"].(map[string]any)["const"] = APIVersion

@@ -8,8 +8,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/seams"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/testenv"
+	"github.com/bigbadbyte/runbox/internal/seams"
+	"github.com/bigbadbyte/runbox/internal/testenv"
 )
 
 func withMountInfo(t *testing.T, lines ...string) {

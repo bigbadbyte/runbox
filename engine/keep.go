@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/runbox"
 )
 
 // Labels of a kept sandbox (sandbox.Spec.Keep): its container carries the

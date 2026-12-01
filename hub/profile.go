@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/runbox"
 )
 
 // Profile is one kind of sandbox the host offers. It is host

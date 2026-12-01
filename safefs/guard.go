@@ -9,7 +9,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/seams"
+	"github.com/bigbadbyte/runbox/internal/seams"
 )
 
 // ErrCrossDevice reports that removal hit another filesystem.

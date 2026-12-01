@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/sandboxtest"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/sandboxtest"
 )
 
 // restart builds a new hub over fresh backend values sharing the store:

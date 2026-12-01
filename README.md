@@ -1,16 +1,16 @@
-# sandbox — isolated process runtime
+# runbox — isolated process runtime
 
-`github.com/bigbadbyte/lib-devops/libs/go/sandbox` runs processes in isolated boxes ("sandboxes")
-on one Linux host. It is a separate Go module (Go 1.25) inside the wisp repository until its
-shape is proven, then it moves to its own project (RFC 057, `rfc/archive/057-shared-sandbox-module.md`).
-It imports nothing from its users; `deps_test.go` enforces that.
+`github.com/bigbadbyte/runbox` runs processes in isolated boxes ("sandboxes") on one Linux host
+(Go 1.25). It imports nothing from its users; `deps_test.go` enforces that. It grew inside the
+wisp repository (RFC 057/061 there) and moved here; this branch is not released yet.
 
-## Role
+## Modules
 
-wisp's command server (`tools/command`) is the first user: its jail, its OCI sandbox and its safe
-teardown are thin wrappers over this module. gha-scaleset is the second planned user. For
-gha-scaleset the module is most of the product, and each CI system is a thin frontend. The first
-such frontend is `libs/go/sandbox-adapter-gha` (GitHub Actions runners on sysbox, RFC 061).
+| Module | What |
+|---|---|
+| `github.com/bigbadbyte/runbox` | the library: core, backends, hub, test kit |
+| `github.com/bigbadbyte/runbox/engine/docker` | Docker Engine adapter (own module: Docker deps) |
+| `github.com/bigbadbyte/runbox/adapters/gha` | GitHub Actions frontend, `sandbox-adapter-gha` (gha-scaleset's successor; see its README and PARITY.md) |
 
 ## Layers
 

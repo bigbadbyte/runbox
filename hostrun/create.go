@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/hostrun/rootplan"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/engine"
+	"github.com/bigbadbyte/runbox/hostrun/rootplan"
 )
 
 // DockerTarget is where the sandbox's own Docker data dir is bound.

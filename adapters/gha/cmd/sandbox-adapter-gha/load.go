@@ -1,0 +1,145 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+
+	"github.com/bigbadbyte/runbox/adapters/gha/config"
+)
+
+// cliFlags are the command's own flags (gha-scaleset's names); every config
+// key is a flag as well (config.Flags).
+type cliFlags struct {
+	printCfg, showVersion, printSchema *bool
+	path, volumeRollback               *string
+	check, setupNet, stickyReset       *bool
+	killBusy, deleteSet                *bool
+	apply                              func(*config.Config) error
+}
+
+func newFlagSet(stderr io.Writer) (*flag.FlagSet, *cliFlags) {
+	fs := flag.NewFlagSet("sandbox-adapter-gha", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	f := &cliFlags{
+		path:  fs.String("config", "", "YAML config file (optional; every key can also be given as a flag below)"),
+		check: fs.Bool("check", false, "check the config, sandbox backend and GitHub credentials, then exit"),
+		setupNet: fs.Bool("setup-network", false, "as root: create or adopt runner.network, install its firewall and write the runner slices "+
+			"(limits.*, mins), then exit (with -check: verify the network only)"),
+		volumeRollback: fs.String("volume-rollback", "", "as root: make the previous base of the named cloned volume (volumes.<name> with source.clone) "+
+			"active again and exit (every volume sharing its uri sees it; running runners keep their clones; rfc GHA-032)"),
+		deleteSet:   fs.Bool("delete-scaleset", false, "delete the scale set from GitHub and exit (single profile: no -profile needed until aux is ported)"),
+		killBusy:    fs.Bool("kill-busy-on-exit", false, "on shutdown also remove runners that are running a job"),
+		stickyReset: fs.Bool("sticky-reset", false, "drop the kept runner state (runner.sticky) and exit (a runner that is up keeps its state until removed)"),
+		printCfg:    fs.Bool("print-config", false, "print the effective config and exit"),
+		printSchema: fs.Bool("print-schema", false, "print the config JSON Schema and exit"),
+		showVersion: fs.Bool("version", false, "print version and exit"),
+	}
+	f.apply = config.Flags(fs)
+	return fs, f
+}
+
+// loadConfig is gha-scaleset's load order: defaults < file < env < flags,
+// then aux profiles resolved and unported features refused.
+func loadConfig(fs *flag.FlagSet, f *cliFlags, args []string, env envSource) (*config.Resolved, error) {
+	args = config.RenameDeprecatedArgs(args)
+	if err := config.CheckRemovedArgs(args); err != nil {
+		return nil, err
+	}
+	args, auxFlags, err := config.ExtractAuxArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	args, volFlags, err := config.RootVolumeArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	if *f.showVersion || *f.printSchema {
+		return nil, nil
+	}
+	cfg, err := loadRoot(f, volFlags, env)
+	if err != nil {
+		return nil, err
+	}
+	auxEnv, err := config.AuxEnv(env.environ())
+	if err != nil {
+		return nil, err
+	}
+	res, err := config.Resolve(cfg, auxEnv, auxFlags)
+	if err != nil {
+		return nil, err
+	}
+	return res, config.CheckPorted(res)
+}
+
+func loadRoot(f *cliFlags, volFlags []config.AuxOverride, env envSource) (*config.Config, error) {
+	cfg := config.Default()
+	if *f.path != "" {
+		if err := config.LoadFile(cfg, *f.path); err != nil {
+			return nil, err
+		}
+	}
+	if err := config.ApplyEnv(cfg, env.lookup); err != nil {
+		return nil, err
+	}
+	if err := f.apply(cfg); err != nil {
+		return nil, err
+	}
+	volEnv, err := config.RootVolumeEnv(env.environ())
+	if err != nil {
+		return nil, err
+	}
+	return cfg, config.ApplyRootVolumes(cfg, volEnv, volFlags)
+}
+
+// envSource is the process environment.
+type envSource struct {
+	lookup  func(string) (string, bool)
+	environ func() []string
+}
+
+func osEnv() envSource { return envSource{lookup: os.LookupEnv, environ: os.Environ} }
+
+// stateDir is gha-scaleset's: systemd's $STATE_DIRECTORY, else
+// /var/lib/sandbox-adapter-gha if writable, else none (memory only).
+func stateDir(env envSource, mkdir func(string, os.FileMode) error) string {
+	if d, ok := env.lookup("STATE_DIRECTORY"); ok && d != "" {
+		return d
+	}
+	const def = "/var/lib/sandbox-adapter-gha"
+	if mkdir(def, 0o700) == nil {
+		return def
+	}
+	return ""
+}
+
+// newLogger is gha-scaleset's: logLevel, logFormat text|json.
+func newLogger(w io.Writer, level, format string) *slog.Logger {
+	lvl := new(slog.LevelVar)
+	_ = lvl.UnmarshalText([]byte(level))
+	opts := &slog.HandlerOptions{Level: lvl}
+	if format == "json" {
+		return slog.New(slog.NewJSONHandler(w, opts))
+	}
+	return slog.New(slog.NewTextHandler(w, opts))
+}
+
+// oneShot handles -version, -print-schema and -print-config; done = exit.
+func oneShot(f *cliFlags, res *config.Resolved, out io.Writer) (done bool) {
+	switch {
+	case *f.showVersion:
+		fmt.Fprintln(out, version)
+	case *f.printSchema:
+		_, _ = out.Write(config.Schema())
+	case *f.printCfg:
+		fmt.Fprint(out, config.Dump(res))
+	default:
+		return false
+	}
+	return true
+}

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/hostrun/rootplan"
+	"github.com/bigbadbyte/runbox/hostrun/rootplan"
 )
 
 // usernsSetup: with a user namespace, add the mappings to cmd and return

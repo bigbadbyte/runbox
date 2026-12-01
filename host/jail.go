@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/safefs"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/safefs"
 )
 
 // System-call seams; tests replace them so the jail logic is exercised

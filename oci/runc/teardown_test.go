@@ -11,8 +11,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/seams"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/internal/seams"
 )
 
 func TestRuntimeErrorsAreLogged(t *testing.T) {

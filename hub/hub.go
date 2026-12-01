@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/runbox"
 )
 
 // Config is the host configuration. Profiles and clients belong to the

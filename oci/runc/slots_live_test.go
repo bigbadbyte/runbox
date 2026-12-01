@@ -11,10 +11,10 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/testenv"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/sandboxtest"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/uidslots"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/internal/testenv"
+	"github.com/bigbadbyte/runbox/sandboxtest"
+	"github.com/bigbadbyte/runbox/uidslots"
 )
 
 // Two tenants under uid slots in real runc containers: A's /data belongs to

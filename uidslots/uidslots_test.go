@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/runbox"
 )
 
 var small = Block{Owner: "wisp-sandbox", Base: 0x71000000, Size: 1000, Slots: 3}

@@ -1,0 +1,52 @@
+# sandbox-adapter-gha config (one scale set). This is gha-scaleset's config:
+# same keys, defaults, env (GHA_SCALESET_*) and flags (--<key>). A key whose
+# feature the adapter hasn't ported yet must stay at its default, or load
+# fails naming it (PARITY.md). Secrets: app.privateKeyFile, or token from
+# the environment (GHA_SCALESET_TOKEN); never in this file.
+url: https://github.com/acme            # org or repo URL
+name: bbb-ci                             # scale set name; also a runner label
+labels: [self-hosted, linux, x64]
+runnerGroup: ""                          # "" = Default
+minRunners: 0
+maxRunners: 4
+app:
+  clientID: Iv1.0123456789abcdef
+  installationID: 12345678
+  privateKeyFile: /etc/sandbox-adapter-gha/app.pem
+# State (job store) lives in systemd's StateDirectory ($STATE_DIRECTORY).
+runner:
+  # image: ghcr.io/bigbadbyte/lib-devops/gha-runner:latest   # default: the release's runner image
+  network: gha-ci                        # made by the operator (deploy/setup-network.sh in gha-scaleset)
+  dns:
+    use: auto                            # auto (forwarder if dns.enabled) | forwarder | host
+    fallback: true                       # also list the host's upstream servers
+    aaaa: onlyIfNoA                      # onlyIfNoA | strip | pass
+  # registries: [docker.io, ghcr.io]     # pulled through the registry cache (needs registryCache.enabled)
+  # namePrefix: gha-bbb-ci-              # default gha-<name>-, at most 23 chars
+  resources:
+    max: {cpus: 4, memoryMB: 10240, pids: 16384}   # limits
+    # min: {cpus: 2, memoryMB: 4096}     # booked against host.* before a runner starts; also cpu.weight/memory.low floors
+    advertise: max                       # max | admittable: report what fits on the host (needs min)
+  timeouts:
+    idle: 30m                            # >= 1m; an idle runner above minRunners goes after this
+    lifetime: 6h                         # >= 5m; hard, from creation
+    start: 0s                            # 0 = off, else 1m..lifetime; never booted -> replaced
+    job: 0s                              # 0 = off, else 1m..lifetime
+    stop: 30s                            # >= 1s; grace before a kill
+host:                                    # what runner mins may book (only with runner.resources.min)
+  capacity: {cpus: 0, memoryMB: 0}       # 0 = detected (online CPUs, MemTotal)
+  reserve: {cpus: 0, memoryMB: 0}        # never booked
+metrics:
+  listen: ""                             # e.g. 127.0.0.1:9464 for /metrics /healthz /readyz; "" = off
+network:
+  allow: []                              # private destinations runners may reach, e.g. [192.168.1.5:443]
+# gha-scaleset's host services; the adapter only registers runners there.
+registryCache:
+  enabled: false
+  listen: auto                           # the runner network's gateway, port 5500
+  control: /run/gha-registry-cache/control.sock
+dns:
+  enabled: true
+  listen: auto                           # the runner network's gateway, port 53
+  control: /run/gha-dns/control.sock
+  checkInterval: 2m                      # firewall drift check (read-only); >= 10s

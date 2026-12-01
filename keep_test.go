@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/runbox"
 )
 
 func TestValidKeepName(t *testing.T) {

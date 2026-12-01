@@ -19,8 +19,8 @@ import (
 	"github.com/docker/docker/api/types/registry"
 	"github.com/docker/docker/api/types/system"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/engine"
 )
 
 var bg = context.Background()

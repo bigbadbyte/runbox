@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/seccomp"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/seccomp"
 )
 
 func sampleBundle() BundleSpec {

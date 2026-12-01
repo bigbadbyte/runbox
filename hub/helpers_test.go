@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/sandboxtest"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/sandboxtest"
 )
 
 // clock is a settable test clock.

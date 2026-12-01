@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/inventory"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/internal/inventory"
 )
 
 // ownerFile is the owner record in each bundle directory, next to

@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/testenv"
+	"github.com/bigbadbyte/runbox/internal/testenv"
 )
 
 // As root, these tests really unmount and delete: refuse to run at all

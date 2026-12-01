@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/seams"
+	"github.com/bigbadbyte/runbox/internal/seams"
 )
 
 // testing.Testing, a variable so the refusal can be tested.

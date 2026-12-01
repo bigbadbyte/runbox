@@ -22,8 +22,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/safefs"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/safefs"
 )
 
 // Name is the backend name.

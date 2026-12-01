@@ -16,7 +16,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/runbox"
 )
 
 // ErrNotFound is what adapters wrap when a container does not exist.

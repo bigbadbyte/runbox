@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/sandboxtest"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/sandboxtest"
 )
 
 func props(p ...sandbox.Property) sandbox.PropertySet { return sandbox.NewSet(p...) }

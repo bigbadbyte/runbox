@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/sandboxtest"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/engine"
+	"github.com/bigbadbyte/runbox/sandboxtest"
 )
 
 var bg = context.Background()

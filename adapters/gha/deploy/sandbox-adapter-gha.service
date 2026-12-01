@@ -1,0 +1,46 @@
+[Unit]
+Description=GitHub Actions runners as sysbox sandboxes (sandbox-adapter-gha, one scale set)
+After=network-online.target docker.service sysbox.service gha-dns.service gha-registry-cache.service
+Wants=network-online.target
+Requires=docker.service sysbox.service
+
+[Service]
+Type=simple
+# Starts as root (gha-scaleset's model): the root phase reinstalls the runner
+# firewall (GHA-CI / GHA-CI-IN), so a reboot or a flushed table never leaves
+# runners unfiltered, rewrites the slices for limits.* /
+# runner.resources.min and makes the volumes' staging mounts. Then, with
+# `user:` in the config, it re-runs itself as that user with no capability;
+# the root parent stays only to attach per-job volumes (volumes.repo /
+# volumes.workflow), to make the runners' capped disks
+# (runner.resources.max.diskMB: loop-mounted images) and to do the cloned
+# volumes (source.clone: btrfs/zfs snapshots, quotas, base swaps) for it.
+# Give that user the groups docker (the socket is
+# root-equivalent), gha-dns and gha-registry-cache (their control sockets).
+# Without `user:` everything runs as root.
+ExecStart=/usr/local/bin/sandbox-adapter-gha -config /etc/sandbox-adapter-gha/config.yaml
+# Busy runners (and idle ones younger than 2m) are left running on stop and
+# adopted on start.
+KillSignal=SIGTERM
+TimeoutStopSec=90
+Restart=always
+RestartSec=10
+# Staging mounts for volume modes (ro/noexec/nosuid/nodev) live under
+# /run/sandbox-adapter-gha (per-job volume slots: <hostPath>/.slots).
+RuntimeDirectory=sandbox-adapter-gha
+RuntimeDirectoryPreserve=restart
+# Small state (runner -> job across restarts). Chowned to `user:`.
+StateDirectory=sandbox-adapter-gha
+StateDirectoryMode=0700
+
+# No mount-namespace sandboxing (ProtectSystem/ProtectHome/PrivateTmp/
+# ReadWritePaths): per-job volumes are attached into running runners, so
+# those mounts must happen in the host mount namespace. The process holds
+# the Docker socket (root-equivalent) anyway; these options don't create a
+# namespace.
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+
+[Install]
+WantedBy=multi-user.target

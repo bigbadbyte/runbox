@@ -11,9 +11,9 @@ import (
 	"strings"
 	"sync"
 
-	sbx "github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/hostrun/rootplan"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/uidslots"
+	sbx "github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/hostrun/rootplan"
+	"github.com/bigbadbyte/runbox/uidslots"
 )
 
 // Sys is the host side: mounts and units (root, Linux). HostSys in

@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/runbox"
 )
 
 // Create implements Lifecycle.

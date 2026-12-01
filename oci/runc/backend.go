@@ -28,10 +28,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/safefs"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/seccomp"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/uidslots"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/safefs"
+	"github.com/bigbadbyte/runbox/seccomp"
+	"github.com/bigbadbyte/runbox/uidslots"
 )
 
 // Name is the backend name.

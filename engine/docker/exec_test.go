@@ -17,8 +17,8 @@ import (
 
 	"github.com/docker/docker/api/types/container"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/engine"
 )
 
 func onExec(e *fakeEngine, exit int, running bool) {

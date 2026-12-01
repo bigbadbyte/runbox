@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/inventory"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/internal/inventory"
 )
 
 func TestInventoryAfterRestart(t *testing.T) {

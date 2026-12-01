@@ -1,0 +1,474 @@
+# yaml-language-server: $schema=../config.schema.json
+#
+# 99 - Advanced: every option, with the reasoning for each value.
+#
+# Equivalent CLI flag for any key: --<dotted.key>, e.g. --runner.resources.max.memoryMB 16384
+# Equivalent env variable:          GHA_SCALESET_<KEY>, e.g. GHA_SCALESET_RUNNER_RESOURCES_MAX_MEMORYMB
+# Precedence: built-in defaults < this file < env < flags.
+#
+# Changes to this file apply while the daemon runs (rfc GHA-029): it is
+# re-read every config.interval and on `systemctl reload gha-scaleset`;
+# `-h` and the schema show per option whether a change is applied live, by
+# restarting one profile, or by a graceful daemon restart. Where the file
+# comes from (config.src.*, e.g. a git repository) and how often it is
+# re-read are command line / env only: see 18-config-from-git.sh.
+
+# --- registration --------------------------------------------------------------
+# CI system. Only "github" today; the runner image must declare the matching
+# contract (label io.bbb.gha-scaleset.contract=github/v1). Per profile.
+driver: github
+
+# Org-level registration; a repo URL (https://github.com/org/repo) also works.
+url: https://github.com/bigbadbyte
+
+# Scale set name. Also always announced as a label, so `runs-on: bbb-ci-adv`
+# routes here. Max 45 chars; unique within the runner group.
+name: bbb-ci-adv
+
+# Extra labels. A job lands here when ALL of its runs-on labels are in
+# {name} + labels. Here: classic `self-hosted` jobs, plus opt-in `docker` and
+# `sysbox` labels for workflows that want to state their requirements.
+# Changing labels makes the daemon recreate the scale set on restart (GitHub
+# ignores label edits), but only when it has no runners left.
+labels: [self-hosted, linux, x64, docker, sysbox]
+
+# Restrict which repos may use it (see 05-restricted-runner-group.yaml).
+runnerGroup: trusted-ci
+
+# --- capacity ----------------------------------------------------------------
+# One warm runner per profile; at most 5 at a time over all profiles (the
+# sum of the profiles' minRunners, 5 here, must fit). Busy runners survive
+# daemon restarts.
+minRunners: 1
+maxRunners: 5
+
+# --- credentials -------------------------------------------------------------
+# GitHub App with Organization > Self-hosted runners: Read & write.
+# All three keys are required together. The key file is read at startup.
+app:
+  clientID: Iv23liQZ779AwHVOAujw          # or the numeric App ID, e.g. "5540964"
+  installationID: 176875194
+  privateKeyFile: /etc/gha-scaleset/app.pem
+  # Or the key inline (exactly one of privateKeyFile / privateKey):
+  # privateKey: |
+  #   -----BEGIN RSA PRIVATE KEY-----
+  #   ...
+  #   -----END RSA PRIVATE KEY-----
+  # Inline keys end up in config backups and copies of this file; prefer the
+  # file, or env GHA_SCALESET_APP_PRIVATEKEY. Never printed by -print-config.
+# token: github_pat_...                    # PAT alternative; mutually exclusive in practice.
+#                                          # Prefer GHA_SCALESET_TOKEN over the file.
+
+# --- runner containers -------------------------------------------------------
+runner:
+  # Pin an exact release instead of the binary's built-in default.
+  image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
+  # A private runner image (rfc GHA-028): the daemon pulls it with these;
+  # they never reach a runner. GHCR: a token with read:packages. Omit for a
+  # public image. The secret: passwordFile, or env
+  # GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD, or inline (exactly one):
+  imageAuth:
+    username: bigbadbyte-bot
+    passwordFile: /etc/gha-scaleset/ghcr-read.token
+    # password: ghp_...
+  # sysbox-runc: own unprivileged dockerd per runner, root maps to an
+  # unprivileged host uid (default; per profile, rfc GHA-017).
+  runtime: sysbox-runc
+  # Runtimes any profile may use. Listing one other than sysbox-runc (runc:
+  # privileged container, bwrap-style nested namespaces work) acknowledges
+  # that its runners can reach the host: trusted jobs only.
+  allowedRuntimes: [sysbox-runc, runc]   # runc: for the "nested" profile below (host: needs a root daemon, see 16)
+  # Bridge network with the "internet only" firewall, created/adopted by the
+  # daemon at start (detected subnet/bridge/DNS; exceptions: network.allow).
+  network: gha-ci
+
+  # Pulls from these registries go through the registry cache (see registryCache:
+  # below): cached, also private images, each runner checked upstream with its
+  # own job's login. Others go direct. busybox = docker.io/library/busybox.
+  registries: [docker.io, ghcr.io, quay.io, public.ecr.aws]
+  # Legacy alternative (Docker Hub only, can't be combined with registries;
+  # see aux.gloss):
+  # registryMirror: http://10.213.0.1:5000
+
+  # A runner's life (rfc GHA-026; all ceilings: profiles may only shorten).
+  timeouts:
+    start: 10m       # created -> runner process up (image pull, its dockerd); else replaced
+    job: 3h          # one job longer than this: runner removed, GitHub fails the job
+    idle: 20m        # never got a job: recycled (above minRunners)
+    lifetime: 4h     # hard cap from creation, busy or not
+    stop: 30s        # one removal attempt (failed attempts are retried)
+    admission: 30m   # waiting longer for room (resources.min): warning + metric, keeps waiting
+
+  # The runner's filesystem (rfc GHA-026; every runtime, rejected where one
+  # can't do it). /tmp and /dev/shm count against the runner's memory.
+  sandbox:
+    tmpMB: 4096          # /tmp as a 4 GiB tmpfs (0: on the runner's disk)
+    tmpNoexec: false     # true: nothing runs from /tmp (some build tools do)
+    shmMB: 1024          # /dev/shm (Docker's default is 64 MiB: too small for browsers)
+    readOnly: [/etc/ssl/certs]   # jobs can't change the trusted CAs, even as root in the runner
+    host:                # runtime host only; root only
+      dir: /var/lib/gha-host-runners   # runner roots + unpacked images (~2 GiB per image)
+      runMB: 512         # /run
+      userns: false      # true: host runners run in a user namespace (root in the runner is unprivileged on the host)
+
+  # Keep the runner's whole state between jobs: see aux.warm (needs a
+  # dedicated scale set with maxRunners 1, so it's off at the root).
+  sticky: {enabled: false}
+
+  # Container/runner name prefix; leftovers with this scale set's labels are
+  # adopted (running) or removed (exited) when the daemon starts.
+  namePrefix: adv-
+
+  # Per runner (rfc GHA-011). max = limits (memory without extra swap).
+  # min = guarantee: booked against host.capacity - host.reserve before a
+  # runner starts (no room: the job stays queued at GitHub), and the kernel
+  # floor while it runs (cpu.weight/io.weight from min.cpus, memory.low).
+  # No min = nothing booked, runners start as soon as maxRunners allows.
+  resources:
+    min:
+      cpus: 2
+      memoryMB: 8192             # <= max.memoryMB; runners then run in gha-runners.slice
+      diskMB: 20480              # needs max.diskMB (the cap) >= it
+    max:
+      cpus: 6
+      memoryMB: 16384
+      pids: 32768
+      diskMB: 40960              # own disk (writable layer + its docker) capped at 40 GiB (ext4 image)
+      ioReadMBps: 400            # per-runner bandwidth caps on the data disk (cgroup io.max)
+      ioWriteMBps: 200
+      ioReadIOPS: 5000           # per-runner operations/s caps (cgroup io.max riops/wiops)
+      ioWriteIOPS: 2000
+    # What the scale set reports to GitHub on every poll (rfc GHA-041): max =
+    # maxRunners (default); admittable = runners it has + how many more of its
+    # min fit now, so a full host stops taking jobs and GitHub sends them to
+    # another scale set with the same labels. Needs a min.
+    advertise: max
+  # When several profiles wait for room, higher priority gets it first (ties:
+  # first come). While one waits, others only start runners that leave it its room.
+  priority: 0
+
+  # DNS of this runner config's runners and everything their jobs start
+  # (rfc GHA-018; the forwarder itself: dns: below).
+  dns:
+    use: forwarder        # auto (default: forwarder where dns.enabled) | forwarder | host (as before 0.14)
+    fallback: true        # forwarder down: runners resolve directly instead of not at all
+    aaaa: onlyIfNoA       # IPv6 only for names without IPv4 (IPv4-only runner network) | strip | pass
+
+# --- persistent volumes (owned by uid 1001 on the host) ------------------------
+# Every volume has the same fields: hostPath, mountPath, mode, unsafe.
+# mode: r/w/x letters or one octal digit (rwx/7, rx/5, r/4). No w -> read-only,
+# no x -> noexec; the job cannot remount it. Default rwx for the three predefined
+# volumes below, rx for extra volumes.
+volumes:
+  # Predefined, managed (owned by uid 1001, always nosuid,nodev):
+  # one directory in every runner of this profile ($RUNNER_SHARED_DIR).
+  shared:
+    hostPath: /srv/gha/shared-trusted
+    mountPath: /var/cache/ci
+    mode: rw              # data only: nothing in the shared cache is executable
+  # Per repository: a job of owner/repo gets only <hostPath>/<owner>/<repo>
+  # ($RUNNER_REPO_DIR), attached when the job starts.
+  repo:
+    hostPath: /srv/gha/repos
+    mountPath: /mnt/repo
+    mode: rwx
+  # Per workflow: every job of every run of owner/repo's ci.yml gets
+  # <hostPath>/<owner>/<repo>/ci ($RUNNER_WORKFLOW_DIR). Keeps workflows of the
+  # same repo from colliding; not a security boundary.
+  workflow:
+    hostPath: /srv/gha/workflows
+    mountPath: /mnt/workflow
+    mode: "7"             # octal form of rwx
+
+  # Extra volumes: any other name. Host path mounted as-is at container start.
+  ci-tools:               # read-only toolchain shared by all jobs (default mode rx)
+    hostPath: /opt/ci-tools
+    mountPath: /opt/ci-tools
+  models:                 # a single file, read-only, not executable
+    hostPath: /srv/models/tokenizer.json
+    mountPath: /etc/ci/tokenizer.json
+    mode: r
+  # Cloned volume (rfc GHA-032): every runner gets its own copy-on-write clone
+  # of a shared base, refreshed by trusted finished jobs. Any name, any path:
+  # here the tool cache (a cloned /var/lib/docker would collide with the root's
+  # runner.resources.max.diskMB above, which mounts its own dir there; every
+  # clone field and the /var/lib/docker case: examples/19).
+  toolcache:
+    mountPath: /opt/hostedtoolcache
+    mode: rwx
+    flags: [nosuid, nodev, noexec]   # restricting flags; suid/dev would need unsafe: true
+    maxSize: 20GiB                   # per runner: base + its own growth
+    source:
+      clone:
+        backend: btrfs
+        uri: /srv/gha/toolcache
+        maxSize: 10GiB
+        image: {size: 40GiB, file: /srv/gha/toolcache.img, preallocate: true}
+        space: {slack: 1GiB, reserve: 10%, warn: 25%}
+        refresh:
+          interval: 30m
+          when:
+            - {repo: 'bigbadbyte/.*', workflows: ['tools\.ya?ml'], events: [push, schedule], refs: ['refs/heads/main'], protectedRef: true, result: success}
+          prepare:
+            - {type: files, delete: ['.*\.lock']}
+  # Host Docker socket: jobs control the HOST daemon (= root on the host).
+  # Isolation-breaking paths need unsafe: true. Only for trusted repos;
+  # here disabled at the root and enabled for no profile.
+  host-docker:
+    hostPath: ""
+    mountPath: /var/run/host-docker.sock
+    mode: rw
+    unsafe: true
+
+# --- privileges, limits, firewall (global: root only, rfc GHA-009) -----------
+# Total for all runners together (systemd slice gha-runners.slice).
+limits:
+  cpus: 12
+  memoryMB: 49152
+
+# What the server has for runner mins (rfc GHA-011, root only). capacity 0 =
+# detected (online CPUs, MemTotal, free disk where runner disks live);
+# reserve is never booked (OS, other services). Only matters with a min.
+host:
+  capacity: {cpus: 0, memoryMB: 0, diskMB: 0}
+  reserve:  {cpus: 2, memoryMB: 8192, diskMB: 51200}
+
+# After network/firewall/dirs/disk images/slices are set up as root, run as
+# this user (needs the docker group); keeps only what per-job volumes need.
+user: gha-scaleset
+
+# The firewall is detected (subnet, bridge, DNS). Only exceptions are configured:
+# private destinations runners may reach. <ip|cidr>[:port[/tcp|/udp]].
+network:
+  allow: [10.20.0.15:5443, 10.30.0.0/24, 192.168.1.5:53/udp]
+
+# --- registry cache (global: root only) --------------------------------------
+# One per host (own service: gha-scaleset registry-cache, unprivileged, no
+# Docker access). Caches public AND private images; a runner only gets cached
+# content after the upstream registry accepted THAT runner's credentials (from
+# the job's docker login, relayed by the runner image's credential helper).
+registryCache:
+  enabled: true
+  listen: auto                       # = the runner network's gateway IP:5500 (detected); or ip:port
+  control: /run/gha-registry-cache/control.sock
+  dir: /srv/gha/registry-cache
+  storage:
+    limit: 80GiB                     # "" = min(50 GiB, 30 % of fs, 50 % of free), logged
+    cap: hard                        # hard: never store beyond the limit | soft: sweeper only
+    image: /srv/gha/registry-cache.img  # ext4 image of exactly the limit, loop-mounted at dir
+    preallocate: true                # reserve the space now (fallocate) instead of sparse
+  # Defaults for every image; rules below override them per image.
+  eviction:
+    strategy: lru                    # order when the cache is full: lru | oldest | ttl (= TTLs only)
+    highWater: 90                    # sweep above 90 % of the limit ...
+    lowWater: 75                     # ... down to 75 %
+    sweepInterval: 2m
+    maxAge: 14d                      # TTL: evicted 14 days after the last pull
+    exclude: ['^docker\.io/library/(alpine|busybox|ubuntu)$']   # = pin rules (never evicted)
+  upstreamTimeout: 20s
+  staleOnError: true                 # registry down: keep serving cached images (public: anyone;
+  staleMaxAge: 72h                   #   private: only runners that pulled them), never on 401/403/404
+  # Per image, first match on "<registry>/<repo>" wins (rfc GHA-010). A rule
+  # sets only what it changes; everything else keeps the defaults above.
+  rules:
+    - match: '^ghcr\.io/bigbadbyte/.+-pr-'      # PR builds: short-lived
+      eviction: {maxAge: 1d}
+      staleMaxAge: 1d                           # <= maxAge, else the daemon warns
+    - match: '^ghcr\.io/bigbadbyte/'            # our private images
+      eviction: {maxAge: 30d}
+      staleOnError: false                       # outage: fail rather than run a possibly revoked image
+      upstreamTimeout: 10s
+    - match: '^docker\.io/(bitnami|library)/postgres$'
+      eviction: {pin: true}                     # service container of every job: never evicted
+    - match: '^docker\.io/huge-org/ml-base$'
+      cache: false                              # 40 GB image: pass through, never stored
+    - match: '^docker\.io/'
+      eviction: {maxAge: 7d}
+      staleMaxAge: 7d
+
+# --- runner DNS forwarder (global: root only, rfc GHA-018) ---------------------
+# One per host (own service: gha-scaleset dns, unprivileged). Caches, retries
+# across upstreams, never hands out half an answer; runner configs choose
+# whether to use it and their IPv6 policy (runner.dns). Upstreams and cache are
+# the same for everyone: a runner can't change what a name resolves to.
+dns:
+  enabled: true
+  listen: auto:53                    # = the runner network's gateway IP:53 (detected, announced to the forwarder); or ip:port
+  control: /run/gha-dns/control.sock
+  upstreams: [host, 9.9.9.9]         # host = what the host uses (re-read on change); then Quad9
+  timeout: 1s                        # per upstream attempt
+  attempts: 3                        # per query, rotating across upstreams
+  checkInterval: 2m                  # warn when the firewall no longer lets runners reach it
+  cache:
+    maxEntries: 50000
+    minTTL: 0s
+    maxTTL: 1h
+    negativeTTL: 5m                  # NXDOMAIN/NODATA: SOA minimum, at most this
+    serveStale: 1h                   # upstreams down: answer from entries expired < 1h ago
+
+# --- metrics (global: root only) -----------------------------------------------
+# Prometheus /metrics (+ /healthz, /readyz). Keep it on localhost or firewalled.
+metrics:
+  listen: 127.0.0.1:9464
+  # workflow_run_id, job_id, event on every gha_scaleset_runner_* series (no
+  # job_info join needed). No extra daemon series; changes the label set.
+  runLabels: true
+  # exemplars {workflow_run_id, runner, event} on the job histograms; served
+  # as OpenMetrics when asked (Prometheus: --enable-feature=exemplar-storage).
+  exemplars: true
+  # native histograms next to the classic _bucket series (protobuf scrape
+  # only; text scrapers like vmagent/Vector see no change).
+  nativeHistograms: false
+  # Per-workflow-run job histograms gha_scaleset_run_job_* (labels +
+  # workflow_run_id, event), next to the unchanged gha_scaleset_job_*. High
+  # cardinality (~85 series per job): off by default. ttl/maxRuns bound the
+  # daemon and the scrape, not Prometheus' retention (README "Per workflow run").
+  perRun:
+    enabled: true
+    ttl: 24h        # drop a job's per-run series this long after it ended
+    maxRuns: 2000   # cap on runs kept; oldest dropped first
+
+# --- logging (global: root only) -----------------------------------------------
+logLevel: debug        # debug | info | warn | error
+logFormat: json        # text | json
+
+# --- aux profiles: other GitHub connections on the same server -----------------
+# Each profile = its own scale set + listener. Omitted keys are inherited from the
+# root above. Root values are absolute: maxRunners (server-wide total) and
+# runner.resources.max.*/runner.timeouts.* may only be lowered,
+# minRunners only raised; runner.runtime only within the root
+# runner.allowedRuntimes; runner.network and logging cannot be set here.
+# CLI: --aux.gloss.maxRunners 1    env: GHA_SCALESET_AUX_GLOSS_MAXRUNNERS=1
+aux:
+  gloss:
+    driver: github
+    url: https://github.com/gloss-studio
+    name: gloss-ci
+    labels: [self-hosted, gloss]
+    runnerGroup: default
+    minRunners: 1            # floor: root 1 -> may only raise
+    maxRunners: 2            # ceiling: root 5 -> may only lower
+    app:                     # their own App installation
+      clientID: Iv23liGLOSSxxxxxxxxx
+      installationID: 501
+      # their key inline instead of a file: clear the inherited file first
+      privateKeyFile: ""
+      privateKey: |
+        -----BEGIN RSA PRIVATE KEY-----
+        REPLACE-WITH-THE-GLOSS-APP-KEY (placeholder, not a key)
+        -----END RSA PRIVATE KEY-----
+    runner:
+      image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
+      # their own registry login for the image: clear the inherited file
+      # first (or use GHA_SCALESET_AUX_GLOSS_RUNNER_IMAGEAUTH_PASSWORD)
+      imageAuth: {username: gloss-bot, passwordFile: "", password: PLACEHOLDER-use-env}
+      runtime: sysbox-runc   # per profile, one of the root runner.allowedRuntimes
+      # This client opts out of the registry cache (registries: ~ / []) and uses its
+      # own Docker Hub mirror instead (legacy, Docker Hub only).
+      registries: []
+      registryMirror: http://10.213.0.1:5000
+      sandbox: {tmpMB: 1024, tmpNoexec: true, shmMB: 256, readOnly: [/etc/ssl/certs, /usr/local/share/ca-certificates]}  # free per profile
+      sticky: {enabled: false}   # free per profile (see aux.warm)
+      timeouts:              # all ceilings: may only be shortened
+        start: 5m            # root 10m
+        job: 50m             # root 3h
+        idle: 10m            # root 20m
+        lifetime: 1h         # root 4h
+        stop: 20s            # root 30s
+        admission: 10m       # free
+      namePrefix: gloss-     # never inherited (default gha-<profile>-)
+      priority: 5            # gets room before the root profile when both wait
+      dns:                   # free per runner config
+        use: forwarder
+        fallback: false      # forwarder only: a dead forwarder means no DNS for gloss
+        aaaa: pass           # gloss reaches IPv6 via its own proxy: leave AAAA alone
+      resources:
+        min:                 # free: may ask more than the root's min, up to its own max
+          cpus: 1
+          memoryMB: 4096
+          diskMB: 10240
+        advertise: admittable  # a full host stops taking gloss jobs; another host's gloss takes them
+        max:
+          cpus: 2                # ceiling: root 6
+          memoryMB: 8192         # ceiling: root 16384
+          pids: 8192             # ceiling: root 32768
+          diskMB: 20480          # ceiling: root 40960
+          ioReadMBps: 200
+          ioWriteMBps: 100
+          ioReadIOPS: 2500       # ceiling: root 5000
+          ioWriteIOPS: 1000
+    limits:                  # this profile's own sub-slice; ceiling: root limits
+      cpus: 6
+      memoryMB: 16384
+    volumes:
+      shared:
+        hostPath: /srv/gha/gloss/shared   # must differ from other owners' shared dirs
+        mountPath: /mnt/shared
+        mode: rwx
+      repo:
+        hostPath: /srv/gha/gloss/repos    # repo base may be shared; here kept apart
+        mountPath: /mnt/repo
+        mode: "5"                         # rx: their CI may read and run, not modify
+      workflow:
+        hostPath: ""                      # disabled for this client
+        mountPath: /mnt/workflow
+        mode: rwx
+      ci-tools:
+        mode: r                           # same dir, but no executing tools for them
+      gloss-assets:                       # an extra volume only this client gets
+        hostPath: /srv/gha/gloss/assets
+        mountPath: /mnt/assets
+
+  # Minimal client authenticated with a personal access token instead of an
+  # App: everything else (limits, image, volumes...) is inherited from the root.
+  #   `app: ~` drops the inherited root App entirely (an explicit null means
+  #   "don't inherit" for any profile key; omitting the key would inherit it,
+  #   and App + token together are refused as ambiguous).
+  # Token scope: classic PAT with admin:org (from an org owner) for org-level
+  # runners; fine-grained PAT with "Administration: Read & write" on the repo
+  # for repo-level ones. Tied to that user and expires - prefer an App.
+  # Keep the real token out of the file:
+  #   GHA_SCALESET_AUX_ACME_TOKEN=github_pat_...   (or --aux.acme.token)
+  acme:
+    url: https://github.com/acme-corp
+    name: acme-ci
+    app: ~
+    token: github_pat_PLACEHOLDER_use_GHA_SCALESET_AUX_ACME_TOKEN
+    volumes:
+      shared:
+        hostPath: ""                      # the root's shared dir belongs to another owner
+
+  # A sticky scale set (rfc GHA-026): one runner whose whole state (installed
+  # packages, its Docker images and volumes, the work dir) is kept from job
+  # to job, for one repo with heavy toolchains. Own labels route only that
+  # repo's jobs here (runs-on: [self-hosted, sticky-invoices]); maxRunners 1
+  # (one state). Reset: gha-scaleset -sticky-reset -profile warm (also
+  # automatic on a new runner image or after a start/job timeout).
+  warm:
+    url: https://github.com/bigbadbyte
+    name: bbb-ci-warm-invoices
+    labels: [self-hosted, sticky-invoices]
+    maxRunners: 1
+    runner:
+      sticky: {enabled: true}
+    volumes:
+      shared: {hostPath: /srv/gha/shared-warm}
+      repo: {hostPath: ""}       # the kept work dir already holds the checkout
+      workflow: {hostPath: ""}
+
+  # Trusted jobs that need nested namespaces (bubblewrap: fails under Sysbox).
+  # runc: no host block devices, read-only /sys, but no user namespace, so a
+  # job could escape on purpose: own labels, only for repositories you trust.
+  # Acknowledged by runner.allowedRuntimes above. runc has no per-job volumes.
+  nested:
+    url: https://github.com/bigbadbyte
+    name: bbb-ci-nested
+    labels: [self-hosted, trusted-nested]
+    maxRunners: 1            # inherits minRunners: 1 (a floor), so one runc runner stays warm
+    runner:
+      runtime: runc
+    volumes:
+      shared: {hostPath: /srv/gha/shared-nested}   # caches not shared with Sysbox runners
+      repo: {hostPath: ""}
+      workflow: {hostPath: ""}
+

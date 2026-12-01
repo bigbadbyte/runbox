@@ -14,7 +14,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/hostrun/rootplan"
+	"github.com/bigbadbyte/runbox/hostrun/rootplan"
 )
 
 // EnvStage marks the helper's second stage (inside the new namespaces):

@@ -3,8 +3,8 @@ package sandboxtest
 import (
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/internal/seams"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/safefs"
+	"github.com/bigbadbyte/runbox/internal/seams"
+	"github.com/bigbadbyte/runbox/safefs"
 )
 
 func TestBridgeSeams(t *testing.T) {

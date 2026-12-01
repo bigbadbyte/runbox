@@ -1,0 +1,254 @@
+// Package clonemgr runs cloned volumes (rfc GHA-032, gha-scaleset
+// cmd/gha-scaleset/clone{pool,disk}.go) on the root side. The adapter keeps
+// no capability after dropping privileges, so every snapshot, delete,
+// quota, chown and staging mount happens here, in the root parent (or the
+// process itself when it runs as root without `user:`). The unprivileged
+// side decides (refresh rules, the run's ref from GitHub) and asks through
+// the Doer interface; privhelper carries the calls.
+//
+// One pool per uri, shared by every volume naming it; its loop swaps latest
+// into active and re-checks free space, and the space alarm logs layer
+// transitions.
+package clonemgr
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sort"
+	"time"
+
+	"github.com/bigbadbyte/runbox/adapters/gha/clonevol"
+	"github.com/bigbadbyte/runbox/adapters/gha/config"
+	"github.com/bigbadbyte/runbox/adapters/gha/stage"
+)
+
+// Doer is what the unprivileged side may ask for a configured volume and
+// one of its runners.
+type Doer interface {
+	// Prepare gives runner a clone of the volume's active base, staged
+	// with its flags at Volume.Source.
+	Prepare(volume, runner string) error
+	// Release removes the runner's staging mount and clone.
+	Release(volume, runner string) error
+	// Promote stages the finished runner's clone as the next base (the
+	// caller decided it is eligible); the result is promoted, skipped or
+	// failed.
+	Promote(volume, runner string) (string, error)
+	// Runners lists the runners with a clone in the volume's pool.
+	Runners(volume string) ([]string, error)
+	// Open is the volume's gate: closed (with a reason) while its storage
+	// is below the free-space reserve.
+	Open(volume string) (bool, string, error)
+}
+
+// Volume is one cloned volume as both sides see it.
+type Volume struct {
+	Name      string
+	URI       string // the pool directory
+	MountPath string // where runners see it
+	Flags     stage.Flags
+}
+
+// Volumes are the config's cloned volumes, sorted by name.
+func Volumes(c *config.Config) ([]Volume, error) {
+	var out []Volume
+	for _, x := range c.Volumes.Clones() {
+		mo, err := x.Mount(true)
+		if err != nil {
+			return nil, fmt.Errorf("volumes.%s: %w", x.Name, err)
+		}
+		out = append(out, Volume{Name: x.Name, URI: x.Source.Clone.URI, MountPath: x.MountPath,
+			Flags: stage.Flags{ReadOnly: mo.ReadOnly, NoExec: mo.NoExec, NoSuid: mo.NoSuid, NoDev: mo.NoDev}})
+	}
+	return out, nil
+}
+
+// Names are the volumes' names.
+func Names(vs []Volume) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = v.Name
+	}
+	return out
+}
+
+// Staged: the volume's flags need a staging mount (Docker's bind mount
+// can only add ro).
+func (v Volume) Staged() bool { return v.Flags.NoExec || v.Flags.NoSuid || v.Flags.NoDev }
+
+// stageKey: the runner's staging bind of this volume.
+func (v Volume) stageKey(runner string) string { return "clone-" + v.Name + "-" + runner }
+
+// Source is what a runner's sandbox binds: its clone, or the staging mount
+// of it under stageDir. Both sides derive it from the names alone.
+func (v Volume) Source(stageDir, runner string) string {
+	src := clonevol.ClonePath(v.URI, runner)
+	if !v.Staged() {
+		return src
+	}
+	return stage.Path(stageDir, v.stageKey(runner), src, v.Flags)
+}
+
+// Stager makes and removes staging mounts (stage.Host on the root side).
+type Stager interface {
+	stage.Stager
+	Unstage(key string) error
+}
+
+// Options are the outside world of a Manager.
+type Options struct {
+	// Backend builds a clone backend by name (nil = the clonevol registry
+	// running real commands).
+	Backend func(name string) (clonevol.Backend, error)
+	Stager  Stager
+	Log     *slog.Logger
+}
+
+func (o Options) backend(name string) (clonevol.Backend, error) {
+	if o.Backend != nil {
+		return o.Backend(name)
+	}
+	return clonevol.New(name, clonevol.System)
+}
+
+// Manager owns the pools of one config's cloned volumes.
+type Manager struct {
+	vols  map[string]*managed
+	pools map[string]*pool // by uri
+	st    Stager
+	log   *slog.Logger
+}
+
+type managed struct {
+	Volume
+	pool *pool
+}
+
+// Open opens every cloned volume's pool (each uri once). Nil without any.
+func Open(c *config.Config, o Options) (*Manager, error) {
+	vs, err := Volumes(c)
+	if err != nil || len(vs) == 0 {
+		return nil, err
+	}
+	if o.Log == nil {
+		o.Log = slog.New(slog.DiscardHandler)
+	}
+	m := &Manager{vols: map[string]*managed{}, pools: map[string]*pool{}, st: o.Stager, log: o.Log}
+	for _, v := range vs {
+		x := c.Volumes[v.Name]
+		p, ok := m.pools[v.URI]
+		if !ok {
+			if p, err = openShared(x, o); err != nil {
+				return nil, fmt.Errorf("volumes.%s: %w", v.Name, err)
+			}
+			m.pools[v.URI] = p
+		}
+		m.vols[v.Name] = &managed{Volume: v, pool: p}
+	}
+	return m, nil
+}
+
+// Volumes are the managed volumes, sorted by name.
+func (m *Manager) Volumes() []Volume {
+	out := make([]Volume, 0, len(m.vols))
+	for _, v := range m.vols {
+		out = append(out, v.Volume)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// Run keeps every pool's loop going until ctx ends.
+func (m *Manager) Run(ctx context.Context) {
+	done := make(chan struct{}, len(m.pools))
+	for _, p := range m.pools {
+		go func() { p.loop(ctx); done <- struct{}{} }()
+	}
+	for range m.pools {
+		<-done
+	}
+}
+
+func (m *Manager) vol(name string) (*managed, error) {
+	v, ok := m.vols[name]
+	if !ok {
+		return nil, fmt.Errorf("volumes.%s is not a cloned volume", name)
+	}
+	return v, nil
+}
+
+var _ Doer = (*Manager)(nil)
+
+// Prepare implements Doer.
+func (m *Manager) Prepare(volume, runner string) error {
+	v, err := m.vol(volume)
+	if err != nil {
+		return err
+	}
+	dir, err := v.pool.pool.Clone(context.Background(), runner)
+	if err != nil {
+		return err
+	}
+	if !v.Staged() {
+		return nil
+	}
+	if _, err := m.st.Stage(v.stageKey(runner), dir, v.Flags); err != nil {
+		_ = v.pool.pool.Release(runner)
+		return err
+	}
+	return nil
+}
+
+// Release implements Doer.
+func (m *Manager) Release(volume, runner string) error {
+	v, err := m.vol(volume)
+	if err != nil {
+		return err
+	}
+	if v.Staged() {
+		if err := m.st.Unstage(v.stageKey(runner)); err != nil {
+			m.log.Warn("remove the clone's staging mount", "volume", volume, "runner", runner, "err", err)
+		}
+	}
+	return v.pool.pool.Release(runner)
+}
+
+// Promote implements Doer.
+func (m *Manager) Promote(volume, runner string) (string, error) {
+	v, err := m.vol(volume)
+	if err != nil {
+		return "failed", err
+	}
+	start := time.Now()
+	res, err := v.pool.pool.Promote(context.Background(), runner)
+	switch {
+	case err != nil && res != "skipped":
+		m.log.Error("clone promotion failed", "volume", volume, "runner", runner, "err", err,
+			"state", cloneState(v.pool.pool.ClonePath(runner)))
+	case res == "promoted":
+		m.log.Info("clone staged as the next base", "volume", volume, "runner", runner, "took", time.Since(start).Round(time.Millisecond))
+	}
+	return res, err
+}
+
+// Runners implements Doer.
+func (m *Manager) Runners(volume string) ([]string, error) {
+	v, err := m.vol(volume)
+	if err != nil {
+		return nil, err
+	}
+	return v.pool.pool.Runners()
+}
+
+// Open implements Doer.
+func (m *Manager) Open(volume string) (bool, string, error) {
+	v, err := m.vol(volume)
+	if err != nil {
+		return false, "", err
+	}
+	if short, _ := v.pool.space.Short(); short {
+		return false, "space", nil
+	}
+	return true, "", nil
+}

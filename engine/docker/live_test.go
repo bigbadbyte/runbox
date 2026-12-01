@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/backends/confined"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/backends/gvisor"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/backends/sysbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/sandboxtest"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/backends/confined"
+	"github.com/bigbadbyte/runbox/backends/gvisor"
+	"github.com/bigbadbyte/runbox/backends/sysbox"
+	"github.com/bigbadbyte/runbox/engine"
+	"github.com/bigbadbyte/runbox/sandboxtest"
 )
 
 // LivePrefix names every container the live tests make, so a cleanup can

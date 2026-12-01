@@ -3,8 +3,8 @@ package sysbox_test
 import (
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/backends/sysbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/sandboxtest"
+	"github.com/bigbadbyte/runbox/backends/sysbox"
+	"github.com/bigbadbyte/runbox/sandboxtest"
 )
 
 func TestContract(t *testing.T) { sandboxtest.Contract(t, sandboxtest.EngineHarness(sysbox.New)) }

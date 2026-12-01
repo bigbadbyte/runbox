@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/hostrun/rootplan"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/uidslots"
+	"github.com/bigbadbyte/runbox/hostrun/rootplan"
+	"github.com/bigbadbyte/runbox/uidslots"
 )
 
 func newLocal(t *testing.T) (*Local, *fakeSys) {

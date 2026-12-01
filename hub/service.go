@@ -9,7 +9,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/runbox"
 )
 
 // Handle names one sandbox of a client: "<profile>.<name>". Handles are

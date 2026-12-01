@@ -6,7 +6,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
+	"github.com/bigbadbyte/runbox/engine"
 )
 
 // Image is a local image of the fake Engine.

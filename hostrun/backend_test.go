@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/hostrun/rootplan"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/sandboxtest"
-	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/uidslots"
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/engine"
+	"github.com/bigbadbyte/runbox/hostrun/rootplan"
+	"github.com/bigbadbyte/runbox/sandboxtest"
+	"github.com/bigbadbyte/runbox/uidslots"
 )
 
 type rig struct {
