@@ -24,7 +24,7 @@ maxRunners: 7                   # server-wide: 6 everyday + 1 heavy
 app:
   clientID: Iv23liEXAMPLEclient1
   installationID: 12345678
-  privateKeyFile: /etc/gha-scaleset/app.pem
+  privateKeyFile: /etc/runbox/app.pem
 
 host:
   capacity: {cpus: 0, memoryMB: 0, diskMB: 0}   # 0 = detected: 32 cores, 128 GiB, free disk

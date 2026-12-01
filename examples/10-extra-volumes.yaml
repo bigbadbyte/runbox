@@ -20,7 +20,7 @@ url: https://github.com/bigbadbyte
 app:
   clientID: Iv23liEXAMPLEclient1
   installationID: 12345678
-  privateKeyFile: /etc/gha-scaleset/app.pem
+  privateKeyFile: /etc/runbox/app.pem
 
 volumes:
   # Pre-installed toolchains, read + execute (the default mode).

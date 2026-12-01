@@ -6,7 +6,7 @@
 # images and build cache a previous job pulled are already extracted, so a
 # burst of jobs doesn't pull, decompress and write the same layers N times.
 # A cloned volume is an ordinary volume with source.clone: any name, any
-# mountPath, any number per runner. Nothing in gha-scaleset knows it holds
+# mountPath, any number per runner. Nothing in runbox knows it holds
 # Docker's state; mountPath /var/lib/docker is what makes it so.
 # Successful pushes of the build workflow to the protected main branch
 # refresh the base; everything else (pull requests, forks, other branches
@@ -18,11 +18,11 @@
 #      loop-mounts it at uri (direct I/O, discard=async). Nothing to prepare
 #      on the host except btrfs-progs. Slower writes than a real disk.
 #   b) A spare disk or partition: remove image; format and mount it yourself:
-#        mkfs.btrfs /dev/sdb && mkdir -p /srv/gha/docker
-#        echo '/dev/sdb /srv/gha/docker btrfs noatime 0 0' >> /etc/fstab && mount /srv/gha/docker
+#        mkfs.btrfs /dev/sdb && mkdir -p /srv/runbox/docker
+#        echo '/dev/sdb /srv/runbox/docker btrfs noatime 0 0' >> /etc/fstab && mount /srv/runbox/docker
 #   c) zfs: remove image; backend: zfs, uri = a dataset's mountpoint:
-#        zfs create -o mountpoint=/srv/gha/docker tank/gha-docker
-#        zfs allow -u gha-scaleset create,clone,destroy,snapshot,mount,promote,rename,send,receive,hold,readonly,mountpoint,canmount,refquota tank/gha-docker
+#        zfs create -o mountpoint=/srv/runbox/docker tank/runbox-docker
+#        zfs allow -u runbox create,clone,destroy,snapshot,mount,promote,rename,send,receive,hold,readonly,mountpoint,canmount,refquota tank/runbox-docker
 # On btrfs the daemon enables quotas; in every case it hands uri to user:.
 #
 # GitHub App permissions: Organization -> Self-hosted runners: Read & write,
@@ -30,7 +30,7 @@
 # (checked at start; a missing one fails the start and is named). Rules with
 # only repo/workflows/events/result need nothing extra.
 #
-# Roll back a bad base:  gha-scaleset -config ... -volume-rollback dockerdata -profile default
+# Roll back a bad base:  runbox -config ... -volume-rollback dockerdata -profile default
 
 url: https://github.com/bigbadbyte
 name: bbb-ci
@@ -40,9 +40,9 @@ maxRunners: 8
 app:
   clientID: Iv23liExample
   installationID: 12345678
-  privateKeyFile: /etc/gha-scaleset/app.pem
+  privateKeyFile: /etc/runbox/app.pem
 
-user: gha-scaleset
+user: runbox
 
 volumes:
   dockerdata:                      # any name
@@ -53,11 +53,11 @@ volumes:
     source:
       clone:
         backend: btrfs             # btrfs | zfs
-        uri: /srv/gha/docker
+        uri: /srv/runbox/docker
         maxSize: 50GiB             # never promote a base larger than this; <= half of image.size
         image:                     # (a) above; omit for (b) and (c)
-          size: 200GiB             # sparse; raise it + systemctl reload gha-scaleset = grown live
-          file: /srv/gha/docker.img   # default: <uri>.img; not inside uri
+          size: 200GiB             # sparse; raise it + systemctl reload runbox = grown live
+          file: /srv/runbox/docker.img   # default: <uri>.img; not inside uri
           preallocate: true        # reserve all 200 GiB now: the image never grows into the host disk
         space:                     # free-space levels per file system the volume can fill (pool; host
                                    # too for a sparse image), each on top of the slack; size or % of it
@@ -89,7 +89,7 @@ volumes:
     mountPath: /opt/hostedtoolcache
     source:
       clone:
-        uri: /srv/gha/toolcache
+        uri: /srv/runbox/toolcache
         refresh:
           when: [{repo: 'bigbadbyte/arx-nodes-monorepo', events: [push], refs: ['refs/heads/main'], result: success}]
 
@@ -101,7 +101,7 @@ volumes:
     mountPath: /home/runner/_work
     source:
       clone:
-        uri: /srv/gha/work
+        uri: /srv/runbox/work
         refresh:
           when: [{repo: 'bigbadbyte/arx-nodes-monorepo', events: [push], refs: ['refs/heads/main'], result: success}]
           prepare:

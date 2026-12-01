@@ -11,4 +11,4 @@ labels: []
 app:
   clientID: Iv23liEXAMPLEclient1
   installationID: 12345678
-  privateKeyFile: /etc/gha-scaleset/app.pem
+  privateKeyFile: /etc/runbox/app.pem

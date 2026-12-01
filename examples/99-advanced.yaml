@@ -7,7 +7,7 @@
 # Precedence: built-in defaults < this file < env < flags.
 #
 # Changes to this file apply while the daemon runs (rfc GHA-029): it is
-# re-read every config.interval and on `systemctl reload gha-scaleset`;
+# re-read every config.interval and on `systemctl reload runbox`;
 # `-h` and the schema show per option whether a change is applied live, by
 # restarting one profile, or by a graceful daemon restart. Where the file
 # comes from (config.src.*, e.g. a git repository) and how often it is
@@ -15,7 +15,7 @@
 
 # --- registration --------------------------------------------------------------
 # CI system. Only "github" today; the runner image must declare the matching
-# contract (label io.bbb.gha-scaleset.contract=github/v1). Per profile.
+# contract (label io.github.bigbadbyte.runbox.contract=github/v1). Per profile.
 driver: github
 
 # Org-level registration; a repo URL (https://github.com/org/repo) also works.
@@ -48,7 +48,7 @@ maxRunners: 5
 app:
   clientID: Iv23liEXAMPLEclient1          # or the numeric App ID, e.g. "123456"
   installationID: 12345678
-  privateKeyFile: /etc/gha-scaleset/app.pem
+  privateKeyFile: /etc/runbox/app.pem
   # Or the key inline (exactly one of privateKeyFile / privateKey):
   # privateKey: |
   #   -----BEGIN RSA PRIVATE KEY-----
@@ -62,14 +62,14 @@ app:
 # --- runner containers -------------------------------------------------------
 runner:
   # Pin an exact release instead of the binary's built-in default.
-  image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
+  image: ghcr.io/bigbadbyte/runbox/gha-runner:1.0.0
   # A private runner image (rfc GHA-028): the daemon pulls it with these;
   # they never reach a runner. GHCR: a token with read:packages. Omit for a
   # public image. The secret: passwordFile, or env
   # RUNBOX_RUNNER_IMAGEAUTH_PASSWORD, or inline (exactly one):
   imageAuth:
     username: bigbadbyte-bot
-    passwordFile: /etc/gha-scaleset/ghcr-read.token
+    passwordFile: /etc/runbox/ghcr-read.token
     # password: ghp_...
   # sysbox-runc: own unprivileged dockerd per runner, root maps to an
   # unprivileged host uid (default; per profile, rfc GHA-017).
@@ -80,7 +80,7 @@ runner:
   allowedRuntimes: [sysbox-runc, runc]   # runc: for the "nested" profile below (host: needs a root daemon, see 16)
   # Bridge network with the "internet only" firewall, created/adopted by the
   # daemon at start (detected subnet/bridge/DNS; exceptions: network.allow).
-  network: gha-ci
+  network: runbox
 
   # Pulls from these registries go through the registry cache (see registryCache:
   # below): cached, also private images, each runner checked upstream with its
@@ -107,7 +107,7 @@ runner:
     shmMB: 1024          # /dev/shm (Docker's default is 64 MiB: too small for browsers)
     readOnly: [/etc/ssl/certs]   # jobs can't change the trusted CAs, even as root in the runner
     host:                # runtime host only; root only
-      dir: /var/lib/gha-host-runners   # runner roots + unpacked images (~2 GiB per image)
+      dir: /var/lib/runbox-host-runners   # runner roots + unpacked images (~2 GiB per image)
       runMB: 512         # /run
       userns: false      # true: host runners run in a user namespace (root in the runner is unprivileged on the host)
 
@@ -127,7 +127,7 @@ runner:
   resources:
     min:
       cpus: 2
-      memoryMB: 8192             # <= max.memoryMB; runners then run in gha-runners.slice
+      memoryMB: 8192             # <= max.memoryMB; runners then run in runbox-runners.slice
       diskMB: 20480              # needs max.diskMB (the cap) >= it
     max:
       cpus: 6
@@ -163,20 +163,20 @@ volumes:
   # Predefined, managed (owned by uid 1001, always nosuid,nodev):
   # one directory in every runner of this profile ($RUNNER_SHARED_DIR).
   shared:
-    hostPath: /srv/gha/shared-trusted
+    hostPath: /srv/runbox/shared-trusted
     mountPath: /var/cache/ci
     mode: rw              # data only: nothing in the shared cache is executable
   # Per repository: a job of owner/repo gets only <hostPath>/<owner>/<repo>
   # ($RUNNER_REPO_DIR), attached when the job starts.
   repo:
-    hostPath: /srv/gha/repos
+    hostPath: /srv/runbox/repos
     mountPath: /mnt/repo
     mode: rwx
   # Per workflow: every job of every run of owner/repo's ci.yml gets
   # <hostPath>/<owner>/<repo>/ci ($RUNNER_WORKFLOW_DIR). Keeps workflows of the
   # same repo from colliding; not a security boundary.
   workflow:
-    hostPath: /srv/gha/workflows
+    hostPath: /srv/runbox/workflows
     mountPath: /mnt/workflow
     mode: "7"             # octal form of rwx
 
@@ -201,9 +201,9 @@ volumes:
     source:
       clone:
         backend: btrfs
-        uri: /srv/gha/toolcache
+        uri: /srv/runbox/toolcache
         maxSize: 10GiB
-        image: {size: 40GiB, file: /srv/gha/toolcache.img, preallocate: true}
+        image: {size: 40GiB, file: /srv/runbox/toolcache.img, preallocate: true}
         space: {slack: 1GiB, reserve: 10%, warn: 25%}
         refresh:
           interval: 30m
@@ -221,7 +221,7 @@ volumes:
     unsafe: true
 
 # --- privileges, limits, firewall (global: root only, rfc GHA-009) -----------
-# Total for all runners together (systemd slice gha-runners.slice).
+# Total for all runners together (systemd slice runbox-runners.slice).
 limits:
   cpus: 12
   memoryMB: 49152
@@ -235,7 +235,7 @@ host:
 
 # After network/firewall/dirs/disk images/slices are set up as root, run as
 # this user (needs the docker group); keeps only what per-job volumes need.
-user: gha-scaleset
+user: runbox
 
 # The firewall is detected (subnet, bridge, DNS). Only exceptions are configured:
 # private destinations runners may reach. <ip|cidr>[:port[/tcp|/udp]].
@@ -243,19 +243,19 @@ network:
   allow: [10.20.0.15:5443, 10.30.0.0/24, 192.168.1.5:53/udp]
 
 # --- registry cache (global: root only) --------------------------------------
-# One per host (own service: gha-scaleset registry-cache, unprivileged, no
+# One per host (own service: runbox registry-cache, unprivileged, no
 # Docker access). Caches public AND private images; a runner only gets cached
 # content after the upstream registry accepted THAT runner's credentials (from
 # the job's docker login, relayed by the runner image's credential helper).
 registryCache:
   enabled: true
   listen: auto                       # = the runner network's gateway IP:5500 (detected); or ip:port
-  control: /run/gha-registry-cache/control.sock
-  dir: /srv/gha/registry-cache
+  control: /run/runbox-registry-cache/control.sock
+  dir: /srv/runbox/registry-cache
   storage:
     limit: 80GiB                     # "" = min(50 GiB, 30 % of fs, 50 % of free), logged
     cap: hard                        # hard: never store beyond the limit | soft: sweeper only
-    image: /srv/gha/registry-cache.img  # ext4 image of exactly the limit, loop-mounted at dir
+    image: /srv/runbox/registry-cache.img  # ext4 image of exactly the limit, loop-mounted at dir
     preallocate: true                # reserve the space now (fallocate) instead of sparse
   # Defaults for every image; rules below override them per image.
   eviction:
@@ -287,14 +287,14 @@ registryCache:
       staleMaxAge: 7d
 
 # --- runner DNS forwarder (global: root only, rfc GHA-018) ---------------------
-# One per host (own service: gha-scaleset dns, unprivileged). Caches, retries
+# One per host (own service: runbox dns, unprivileged). Caches, retries
 # across upstreams, never hands out half an answer; runner configs choose
 # whether to use it and their IPv6 policy (runner.dns). Upstreams and cache are
 # the same for everyone: a runner can't change what a name resolves to.
 dns:
   enabled: true
   listen: auto:53                    # = the runner network's gateway IP:53 (detected, announced to the forwarder); or ip:port
-  control: /run/gha-dns/control.sock
+  control: /run/runbox-dns/control.sock
   upstreams: [host, 9.9.9.9]         # host = what the host uses (re-read on change); then Quad9
   timeout: 1s                        # per upstream attempt
   attempts: 3                        # per query, rotating across upstreams
@@ -361,7 +361,7 @@ aux:
         REPLACE-WITH-THE-GLOSS-APP-KEY (placeholder, not a key)
         -----END RSA PRIVATE KEY-----
     runner:
-      image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
+      image: ghcr.io/bigbadbyte/runbox/gha-runner:1.0.0
       # their own registry login for the image: clear the inherited file
       # first (or use RUNBOX_AUX_GLOSS_RUNNER_IMAGEAUTH_PASSWORD)
       imageAuth: {username: gloss-bot, passwordFile: "", password: PLACEHOLDER-use-env}
@@ -379,7 +379,7 @@ aux:
         lifetime: 1h         # root 4h
         stop: 20s            # root 30s
         admission: 10m       # free
-      namePrefix: gloss-     # never inherited (default gha-<profile>-)
+      namePrefix: gloss-     # never inherited (default rbx-<profile>-)
       priority: 5            # gets room before the root profile when both wait
       dns:                   # free per runner config
         use: forwarder
@@ -405,11 +405,11 @@ aux:
       memoryMB: 16384
     volumes:
       shared:
-        hostPath: /srv/gha/gloss/shared   # must differ from other owners' shared dirs
+        hostPath: /srv/runbox/gloss/shared   # must differ from other owners' shared dirs
         mountPath: /mnt/shared
         mode: rwx
       repo:
-        hostPath: /srv/gha/gloss/repos    # repo base may be shared; here kept apart
+        hostPath: /srv/runbox/gloss/repos    # repo base may be shared; here kept apart
         mountPath: /mnt/repo
         mode: "5"                         # rx: their CI may read and run, not modify
       workflow:
@@ -419,7 +419,7 @@ aux:
       ci-tools:
         mode: r                           # same dir, but no executing tools for them
       gloss-assets:                       # an extra volume only this client gets
-        hostPath: /srv/gha/gloss/assets
+        hostPath: /srv/runbox/gloss/assets
         mountPath: /mnt/assets
 
   # Minimal client authenticated with a personal access token instead of an
@@ -445,7 +445,7 @@ aux:
   # packages, its Docker images and volumes, the work dir) is kept from job
   # to job, for one repo with heavy toolchains. Own labels route only that
   # repo's jobs here (runs-on: [self-hosted, sticky-invoices]); maxRunners 1
-  # (one state). Reset: gha-scaleset -sticky-reset -profile warm (also
+  # (one state). Reset: runbox -sticky-reset -profile warm (also
   # automatic on a new runner image or after a start/job timeout).
   warm:
     url: https://github.com/bigbadbyte
@@ -455,7 +455,7 @@ aux:
     runner:
       sticky: {enabled: true}
     volumes:
-      shared: {hostPath: /srv/gha/shared-warm}
+      shared: {hostPath: /srv/runbox/shared-warm}
       repo: {hostPath: ""}       # the kept work dir already holds the checkout
       workflow: {hostPath: ""}
 
@@ -471,7 +471,7 @@ aux:
     runner:
       runtime: runc
     volumes:
-      shared: {hostPath: /srv/gha/shared-nested}   # caches not shared with Sysbox runners
+      shared: {hostPath: /srv/runbox/shared-nested}   # caches not shared with Sysbox runners
       repo: {hostPath: ""}
       workflow: {hostPath: ""}
 

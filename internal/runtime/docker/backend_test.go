@@ -236,7 +236,7 @@ func TestStickyDocker(t *testing.T) {
 	})
 	e.on("POST /containers/c1/start", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	e.onJSON("GET /images/runner:1/json", map[string]any{"Id": "sha256:base1"})
-	e.onErr("GET /images/gha-sticky/p_ci:latest/json", 404)
+	e.onErr("GET /images/runbox-sticky/p_ci:latest/json", 404)
 	s := fullSpec()
 	s.Image, s.Sticky, s.DiskDocker, s.DiskWork = "runner:1", "p/ci", "", ""
 	ctx := context.Background()
@@ -247,7 +247,7 @@ func TestStickyDocker(t *testing.T) {
 	if c.Config.Image != "runner:1" || c.Config.Labels[LabelSticky] != "p/ci" || c.Config.Labels[LabelStickyBase] != "sha256:base1" {
 		t.Fatalf("first start: image %s labels %v", c.Config.Image, c.Config.Labels)
 	}
-	if c.HostConfig.Mounts[0].Source != "gha-sticky-p_ci-docker" || c.HostConfig.Mounts[1].Target == "/home/runner/_work" {
+	if c.HostConfig.Mounts[0].Source != "runbox-sticky-p_ci-docker" || c.HostConfig.Mounts[1].Target == "/home/runner/_work" {
 		t.Fatalf("mounts %+v", c.HostConfig.Mounts[:2])
 	}
 	// removal commits first
@@ -262,32 +262,32 @@ func TestStickyDocker(t *testing.T) {
 	if err := d.Remove(ctx, "c1", s.Owner); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(commitQ, "gha-sticky%2Fp_ci") || !strings.Contains(commitQ, "tag=latest") {
+	if !strings.Contains(commitQ, "runbox-sticky%2Fp_ci") || !strings.Contains(commitQ, "tag=latest") {
 		t.Fatalf("commit query %q", commitQ)
 	}
 	// next start: from the kept image (same base)
-	e.onJSON("GET /images/gha-sticky/p_ci:latest/json", map[string]any{"Id": "sha256:kept", "Config": map[string]any{"Labels": map[string]string{LabelStickyBase: "sha256:base1"}}})
+	e.onJSON("GET /images/runbox-sticky/p_ci:latest/json", map[string]any{"Id": "sha256:kept", "Config": map[string]any{"Labels": map[string]string{LabelStickyBase: "sha256:base1"}}})
 	if _, err := d.Start(ctx, Variant{OCIRuntime: "sysbox-runc"}, s); err != nil {
 		t.Fatal(err)
 	}
-	if creates[1].Config.Image != "gha-sticky/p_ci:latest" {
+	if creates[1].Config.Image != "runbox-sticky/p_ci:latest" {
 		t.Fatalf("second start from %s", creates[1].Config.Image)
 	}
 	// runner image changed: state dropped, start from the runner image
-	e.onJSON("GET /images/gha-sticky/p_ci:latest/json", map[string]any{"Id": "sha256:kept", "Config": map[string]any{"Labels": map[string]string{LabelStickyBase: "sha256:old"}}})
-	e.onJSON("DELETE /images/gha-sticky/p_ci:latest", []map[string]string{})
-	e.on("DELETE /volumes/gha-sticky-p_ci-docker", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	e.on("DELETE /volumes/gha-sticky-p_ci-work", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	e.onJSON("GET /images/runbox-sticky/p_ci:latest/json", map[string]any{"Id": "sha256:kept", "Config": map[string]any{"Labels": map[string]string{LabelStickyBase: "sha256:old"}}})
+	e.onJSON("DELETE /images/runbox-sticky/p_ci:latest", []map[string]string{})
+	e.on("DELETE /volumes/runbox-sticky-p_ci-docker", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	e.on("DELETE /volumes/runbox-sticky-p_ci-work", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	if _, err := d.Start(ctx, Variant{OCIRuntime: "sysbox-runc"}, s); err != nil {
 		t.Fatal(err)
 	}
-	if creates[2].Config.Image != "runner:1" || !e.called("DELETE /volumes/gha-sticky-p_ci-docker") {
+	if creates[2].Config.Image != "runner:1" || !e.called("DELETE /volumes/runbox-sticky-p_ci-docker") {
 		t.Fatalf("image change: started from %s; reset requests %v", creates[2].Config.Image, e.requests())
 	}
 	// reset via the backend; a missing state is fine
-	e.onErr("DELETE /images/gha-sticky/p_ci:latest", 404)
-	e.onErr("DELETE /volumes/gha-sticky-p_ci-docker", 404)
-	e.onErr("DELETE /volumes/gha-sticky-p_ci-work", 404)
+	e.onErr("DELETE /images/runbox-sticky/p_ci:latest", 404)
+	e.onErr("DELETE /volumes/runbox-sticky-p_ci-docker", 404)
+	e.onErr("DELETE /volumes/runbox-sticky-p_ci-work", 404)
 	b := NewBackend("x", Variant{OCIRuntime: "sysbox-runc"}, runtime.Capabilities{})
 	b.UseClient(d)
 	if err := b.StickyReset(ctx, "p/ci"); err != nil {

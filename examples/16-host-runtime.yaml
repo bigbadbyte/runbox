@@ -4,15 +4,15 @@
 #
 # For a dedicated build host whose jobs are trusted and need what containers
 # make awkward (bubblewrap, many nested namespaces, tools that probe the
-# kernel). Each runner is a systemd service (gha-host-runner-<id>.service)
+# kernel). Each runner is a systemd service (runbox-host-runner-<id>.service)
 # under the profile's slice, in its own mount/pid/uts/ipc/cgroup namespaces:
 #
 #   - root filesystem: a copy-on-write overlay of the runner image (unpacked
-#     once into /var/lib/gha-host-runners): rm -rf / or apt-get remove only
+#     once into /var/lib/runbox-host-runners): rm -rf / or apt-get remove only
 #     touch this runner's copy, thrown away with it
 #   - no host block devices (systemd DevicePolicy=closed), read-only /sys and
 #     kernel sysctls, no module loading; its own dockerd for docker build/run
-#   - network: like a container runner on gha-ci (firewall, DNS forwarder,
+#   - network: like a container runner on runbox (firewall, DNS forwarder,
 #     registry cache), via a tiny holder container
 #
 # NOT stopped without userns: a job escaping on purpose (it is root with
@@ -23,7 +23,7 @@
 # holder's interface is moved into its network namespace).
 #
 # Needs: systemd, cgroup v2, a runner image declaring host in its
-# io.bbb.gha-scaleset.runtimes label (the released image does). Works with
+# io.github.bigbadbyte.runbox.runtimes label (the released image does). Works with
 # `user:` (rfc GHA-026): the daemon drops to that user and its root parent
 # only mounts runner roots and starts/stops their units for it, over a
 # socket pair it inherited (no socket file, nothing else can reach it).
@@ -36,7 +36,7 @@ maxRunners: 2
 app:
   clientID: Iv23liEXAMPLEclient1
   installationID: 12345678
-  privateKeyFile: /etc/gha-scaleset/app.pem
+  privateKeyFile: /etc/runbox/app.pem
 
 runner:
   runtime: host
@@ -48,11 +48,11 @@ runner:
       # root in the runner is an unprivileged uid on the host (rfc GHA-026 §5):
       # a deliberate escape is stopped, like sysbox-runc, while bubblewrap and
       # nested namespaces keep working. Needs the line
-      # gha-host-runners:1879048192:4194304 in /etc/subuid and /etc/subgid
+      # runbox-host-runners:1879048192:4194304 in /etc/subuid and /etc/subgid
       # (deploy/install.sh adds it; the preflight checks it). Root only.
       userns: true
 
 volumes:
-  shared: {hostPath: /srv/gha/shared}
+  shared: {hostPath: /srv/runbox/shared}
   repo: {hostPath: ""}
   workflow: {hostPath: ""}

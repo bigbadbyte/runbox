@@ -323,13 +323,13 @@ func prepare(t *testing.T, path string) string {
 	t.Helper()
 	b, _ := os.ReadFile(path)
 	s := string(b)
-	for _, k := range []string{"/etc/gha-scaleset/app.pem", "/etc/gha-scaleset/gloss.pem", "/Users/ci/.config/gha-scaleset/app.pem"} {
+	for _, k := range []string{"/etc/runbox/app.pem", "/etc/runbox/gloss.pem", "/Users/ci/.config/runbox/app.pem"} {
 		s = strings.ReplaceAll(s, k, writeKey(t))
 	}
 	// registry token files (rfc GHA-028)
 	tok := filepath.Join(t.TempDir(), "registry.token")
 	_ = os.WriteFile(tok, []byte("tok\n"), 0o600)
-	for _, k := range []string{"/etc/gha-scaleset/ghcr-read.token"} {
+	for _, k := range []string{"/etc/runbox/ghcr-read.token"} {
 		s = strings.ReplaceAll(s, k, tok)
 	}
 	p := filepath.Join(t.TempDir(), filepath.Base(path))
@@ -535,7 +535,7 @@ func TestAdvancedExampleHasMinimalProfile(t *testing.T) {
 	if a.App != (AppConfig{}) || !strings.HasPrefix(a.Token, "github_pat_") {
 		t.Fatalf("acme should use a token with the root App cleared (app: ~): app=%+v token=%q", a.App, a.Token)
 	}
-	if a.Run.Resources.Max.CPUs != 6 || a.Volumes.Repo().HostPath != "/srv/gha/repos" {
+	if a.Run.Resources.Max.CPUs != 6 || a.Volumes.Repo().HostPath != "/srv/runbox/repos" {
 		t.Fatalf("acme should inherit root values: %+v", a.Run)
 	}
 }

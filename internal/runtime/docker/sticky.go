@@ -15,10 +15,10 @@ import (
 )
 
 // Sticky runners (rfc GHA-026): a runner with RunnerSpec.Sticky = key
-// starts from the image gha-sticky/<key> (the previous runner's root
+// starts from the image runbox-sticky/<key> (the previous runner's root
 // filesystem incl. the work dir, committed when it was removed) if it was
 // built on the same runner image, and keeps its own Docker data in the
-// named volume gha-sticky-<key>-docker (Docker data can't be committed:
+// named volume runbox-sticky-<key>-docker (Docker data can't be committed:
 // nested overlay). Removal commits the container first and keeps the
 // volume. Reset: StickyReset.
 //
@@ -36,8 +36,8 @@ func StickyName(key string) string {
 	return strings.ToLower(strings.NewReplacer("/", "_", ":", "_").Replace(key))
 }
 
-func stickyImage(key string) string        { return "gha-sticky/" + StickyName(key) + ":latest" }
-func stickyVolume(key, what string) string { return "gha-sticky-" + StickyName(key) + "-" + what }
+func stickyImage(key string) string        { return "runbox-sticky/" + StickyName(key) + ":latest" }
+func stickyVolume(key, what string) string { return "runbox-sticky-" + StickyName(key) + "-" + what }
 
 // stickyStart: the image to start s from (the kept one when it fits) and
 // the mounts that persist.

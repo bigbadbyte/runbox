@@ -14,7 +14,7 @@ maxRunners: 2
 app:
   clientID: Iv23liEXAMPLEclient1
   installationID: 12345678
-  privateKeyFile: /etc/gha-scaleset/app.pem
+  privateKeyFile: /etc/runbox/app.pem
 runner:
   timeouts:
     lifetime: 3h        # long builds, but kill anything stuck past 3 h

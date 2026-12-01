@@ -254,7 +254,7 @@ func TestFlagsExampleParses(t *testing.T) {
 	in := false
 	for _, l := range strings.Split(string(b), "\n") {
 		l = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(l), "\\"))
-		if strings.HasPrefix(l, "exec gha-scaleset") {
+		if strings.HasPrefix(l, "exec runbox") {
 			in = true
 			continue
 		}
@@ -277,7 +277,7 @@ func TestFlagsExampleParses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("example 07 does not parse: %v\n%s", err, out)
 	}
-	for _, want := range []string{"registryCache.enabled=true", "user=gha-scaleset", `"maxAge":"24h0m0s"`, "runner.registries=docker.io,ghcr.io"} {
+	for _, want := range []string{"registryCache.enabled=true", "user=runbox", `"maxAge":"24h0m0s"`, "runner.registries=docker.io,ghcr.io"} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("example 07 -print-config lacks %q", want)
 		}

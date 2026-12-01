@@ -4,14 +4,14 @@
 #
 # The root has no url, so it registers nothing ("default" profile inactive). It
 # only sets the server-wide limits and shared defaults every client inherits.
-# Run a single client:          gha-scaleset -config this.yaml -profile acme
-# Inspect what each one gets:   gha-scaleset -config this.yaml -print-config
+# Run a single client:          runbox -config this.yaml -profile acme
+# Inspect what each one gets:   runbox -config this.yaml -print-config
 maxRunners: 8                  # server cap across all clients
 minRunners: 0
 labels: [self-hosted, linux, x64]
 app:                           # one App (ours), installed in each client org
   clientID: Iv23liEXAMPLEclient1
-  privateKeyFile: /etc/gha-scaleset/app.pem
+  privateKeyFile: /etc/runbox/app.pem
 runner:
   timeouts: {lifetime: 2h}
   resources:
@@ -19,10 +19,10 @@ runner:
       cpus: 4                      # ceiling for every client
       memoryMB: 8192
       diskMB: 30720                # each runner's own disk capped at 30 GiB (ceiling)
-limits:                        # all clients' runners together (gha-runners.slice)
+limits:                        # all clients' runners together (runbox-runners.slice)
   cpus: 12
   memoryMB: 32768
-user: gha-scaleset             # run unprivileged after setup
+user: runbox                   # run unprivileged after setup
 logFormat: json
 
 aux:

@@ -4,15 +4,12 @@ Single-use, sandboxed CI runners on one host: GitHub Actions **runner scale
 sets** backed by plain Docker + **Sysbox**. No Kubernetes. Apache-2.0
 ([LICENSE](LICENSE)).
 
-> **Naming.** The project is *runbox*. The binary, service, metrics
-> (`gha_scaleset_*`), env (`GHA_SCALESET_*`) and paths (`/etc/gha-scaleset`)
-> still use the old name `gha-scaleset`; this README uses those names because
-> they are what you type. They change in a later release, with the old names
-> kept working for a transition period.
+Formerly gha-scaleset; see [Upgrading to 1.0.0](#upgrading-to-100) for the renamed binary, units, paths, env and metrics.
+
 Trusted jobs that Sysbox can't run (e.g. bubblewrap) can use the `runc` or `host`
 runtime on their own scale set ([Runtimes](#runtimes-runnerruntime)).
 
-- A small Go daemon (`gha-scaleset`) uses GitHub's
+- A small Go daemon (`runbox`) uses GitHub's
   [`actions/scaleset`](https://github.com/actions/scaleset) client (v0.5.0) to register
   scale sets, long-poll for jobs and start runners on demand. One daemon can serve
   several GitHub orgs/repos/clients ("profiles"), within server-wide limits.
@@ -21,13 +18,13 @@ runtime on their own scale set ([Runtimes](#runtimes-runnerruntime)).
 - Each runner container runs under `sysbox-runc` (default) with **its own `dockerd`**: no
   `--privileged`, no host `docker.sock`, root inside maps to an unprivileged host uid.
   `docker build`, `buildx`, `compose`, service containers all work inside the job.
-- Runners sit on their own bridge (`gha-ci`) with a firewall the daemon sets up
+- Runners sit on their own bridge (`runbox`) with a firewall the daemon sets up
   itself: internet + DNS only; the host, other Docker networks, Tailscale and
   private ranges are blocked (exceptions: `network.allow`).
-- **Runner DNS forwarder** (`gha-dns`, on by default): a caching, retrying
+- **Runner DNS forwarder** (`runbox-dns`, on by default): a caching, retrying
   resolver on the runner bridge; no half answers, no IPv6-only answers on the
   IPv4-only runner network.
-- Optional **registry cache** (`gha-registry-cache`): one host-wide cache of
+- Optional **registry cache** (`runbox-registry-cache`): one host-wide cache of
   public **and private** images for all runners, access still decided by the
   registry per runner; on a size-capped disk image.
 - The daemon starts as root for setup, then runs as an **unprivileged user**
@@ -36,27 +33,27 @@ runtime on their own scale set ([Runtimes](#runtimes-runnerruntime)).
   limits; Prometheus metrics down to per-job resource use.
 
 ```
-GitHub ──long-poll──> gha-scaleset (systemd, host)
+GitHub ──long-poll──> runbox (systemd, host)
                          │  JIT config per job
                          ▼
-     docker run --runtime=sysbox-runc --cpus 4 --memory 10g --network gha-ci
-       └─ bbb-gha-runner: tini → entrypoint → private dockerd → run.sh (1 job) → exit
+     docker run --runtime=sysbox-runc --cpus 4 --memory 10g --network runbox
+       └─ runbox-gha-runner: tini → entrypoint → private dockerd → run.sh (1 job) → exit
 ```
 
 ## Quick start
 
 ```bash
 # on a Linux host with Docker + Sysbox (sysbox-runc registered), from a release tarball:
-sudo ./deploy/install.sh                       # binary, unit, user gha-scaleset, runner image
-sudo install -m 0600 app.pem /etc/gha-scaleset/app.pem
-sudoedit /etc/gha-scaleset/config.yaml         # start from examples/01-minimal.yaml
-sudo gha-scaleset -config /etc/gha-scaleset/config.yaml -print-config   # what it will do
-sudo ./deploy/install-dns.sh /etc/gha-scaleset/config.yaml && sudo systemctl enable --now gha-dns   # runner DNS forwarder
-sudo systemctl enable --now gha-scaleset       # creates network + firewall, then runs unprivileged
-sudo gha-scaleset -config /etc/gha-scaleset/config.yaml -check          # docker, firewall, GitHub
+sudo ./deploy/install.sh                       # binary, unit, user runbox, runner image
+sudo install -m 0600 app.pem /etc/runbox/app.pem
+sudoedit /etc/runbox/config.yaml         # start from examples/01-minimal.yaml
+sudo runbox -config /etc/runbox/config.yaml -print-config   # what it will do
+sudo ./deploy/install-dns.sh /etc/runbox/config.yaml && sudo systemctl enable --now runbox-dns   # runner DNS forwarder
+sudo systemctl enable --now runbox       # creates network + firewall, then runs unprivileged
+sudo runbox -config /etc/runbox/config.yaml -check          # docker, firewall, GitHub
 # optional registry cache: examples/12-registry-cache.yaml, then
-sudo ./deploy/install-registry-cache.sh /etc/gha-scaleset/config.yaml
-sudo systemctl enable --now gha-registry-cache-storage gha-registry-cache && sudo systemctl restart gha-scaleset
+sudo ./deploy/install-registry-cache.sh /etc/runbox/config.yaml
+sudo systemctl enable --now runbox-registry-cache-storage runbox-registry-cache && sudo systemctl restart runbox
 ```
 
 Workflows: `runs-on: [self-hosted, linux, x64]` (the defaults) or the scale set name.
@@ -82,7 +79,7 @@ Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
 
 | Path | What |
 |---|---|
-| `cmd/gha-scaleset` | daemon: CLI, one goroutine per profile running its CI pool with independent backoff; config reload (`reload*.go`, `supervisor.go`: profiles started, stopped, updated live; `parentwatch.go`, `docsource.go`: the config source and the `user:` parent side; rfc GHA-029) |
+| `cmd/runbox` | daemon: CLI, one goroutine per profile running its CI pool with independent backoff; config reload (`reload*.go`, `supervisor.go`: profiles started, stopped, updated live; `parentwatch.go`, `docsource.go`: the config source and the `user:` parent side; rfc GHA-029) |
 | `internal/configuration` | configuration package (rfc CFG-001; [notes](docs/configuration-lib/README.md)): layered, reloadable configuration, change notification, file and git sources (own git v2 client over HTTPS/SSH) |
 | `internal/ci` | CI-driver contract: `Driver`, `Pool`, neutral `Event`/`Job`/`Registration`, registry |
 | `internal/driver/github` | GitHub Actions driver: scale sets, JIT registrations, message sessions, label sync |
@@ -104,7 +101,7 @@ Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
 | `config.schema.json` | JSON Schema of the config file (generated; CI fails if stale) |
 | `examples/` | config examples, each validated by the tests |
 | `image/` | runner image: official `actions-runner` + private dockerd entrypoint + job-started hook |
-| `deploy/` | `install.sh`, `install-registry-cache.sh`, systemd units (`gha-scaleset`, `gha-registry-cache`, `gha-registry-cache-storage`), `migrate-0.6.0.sh`; legacy: `setup-network.sh`, `registry-cache-storage.sh`, `registry-mirror/` |
+| `deploy/` | `install.sh`, `install-registry-cache.sh`, systemd units (`runbox`, `runbox-registry-cache`, `runbox-registry-cache-storage`), `migrate-0.6.0.sh`; legacy: `setup-network.sh`, `registry-cache-storage.sh`, `registry-mirror/` |
 | `docs/` | spikes and benchmarks with scripts and raw results (evidence behind the RFCs) |
 
 ## Behaviour
@@ -123,7 +120,7 @@ Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
   keep running** and are re-adopted on start (their job is not killed); younger idle ones
   are kept too, because GitHub may already have assigned them a job that hasn't been
   reported yet. Each runner's repo/workflow/job is remembered across restarts
-  (`/var/lib/gha-scaleset`). `-kill-busy-on-exit` removes everything on stop.
+  (`/var/lib/runbox`). `-kill-busy-on-exit` removes everything on stop.
 - **Config change:** applied while running (see
   [Config reload](#config-reload-and-config-from-git-rfc-gha-029)): running
   runners keep their image and limits; a change that needs root restarts the
@@ -148,26 +145,28 @@ Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
   doubling up to 5 min; capacity, volume slots and the GitHub registration are released
   only after Docker confirms the container is gone. Pending removals survive a daemon
   restart (found again by label).
-- **Crash safety:** leftovers are found by label `io.bbb.gha-scaleset.owner=<profile>/<scale set>`;
+- **Crash safety:** leftovers are found by label `io.github.bigbadbyte.runbox.owner=<profile>/<scale set>`;
   exited ones are removed on start, as are stale repo-volume slots. Removal re-checks the
   label first, so a bad ID can never remove an unrelated container. If a container fails
   to start, its JIT registration is removed so no "offline" runner lingers in GitHub.
 - The scale set is **reused** across restarts (queued jobs are kept). GitHub ignores label
   edits on existing scale sets, so when the configured labels change the daemon recreates
   the scale set (only while it has no runners) and reads the stored labels back.
-  `gha-scaleset -profile <p> -delete-scaleset` removes one from GitHub.
+  `runbox -profile <p> -delete-scaleset` removes one from GitHub.
 
 ## Configuration
 
 One YAML file (`-config`), and/or flags, and/or environment variables. Every key
 has all three forms: `runner.resources.max.memoryMB` is
 `--runner.resources.max.memoryMB 8192` and
-`GHA_SCALESET_RUNNER_RESOURCES_MAX_MEMORYMB=8192`. Precedence: defaults < file < env < flags.
+`RUNBOX_RUNNER_RESOURCES_MAX_MEMORYMB=8192`. Precedence: defaults < file < env < flags.
+(Before 1.0.0: `GHA_SCALESET_*`; still read through 1.x with a warning, the
+`RUNBOX_` name wins if both are set.)
 
-- Schema: [`config.schema.json`](config.schema.json) (also `gha-scaleset -print-schema`).
+- Schema: [`config.schema.json`](config.schema.json) (also `runbox -print-schema`).
   Editors pick it up via the `# yaml-language-server: $schema=...` line in the examples.
-- Effective config per profile: `gha-scaleset -config x.yaml -print-config`.
-- Everything, including the profile rules below: `gha-scaleset -h`.
+- Effective config per profile: `runbox -config x.yaml -print-config`.
+- Everything, including the profile rules below: `runbox -h`.
 - Old names (`gateway:` etc., before 0.6.0) are still accepted with a
   warning; see [Upgrading](#upgrading).
 
@@ -177,7 +176,7 @@ Default labels are `[self-hosted, linux, x64]` plus the scale set name, so class
 ### Config reload and config from git (rfc GHA-029)
 
 The config is re-read every `config.interval` (default 5m) and on SIGHUP
-(`systemctl reload gha-scaleset`), and a change applies **without a
+(`systemctl reload runbox`), and a change applies **without a
 restart** where it can. Each option's class is in `-h` (`{reload: ...}`) and
 the schema:
 
@@ -189,17 +188,17 @@ the schema:
 
 A change that doesn't resolve (e.g. `minRunners` > `maxRunners`) is not
 applied: the running config stays, one ERROR is logged and
-`gha_scaleset_config_reloads_total{result="invalid"}` counts it. Every
+`runbox_config_reloads_total{result="invalid"}` counts it. Every
 applied change logs the per-key diff (secrets masked).
 
 **Config from git** (bootstrap with only the binary and env): the
 `config.*` options are command line / env only, never in a config file.
 
 ```sh
-GHA_SCALESET_CONFIG_SRC_SECRET=github_pat_... \
-gha-scaleset -config /etc/gha-scaleset/config.yaml \
+RUNBOX_CONFIG_SRC_SECRET=github_pat_... \
+runbox -config /etc/runbox/config.yaml \
   --config.src.type git --config.src.url https://github.com/bigbadbyte/infra \
-  --config.src.ref main --config.src.path hosts/bbb-invoices/gha-scaleset.yaml
+  --config.src.ref main --config.src.path hosts/bbb-invoices/runbox.yaml
 ```
 
 - The document is fetched at start and on every reload (own git client:
@@ -210,9 +209,9 @@ gha-scaleset -config /etc/gha-scaleset/config.yaml \
   one, the start fails.
 - **Secrets never in the repository**: the fetched file references host
   files (`app.privateKeyFile`, `runner.imageAuth.passwordFile`) or the
-  secrets come from env (`GHA_SCALESET_APP_PRIVATEKEY`,
-  `GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD`, `GHA_SCALESET_CONFIG_SRC_SECRET`;
-  per profile `GHA_SCALESET_AUX_<P>_...`).
+  secrets come from env (`RUNBOX_APP_PRIVATEKEY`,
+  `RUNBOX_RUNNER_IMAGEAUTH_PASSWORD`, `RUNBOX_CONFIG_SRC_SECRET`;
+  per profile `RUNBOX_AUX_<P>_...`).
 - **`config.src.origins`**: regular expressions (anchored, matched on the
   normalized URL) of where the source may be; default exactly
   `config.src.url`. The secret is only ever sent there.
@@ -220,7 +219,7 @@ gha-scaleset -config /etc/gha-scaleset/config.yaml \
   hands the daemon each new document; the daemon never sees the source.
 - Whoever can push to that file controls the runners (within the root's
   `runner.allowedRuntimes`), like root on the host: protect the branch.
-- Unit file: [`deploy/gha-scaleset.service`](deploy/gha-scaleset.service)
+- Unit file: [`deploy/runbox.service`](deploy/runbox.service)
   (`ExecReload` sends SIGHUP); for git, add the options in a drop-in
   (example in [`examples/18-config-from-git.sh`](examples/18-config-from-git.sh)).
 
@@ -256,7 +255,7 @@ loader by the tests; `99-advanced.yaml` must set every option (also enforced).
 The root of the config is the `default` profile (active only when it has a `url`).
 `aux.<name>` adds a profile: its own scale set, listener and GitHub credentials,
 overriding the root for that profile only (`--aux.gloss.app.installationID 2`,
-`GHA_SCALESET_AUX_GLOSS_APP_INSTALLATIONID=2`). Each profile runs and retries
+`RUNBOX_AUX_GLOSS_APP_INSTALLATIONID=2`). Each profile runs and retries
 independently: one client's revoked App does not affect the others.
 
 Root values are limits, not just defaults:
@@ -272,8 +271,8 @@ Root values are limits, not just defaults:
   more (extra jobs wait queued in GitHub). The sum of profiles' `minRunners` must fit in it.
 - Checked at startup: no two profiles register the same scale set; no shared
   `volumes.shared.hostPath` across different GitHub owners; runner name prefixes
-  don't overlap (`runner.namePrefix` is never inherited, default `gha-<profile>-`).
-- Every runner container carries `io.bbb.gha-scaleset.owner=<profile>/<scale set>`;
+  don't overlap (`runner.namePrefix` is never inherited, default `rbx-<profile>-`).
+- Every runner container carries `io.github.bigbadbyte.runbox.owner=<profile>/<scale set>`;
   a profile only ever lists, adopts or removes its own containers.
 
 ## Volumes
@@ -313,7 +312,7 @@ socket in particular gives every job root on the server and bypasses Sysbox; see
 [`examples/10-extra-volumes.yaml`](examples/10-extra-volumes.yaml).
 
 How `mode` and `flags` are enforced: `ro` via the bind mount; `noexec` (and `nosuid,nodev` for
-managed and cloned volumes) via a host-side staging mount under `/run/gha-scaleset/stage`
+managed and cloned volumes) via a host-side staging mount under `/run/runbox/stage`
 that the container then binds. Inside the Sysbox container these flags are
 locked: root in the job can neither remount them nor re-bind the path without
 them (verified with `cmd/volprobe`). For `repo`/`workflow` the flags are set on
@@ -322,8 +321,8 @@ the ID-mapped mount when it is attached.
 Profiles inherit every volume from the root and can override single fields
 (`aux.gloss.volumes.repo.mode: rx` keeps the inherited `hostPath`), disable one
 (`hostPath: ""`) or add their own. CLI: `--volumes.<name>.<field>`,
-`--aux.<p>.volumes.<name>.<field>`; env: `GHA_SCALESET_VOLUMES_<NAME>_<FIELD>`,
-`GHA_SCALESET_AUX_<P>_VOLUMES_<NAME>_<FIELD>` (`_` in a name stands for `-`).
+`--aux.<p>.volumes.<name>.<field>`; env: `RUNBOX_VOLUMES_<NAME>_<FIELD>`,
+`RUNBOX_AUX_<P>_VOLUMES_<NAME>_<FIELD>` (`_` in a name stands for `-`).
 
 Notes on `workflow`: `<workflow>` is the workflow file name without
 `.yml`/`.yaml`, from the job's `jobWorkflowRef`. The key always uses the job's
@@ -344,9 +343,9 @@ validated, so a job can't name a path outside `hostPath`.
 **Early attach** (0.22.0, rfc GHA-038). GitHub delivers `JobStarted` on the
 scale set's next long-poll, so a job used to wait ~45 s (one poll cycle) for its
 volumes. Now the hook first reports the job's identity: a per-agent script
-(`/usr/local/lib/gha-agent/job-identity`; for the actions runner
+(`/usr/local/lib/runbox-agent/job-identity`; for the actions runner
 `GITHUB_REPOSITORY GITHUB_RUN_ID`, which a workflow cannot override) writes
-`job_claim <time> <owner/repo> <run id>` to `/run/gha-phases`. The daemon checks
+`job_claim <time> <owner/repo> <run id>` to `/run/runbox-phases`. The daemon checks
 runners every 0.5 s while a job GitHub gave this scale set is waiting. A claim
 counts only if it matches such a job, not yet started (same owner/repo and run
 id); the attach uses that job's identity from GitHub, not the claim's text. The
@@ -357,7 +356,7 @@ the run, not the job: a run that also calls a reusable workflow waits for
 or no `JobStarted` within 2 min, kills the runner (the job fails). Without the
 script (older images) or without a match, nothing changes. Scaling, job
 acceptance and assignment are unchanged; one runner still runs exactly one job.
-Metric: `gha_scaleset_volume_early_attach_total{result}`.
+Metric: `runbox_volume_early_attach_total{result}`.
 
 **In container jobs and nested containers** (`container:`, `services:`,
 `docker run`, compose): volumes are mounted into the runner container only.
@@ -410,7 +409,7 @@ Things to know:
    start runners with images already extracted, and BuildKit caches for layers,
    e.g. `--cache-to type=local,dest=$RUNNER_REPO_DIR/bk,mode=max`.
 5. **No size limit or eviction.** Add a timer such as
-   `find /srv/gha -xdev -path '*/.slots' -prune -o -type f -atime +14 -print -delete`,
+   `find /srv/runbox -xdev -path '*/.slots' -prune -o -type f -atime +14 -print -delete`,
    or put them on their own filesystem.
 6. **Not an artifact store.** Use `actions/upload-artifact` / `download-artifact`
    to pass data between jobs of one run.
@@ -425,7 +424,7 @@ writes. Selected finished jobs **refresh** the base, so it follows what jobs
 actually use; there is no image list to maintain.
 
 A cloned volume is an ordinary volume with `source.clone`: any name, any
-`mountPath`, any number per runner. Nothing in gha-scaleset knows what it
+`mountPath`, any number per runner. Nothing in runbox knows what it
 holds. Mounted at `/var/lib/docker` it is the runner's Docker state (images
 and build cache already there); at `/opt/hostedtoolcache` a tool cache.
 
@@ -442,7 +441,7 @@ volumes:
     source:
       clone:
         backend: btrfs             # or zfs
-        uri: /srv/gha/docker       # where the base lives, see "Filesystem" below
+        uri: /srv/runbox/docker       # where the base lives, see "Filesystem" below
         image: {size: 200GiB, preallocate: true}   # no spare disk: the daemon mounts a btrfs image at uri
         maxSize: 50GiB             # a base never exceeds this; empty = unlimited
         refresh:
@@ -459,7 +458,7 @@ volumes:
             - {type: owner, uid: 1001, gid: 1001}   # no root-owned leftovers (see below)
   toolcache:                       # a second cloned volume on the same runners
     mountPath: /opt/hostedtoolcache
-    source: {clone: {uri: /srv/gha/tools, refresh: {when: [{repo: 'org/app', result: success}]}}}
+    source: {clone: {uri: /srv/runbox/tools, refresh: {when: [{repo: 'org/app', result: success}]}}}
 ```
 
 Every field, with comments: [`examples/19-cloned-docker-volume.yaml`](examples/19-cloned-docker-volume.yaml).
@@ -482,7 +481,7 @@ How it works, in `uri`:
    from the GitHub REST API when the job ends (see
    [permissions](#cloned-volume-github-permissions)). A rule with
    `refs`/`protectedRef` never matches a fork or pull-request run, and a failed
-   lookup never promotes (`gha_scaleset_volume_refresh_total{result="skipped",
+   lookup never promotes (`runbox_volume_refresh_total{result="skipped",
    reason="ref_lookup"}`, logged with the missing permission). To let pull
    requests refresh the base, set `fork: false` with `events: [pull_request]`:
    only pull requests from branches of the same repository match, never from
@@ -526,8 +525,8 @@ How it works, in `uri`:
    | Level | Default | Below it |
    |---|---|---|
    | `slack` | 1 GiB | never used: room to log in and repair a full host |
-   | `reserve` | min(5 GiB, 20%) | no clone is made and nothing is promoted; profiles mounting the volume start no runner, their jobs stay queued (`gha_scaleset_queue_length{reason="space"}`); others keep running. Resumes once free is back above 1.5 x the reserve |
-   | `warn` | 20% | alarm only (log line, `gha_scaleset_volume_fs_below{level="warn"}`) |
+   | `reserve` | min(5 GiB, 20%) | no clone is made and nothing is promoted; profiles mounting the volume start no runner, their jobs stay queued (`runbox_queue_length{reason="space"}`); others keep running. Resumes once free is back above 1.5 x the reserve |
+   | `warn` | 20% | alarm only (log line, `runbox_volume_fs_below{level="warn"}`) |
 
    Measured live: the gate closed at the reserve, refused the next clone,
    skipped the promotion and reopened once space came back above the resume
@@ -558,11 +557,11 @@ hosts' root filesystem is ext4 or xfs. Three ways to get one at `uri`:
 
 | | When | Setup |
 |---|---|---|
-| **Managed image** (`image.size`) | no spare disk (the usual case) | Nothing but `btrfs-progs`. At start, as root, the daemon creates the sparse file `image.file` (default `<uri>.img`), formats it btrfs and loop-mounts it at `uri` with direct I/O and `discard=async`. Raising `image.size` grows it **on config reload** (`systemctl reload gha-scaleset`, or the next `config.interval`), in the running daemon, with runners kept; shrinking is refused and logged. Changing `image.file` or `preallocate`, or adding an image, restarts the daemon gracefully (root phase). btrfs only. |
-| **Own btrfs** (no `image`) | a spare disk or partition | `mkfs.btrfs /dev/sdX && mount /dev/sdX /srv/gha/docker` (+ fstab). The daemon enables quotas and hands `uri` to `user:`. |
-| **Own zfs** (`backend: zfs`, no `image`) | a zfs pool exists | `zfs create -o mountpoint=/srv/gha/docker tank/gha-docker` and delegate: `zfs allow -u gha-scaleset create,clone,destroy,snapshot,mount,promote,rename,send,receive,hold,readonly,mountpoint,canmount,refquota tank/gha-docker` |
+| **Managed image** (`image.size`) | no spare disk (the usual case) | Nothing but `btrfs-progs`. At start, as root, the daemon creates the sparse file `image.file` (default `<uri>.img`), formats it btrfs and loop-mounts it at `uri` with direct I/O and `discard=async`. Raising `image.size` grows it **on config reload** (`systemctl reload runbox`, or the next `config.interval`), in the running daemon, with runners kept; shrinking is refused and logged. Changing `image.file` or `preallocate`, or adding an image, restarts the daemon gracefully (root phase). btrfs only. |
+| **Own btrfs** (no `image`) | a spare disk or partition | `mkfs.btrfs /dev/sdX && mount /dev/sdX /srv/runbox/docker` (+ fstab). The daemon enables quotas and hands `uri` to `user:`. |
+| **Own zfs** (`backend: zfs`, no `image`) | a zfs pool exists | `zfs create -o mountpoint=/srv/runbox/docker tank/runbox-docker` and delegate: `zfs allow -u runbox create,clone,destroy,snapshot,mount,promote,rename,send,receive,hold,readonly,mountpoint,canmount,refquota tank/runbox-docker` |
 
-Without `image`, gha-scaleset creates no filesystem: `-check` and startup
+Without `image`, runbox creates no filesystem: `-check` and startup
 refuse a `uri` that isn't on the backend's filesystem, and the message says how
 to fix it.
 
@@ -570,7 +569,7 @@ to fix it.
 so every write passes through two filesystems: btrfs inside the image, then the
 host's ext4 holding the file (block allocation, journal, and with a sparse file
 also growing it). The registry cache's `storage.cap: hard` works the same way
-with an ext4 image (`/srv/gha/registry-cache.img`). Both now use **direct I/O**
+with an ext4 image (`/srv/runbox/registry-cache.img`). Both now use **direct I/O**
 on the loop device: without it, data is cached twice (inside the image and
 again as the host's cached image file) and flushed twice. Measured on
 bbb-invoices (2026-11-20, QEMU disk, 3 GB, three runs each,
@@ -618,14 +617,14 @@ missing permission then shows up as `reason="ref_lookup"` skips. Costs one or
 two API calls per finished job whose other rule fields matched (installation
 token limit: 5000/h).
 
-Metrics (label `volume` on all of them): `gha_scaleset_volume_refresh_total{result,reason}`,
-`gha_scaleset_volume_clone_seconds`, and in segment `clonevol`:
-`gha_scaleset_volume_base_bytes{slot}`, `_base_age_seconds`,
+Metrics (label `volume` on all of them): `runbox_volume_refresh_total{result,reason}`,
+`runbox_volume_clone_seconds`, and in segment `clonevol`:
+`runbox_volume_base_bytes{slot}`, `_base_age_seconds`,
 `_size_limit_bytes` (the volume's `maxSize`), `_clone_size_limit_bytes`
 (`source.clone.maxSize`), `_clone_bytes{runner,kind}`, and per file system
 (`layer` = `pool` or `host`): `_fs_used_bytes`, `_fs_free_bytes`,
 `_fs_level_bytes{level}` (warn, reserve, slack), `_fs_below{level}` (1 while
-below warn / reserve). Alert on `gha_scaleset_volume_fs_below{level="warn"} == 1`.
+below warn / reserve). Alert on `runbox_volume_fs_below{level="warn"} == 1`.
 See [`examples/19-cloned-docker-volume.yaml`](examples/19-cloned-docker-volume.yaml).
 
 ## Metrics
@@ -633,10 +632,11 @@ See [`examples/19-cloned-docker-volume.yaml`](examples/19-cloned-docker-volume.y
 `/metrics` has segments, selectable with `?segments=` (default: all):
 `core` (runners, jobs), `go` (Go runtime, process), `registry_cache`
 (fetched over its control socket on each scrape;
-`gha_scaleset_registry_cache_up 0` when it doesn't answer), `runners`
+`runbox_registry_cache_up 0` when it doesn't answer), `runners`
 (per-runner resources, below), `per_run` (only with `metrics.perRun.enabled`,
 below). Prometheus: `params: {segments: [core,registry_cache]}` in the
-scrape config.
+scrape config. With `metrics.legacyNames` (default true through 1.x) every
+family is also served under its name before 1.0.0 (`gha_scaleset_*`).
 
 **Job wait / runner prep** (segment `core`): where the time goes between
 GitHub handing a job to the scale set and its first step. The phases are
@@ -646,23 +646,23 @@ sequential and add up to the total:
 |---|---|---|
 | `queue` | GitHub | queued → handed to the scale set (GitHub currently leaves this timestamp empty) |
 | `dispatch` | GitHub → daemon | message delivery to the daemon, incl. waiting for a free slot at `maxRunners` |
-| `register` | gha-scaleset | JIT registration at GitHub (one API call) |
-| `prepare` | gha-scaleset | volume slots, disk image, registry cache token |
-| `container` | gha-scaleset + Docker | `docker create` + start under Sysbox |
+| `register` | runbox | JIT registration at GitHub (one API call) |
+| `prepare` | runbox | volume slots, disk image, registry cache token |
+| `container` | runbox + Docker | `docker create` + start under Sysbox |
 | `boot`, `config` | runner image | entrypoint up; iptables backend, `daemon.json`, registry config |
 | `dockerd` | runner image | the runner's private dockerd until ready |
 | `runner_start` | runner image | dockerd ready → runner process launched |
 | `runner_session` | runner + GitHub | runner login, broker session, GitHub assigning it the job |
 | `job_fetch` | runner + GitHub | job download until the job-started hook runs |
-| `volumes` | gha-scaleset | waiting for per-job volumes |
+| `volumes` | runbox | waiting for per-job volumes |
 
-`gha_scaleset_runner_prep_phase_seconds{phase}` (histogram per phase),
-`gha_scaleset_runner_prep_seconds` (total), and one log line per job:
+`runbox_runner_prep_phase_seconds{phase}` (histogram per phase),
+`runbox_runner_prep_seconds` (total), and one log line per job:
 `runner prep runner=... job=... phases="dispatch=0.08s register=0.75s ... total=16.53s"`.
 A runner that was already up when the job came (`minRunners`) skips
 `register`..`runner_start`. Measured on bbb-invoices (2026-11-07, 18 jobs,
 [results](docs/bench/runner-startup-2026-11/results.md)): **~15-17 s** from
-handoff to first step for a cold runner, of which gha-scaleset's own work
+handoff to first step for a cold runner, of which runbox's own work
 (`register` + `prepare`) is **~0.5 s**; the rest is Docker/Sysbox, the
 runner's dockerd and GitHub's runner session.
 
@@ -671,26 +671,26 @@ runner's dockerd and GitHub's runner session.
 
 | Series | Meaning |
 |---|---|
-| `gha_scaleset_runner_cpu_seconds_total{mode="user\|system"}`, `..._cpu_throttled_seconds_total`, `..._cpu_limit_cores` | CPU from the runner's cgroup |
-| `gha_scaleset_runner_pressure_seconds_total{resource="cpu\|memory\|io",kind="some\|full"}` | time stalled waiting for a resource (the per-container stand-in for idle/iowait, which only exist host-wide) |
-| `gha_scaleset_runner_memory_bytes{type="anon\|file\|kernel\|sock\|shmem"}`, `..._memory_peak_bytes`, `..._memory_limit_bytes`, `..._oom_kills_total` | memory (`anon` is the RSS-like part; per-process RSS/VSZ are not tracked) |
-| `gha_scaleset_runner_io_bytes_total{device,op}`, `..._io_ops_total{device,op}` | block I/O |
-| `gha_scaleset_runner_network_{bytes,packets,errors}_total{direction="rx\|tx"}` | network (all interfaces but lo) |
-| `gha_scaleset_runner_disk_used_bytes{mount="/\|/var/lib/docker"}` | writable layer and the runner's own Docker data, every 60 s |
-| `gha_scaleset_runner_job_info{workflow_run_id,event,job_id,job_mode}` | 1 for the running job (absent while the runner is idle). `workflow_run_id` is the number in `/actions/runs/<id>`, `event` what triggered the run (`push`, `pull_request`, …), `job_id` GitHub's job id (`run_id`: same value, deprecated, removed in a later release) |
+| `runbox_runner_cpu_seconds_total{mode="user\|system"}`, `..._cpu_throttled_seconds_total`, `..._cpu_limit_cores` | CPU from the runner's cgroup |
+| `runbox_runner_pressure_seconds_total{resource="cpu\|memory\|io",kind="some\|full"}` | time stalled waiting for a resource (the per-container stand-in for idle/iowait, which only exist host-wide) |
+| `runbox_runner_memory_bytes{type="anon\|file\|kernel\|sock\|shmem"}`, `..._memory_peak_bytes`, `..._memory_limit_bytes`, `..._oom_kills_total` | memory (`anon` is the RSS-like part; per-process RSS/VSZ are not tracked) |
+| `runbox_runner_io_bytes_total{device,op}`, `..._io_ops_total{device,op}` | block I/O |
+| `runbox_runner_network_{bytes,packets,errors}_total{direction="rx\|tx"}` | network (all interfaces but lo) |
+| `runbox_runner_disk_used_bytes{mount="/\|/var/lib/docker"}` | writable layer and the runner's own Docker data, every 60 s |
+| `runbox_runner_job_info{workflow_run_id,event,job_id,job_mode}` | 1 for the running job (absent while the runner is idle). `workflow_run_id` is the number in `/actions/runs/<id>`, `event` what triggered the run (`push`, `pull_request`, …), `job_id` GitHub's job id (`run_id`: same value, deprecated, removed in a later release) |
 
 Runner series disappear with the runner. For history, every finished job
-adds to `gha_scaleset_job_{cpu_seconds,memory_peak_bytes,io_bytes,network_bytes,disk_used_bytes}`
+adds to `runbox_job_{cpu_seconds,memory_peak_bytes,io_bytes,network_bytes,disk_used_bytes}`
 histograms (labels `profile, scale_set, driver, repo, workflow, job, job_mode`), e.g.
 the p95 peak memory of a workflow:
-`histogram_quantile(0.95, sum by (le) (rate(gha_scaleset_job_memory_peak_bytes_bucket{workflow="ci.yml"}[7d])))`.
+`histogram_quantile(0.95, sum by (le) (rate(runbox_job_memory_peak_bytes_bucket{workflow="ci.yml"}[7d])))`.
 
 **Containers inside a job** (rfc
 [GHA-012](rfc/archive/GHA-012-nested-container-metrics.md)): the runner
 totals above include everything the job starts. The breakdown per container
-is `gha_scaleset_runner_container_{cpu_seconds_total,memory_bytes,memory_peak_bytes,io_bytes_total,pressure_seconds_total}`
+is `runbox_runner_container_{cpu_seconds_total,memory_bytes,memory_peak_bytes,io_bytes_total,pressure_seconds_total}`
 with the runner labels plus `container`, `image`, `role`, `service`, and per
-job `gha_scaleset_job_container_{cpu_seconds,memory_peak_bytes}{…,job_mode,role,image}`
+job `runbox_job_container_{cpu_seconds,memory_peak_bytes}{…,job_mode,role,image}`
 (recorded when the runner is removed, including containers that ended
 earlier; sampled every 5 s).
 
@@ -701,12 +701,12 @@ earlier; sampled every 5 s).
 | `action` | `uses: docker://…` and Docker container actions |
 | `step` | anything a step starts: `docker run`, compose, buildx, … |
 
-`job_mode` (on every job series and histogram, and on `gha_scaleset_runner_job_info`)
+`job_mode` (on every job series and histogram, and on `runbox_runner_job_info`)
 is `container` when the job ran in a `container:` image, `host` when its steps
 ran on the runner itself. Filter with it, e.g. CPU of plain jobs only:
-`sum by (workflow) (rate(gha_scaleset_job_cpu_seconds_sum{job_mode="host"}[1d]))`,
+`sum by (workflow) (rate(runbox_job_cpu_seconds_sum{job_mode="host"}[1d]))`,
 or which services use the most memory:
-`topk(5, max by (image) (gha_scaleset_job_container_memory_peak_bytes_sum{role="service"} / gha_scaleset_job_container_memory_peak_bytes_count{role="service"}))`.
+`topk(5, max by (image) (runbox_job_container_memory_peak_bytes_sum{role="service"} / runbox_job_container_memory_peak_bytes_count{role="service"}))`.
 Network stays per runner (nested containers share its interface). Live check
 on bbb-invoices:
 [results](docs/spikes/nested-metrics-2026-11/results-bbb-invoices-2026-11-10.txt).
@@ -714,7 +714,7 @@ on bbb-invoices:
 **Per workflow run** (rfc
 [GHA-013](rfc/archive/GHA-013-per-run-metrics.md)). Live runner series
 join to their run through `job_info`, e.g. CPU per run right now:
-`sum by (workflow_run_id) (rate(gha_scaleset_runner_cpu_seconds_total[1m]) * on (runner) group_left (workflow_run_id) gha_scaleset_runner_job_info)`.
+`sum by (workflow_run_id) (rate(runbox_runner_cpu_seconds_total[1m]) * on (runner) group_left (workflow_run_id) runbox_runner_job_info)`.
 
 The job histograms above merge all runs of a workflow. To keep per-run
 numbers after the runners are gone, enable `metrics.perRun` (root only, off
@@ -728,13 +728,13 @@ metrics:
     maxRuns: 2000   # safety cap on runs kept; oldest dropped first (logged)
 ```
 
-This adds `gha_scaleset_run_job_*` next to every `gha_scaleset_job_*` family
+This adds `runbox_run_job_*` next to every `runbox_job_*` family
 (`cpu_seconds, memory_peak_bytes, io_bytes, network_bytes, disk_used_bytes`,
 and `run_job_container_{cpu_seconds,memory_peak_bytes}`): same buckets, same
-labels plus `workflow_run_id` and `event`. `gha_scaleset_job_*` stay as they
+labels plus `workflow_run_id` and `event`. `runbox_job_*` stay as they
 are. E.g. the 5 runs of `ci.yml` from today's merges:
-`sum by (workflow_run_id) (gha_scaleset_run_job_cpu_seconds_sum{workflow="ci.yml",event="push"})`,
-and summing the run label away gives the same totals as `gha_scaleset_job_*`.
+`sum by (workflow_run_id) (runbox_run_job_cpu_seconds_sum{workflow="ci.yml",event="push"})`,
+and summing the run label away gives the same totals as `runbox_job_*`.
 
 Cost, measured (`go test ./internal/metrics -run PerRunCost -v`): **~85
 series per job** (~340 for a 4-job run), about 2 KiB of daemon memory and
@@ -748,7 +748,7 @@ the retention or drop the family at scrape time:
 ```yaml
 metric_relabel_configs:
   - source_labels: [__name__]
-    regex: gha_scaleset_run_job_.*
+    regex: runbox_run_job_.*
     action: drop
 ```
 
@@ -762,16 +762,16 @@ and ignores them); `metrics.exemplars` and `metrics.nativeHistograms` work on
 every platform.
 
 **Run labels on runner series** (`metrics.runLabels: true`, default off):
-`workflow_run_id`, `job_id`, `event` go on every `gha_scaleset_runner_*`
-and `gha_scaleset_runner_container_*` series, so you can filter directly:
-`gha_scaleset_runner_memory_bytes{workflow_run_id="21667643306",type="anon"}`.
+`workflow_run_id`, `job_id`, `event` go on every `runbox_runner_*`
+and `runbox_runner_container_*` series, so you can filter directly:
+`runbox_runner_memory_bytes{workflow_run_id="21667643306",type="anon"}`.
 That adds no series in the daemon (a runner runs one job), but it changes the
 label set of all runner series (recording rules, dashboards matching exact
 label sets) and an idle runner's series restart when it picks up its job
 (the idle part keeps the labels empty).
 
 **Exemplars** (`metrics.exemplars`, default **on**): every observation of the
-label-free histograms (`gha_scaleset_job_*`, `job_container_*`,
+label-free histograms (`runbox_job_*`, `job_container_*`,
 `job_duration_seconds`, `job_queue_seconds`, `runner_startup_seconds`,
 `runner_prep_seconds`, `runner_prep_phase_seconds`) carries one sample
 `{workflow_run_id, runner, event}`, so a heatmap dot leads to the run behind
@@ -791,7 +791,7 @@ exactly.
 **Native histograms** (`metrics.nativeHistograms`, default off): every
 histogram above (and `run_job_*`) also carries a native form: one series
 per label set with sparse ~9%-wide buckets, queried as
-`histogram_quantile(0.95, sum(rate(gha_scaleset_job_memory_peak_bytes[1d])))`,
+`histogram_quantile(0.95, sum(rate(runbox_job_memory_peak_bytes[1d])))`,
 `histogram_count(...)`, `histogram_sum(...)`, `histogram_fraction(0, 2e9, ...)`.
 The native form only travels in the protobuf exposition, requested only by
 native-aware scrapers: Prometheus 3.8+ with `scrape_native_histograms: true`
@@ -811,7 +811,7 @@ Vector 0.61 ([results](docs/spikes/per-run-metrics-2026-11/results-bbb-invoices-
 
 ```yaml
 scrape_configs:
-  - job_name: gha-scaleset
+  - job_name: runbox
     honor_labels: true                      # keep our job="<workflow job>"
     scrape_native_histograms: true          # only with metrics.nativeHistograms
     always_scrape_classic_histograms: true  #   ... and keep _bucket as well
@@ -823,18 +823,18 @@ scrape_configs:
 logs `job summary run=… event=… repo=… workflow=… job=… runner=… job_mode=…
 cpu_s=… mem_peak=… io_read=… io_write=… net_rx=… net_tx=… disk=… image=…
 imageVersion=…` (bytes), regardless of the metrics settings, e.g.
-`journalctl -u gha-scaleset | grep 'job summary' | grep run=21667643306`.
+`journalctl -u runbox | grep 'job summary' | grep run=21667643306`.
 
 **Which build ran what** (0.21.1): the daemon's first log line is
-`gha-scaleset starting version=… defaultRunnerImage=…`; every `runner
+`runbox starting version=… defaultRunnerImage=…`; every `runner
 started` line has `image`, `imageVersion`, `imageRevision` and `imageID` (what
 the container was actually started from, read from Docker), and so has every
 `job summary`. Inside a runner, the image's version is in
-`/etc/gha-runner-version` and `$GHA_RUNNER_VERSION`, and its entrypoint logs
-`[gha-entrypoint] gha-runner <version> (<revision>)` first. Images built
+`/etc/gha-runner-version` and `$RUNBOX_RUNNER_VERSION`, and its entrypoint logs
+`[runbox-entrypoint] gha-runner <version> (<revision>)` first. Images built
 before 0.21.1 show the OCI label of a release (`org.opencontainers.image.version`)
 or nothing. Find the jobs of one runner image:
-`journalctl -u gha-scaleset | grep 'job summary' | grep imageVersion=0.21.0`.
+`journalctl -u runbox | grep 'job summary' | grep imageVersion=0.21.0`.
 
 Per-run observations are kept in `$STATE_DIRECTORY/per-run-metrics.json`
 and re-exported after a restart. Jobs whose run id GitHub didn't send are
@@ -854,44 +854,44 @@ Per-profile series carry `profile`, `scale_set` and `driver` labels (rfc
 | `profile` | the runner config: `root` for the root of the config, else the `aux.<name>` |
 | `scale_set` | the scale set name (`name`) |
 | `driver` | the CI driver (`driver`, e.g. `github`) |
-| `runner` | (runner series only) the runner container, e.g. `gha-bbb-ci-1a2b3c4d` |
+| `runner` | (runner series only) the runner container, e.g. `rbx-bbb-ci-1a2b3c4d` |
 
 `root` is only the metrics name; config, `-profile`, logs and container
 labels call the root profile `default`. Both names are reserved for `aux`.
-E.g. busy runners per driver: `sum by (driver) (gha_scaleset_runners{state="busy"})`.
+E.g. busy runners per driver: `sum by (driver) (runbox_runners{state="busy"})`.
 
 | Metric | Type | |
 |---|---|---|
-| `gha_scaleset_build_info{version}` | gauge | always 1 |
-| `gha_scaleset_global_max_runners`, `gha_scaleset_global_runners` | gauge | server-wide cap (root `maxRunners`) and usage |
-| `gha_scaleset_min_runners`, `gha_scaleset_max_runners` | gauge | configured bounds |
-| `gha_scaleset_desired_runners` | gauge | `min(max, min + assigned jobs)` |
-| `gha_scaleset_runners{state="idle\|busy"}` | gauge | runner containers |
-| `gha_scaleset_listener_up` | gauge | 1 while the GitHub session is active |
-| `gha_scaleset_runner_image_info{image,version}` | gauge | live runners per runner image (reference) and its version label, per profile (0.21.1). Two versions on one profile = runners from before and after a `runner.image` change |
-| `gha_scaleset_runtime_info{runtime,confinement}` | gauge | 1 per profile: its runtime and `confinement` = `userns` (sysbox-runc), `container` (runc), `sandbox` (host); alert on anything but `userns` you didn't plan |
-| `gha_scaleset_runners_started_total`, `gha_scaleset_runner_start_failures_total` | counter | |
-| `gha_scaleset_runners_removed_total{reason}` | counter | confirmed removals: `job_completed`, `exited`, `timeout` (lifetime, idle), `start_timeout`, `job_timeout`, `shutdown`, `other` |
-| `gha_scaleset_runner_remove_failures_total` | counter | failed removal attempts (retried) |
-| `gha_scaleset_runners_pending_removal` | gauge | runners waiting for a retried removal (still hold a slot) |
-| `gha_scaleset_queue_length{reason}` | gauge | jobs assigned to this profile with no runner yet, by why they wait: `slots` (maxRunners reached), `cpus`/`memory`/`disk`/`memAvailable` (the runner's min didn't fit, rfc GHA-011), `reserved` (room kept for a higher-priority profile), `space` (a cloned volume's storage is below its free-space reserve, rfc GHA-032); 0 for reasons that don't apply (rfc GHA-035) |
-| `gha_scaleset_jobs_acquired_total`, `gha_scaleset_jobs_started_total` | counter | |
-| `gha_scaleset_jobs_completed_total{result}` | counter | GitHub job result |
-| `gha_scaleset_global_cap_deferrals_total` | counter | starts deferred by the server-wide cap |
-| `gha_scaleset_volume_attach_total{kind,result}` | counter | repo/workflow attachments, `ok`/`error` |
-| `gha_scaleset_volume_attach_seconds{kind,phase}` | histogram | per-job volume attach latency: `scheduled` (job started until the attach runs — event-loop queueing), `mount` (the mount syscalls) (rfc GHA-035) and `claimed` (the hook's claim until the volume is attached on it, rfc GHA-038) |
-| `gha_scaleset_advertised_capacity` | gauge | jobs the profile tells GitHub it can take, sent on every poll (`runner.resources.advertise: admittable`, rfc GHA-041; absent otherwise) |
-| `gha_scaleset_volume_early_attach_total{result}` | counter | volumes attached on the job's claim before `JobStarted` (rfc GHA-038): `attached`, `confirmed`, `mismatch` / `expired` (runner killed), `no_offer` (no job of this scale set matched: waited for `JobStarted`) |
-| `gha_scaleset_profile_restarts_total` | counter | GitHub session reconnects after errors |
-| `gha_scaleset_config_reloads_total{result}` | counter | config reloads (rfc GHA-029): `applied`, `unchanged`, `invalid` (doesn't resolve; running config kept), `error` (fetch failed; running config kept). Alert on `invalid`/`error` |
-| `gha_scaleset_runner_startup_seconds` | histogram | container start until job start |
-| `gha_scaleset_job_duration_seconds` | histogram | job start until completion |
-| `gha_scaleset_job_queue_seconds` | histogram | queued until a runner was assigned (GitHub timestamps) |
+| `runbox_build_info{version}` | gauge | always 1 |
+| `runbox_global_max_runners`, `runbox_global_runners` | gauge | server-wide cap (root `maxRunners`) and usage |
+| `runbox_min_runners`, `runbox_max_runners` | gauge | configured bounds |
+| `runbox_desired_runners` | gauge | `min(max, min + assigned jobs)` |
+| `runbox_runners{state="idle\|busy"}` | gauge | runner containers |
+| `runbox_listener_up` | gauge | 1 while the GitHub session is active |
+| `runbox_runner_image_info{image,version}` | gauge | live runners per runner image (reference) and its version label, per profile (0.21.1). Two versions on one profile = runners from before and after a `runner.image` change |
+| `runbox_runtime_info{runtime,confinement}` | gauge | 1 per profile: its runtime and `confinement` = `userns` (sysbox-runc), `container` (runc), `sandbox` (host); alert on anything but `userns` you didn't plan |
+| `runbox_runners_started_total`, `runbox_runner_start_failures_total` | counter | |
+| `runbox_runners_removed_total{reason}` | counter | confirmed removals: `job_completed`, `exited`, `timeout` (lifetime, idle), `start_timeout`, `job_timeout`, `shutdown`, `other` |
+| `runbox_runner_remove_failures_total` | counter | failed removal attempts (retried) |
+| `runbox_runners_pending_removal` | gauge | runners waiting for a retried removal (still hold a slot) |
+| `runbox_queue_length{reason}` | gauge | jobs assigned to this profile with no runner yet, by why they wait: `slots` (maxRunners reached), `cpus`/`memory`/`disk`/`memAvailable` (the runner's min didn't fit, rfc GHA-011), `reserved` (room kept for a higher-priority profile), `space` (a cloned volume's storage is below its free-space reserve, rfc GHA-032); 0 for reasons that don't apply (rfc GHA-035) |
+| `runbox_jobs_acquired_total`, `runbox_jobs_started_total` | counter | |
+| `runbox_jobs_completed_total{result}` | counter | GitHub job result |
+| `runbox_global_cap_deferrals_total` | counter | starts deferred by the server-wide cap |
+| `runbox_volume_attach_total{kind,result}` | counter | repo/workflow attachments, `ok`/`error` |
+| `runbox_volume_attach_seconds{kind,phase}` | histogram | per-job volume attach latency: `scheduled` (job started until the attach runs — event-loop queueing), `mount` (the mount syscalls) (rfc GHA-035) and `claimed` (the hook's claim until the volume is attached on it, rfc GHA-038) |
+| `runbox_advertised_capacity` | gauge | jobs the profile tells GitHub it can take, sent on every poll (`runner.resources.advertise: admittable`, rfc GHA-041; absent otherwise) |
+| `runbox_volume_early_attach_total{result}` | counter | volumes attached on the job's claim before `JobStarted` (rfc GHA-038): `attached`, `confirmed`, `mismatch` / `expired` (runner killed), `no_offer` (no job of this scale set matched: waited for `JobStarted`) |
+| `runbox_profile_restarts_total` | counter | GitHub session reconnects after errors |
+| `runbox_config_reloads_total{result}` | counter | config reloads (rfc GHA-029): `applied`, `unchanged`, `invalid` (doesn't resolve; running config kept), `error` (fetch failed; running config kept). Alert on `invalid`/`error` |
+| `runbox_runner_startup_seconds` | histogram | container start until job start |
+| `runbox_job_duration_seconds` | histogram | job start until completion |
+| `runbox_job_queue_seconds` | histogram | queued until a runner was assigned (GitHub timestamps) |
 
 Plus the standard `go_*` and `process_*` collectors. Useful alerts:
-`gha_scaleset_listener_up == 0` for 5m, `increase(gha_scaleset_volume_attach_total{result="error"}[15m]) > 0`,
-`gha_scaleset_global_runners >= gha_scaleset_global_max_runners` for 30m (saturation),
-`gha_scaleset_runners_pending_removal > 0` for 10m (Docker can't remove containers).
+`runbox_listener_up == 0` for 5m, `increase(runbox_volume_attach_total{result="error"}[15m]) > 0`,
+`runbox_global_runners >= runbox_global_max_runners` for 30m (saturation),
+`runbox_runners_pending_removal > 0` for 10m (Docker can't remove containers).
 
 ## Runner DNS forwarder (rfc GHA-018)
 
@@ -902,7 +902,7 @@ the program gets only the IPv6 (AAAA) answer; the runner network is IPv4-only,
 so the connect fails at once with `network is unreachable` (errno 101), a
 misleading error for a DNS problem.
 
-`gha-scaleset dns` (unit `gha-dns`, unprivileged, only `CAP_NET_BIND_SERVICE`)
+`runbox dns` (unit `runbox-dns`, unprivileged, only `CAP_NET_BIND_SERVICE`)
 listens on the runner network's gateway IP, port 53 (udp+tcp; the daemon opens
 it in the runner firewall). Per query it:
 
@@ -924,7 +924,7 @@ it in the runner firewall). Per query it:
 
 Runners use it through Docker's own mechanisms: the runner container's DNS
 (its embedded resolver forwards there) and `dns` in the runner's own
-`daemon.json` (`GHA_RUNNER_DNS`), so `container:` jobs, `services:`,
+`daemon.json` (`RUNBOX_DNS`), so `container:` jobs, `services:`,
 `docker run`, builds and compose inside the job use it too. Nothing
 intercepts port 53: a job that writes its own `/etc/resolv.conf` or uses
 `--dns 1.1.1.1` reaches that server directly.
@@ -951,7 +951,7 @@ nothing to fail over to. Seen on bbb-invoices on 2026-11-11: Hoster A's
 resolvers answered SERVFAIL (`EDE 22 No Reachable Authority`) for every
 `*.ubuntu.com` name while Canonical's IPv4 nameservers were unreachable, so
 `apt-get update` in image builds failed. `upstreams: [host, 9.9.9.9]` fixed it
-at once: the forwarder moves on after SERVFAIL. `gha_scaleset_dns_upstream_queries_total{result="servfail"}`
+at once: the forwarder moves on after SERVFAIL. `runbox_dns_upstream_queries_total{result="servfail"}`
 shows it happening.
 
 Upstreams and the cache are the same for every runner config: the
@@ -966,28 +966,28 @@ knows it (the forwarder has no Docker access). So the forwarder starts with
 just its control socket; the daemon detects the runner network, opens the
 port in the firewall and announces `<gateway IP>:53` (and the runner subnet)
 on the control socket (`PUT /listen`); the forwarder binds there and
-remembers it (`/var/lib/gha-dns/listen.json`) for its next start. The daemon
+remembers it (`/var/lib/runbox-dns/listen.json`) for its next start. The daemon
 re-announces every 30 s, so a restarted forwarder is bound again within 30 s,
 and a moved runner network moves it. Until it is bound, runners use the
 fallback. An explicit `ip:port` is bound at start and must be the gateway IP
 (the daemon refuses to start otherwise: the firewall opens nothing else).
-Where it is now: `curl -s --unix-socket /run/gha-dns/control.sock http://d/listen`.
+Where it is now: `curl -s --unix-socket /run/runbox-dns/control.sock http://d/listen`.
 
-Install / upgrade: `sudo ./deploy/install-dns.sh /etc/gha-scaleset/config.yaml`
-(user `gha-dns`, unit, a copy of the config readable by it; re-run after
-`dns.*` changes), `systemctl enable --now gha-dns`, `systemctl restart
-gha-scaleset` (opens the port, announces the address; new runners use it).
+Install / upgrade: `sudo ./deploy/install-dns.sh /etc/runbox/config.yaml`
+(user `runbox-dns`, unit, a copy of the config readable by it; re-run after
+`dns.*` changes), `systemctl enable --now runbox-dns`, `systemctl restart
+runbox` (opens the port, announces the address; new runners use it).
 Start order doesn't matter. Rollback: `runner.dns.use: host`, restart
-gha-scaleset.
+runbox.
 
-**Firewall drift:** another gha-scaleset on the same runner network rewrites
+**Firewall drift:** another runbox on the same runner network rewrites
 the runner firewall from its own config ([GHA-015](rfc/backlog/GHA-015-shared-firewall-chain-ownership.md)).
 Every `dns.checkInterval` the daemon checks that the forwarder's port is still
-open; if not it logs a warning once and sets `gha_scaleset_dns_firewall_ok 0`
+open; if not it logs a warning once and sets `runbox_dns_firewall_ok 0`
 (runners then use the fallback). It does not re-add the rule. Reading the
 firewall needs root: a daemon running as `user:` can't, so the check is off
 there (one info line, the gauge stays absent) and
-`gha_scaleset_dns_silent_clients` is the signal instead.
+`runbox_dns_silent_clients` is the signal instead.
 
 **Evidence so far is a synthetic test, not CI traffic**
 ([results](docs/spikes/dns-forwarder-2026-11/results-bbb-invoices-2026-11-11.md)):
@@ -1005,50 +1005,50 @@ scrape; per runner config labels `profile, scale_set, driver`):
 
 | Series | |
 |---|---|
-| `gha_scaleset_dns_up` | 1 if the forwarder answered the scrape |
-| `gha_scaleset_dns_firewall_ok` (segment `core`) | 1 while the firewall opens the forwarder |
-| `gha_scaleset_dns_queries_total{qtype,rcode}` | queries answered (`qtype`: A, AAAA, CNAME, HTTPS, MX, PTR, SRV, SVCB, TXT, other) |
-| `gha_scaleset_dns_cache_hits_total`, `..._cache_misses_total` | per runner config |
-| `gha_scaleset_dns_stale_served_total` | answered from expired entries (upstreams down) |
-| `gha_scaleset_dns_aaaa_filtered_total` | answers the AAAA policy changed |
-| `gha_scaleset_dns_upstream_queries_total{upstream,result}` | `ok, timeout, servfail, refused, truncated, error` |
-| `gha_scaleset_dns_upstream_duration_seconds{upstream}` | histogram of successful attempts |
-| `gha_scaleset_dns_cache_entries`, `gha_scaleset_dns_clients` | |
-| `gha_scaleset_dns_silent_clients` | runners registered > 60 s that never asked: they can't reach it |
-| `gha_scaleset_dns_unknown_clients_total`, `..._refused_sources_total`, `..._coalesced_total` | |
-| `gha_scaleset_dns_query_duration_seconds{source}` | histogram, per runner config: what a runner waits for; `source`: cache, upstream, stale, error |
-| `gha_scaleset_dns_listening{addr}` | 1 while bound (where), 0 while waiting for the daemon's announcement |
-| `gha_scaleset_dns_start_time_seconds` | forwarder start (restarts reset its counters) |
-| `gha_scaleset_dns_upstream_info{upstream}`, `..._upstream_changes_total` | upstream servers in use; set changes (cache flushed) |
-| `gha_scaleset_dns_upstream_inflight` | upstream lookups in flight (after merging) |
-| `gha_scaleset_dns_tcp_queries_total`, `..._truncated_total` | queries over TCP; UDP replies sent truncated |
-| `gha_scaleset_dns_cache_capacity`, `..._cache_evictions_total` | cache bound; unexpired entries pushed out (raise `maxEntries` if it grows) |
-| `gha_scaleset_dns_dropped_total{reason}` | no answer at all: `overload`, `malformed` |
+| `runbox_dns_up` | 1 if the forwarder answered the scrape |
+| `runbox_dns_firewall_ok` (segment `core`) | 1 while the firewall opens the forwarder |
+| `runbox_dns_queries_total{qtype,rcode}` | queries answered (`qtype`: A, AAAA, CNAME, HTTPS, MX, PTR, SRV, SVCB, TXT, other) |
+| `runbox_dns_cache_hits_total`, `..._cache_misses_total` | per runner config |
+| `runbox_dns_stale_served_total` | answered from expired entries (upstreams down) |
+| `runbox_dns_aaaa_filtered_total` | answers the AAAA policy changed |
+| `runbox_dns_upstream_queries_total{upstream,result}` | `ok, timeout, servfail, refused, truncated, error` |
+| `runbox_dns_upstream_duration_seconds{upstream}` | histogram of successful attempts |
+| `runbox_dns_cache_entries`, `runbox_dns_clients` | |
+| `runbox_dns_silent_clients` | runners registered > 60 s that never asked: they can't reach it |
+| `runbox_dns_unknown_clients_total`, `..._refused_sources_total`, `..._coalesced_total` | |
+| `runbox_dns_query_duration_seconds{source}` | histogram, per runner config: what a runner waits for; `source`: cache, upstream, stale, error |
+| `runbox_dns_listening{addr}` | 1 while bound (where), 0 while waiting for the daemon's announcement |
+| `runbox_dns_start_time_seconds` | forwarder start (restarts reset its counters) |
+| `runbox_dns_upstream_info{upstream}`, `..._upstream_changes_total` | upstream servers in use; set changes (cache flushed) |
+| `runbox_dns_upstream_inflight` | upstream lookups in flight (after merging) |
+| `runbox_dns_tcp_queries_total`, `..._truncated_total` | queries over TCP; UDP replies sent truncated |
+| `runbox_dns_cache_capacity`, `..._cache_evictions_total` | cache bound; unexpired entries pushed out (raise `maxEntries` if it grows) |
+| `runbox_dns_dropped_total{reason}` | no answer at all: `overload`, `malformed` |
 
 Useful queries:
 
 ```promql
 # share of lookups answered from cache
-sum(rate(gha_scaleset_dns_cache_hits_total[1h])) / (sum(rate(gha_scaleset_dns_cache_hits_total[1h])) + sum(rate(gha_scaleset_dns_cache_misses_total[1h])))
+sum(rate(runbox_dns_cache_hits_total[1h])) / (sum(rate(runbox_dns_cache_hits_total[1h])) + sum(rate(runbox_dns_cache_misses_total[1h])))
 # p95 lookup time per runner config, and per source
-histogram_quantile(0.95, sum by (profile, le) (rate(gha_scaleset_dns_query_duration_seconds_bucket[1h])))
-histogram_quantile(0.95, sum by (source, le) (rate(gha_scaleset_dns_query_duration_seconds_bucket[1h])))
+histogram_quantile(0.95, sum by (profile, le) (rate(runbox_dns_query_duration_seconds_bucket[1h])))
+histogram_quantile(0.95, sum by (source, le) (rate(runbox_dns_query_duration_seconds_bucket[1h])))
 # failing upstream attempts per server
-sum by (upstream, result) (rate(gha_scaleset_dns_upstream_queries_total{result!="ok"}[1h]))
+sum by (upstream, result) (rate(runbox_dns_upstream_queries_total{result!="ok"}[1h]))
 # queries answered SERVFAIL (nothing else could be done)
-sum(rate(gha_scaleset_dns_queries_total{rcode="SERVFAIL"}[1h]))
+sum(rate(runbox_dns_queries_total{rcode="SERVFAIL"}[1h]))
 ```
 
-Alerts: `gha_scaleset_dns_up == 0` for 5m, `gha_scaleset_dns_listening == 0`
-for 5m, `gha_scaleset_dns_firewall_ok == 0`,
-`gha_scaleset_dns_silent_clients > 0` for 5m,
-`rate(gha_scaleset_dns_upstream_queries_total{result!="ok"}[5m]) > 0.1`,
-`rate(gha_scaleset_dns_dropped_total[5m]) > 0`.
+Alerts: `runbox_dns_up == 0` for 5m, `runbox_dns_listening == 0`
+for 5m, `runbox_dns_firewall_ok == 0`,
+`runbox_dns_silent_clients > 0` for 5m,
+`rate(runbox_dns_upstream_queries_total{result!="ok"}[5m]) > 0.1`,
+`rate(runbox_dns_dropped_total[5m]) > 0`.
 
 ## Registry cache (caching public and private images)
 
 Every runner starts with an empty Docker, so every job pulls every image again.
-The registry cache (`gha-scaleset registry-cache`, its own service) caches images for
+The registry cache (`runbox registry-cache`, its own service) caches images for
 all runners, **including private ones**, without ever handing a private image
 to a runner that couldn't pull it itself. Config walk-through:
 [`examples/12-registry-cache.yaml`](examples/12-registry-cache.yaml). Design and
@@ -1073,7 +1073,7 @@ exactly what anonymous access allows, even if the private image is fully cached.
 |---|---|
 | `docker pull/run`, `services:`, `container:`, `docker://` actions | yes, for every registry in `runner.registries` |
 | `docker build` (default builder) | yes |
-| `docker/setup-buildx-action` (docker-container builder) | only with `buildkitd-config: /etc/gha-scaleset/buildkitd.toml` |
+| `docker/setup-buildx-action` (docker-container builder) | only with `buildkitd-config: /etc/runbox/buildkitd.toml` |
 | image names with a registry not in `runner.registries` | no, direct |
 
 The registry comes from the image name: `busybox` is `docker.io`,
@@ -1085,7 +1085,7 @@ registries.
 Docker stores the login in its normal plain form (`auths` in
 `~/.docker/config.json`; the runner image sets no credential helper, rfc
 GHA-021), so every tool and every container that mounts that config can use
-it. A small watcher in the runner (`docker-credential-gha watch`) relays new,
+it. A small watcher in the runner (`docker-credential-runbox watch`) relays new,
 changed and removed logins to the registry cache for this runner, within
 about 0.2 s (a pull in that moment still works: it goes to the registry
 directly). The watcher runs as root with the runner's `HOME`, because job
@@ -1117,7 +1117,7 @@ arrive and then retries with them. A private pull with no credentials at all
 is refused as before, after the grace.
 
 **Bypass**: per profile with `runner.registries: ~`; per job with
-`sudo gha-registries off` as the first step (`gha-registries show` lists the
+`sudo runbox-registries off` as the first step (`runbox-registries show` lists the
 routing).
 
 **Failures**:
@@ -1128,7 +1128,7 @@ routing).
   image: public images (ones it once fetched without credentials) to any
   runner, private ones only to a runner that already pulled them, as long as
   the last successful check is within `registryCache.staleMaxAge` (default 7 days).
-  Counted as `gha_scaleset_registry_cache_stale_served_total`.
+  Counted as `runbox_registry_cache_stale_served_total`.
 - cache full (hard cap) → images pass through without being stored. The cap
   is exact: committed plus in-flight bytes, checked per written chunk, so
   neither one large layer nor parallel pulls overshoot it.
@@ -1136,14 +1136,14 @@ routing).
 **Storage**: limit `registryCache.storage.limit`. `cap: hard` (default) puts
 the cache on an ext4 image of exactly the limit (`storage.image`, default
 `<dir>.img`, sparse unless `preallocate`), loop-mounted at `registryCache.dir`
-by `gha-registry-cache-storage.service`, so it can never use more disk; the
+by `runbox-registry-cache-storage.service`, so it can never use more disk; the
 cache itself also never stores beyond the limit. This needs an explicit
 limit (the free-space default would change the image size). A larger limit
 grows the image online; a smaller one is refused. `storage.image: none`
 keeps a plain directory; `cap: soft` lets the sweeper enforce the limit. The
 loop device uses direct I/O (big writes close to native and steady instead
 of 52–233 MB/s; an image mounted by an older version is switched online,
-without a remount, when `gha-registry-cache-storage` next runs; see
+without a remount, when `runbox-registry-cache-storage` next runs; see
 [what a managed image costs](#filesystem-for-the-cloned-volume)).
 
 **Eviction**: the sweeper runs every `sweepInterval`, and right away when
@@ -1200,24 +1200,24 @@ their last use, survive restarts (`<dir>/meta.json`). Metrics:
 **Setup** (once, after `deploy/install.sh`):
 ```bash
 # config: registryCache.enabled: true, runner.registries: [docker.io, ghcr.io, ...]
-sudo ./deploy/install-registry-cache.sh /etc/gha-scaleset/config.yaml   # user, units, config copy
-sudo systemctl enable --now gha-registry-cache-storage gha-registry-cache
-sudo systemctl restart gha-scaleset   # opens the port for runners; -check probes the registry cache
+sudo ./deploy/install-registry-cache.sh /etc/runbox/config.yaml   # user, units, config copy
+sudo systemctl enable --now runbox-registry-cache-storage runbox-registry-cache
+sudo systemctl restart runbox   # opens the port for runners; -check probes the registry cache
 ```
 Re-run `install-registry-cache.sh` after config changes (the registry cache reads a copy,
-`/etc/gha-scaleset/registry-cache.yaml`, so the main config stays root-only).
+`/etc/runbox/registry-cache.yaml`, so the main config stays root-only).
 The unit uses `ProtectHome=yes`: the registry cache binary must live outside `/home`
-(the installer's `/usr/local/bin/gha-scaleset` is fine).
-The registry cache runs as `gha-registry-cache` with no Docker access, no capabilities and a
-read-only filesystem except its cache dir (`deploy/gha-registry-cache.service`). The
+(the installer's `/usr/local/bin/runbox` is fine).
+The registry cache runs as `runbox-registry-cache` with no Docker access, no capabilities and a
+read-only filesystem except its cache dir (`deploy/runbox-registry-cache.service`). The
 disk image is mounted by a separate root oneshot,
-`gha-registry-cache-storage.service`, so the mount is in the host's mount
+`runbox-registry-cache-storage.service`, so the mount is in the host's mount
 namespace (the sandboxed unit's own namespace would hide it). The
 daemon reaches the cache only over the control socket; runners only over
 `registryCache.listen` on the runner network. With `listen: auto` (default)
 the cache binds the address the daemon announces on the control socket
 (the runner network's gateway IP:5500), remembered in
-`/var/lib/gha-registry-cache/listen.json` across restarts (rfc GHA-020).
+`/var/lib/runbox-registry-cache/listen.json` across restarts (rfc GHA-020).
 
 ## The runner image
 
@@ -1226,7 +1226,7 @@ the cache binds the address the daemon announces on the control socket
 `dockerd` before the runner (the official image ships Docker binaries but expects
 an external daemon), Compose, `iptables`/`nftables`, `tini`, a few build tools, and
 the job-started hook for repo volumes, and the registry cache client
-(`docker-credential-gha`, `gha-registries`). It is built from the tool root
+(`docker-credential-runbox`, `runbox-registries`). It is built from the tool root
 (`docker build -f image/Dockerfile .`), because the credential helper is built
 from `cmd/`. Any image with the same contract works, but
 the release workflow publishes this one as
@@ -1236,7 +1236,7 @@ the release workflow publishes this one as
 
 **A private runner image** (rfc GHA-028): set `runner.imageAuth.username`
 and a password/token (`passwordFile`, env
-`GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD`, or inline `password`; exactly
+`RUNBOX_RUNNER_IMAGEAUTH_PASSWORD`, or inline `password`; exactly
 one), per profile. The daemon pulls the runner image itself (the Docker API
 never reads `~/.docker/config.json`), so without these a private image only
 works if pulled on the host by hand. The credentials go to the image's
@@ -1250,11 +1250,11 @@ job. GHCR: a token with `read:packages`. See
 | Method | Config | Notes |
 |---|---|---|
 | **GitHub App** (recommended) | `app.clientID` (or numeric App ID), `app.installationID`, and the key as `app.privateKeyFile` **or** inline `app.privateKey` | Org permission *Self-hosted runners: Read & write*. Cloned volume rules on `refs`/`protectedRef` also need repository *Actions: Read* (+ *Contents: Read* for `protectedRef`), see [permissions](#cloned-volume-github-permissions). Short-lived installation tokens, rotatable key, not tied to a person. |
-| Personal access token | `token` (prefer env `GHA_SCALESET_TOKEN`) | Org: classic PAT with `admin:org` (an org owner's); repo-level: fine-grained PAT with *Administration: Read & write* on the repo. Tied to a user; expires. |
+| Personal access token | `token` (prefer env `RUNBOX_TOKEN`) | Org: classic PAT with `admin:org` (an org owner's); repo-level: fine-grained PAT with *Administration: Read & write* on the repo. Tied to a user; expires. |
 
 The private key: set exactly one of `app.privateKeyFile` (path, read at startup)
 and `app.privateKey` (inline PEM in YAML, `--app.privateKey`, or
-`GHA_SCALESET_APP_PRIVATEKEY`). Both are refused; a profile that inherits the
+`RUNBOX_APP_PRIVATEKEY`). Both are refused; a profile that inherits the
 root's file and wants an inline key sets `privateKeyFile: ""`. Inline keys are
 never printed by `-print-config`, but they live wherever the config lives
 (backups, copies, process list when passed as a flag); the env variable or a
@@ -1269,7 +1269,7 @@ aux:
   acme:
     url: https://github.com/acme-corp
     app: ~            # don't inherit the root App
-    # token from env: GHA_SCALESET_AUX_ACME_TOKEN=github_pat_...
+    # token from env: RUNBOX_AUX_ACME_TOKEN=github_pat_...
 ```
 
 In general `key: ~` in a profile resets an inherited value to its default
@@ -1284,7 +1284,7 @@ split so that only `internal/driver/<name>` knows a CI system: it turns a profil
 into a `ci.Pool` that reports demand and job events and issues single-use runner
 registrations; the scaler, container runtime, volumes, profiles and metrics are
 shared. Each driver also defines a runner-image contract, declared by the image
-label `io.bbb.gha-scaleset.contract` (`github/v1` for `image/`) and checked at
+label `io.github.bigbadbyte.runbox.contract` (`github/v1` for `image/`) and checked at
 startup: an image declaring a different contract is refused (images without the
 label are accepted unchecked).
 
@@ -1294,7 +1294,7 @@ including version pinning of driver libraries and in-image agents, is
 
 ## Platforms
 
-Release binaries: `gha-scaleset-<ver>-linux-amd64`, `-linux-arm64`, `-darwin-arm64`.
+Release binaries: `runbox-<ver>-linux-amd64`, `-linux-arm64`, `-darwin-arm64`.
 (One file per platform: an executable is either ELF or Mach-O, so a single
 multi-arch file isn't possible.) The runner image is one multi-arch image
 (`linux/amd64`, `linux/arm64`); Docker picks the right one.
@@ -1370,7 +1370,7 @@ what blocks it): [`docs/confinement.md`](docs/confinement.md).
 `runc` and `host` are for **trusted jobs only**: a profile may use them only
 when the root lists them in `runner.allowedRuntimes` (the acknowledgement;
 default `[sysbox-runc]`), and the daemon logs a WARN per such profile and
-exports `gha_scaleset_runtime_info{runtime,confinement}`. Give such a
+exports `runbox_runtime_info{runtime,confinement}`. Give such a
 profile its own labels so only the jobs meant for it land there, e.g.
 [`examples/15-trusted-nested-runner.yaml`](examples/15-trusted-nested-runner.yaml)
 (`runc` next to Sysbox) and [`examples/16-host-runtime.yaml`](examples/16-host-runtime.yaml)
@@ -1385,7 +1385,7 @@ owned by its range's base uid on the host. Each running runner takes one of
 64 ranges of 65536 ids from 1879048192 (0x70000000), chosen by the root side
 (the daemon, or with `user:` its root parent). The block must be reserved
 in `/etc/subuid` and `/etc/subgid` with the line
-`gha-host-runners:1879048192:4194304`, so `useradd` and other tools never
+`runbox-host-runners:1879048192:4194304`, so `useradd` and other tools never
 hand it out. `deploy/install.sh` adds it; the preflight refuses to start
 without it or when another entry overlaps it. Not yet: `volumes.*` on a
 userns runner (the mapped job uid can't write host dirs owned by uid 1001;
@@ -1408,7 +1408,7 @@ runner:
     tmpNoexec: true      # nothing runs from /tmp (container runtimes: needs tmpMB)
     shmMB: 1024          # /dev/shm (Docker's default: 64 MiB)
     readOnly: [/etc/ssl/certs]   # read-only inside the runner, even for root there
-    host: {dir: /var/lib/gha-host-runners, runMB: 512}   # runtime host; root only
+    host: {dir: /var/lib/runbox-host-runners, runMB: 512}   # runtime host; root only
 ```
 
 Unset keys leave the runner exactly as before. What can't be configured, on
@@ -1422,19 +1422,19 @@ dedicated to one repo or workflow (own labels; GitHub decides which runner
 gets a job only after the runner is up, so the state can't be chosen per
 job) and has `maxRunners: 1` (one state). Each job still gets a fresh,
 single-use GitHub registration. Containers: the runner is committed to
-`gha-sticky/<profile>_<scale set>` on removal, Docker data and work dir are
+`runbox-sticky/<profile>_<scale set>` on removal, Docker data and work dir are
 named volumes; host: the overlay upper is kept under
 `<runner.sandbox.host.dir>/sticky/`. Dropped automatically when the runner
 image changes, a runner fails to start or hits a `start`/`job` timeout;
-by hand: `gha-scaleset -config ... -profile <p> -sticky-reset`. Like
+by hand: `runbox -config ... -profile <p> -sticky-reset`. Like
 `volumes.shared`, state passes between jobs: trusted workloads only.
 
 The runner image declares the runtimes it supports in the label
-`io.bbb.gha-scaleset.runtimes`; preflight refuses a runtime the image
+`io.github.bigbadbyte.runbox.runtimes`; preflight refuses a runtime the image
 doesn't list (images before it: `sysbox-runc` only). `host` runners live in
-`/var/lib/gha-host-runners` (the unpacked image per image id, at most 3
+`/var/lib/runbox-host-runners` (the unpacked image per image id, at most 3
 kept, and one directory per runner); their units are
-`gha-host-runner-<holder id>.service`. Each also has a small "holder"
+`runbox-host-runner-<holder id>.service`. Each also has a small "holder"
 container on the runner network: its address, firewall, DNS and labels are
 the runner's.
 
@@ -1455,7 +1455,7 @@ the runner's.
   - git tag `vV` on the released commit (up to 0.23.0, in lib-devops: `gha-scaleset-vV`)
   - runner image `ghcr.io/<owner>/<repo>/gha-runner:V` (+ `:V-<ts>-<sha>`, `:latest`),
     multi-arch `linux/amd64` + `linux/arm64`
-  - GitHub Release `vV`: `gha-scaleset-V-{linux-amd64,linux-arm64,darwin-arm64}`
+  - GitHub Release `vV`: `runbox-V-{linux-amd64,linux-arm64,darwin-arm64}`
     (default `runner.image` = the image of the same release), the config schema, a
     deploy tarball (deploy/, examples/, schema, README, LICENSE, NOTICE) and `SHA256SUMS`
 - PR checks also cross-compile every release platform, vet for darwin, and build
@@ -1481,26 +1481,26 @@ For a cloned volume also `btrfs-progs` (or `zfsutils-linux` with
    `refs`/`protectedRef` rules). Install it
    on the org. Note the **Client ID** (or App ID), the **Installation ID** (URL of the
    installation page), and generate a **private key**.
-2. Get the binary and deploy files: a release's `gha-scaleset-V-linux-<arch>` and
-   `gha-scaleset-V-deploy.tar.gz`, or build them (`make dist`: `bin/gha-scaleset`,
+2. Get the binary and deploy files: a release's `runbox-V-linux-<arch>` and
+   `runbox-V-deploy.tar.gz`, or build them (`make dist`: `bin/runbox`,
    static, tests run first) and copy the checkout to the host.
 3. On the host, in the unpacked deploy files:
    ```bash
-   sudo ./deploy/install.sh                          # installs binary/unit, builds image, creates /srv/gha/{shared,repos}
-   sudo install -m 0600 app.pem /etc/gha-scaleset/app.pem
-   sudo $EDITOR /etc/gha-scaleset/config.yaml        # add `user: gha-scaleset` to run unprivileged
-   sudo ./deploy/install-dns.sh /etc/gha-scaleset/config.yaml && sudo systemctl enable --now gha-dns   # runner DNS forwarder
-   sudo systemctl enable --now gha-scaleset          # first start creates network + firewall, announces listen addresses
-   sudo gha-scaleset -config /etc/gha-scaleset/config.yaml -check
-   journalctl -fu gha-scaleset
+   sudo ./deploy/install.sh                          # installs binary/unit, builds image, creates /srv/runbox/{shared,repos}
+   sudo install -m 0600 app.pem /etc/runbox/app.pem
+   sudo $EDITOR /etc/runbox/config.yaml        # add `user: runbox` to run unprivileged
+   sudo ./deploy/install-dns.sh /etc/runbox/config.yaml && sudo systemctl enable --now runbox-dns   # runner DNS forwarder
+   sudo systemctl enable --now runbox          # first start creates network + firewall, announces listen addresses
+   sudo runbox -config /etc/runbox/config.yaml -check
+   journalctl -fu runbox
    ```
 4. Point workflows at it: `runs-on: <scale set name>`. The scale set also answers
    its labels (default `[self-hosted, linux, x64]`): if another self-hosted runner
    answers the same labels, jobs with exactly those labels may land on either, so
    name the scale set in `runs-on`.
 
-Copies of the config for `gha-dns` / `gha-registry-cache`:
-`/etc/gha-scaleset/dns.yaml`, `/etc/gha-scaleset/registry-cache.yaml`
+Copies of the config for `runbox-dns` / `runbox-registry-cache`:
+`/etc/runbox/dns.yaml`, `/etc/runbox/registry-cache.yaml`
 (re-run `install-dns.sh` / `install-registry-cache.sh` after config changes).
 
 ### Smoke test workflow
@@ -1549,16 +1549,16 @@ The daemon starts as root and does all privileged setup itself:
    refuses to start and says what. Rules are swapped in with no moment
    unfiltered; `-check` compares the installed rules with what the config
    generates. One summary line is logged, e.g. `firewall set up
-   summary="network gha-ci (adopted) subnet=... bridge=... dns=... hostPorts=53,53/udp,5500 allow=..."`.
+   summary="network runbox (adopted) subnet=... bridge=... dns=... hostPorts=53,53/udp,5500 allow=..."`.
 
-   `gha-ci` is just the default name (`runner.network`): on bbb-invoices it
+   `runbox` is just the default name (`runner.network`): on bbb-invoices it
    was created by the old `deploy/setup-network.sh` as `10.213.0.0/24` and
    is adopted; on a fresh host the daemon creates it.
-2. **Slices** (`limits.cpus`, `limits.memoryMB`): `gha-runners.slice` caps all
-   runners together; each profile gets `gha-runners-<profile>.slice` (its own
+2. **Slices** (`limits.cpus`, `limits.memoryMB`): `runbox-runners.slice` caps all
+   runners together; each profile gets `runbox-runners-<profile>.slice` (its own
    `limits`, may only lower the root's). Created only when a limit is set.
 3. **Directories** the unprivileged daemon writes to, owned by `user:`.
-4. **Drop**: with `user: gha-scaleset` the daemon re-runs itself as that user
+4. **Drop**: with `user: runbox` the daemon re-runs itself as that user
    (Docker via the `docker` group; `deploy/install.sh` creates the user), with
    the bounding set reduced to what it keeps and `no_new_privs`:
 
@@ -1582,7 +1582,7 @@ The daemon starts as root and does all privileged setup itself:
    itself down (same capabilities as above, `no_new_privs`) before running
    any of its own code. If either side dies, the other exits; systemd
    restarts both. The binary itself must be reachable by
-   that user (e.g. `/usr/local/bin/gha-scaleset`, as `deploy/install.sh`
+   that user (e.g. `/usr/local/bin/runbox`, as `deploy/install.sh`
    does); otherwise the daemon stops with "privilege drop impossible ...
    blocked at <dir>".
 
@@ -1653,7 +1653,7 @@ other scale sets with those labels. The value GitHub acts on can be one poll
 (up to ~50 s) old, so a burst can still overfill a host a little; those jobs
 wait here as before. All profiles of a host see the same free room, so their
 sum may exceed it: each is told what fits for itself. Needs a min; without
-one it reports `maxRunners`. Gauge `gha_scaleset_advertised_capacity`.
+one it reports `maxRunners`. Gauge `runbox_advertised_capacity`.
 
 **Floors while running** (set by Docker at container create):
 
@@ -1665,7 +1665,7 @@ one it reports `maxRunners`. Gauge `gha_scaleset_advertised_capacity`.
 | Disk I/O | I/O weight 100 per guaranteed CPU, only with the BFQ I/O scheduler (Docker writes `io.bfq.weight`; without BFQ it is skipped with a log line, Linux has no hard I/O floor anyway) | `io.max` bandwidth and IOPS |
 
 `memory.low` only protects inside a protected parent, so with any min the
-runners run in `gha-runners.slice` (as with `limits.*`): the slice gets
+runners run in `runbox-runners.slice` (as with `limits.*`): the slice gets
 `MemoryLow` = allocatable memory and `CPUWeight` = 100 x allocatable /
 reserved CPUs against `system.slice` (other services, weight 100). Network
 throughput is not shaped yet (rfc GHA-014).
@@ -1673,7 +1673,7 @@ throughput is not shaped yet (rfc GHA-014).
 **Without a min** nothing is booked and runners start whenever `maxRunners`
 allows, exactly as before 0.11.0.
 
-| | Kubernetes | gha-scaleset |
+| | Kubernetes | runbox |
 |---|---|---|
 | guarantee / scheduling | `requests` | `runner.resources.min` |
 | limits | `limits` | `runner.resources.max` |
@@ -1683,13 +1683,13 @@ allows, exactly as before 0.11.0.
 | priority | PriorityClass (+ preemption) | `runner.priority` (no preemption: nothing running is killed) |
 | per job sizing | per pod | per profile (GitHub names the job only after the runner is up; use labels to route) |
 
-Metrics: `gha_scaleset_host_allocatable{resource}`,
-`gha_scaleset_host_booked{resource}`,
-`gha_scaleset_admission_deferred_total{resource}` (`cpus`, `memory`, `disk`,
+Metrics: `runbox_host_allocatable{resource}`,
+`runbox_host_booked{resource}`,
+`runbox_admission_deferred_total{resource}` (`cpus`, `memory`, `disk`,
 `memAvailable`, `reserved` = kept for a waiting profile),
-`gha_scaleset_admission_wait_seconds`,
-`gha_scaleset_admission_overdue_total` (waits beyond `runner.timeouts.admission`), and the prep
-phase `admission` in `gha_scaleset_runner_prep_phase_seconds`. Each
+`runbox_admission_wait_seconds`,
+`runbox_admission_overdue_total` (waits beyond `runner.timeouts.admission`), and the prep
+phase `admission` in `runbox_runner_prep_phase_seconds`. Each
 deferral logs `no room for the runner's min, deferring` with what was
 needed, what was free and who holds it. Example with a heavy and an
 everyday profile on one host:
@@ -1699,29 +1699,89 @@ everyday profile on one host:
 
 | Task | Command |
 |---|---|
-| status / logs | `systemctl status gha-scaleset`, `journalctl -u gha-scaleset` |
-| live runners | `docker ps --filter label=io.bbb.gha-scaleset.managed=true` |
+| status / logs | `systemctl status runbox`, `journalctl -u runbox` |
+| live runners | `docker ps --filter label=io.github.bigbadbyte.runbox.managed=true` |
 | a runner's job log | `docker logs <container>` |
-| drain (finish running jobs, accept no new) | `systemctl stop gha-scaleset` (busy runners finish) |
-| change config | edit `-config` (or push to `config.src`), then wait `config.interval` or `systemctl reload gha-scaleset`; see the log line `config reloaded` (diff) or `gha_scaleset_config_reloads_total`. Keys of class *restart* restart the daemon gracefully by themselves |
-| why a job waits for a runner (admission) | `journalctl -u gha-scaleset \| grep 'no room'`; `gha_scaleset_host_booked` vs `gha_scaleset_host_allocatable` |
+| drain (finish running jobs, accept no new) | `systemctl stop runbox` (busy runners finish) |
+| change config | edit `-config` (or push to `config.src`), then wait `config.interval` or `systemctl reload runbox`; see the log line `config reloaded` (diff) or `runbox_config_reloads_total`. Keys of class *restart* restart the daemon gracefully by themselves |
+| why a job waits for a runner (admission) | `journalctl -u runbox \| grep 'no room'`; `runbox_host_booked` vs `runbox_host_allocatable` |
 | upgrade runner version | bump `RUNNER_VERSION` in `image/Dockerfile`, rebuild, update `runner.image` |
-| remove scale set | `gha-scaleset -config ... -delete-scaleset` |
-| registry cache status | `systemctl status gha-registry-cache`, `curl -s --unix-socket /run/gha-registry-cache/control.sock http://c/stats`, `findmnt /srv/gha/registry-cache` |
-| where the cache / DNS forwarder listen | `curl -s --unix-socket /run/gha-registry-cache/control.sock http://c/listen`, `curl -s --unix-socket /run/gha-dns/control.sock http://d/listen` |
-| DNS forwarder status | `systemctl status gha-dns`, `curl -s --unix-socket /run/gha-dns/control.sock http://d/stats`, `curl -s '127.0.0.1:9464/metrics?segments=dns'` |
+| remove scale set | `runbox -config ... -delete-scaleset` |
+| registry cache status | `systemctl status runbox-registry-cache`, `curl -s --unix-socket /run/runbox-registry-cache/control.sock http://c/stats`, `findmnt /srv/runbox/registry-cache` |
+| where the cache / DNS forwarder listen | `curl -s --unix-socket /run/runbox-registry-cache/control.sock http://c/listen`, `curl -s --unix-socket /run/runbox-dns/control.sock http://d/listen` |
+| DNS forwarder status | `systemctl status runbox-dns`, `curl -s --unix-socket /run/runbox-dns/control.sock http://d/stats`, `curl -s '127.0.0.1:9464/metrics?segments=dns'` |
 | which DNS a runner uses | `docker exec <runner> cat /etc/docker/daemon.json` (`dns`), `docker inspect -f '{{.HostConfig.Dns}}' <runner>` |
-| DNS back to Docker's default | `runner.dns.use: host`, `systemctl reload gha-scaleset` (a graceful restart; new runners) |
-| registry cache routing in a job | `gha-registries show` (bypass: `sudo gha-registries off`) |
-| firewall as installed vs. config | `gha-scaleset -config ... -check` (logs `firewall ok summary=...`) |
+| DNS back to Docker's default | `runner.dns.use: host`, `systemctl reload runbox` (a graceful restart; new runners) |
+| registry cache routing in a job | `runbox-registries show` (bypass: `sudo runbox-registries off`) |
+| firewall as installed vs. config | `runbox -config ... -check` (logs `firewall ok summary=...`) |
 | what runs where, resource use | `curl -s 127.0.0.1:9464/metrics?segments=runners` |
-| grow the registry cache | raise `registryCache.storage.limit`, re-run `install-registry-cache.sh`, `systemctl restart gha-registry-cache-storage gha-registry-cache` |
+| grow the registry cache | raise `registryCache.storage.limit`, re-run `install-registry-cache.sh`, `systemctl restart runbox-registry-cache-storage runbox-registry-cache` |
 
 ## Upgrading
 
 Busy runners survive daemon restarts, so upgrades don't kill jobs; restart
 when no runner is idle-young (see Behaviour) or just restart. Releases are
 immutable; keep the previous binary for rollback.
+
+### Upgrading to 1.0.0
+
+gha-scaleset became **runbox** (rfc RBX-001). Every name below changed; the
+old one keeps working through 1.x (a warning where you set it), and goes in
+2.0.0.
+
+| What | Up to 0.23.0 | 1.0.0 | Through 1.x |
+|---|---|---|---|
+| binary | `gha-scaleset` | `runbox` | `/usr/local/bin/gha-scaleset` is a symlink |
+| release assets | `gha-scaleset-V-*` | `runbox-V-*` | — |
+| git tags | `gha-scaleset-vV` | `vV` | old tags stay |
+| config env | `GHA_SCALESET_<KEY>` | `RUNBOX_<KEY>` | old read with a warning; new wins |
+| metrics | `gha_scaleset_*` | `runbox_*` | both served (`metrics.legacyNames: true`, the 1.x default) |
+| units | `gha-scaleset`, `gha-dns`, `gha-registry-cache(-storage)` | `runbox`, `runbox-dns`, `runbox-registry-cache(-storage)` | `migrate-1.0.0.sh` swaps them |
+| users | `gha-scaleset`, `gha-dns`, `gha-registry-cache` | `runbox`, `runbox-dns`, `runbox-registry-cache` | renamed in place (same uid/gid) |
+| config dir | `/etc/gha-scaleset` | `/etc/runbox` | old path is a symlink |
+| state, runtime dirs | `/var/lib/gha-scaleset`, `/run/gha-scaleset` | `/var/lib/runbox`, `/run/runbox` | upgraded hosts keep the old dirs |
+| runner network | `gha-ci` | `runbox` | default stays `gha-ci` where 0.2x state exists |
+| firewall chains | `GHA-CI`, `GHA-CI-IN` | `RUNBOX`, `RUNBOX-IN` | old chains removed at the first start |
+| host runners dir | `/var/lib/gha-host-runners` | `/var/lib/runbox-host-runners` | default stays old where it exists |
+| registry cache dir | `/srv/gha/registry-cache` | `/srv/runbox/registry-cache` | default stays old where it exists |
+| slices, host units | `gha-runners*.slice`, `gha-host-runner-*` | `runbox-runners*.slice`, `runbox-host-runner-*` | runners of 0.2x still found |
+| runner names | `gha-<name>-…` | `rbx-<name>-…` | leftovers of `gha-` runners still cleaned up |
+| container labels | `io.bbb.gha-scaleset.*` | `io.github.bigbadbyte.runbox.*` | both written, either read |
+| runner image contract | `GHA_RUNNER_DNS`, `GHA_REGISTRY_CACHE_*`, `/run/gha-phases`, `/_gha/creds`, `gha-registries` | `RUNBOX_DNS`, `RUNBOX_REGISTRY_CACHE_*`, `/run/runbox-phases`, `/_runbox/creds`, `runbox-registries` | daemon and image each speak both: any 0.2x/1.x pairing works |
+| sticky state | `gha-sticky/…` | `runbox-sticky/…` | starts fresh once; `docker image rm gha-sticky/…` and `docker volume rm gha-sticky-…` to reclaim the space |
+
+Unchanged: the runner image name `gha-runner` (now
+`ghcr.io/bigbadbyte/runbox/gha-runner`), every config key, metric label
+names, the scale set and its labels.
+
+**In place, on a host running 0.2x** (from the unpacked 1.0.0 release):
+
+```bash
+sudo ./deploy/migrate-1.0.0.sh            # dry run: lists every step, changes nothing
+sudo ./deploy/migrate-1.0.0.sh --apply    # refuses while runners run; --force to go ahead (busy runners are adopted)
+```
+
+It installs the binary, renames the users and units (drop-ins come along),
+moves `/etc/gha-scaleset` to `/etc/runbox`, and pins the live state
+(state and runtime dirs, the cache dir) to the old paths with drop-ins, so
+running runners, their disk images and the cache stay where they are. It
+backs everything up under `/var/backups/runbox/migrate-1.0.0-<time>/` and
+writes `undo.sh` there. Running it twice is harmless.
+
+Then, at your pace:
+- dashboards, alerts, recording rules: `gha_scaleset_` → `runbox_`; then
+  `metrics.legacyNames: false` (halves the scrape);
+- systemd drop-ins and scripts: `GHA_SCALESET_` → `RUNBOX_` (the daemon
+  logs a warning for each old name it reads);
+- workflows: `sudo gha-registries off` → `sudo runbox-registries off`,
+  `/etc/gha-scaleset/buildkitd.toml` → `/etc/runbox/buildkitd.toml` (the old
+  names exist in the 1.0.0 image, not in 2.0.0);
+- two daemons on one runner network: upgrade both (a 0.2x daemon would
+  recreate the old chains next to the new ones).
+
+The binary alone works too (no migration): with the 0.2x units it uses the
+0.2x dirs, users and network; only the new names it creates (chains, slices,
+runner names, labels) are new.
 
 **0.23.0**: capacity advertising (rfc GHA-041), opt-in per profile with
 `runner.resources.advertise: admittable` (default `max`: unchanged). The scale

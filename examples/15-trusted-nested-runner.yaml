@@ -26,7 +26,7 @@ maxRunners: 5                   # server-wide: 4 everyday + 1 trusted
 app:
   clientID: Iv23liEXAMPLEclient1
   installationID: 12345678
-  privateKeyFile: /etc/gha-scaleset/app.pem
+  privateKeyFile: /etc/runbox/app.pem
 
 runner:
   runtime: sysbox-runc                   # default for every profile
@@ -35,8 +35,8 @@ runner:
     max: {cpus: 4, memoryMB: 10240}
 
 volumes:
-  shared: {hostPath: /srv/gha/shared}
-  repo: {hostPath: /srv/gha/repos}
+  shared: {hostPath: /srv/runbox/shared}
+  repo: {hostPath: /srv/runbox/repos}
 
 aux:
   trusted:
@@ -47,5 +47,5 @@ aux:
     runner:
       runtime: runc
     volumes:
-      shared: {hostPath: /srv/gha/shared-trusted}   # don't share caches with untrusted runners
+      shared: {hostPath: /srv/runbox/shared-trusted}   # don't share caches with untrusted runners
       repo: {hostPath: ""}                          # runc: no per-job volumes

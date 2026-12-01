@@ -53,7 +53,7 @@ cfg.OnChange([]string{"pool.*"}, func(c configuration.Change) { resizePool(c.New
 
 **Whole-document sources** (`WithWholeSource`): each fetch replaces that
 layer entirely and explicit nulls are kept as values (`Value` returns
-`nil, true`), for consumers that give `null` their own meaning. gha-scaleset
+`nil, true`), for consumers that give `null` their own meaning. runbox
 uses this for its config file.
 
 ## Interfaces
@@ -124,7 +124,7 @@ backoff after errors, and `Trigger()` for an immediate load (map SIGHUP).
 ## Develop and release
 
 `make gate` (vet incl. darwin, race tests, size caps, coverage ≥ 80% per
-package; the cap and coverage tools are gha-scaleset's). Released with
+package; the cap and coverage tools are runbox's). Released with
 subdirectory tags: `libs/go/configuration/vX.Y.Z` (see
 [PROJECT.md](PROJECT.md)). Consumers outside this repo need
 `GOPRIVATE=github.com/bigbadbyte/*` and git credentials (private repo).

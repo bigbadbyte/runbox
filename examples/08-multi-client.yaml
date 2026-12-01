@@ -11,7 +11,7 @@
 #     together must fit in the root maxRunners (here 0 + 1 + 0 <= 6).
 #   - runner.resources.max.*/runner.timeouts.*: ceilings.
 #   - runner.runtime, runner.network, logLevel, logFormat: root only.
-# See `gha-scaleset -h` for the full list.
+# See `runbox -h` for the full list.
 #
 # Each client's GitHub App is installed in THEIR org. A client may also use our
 # App if they install it (same clientID + key, different installationID).
@@ -20,17 +20,17 @@ maxRunners: 6
 app:
   clientID: Iv23liEXAMPLEclient1
   installationID: 12345678
-  privateKeyFile: /etc/gha-scaleset/app.pem
+  privateKeyFile: /etc/runbox/app.pem
 volumes:
   shared:
-    hostPath: /srv/gha/bbb/shared
+    hostPath: /srv/runbox/bbb/shared
   repo:
     # Inherited by every client. Safe to share across clients: each job only
     # ever gets <hostPath>/<its owner>/<its repo>.
-    hostPath: /srv/gha/repos
+    hostPath: /srv/runbox/repos
   workflow:
     # Same: <hostPath>/<owner>/<repo>/<workflow>, never shared across repos.
-    hostPath: /srv/gha/workflows
+    hostPath: /srv/runbox/workflows
 
 aux:
   gloss:
@@ -41,7 +41,7 @@ aux:
     app:                   # their own App: all three keys
       clientID: Iv23liGLOSSxxxxxxxxx
       installationID: 501
-      privateKeyFile: /etc/gha-scaleset/gloss.pem
+      privateKeyFile: /etc/runbox/gloss.pem
     runner:
       resources:
         max:
@@ -51,7 +51,7 @@ aux:
       # A shared volume never spans different GitHub owners (the daemon refuses
       # to start otherwise). Give each client its own directory, or "" to disable.
       shared:
-        hostPath: /srv/gha/gloss/shared
+        hostPath: /srv/runbox/gloss/shared
         mountPath: /mnt/gloss-shared   # their workflows expect this path
 
   acme:
@@ -66,4 +66,4 @@ aux:
       shared:
         hostPath: ""              # no shared volume for this client
       repo:
-        hostPath: /srv/gha/acme-repos   # their per-repo data on its own disk
+        hostPath: /srv/runbox/acme-repos   # their per-repo data on its own disk

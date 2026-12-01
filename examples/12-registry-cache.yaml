@@ -3,7 +3,7 @@
 # 12 - Registry cache: cache public AND private images for all runners.
 #
 # Every runner starts with an empty Docker, so every job pulls every image
-# again. The registry cache (own service: gha-registry-cache, unprivileged, no
+# again. The registry cache (own service: runbox-registry-cache, unprivileged, no
 # Docker access) keeps one copy per host and serves it to every runner, with
 # the access decision always made upstream:
 #
@@ -25,21 +25,21 @@
 #     with: {registry: ghcr.io, username: ${{ github.actor }}, password: ${{ secrets.GITHUB_TOKEN }}}
 #   - run: docker pull ghcr.io/my-org/private-image:1.2.3     # through the cache
 # BuildKit (docker/setup-buildx-action, docker-container driver) needs:
-#   with: {buildkitd-config: /etc/gha-scaleset/buildkitd.toml}
+#   with: {buildkitd-config: /etc/runbox/buildkitd.toml}
 # Bypass for one job: `sudo runbox-registries off` as the first step (0.2x name gha-registries works too);
 # `runbox-registries show` lists the routing.
 #
 # Setup (once, after deploy/install.sh):
-#   sudo ./deploy/install-registry-cache.sh /etc/gha-scaleset/config.yaml
-#   sudo systemctl enable --now gha-registry-cache-storage gha-registry-cache
-#   sudo systemctl restart gha-scaleset        # opens the cache port for runners
+#   sudo ./deploy/install-registry-cache.sh /etc/runbox/config.yaml
+#   sudo systemctl enable --now runbox-registry-cache-storage runbox-registry-cache
+#   sudo systemctl restart runbox        # opens the cache port for runners
 # Re-run install-registry-cache.sh after changing this file (the cache reads
-# a copy, /etc/gha-scaleset/registry-cache.yaml; this file stays root-only).
+# a copy, /etc/runbox/registry-cache.yaml; this file stays root-only).
 url: https://github.com/bigbadbyte
 app:
   clientID: Iv23liEXAMPLEclient1
   installationID: 12345678
-  privateKeyFile: /etc/gha-scaleset/app.pem
+  privateKeyFile: /etc/runbox/app.pem
 
 runner:
   # Registries routed through the cache. The registry comes from the image
@@ -49,13 +49,13 @@ runner:
 
 registryCache:
   enabled: true
-  # The runner network's bridge IP (gha-ci); the daemon opens this port in the
+  # The runner network's bridge IP (runbox); the daemon opens this port in the
   # runner firewall itself. Never 0.0.0.0.
   listen: auto                       # the runner network's gateway IP:5500 (detected by the daemon)
   storage:
     # cap: hard (default): the cache lives on an ext4 image of exactly this
-    # size, /srv/gha/registry-cache.img, loop-mounted at the cache dir by
-    # gha-registry-cache-storage.service: it can never use more disk. Needs
+    # size, /srv/runbox/registry-cache.img, loop-mounted at the cache dir by
+    # runbox-registry-cache-storage.service: it can never use more disk. Needs
     # an explicit limit. Larger later = grown online; smaller = refused.
     limit: 50GiB
     # preallocate: true        # reserve the 50 GiB now instead of a sparse file

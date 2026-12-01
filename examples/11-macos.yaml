@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../config.schema.json
 #
-# 11 - macOS (Apple Silicon): gha-scaleset-<ver>-darwin-arm64.
+# 11 - macOS (Apple Silicon): runbox-<ver>-darwin-arm64.
 #
 # The daemon runs natively on macOS and drives a Docker engine that lives in a
 # Linux VM (OrbStack, Colima, Lima; DOCKER_HOST / docker context as usual).
@@ -31,7 +31,7 @@ maxRunners: 2
 app:
   clientID: Iv23liEXAMPLEclient1
   installationID: 12345678
-  privateKeyFile: /Users/ci/.config/gha-scaleset/app.pem
+  privateKeyFile: /Users/ci/.config/runbox/app.pem
 runner:
   # the default image is multi-arch; Docker picks linux/arm64 automatically
   resources:

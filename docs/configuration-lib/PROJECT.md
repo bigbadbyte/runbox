@@ -7,7 +7,7 @@ Component context (repository map: [../../PROJECT.md](../../PROJECT.md)).
   [CFG-001](../../rfc/archive/CFG-001-reloadable-configuration-module.md).
   Usage and model: [README.md](README.md).
 - **RFC prefix:** `CFG`.
-- **Consumers:** gha-scaleset (GHA-029). Other projects import it by module
+- **Consumers:** runbox (GHA-029). Other projects import it by module
   path; the repo is private (`GOPRIVATE`).
 - **Dependencies:** `gopkg.in/yaml.v3`, `golang.org/x/crypto` (SSH). No
   go-git: measured +5.2 MiB / 44 modules (GHA-029 §2).
@@ -41,5 +41,5 @@ Component context (repository map: [../../PROJECT.md](../../PROJECT.md)).
   on the released commit **by hand** (no release workflow yet; like
   devops-v0.2.0, CT-022): `git tag -a libs/go/configuration/v0.1.0 -m ...`
   and `git push origin libs/go/configuration/v0.1.0`. Consumers outside
-  this repo pin that tag in `go.mod`; inside this repo gha-scaleset uses a
+  this repo pin that tag in `go.mod`; inside this repo runbox uses a
   `replace` to the directory (its CI runs on changes here too).

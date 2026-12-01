@@ -30,7 +30,7 @@
 # if every repo that can reach this scale set is trusted (see README "Volumes").
 #
 # Host setup (owned by the runner uid 1001):
-#   install -d -m 0750 -o 1001 -g 1001 /srv/gha/shared /srv/gha/repos /srv/gha/workflows
+#   install -d -m 0750 -o 1001 -g 1001 /srv/runbox/shared /srv/runbox/repos /srv/runbox/workflows
 #
 # Registry cache: pulls from these registries (public and private images) are
 # cached on the host and shared by all runners; access is still decided by the
@@ -41,14 +41,14 @@ url: https://github.com/bigbadbyte
 app:
   clientID: Iv23liEXAMPLEclient1
   installationID: 12345678
-  privateKeyFile: /etc/gha-scaleset/app.pem
+  privateKeyFile: /etc/runbox/app.pem
 volumes:
   shared:
-    hostPath: /srv/gha/shared     # mountPath defaults to /mnt/shared
+    hostPath: /srv/runbox/shared     # mountPath defaults to /mnt/shared
   repo:
-    hostPath: /srv/gha/repos      # mountPath defaults to /mnt/repo
+    hostPath: /srv/runbox/repos      # mountPath defaults to /mnt/repo
   workflow:
-    hostPath: /srv/gha/workflows  # mountPath defaults to /mnt/workflow
+    hostPath: /srv/runbox/workflows  # mountPath defaults to /mnt/workflow
 runner:
   registries: [docker.io, ghcr.io]
 registryCache:

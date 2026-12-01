@@ -17,13 +17,11 @@ admitted against the host's capacity. Today the CI system is GitHub Actions
 separate module `libs/go/configuration`. Both moved here with their history
 (git filter-repo); the library is now the package `internal/configuration`.
 
-**Names in transition.** The project is *runbox*; the module is
-`github.com/bigbadbyte/runbox` and the runner image
-`ghcr.io/bigbadbyte/runbox/gha-runner`. Everything else still carries the old
-name: the binary and service `gha-scaleset`, metrics `gha_scaleset_*`, config
-and paths `/etc/gha-scaleset`, `GHA_SCALESET_*` env. Renaming those breaks
-installs, dashboards and alerts, so it is its own ticket with aliases for one
-release (see PROGRESS.md).
+**Names.** The binary, units, users, paths, env, metrics and labels were
+renamed from `gha-scaleset` to `runbox` in 1.0.0 (rfc RBX-001). The old names
+are still accepted through 1.x (removed in 2.0.0); they and the new ones are
+defined only in `internal/brand`, and the guard test
+`internal/brand/guard_test.go` keeps them out of every other Go file.
 
 ## System map
 
@@ -35,12 +33,12 @@ GitHub (scale set API)                               host (Docker + Sysbox)
                                               budget,
                                               admission
   side services:  registry cache (pull-through, per-runner auth)   firewall (netfw)
-                  DNS forwarder (gha-dns: cache, retry, AAAA policy)
+                  DNS forwarder (runbox-dns: cache, retry, AAAA policy)
                   metrics (/metrics, /healthz, /readyz)            slices, disk images
 ```
 
 One daemon serves several profiles (GitHub orgs/repos), each a scale set and a
-CI session. The registry cache is a separate service (`gha-scaleset
+CI session. The registry cache is a separate service (`runbox
 registry-cache`) that runners reach over the runner bridge. The daemon has host
 Docker access, the GitHub App key and optional runner-image registry
 credentials (`runner.imageAuth`, rfc GHA-028: only for its own pull of
@@ -128,8 +126,8 @@ A change that breaks one of these is a bug even if every test passes.
 | Core policy | `internal/scaler` (scaling, budget, admission ledger, job lifecycle), `internal/ci` (driver port + registry) |
 | Config | `internal/config` (option table: single source for defaults, flags, env, schema, help; reload classes `reload.go`; effective tree `tree.go`) and `internal/configuration` (document layer, reload, git source; rfc CFG-001; its own notes in [docs/configuration-lib/](docs/configuration-lib/)) |
 | Privilege separation | `internal/privhelper` (closed command set, validation, socket-pair transport; served by `internal/runtime/host.Serve` in the root parent, rfc GHA-026) |
-| Adapters | `internal/driver/github`, `internal/runtime` (`Backend` port, registry, capabilities, `RunnerSpec`, optional abilities, rfc GHA-022) with backends `internal/runtime/docker` (`sysbox-runc`, confined `runc`) and `internal/runtime/host` (`host`: overlay root, holder netns, systemd unit, `sandbox` helper; rfc GHA-017), `internal/regcache`, `internal/dnsfwd` (runner DNS forwarder; `Exchanger` and `AAAAPolicy` strategies), `internal/rebind` (services bind where the daemon announces, rfc GHA-020), `internal/netfw`, `internal/slices`, `internal/diskimg` (images on loop devices with direct I/O; file-system registry: ext4, btrfs), `internal/clonevol` (cloned volumes: base slots, clones, promotion; `Backend` = `Snapshotter` + `Accounting`, backend registry: btrfs, zfs; rfc GHA-032), `internal/privdrop`, `internal/resources`, `internal/metrics` |
-| Wiring | `cmd/gha-scaleset` (`daemon` struct: profiles, shared budget/ledger/cache link; config reload: `reload.go` resolve+publish, `supervisor.go` per-profile start/stop/live update, `reloadwire.go` triggers, `parentwatch.go` + `docsource.go` the source and the `user:` parent side, rfc GHA-029) |
+| Adapters | `internal/driver/github`, `internal/runtime` (`Backend` port, registry, capabilities, `RunnerSpec`, optional abilities, rfc GHA-022) with backends `internal/runtime/docker` (`sysbox-runc`, confined `runc`) and `internal/runtime/host` (`host`: overlay root, holder netns, systemd unit, `sandbox` helper; rfc GHA-017), `internal/regcache`, `internal/dnsfwd` (runner DNS forwarder; `Exchanger` and `AAAAPolicy` strategies), `internal/rebind` (services bind where the daemon announces, rfc GHA-020), `internal/netfw`, `internal/slices`, `internal/diskimg` (images on loop devices with direct I/O; file-system registry: ext4, btrfs), `internal/clonevol` (cloned volumes: base slots, clones, promotion; `Backend` = `Snapshotter` + `Accounting`, backend registry: btrfs, zfs; rfc GHA-032), `internal/privdrop`, `internal/resources`, `internal/metrics`, `internal/brand` (every external name, current and pre-1.0.0; rfc RBX-001), `internal/hostpaths` (keeps the 0.2x host directories on upgraded hosts) |
+| Wiring | `cmd/runbox` (`daemon` struct: profiles, shared budget/ledger/cache link; config reload: `reload.go` resolve+publish, `supervisor.go` per-profile start/stop/live update, `reloadwire.go` triggers, `parentwatch.go` + `docsource.go` the source and the `user:` parent side, rfc GHA-029) |
 | Test fakes | `internal/testutil` (never imported by production code) |
 | Tools | `cmd/docker-credential-gha` (in the runner image), `cmd/sizecaps`, `cmd/covergate` (CI gates), `cmd/labelprobe`, `cmd/volprobe` (manual diagnostics) |
 | Other | `image/` runner image, `deploy/` install scripts + systemd units, `examples/` (validated by tests), `config.schema.json` (generated), `docs/spikes/` live-check scripts and results |
@@ -152,7 +150,7 @@ make sizecaps    #   size caps (DEVELOPMENT.md §2.6); exceptions with reasons i
 make cover       #   race tests with coverage: total >= 80%, per package >= 80% unless coverage-floors.txt gives a reason
 make ci          # what CI runs: vet, sizecaps, cover (the suite once, race + coverage)
 make schema      # regenerate config.schema.json (CI fails if stale)
-make build       # bin/gha-scaleset
+make build       # bin/runbox
 make binaries    # release binaries for PLATFORMS, no tests (`make dist-all` = test + binaries)
 make image       # runner image
 make lint        # shellcheck deploy/, image/, examples/

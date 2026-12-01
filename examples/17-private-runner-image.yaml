@@ -26,10 +26,10 @@ maxRunners: 4
 app:
   clientID: Iv23liEXAMPLEclient1
   installationID: 12345678
-  privateKeyFile: /etc/gha-scaleset/app.pem
+  privateKeyFile: /etc/runbox/app.pem
 
 runner:
-  image: ghcr.io/bigbadbyte/lib-devops/gha-runner:0.19.0
+  image: ghcr.io/bigbadbyte/runbox/gha-runner:0.19.0
   imageAuth:
     username: bigbadbyte-bot
-    passwordFile: /etc/gha-scaleset/ghcr-read.token
+    passwordFile: /etc/runbox/ghcr-read.token
