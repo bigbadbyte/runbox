@@ -61,24 +61,32 @@ func TestRunnerImageShipsRegistryCacheClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"/usr/local/bin/docker-credential-gha", "/usr/local/bin/gha-registries", "./cmd/docker-credential-gha"} {
+	for _, want := range []string{"/usr/local/bin/docker-credential-runbox", "/usr/local/bin/runbox-registries", "./cmd/docker-credential-gha",
+		// 0.2x names workflows use (rfc RBX-001)
+		"ln -s runbox-registries /usr/local/bin/gha-registries", "ln -s runbox /etc/gha-scaleset",
+		"io.bbb.gha-scaleset.contract=", "io.bbb.gha-scaleset.runtimes="} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("image/Dockerfile does not install %s", want)
 		}
 	}
 	ep, _ := os.ReadFile("../../image/entrypoint.sh")
-	if !strings.Contains(string(ep), "gha-registries render") || !strings.Contains(string(ep), "unset GHA_REGISTRY_CACHE_TOKEN") {
-		t.Error("entrypoint must render registry cache config and drop the token from the job env")
+	if !strings.Contains(string(ep), "runbox-registries render") || !strings.Contains(string(ep), "unset RUNBOX_REGISTRY_CACHE_TOKEN GHA_REGISTRY_CACHE_TOKEN") {
+		t.Error("entrypoint must render registry cache config and drop the token (both names) from the job env")
 	}
-	if !strings.Contains(string(ep), "docker-credential-gha watch") {
-		t.Error("entrypoint must start the login relay (docker-credential-gha watch)")
+	if !strings.Contains(string(ep), "docker-credential-runbox watch") {
+		t.Error("entrypoint must start the login relay (docker-credential-runbox watch)")
+	}
+	for _, old := range []string{"GHA_RUNNER_CONFINED", "GHA_RUNNER_DNS", "GHA_REGISTRY_CACHE_URL", "GHA_SCALESET_JOB_MOUNTS"} {
+		if !strings.Contains(string(ep), "compat ") || !strings.Contains(string(ep), " "+old) {
+			t.Errorf("entrypoint must accept %s from a 0.2x daemon", old)
+		}
 	}
 	// rfc GHA-021: the runner's Docker config must not name a credential
 	// helper: containers that mount it (docker:cli, tool images) don't have it
 	// and every pull, even of public images, fails.
-	gr, _ := os.ReadFile("../../image/gha-registries.sh")
+	gr, _ := os.ReadFile("../../image/runbox-registries.sh")
 	if strings.Contains(string(gr), `{"credsStore": "gha"}`) || strings.Contains(string(gr), `. + {"credsStore"`) {
-		t.Error("gha-registries must not set credsStore in the runner's Docker config")
+		t.Error("runbox-registries must not set credsStore in the runner's Docker config")
 	}
 	di, _ := os.ReadFile("../../.dockerignore")
 	for _, want := range []string{"!cmd/docker-credential-gha/", "!image/", "!go.mod"} {

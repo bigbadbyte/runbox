@@ -106,7 +106,7 @@ func (s *Scaler) checkBooted(ctx context.Context) {
 	s.mu.Unlock()
 	for _, r := range pending {
 		rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		b, err := s.readFile(rctx, r.h, "/run/gha-phases")
+		b, err := s.readPhases(rctx, r.h)
 		cancel()
 		if err != nil {
 			continue

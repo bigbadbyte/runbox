@@ -14,7 +14,7 @@ import (
 )
 
 // Early per-job volume attach (rfc GHA-038). The job-started hook reports the
-// job's identity ("job_claim <unix> <owner/repo> <run id>" in /run/gha-phases)
+// job's identity ("job_claim <unix> <owner/repo> <run id>" in the phases file)
 // before the CI system's own start message arrives (GitHub: up to one ~50 s
 // long-poll later). The claim is a pointer, not a source: it is accepted only
 // when a job this pool was given and that has not started yet has the same
@@ -219,7 +219,7 @@ func (s *Scaler) claimCandidates() []*runner {
 // claim matches an accepted offer (the offer's identity is used).
 func (s *Scaler) checkClaim(ctx context.Context, r *runner) {
 	rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	b, err := s.readFile(rctx, r.h, "/run/gha-phases")
+	b, err := s.readPhases(rctx, r.h)
 	cancel()
 	if err != nil {
 		return

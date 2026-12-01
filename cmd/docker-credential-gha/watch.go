@@ -155,13 +155,13 @@ func relayChanges(prev, cur map[string]login) map[string]login {
 	for server, l := range cur {
 		if old, ok := prev[server]; !ok || old != l {
 			logf("watch: login %s user=%s", hostOf(server), l.user)
-			relay(http.MethodPost, "/_gha/creds", map[string]string{"registry": server, "username": l.user, "secret": l.secret})
+			relay(http.MethodPost, credsPath, map[string]string{"registry": server, "username": l.user, "secret": l.secret})
 		}
 	}
 	for server := range prev {
 		if _, ok := cur[server]; !ok {
 			logf("watch: logout %s", hostOf(server))
-			relay(http.MethodDelete, "/_gha/creds/"+hostOf(server), nil)
+			relay(http.MethodDelete, credsPath+"/"+hostOf(server), nil)
 		}
 	}
 	return cur

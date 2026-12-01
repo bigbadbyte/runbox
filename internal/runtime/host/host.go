@@ -19,6 +19,7 @@ package host
 
 import (
 	"context"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"io"
 	"net/netip"
 	"path/filepath"
@@ -28,8 +29,12 @@ import (
 	"github.com/bigbadbyte/runbox/internal/runtime/docker"
 )
 
-// envConfined: see docker.EnvConfined (the image's confine step).
-const envConfined = "GHA_RUNNER_CONFINED"
+// envConfined: see docker.EnvConfined (the image's confine step; images
+// up to 0.23.0 read legacyEnvConfined).
+const (
+	envConfined       = brand.EnvPrefix + "CONFINED"
+	legacyEnvConfined = "GHA_RUNNER_CONFINED"
+)
 
 // Name is the runner.runtime value.
 const Name = "host"

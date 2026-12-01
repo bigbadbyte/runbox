@@ -354,11 +354,12 @@ func TestContainerEnvOrder(t *testing.T) {
 	want := []string{
 		"A=1", "B=2",
 		"DOCKERD_REGISTRY_MIRROR=http://10.0.0.1:5000",
+		"RUNBOX_REGISTRY_CACHE_URL=http://10.0.0.1:5001", "RUNBOX_REGISTRY_CACHE_TOKEN=tok", "RUNBOX_REGISTRY_CACHE_REGISTRIES=ghcr.io,docker.io",
 		"GHA_REGISTRY_CACHE_URL=http://10.0.0.1:5001", "GHA_REGISTRY_CACHE_TOKEN=tok", "GHA_REGISTRY_CACHE_REGISTRIES=ghcr.io,docker.io",
 		"GHA_GATEWAY_URL=http://10.0.0.1:5001", "GHA_GATEWAY_TOKEN=tok", "GHA_GATEWAY_REGISTRIES=ghcr.io,docker.io",
 		"RUNNER_SHARED_DIR=/shared",
-		"RUNNER_REPO_DIR=/repo", "RUNNER_WORKFLOW_DIR=/workflow", "GHA_SCALESET_JOB_MOUNTS=/repo:/workflow",
-		"GHA_RUNNER_DNS=10.0.0.1,192.0.2.10",
+		"RUNNER_REPO_DIR=/repo", "RUNNER_WORKFLOW_DIR=/workflow", "RUNBOX_JOB_MOUNTS=/repo:/workflow", "GHA_SCALESET_JOB_MOUNTS=/repo:/workflow",
+		"RUNBOX_DNS=10.0.0.1,192.0.2.10", "GHA_RUNNER_DNS=10.0.0.1,192.0.2.10",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("env\n got %v\nwant %v", got, want)

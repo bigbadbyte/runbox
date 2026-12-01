@@ -200,7 +200,8 @@ func env(image []string, s runtime.RunnerSpec) []string {
 		set(kv)
 	}
 	set("HOSTNAME=" + s.Name)
-	set(envConfined + "=1") // the image delegates cgroups and re-protects /proc (as for runc)
+	set(envConfined + "=1")
+	set(legacyEnvConfined + "=1") // the image delegates cgroups and re-protects /proc (as for runc)
 	out := make([]string, 0, len(order))
 	for _, k := range order {
 		out = append(out, m[k])

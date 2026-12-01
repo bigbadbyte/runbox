@@ -107,13 +107,24 @@ func validToken(t string) bool {
 // CredsHandler is the runner-facing credential relay, mounted on the public
 // listener next to the registry API:
 //
-//	POST   /_gha/creds            {"registry","username","secret"}  X-Runner-Token
-//	DELETE /_gha/creds/<registry>                                    X-Runner-Token
+//	POST   /_runbox/creds            {"registry","username","secret"}  X-Runner-Token
+//	DELETE /_runbox/creds/<registry>                                    X-Runner-Token
 //
-// A runner can only set credentials for itself (its token). Unknown token: 401.
+// Also under /_gha/ (runner images up to 0.23.0; rfc RBX-001). A runner can
+// only set credentials for itself (its token). Unknown token: 401.
 func CredsHandler(rs *Runners) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /_gha/creds", func(w http.ResponseWriter, r *http.Request) {
+	for _, pre := range relayPrefixes {
+		credsRoutes(mux, pre, rs)
+	}
+	return mux
+}
+
+// relayPrefixes: the credential relay's path prefixes (current, 0.2x images).
+var relayPrefixes = []string{"/_runbox/", "/_gha/"}
+
+func credsRoutes(mux *http.ServeMux, pre string, rs *Runners) {
+	mux.HandleFunc("POST "+pre+"creds", func(w http.ResponseWriter, r *http.Request) {
 		tok := r.Header.Get("X-Runner-Token")
 		var b struct {
 			Registry string `json:"registry"`
@@ -130,23 +141,24 @@ func CredsHandler(rs *Runners) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("DELETE /_gha/creds/{registry...}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE "+pre+"creds/{registry...}", func(w http.ResponseWriter, r *http.Request) {
 		if !rs.DeleteCreds(r.Header.Get("X-Runner-Token"), NormRegistry(r.PathValue("registry"))) {
 			http.Error(w, "unknown runner", http.StatusUnauthorized)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	return mux
 }
 
 // Public combines the registry API and the credential relay on one handler.
 func Public(g *RegistryCache, rs *Runners) http.Handler {
 	creds := CredsHandler(rs)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/_gha/") {
-			creds.ServeHTTP(w, r)
-			return
+		for _, pre := range relayPrefixes {
+			if strings.HasPrefix(r.URL.Path, pre) {
+				creds.ServeHTTP(w, r)
+				return
+			}
 		}
 		g.ServeHTTP(w, r)
 	})

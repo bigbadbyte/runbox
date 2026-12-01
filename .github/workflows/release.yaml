@@ -131,7 +131,7 @@ jobs:
           platforms: arm64
 
       # Base images through the host's registry cache when the runner has one
-      # (gha-registries writes buildkitd.toml; rfc GHA-006, GHA-036).
+      # (runbox-registries writes buildkitd.toml; rfc GHA-006, GHA-036).
       - id: bk
         if: steps.changed.outputs.release == 'true'
         run: |

@@ -1,29 +1,30 @@
 #!/bin/bash
-# gha-registries: registry cache client config for this runner (rfc GHA-006).
+# runbox-registries: registry cache client config for this runner (rfc GHA-006).
 #
-#   gha-registries render     (entrypoint, as root) write config from env:
-#        GHA_REGISTRY_CACHE_URL      e.g. http://10.213.0.1:5500
-#        GHA_REGISTRY_CACHE_TOKEN    this runner's token
-#        GHA_REGISTRY_CACHE_REGISTRIES  comma-separated, e.g. docker.io,ghcr.io
-#   gha-registries off|on     (jobs: sudo gha-registries off) bypass the registry cache
+#   runbox-registries render     (entrypoint, as root) write config from env:
+#        RUNBOX_REGISTRY_CACHE_URL      e.g. http://10.213.0.1:5500
+#        RUNBOX_REGISTRY_CACHE_TOKEN    this runner's token
+#        RUNBOX_REGISTRY_CACHE_REGISTRIES  comma-separated, e.g. docker.io,ghcr.io
+#   runbox-registries off|on     (jobs: sudo runbox-registries off) bypass the registry cache
 #                             for the rest of the job / restore it
-#   gha-registries show       print the active routing
+#   runbox-registries show       print the active routing
 #
 # Writes, per registry R:
 #   /etc/docker/certs.d/R/hosts.toml   mirror with path /v2/r/<token>/R and
 #                                      override_path (docker pull/run/build,
 #                                      services:, container:). Read per pull:
 #                                      off/on take effect without a restart.
-#   /etc/gha-scaleset/buildkitd.toml   same for buildx docker-container builders
+#   /etc/runbox/buildkitd.toml   same for buildx docker-container builders
+#                                (also /etc/gha-scaleset/buildkitd.toml, the 0.2x path)
 #                                      (setup-buildx-action: buildkitd-config:)
-#   ~runner/.config/gha/registry-cache.env    URL + token for docker-credential-gha
-#                                      (the entrypoint runs `docker-credential-gha watch`:
+#   ~runner/.config/gha/registry-cache.env    URL + token for docker-credential-runbox
+#                                      (the entrypoint runs `docker-credential-runbox watch`:
 #                                      relays the job's docker logins to the cache)
 # ~runner/.docker/config.json gets NO credential helper (rfc GHA-021): logins stay
 # in Docker's default plain form, usable by any tool or container that mounts it.
 set -euo pipefail
 CERTS=${GHA_CERTS_DIR:-/etc/docker/certs.d}
-STATE=${GHA_STATE_DIR:-/etc/gha-scaleset}
+STATE=${GHA_STATE_DIR:-/etc/runbox}
 RHOME=${GHA_RUNNER_HOME:-/home/runner}
 RUSER=${GHA_RUNNER_USER:-runner}
 OFF="$STATE/registries.off"
@@ -46,10 +47,11 @@ owned_by_runner() { [[ -n "${GHA_REGISTRIES_TEST:-}" ]] || chown "$RUSER:$RUSER"
 valid_registry() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$ ]]; }
 
 render() {
-  local url=${GHA_REGISTRY_CACHE_URL:-} tok=${GHA_REGISTRY_CACHE_TOKEN:-} regs=${GHA_REGISTRY_CACHE_REGISTRIES:-}
+  local url=${RUNBOX_REGISTRY_CACHE_URL:-${GHA_REGISTRY_CACHE_URL:-}} tok=${RUNBOX_REGISTRY_CACHE_TOKEN:-${GHA_REGISTRY_CACHE_TOKEN:-}}
+  local regs=${RUNBOX_REGISTRY_CACHE_REGISTRIES:-${GHA_REGISTRY_CACHE_REGISTRIES:-}}
   [[ -n "$url" && -n "$tok" && -n "$regs" ]] || return 0
-  [[ "$url" =~ ^http://[0-9.]+:[0-9]+$ ]] || { echo "gha-registries: bad GHA_REGISTRY_CACHE_URL" >&2; return 1; }
-  [[ "$tok" =~ ^[A-Za-z0-9_-]{16,128}$ ]] || { echo "gha-registries: bad GHA_REGISTRY_CACHE_TOKEN" >&2; return 1; }
+  [[ "$url" =~ ^http://[0-9.]+:[0-9]+$ ]] || { echo "runbox-registries: bad RUNBOX_REGISTRY_CACHE_URL" >&2; return 1; }
+  [[ "$tok" =~ ^[A-Za-z0-9_-]{16,128}$ ]] || { echo "runbox-registries: bad RUNBOX_REGISTRY_CACHE_TOKEN" >&2; return 1; }
   install -d -m 0755 "$STATE"
   local hostport=${url#http://} bk="$STATE/buildkitd.toml" list=()
   IFS=, read -r -a list <<<"$regs"
@@ -58,10 +60,10 @@ render() {
   for r in "${list[@]}"; do
     r=${r// /}
     [[ -n "$r" ]] || continue
-    valid_registry "$r" || { echo "gha-registries: skipping invalid registry '$r'" >&2; continue; }
+    valid_registry "$r" || { echo "runbox-registries: skipping invalid registry '$r'" >&2; continue; }
     install -d -m 0755 "$CERTS/$r"
     cat >"$CERTS/$r/hosts.toml.gha" <<EOF
-# rendered by gha-registries for the gha-scaleset registry cache
+# rendered by runbox-registries for the runbox registry cache
 server = "$(upstream "$r")"
 [host."$url/v2/r/$tok/$r"]
   capabilities = ["pull", "resolve"]
@@ -76,7 +78,7 @@ EOF
   chmod 0644 "$bk"
   # credential helper config (runner only: the token is this runner's secret)
   install -d -m 0700 "$RHOME/.config" "$RHOME/.config/gha"
-  printf 'GHA_REGISTRY_CACHE_URL=%s\nGHA_REGISTRY_CACHE_TOKEN=%s\n' "$url" "$tok" >"$RHOME/.config/gha/registry-cache.env"
+  printf 'RUNBOX_REGISTRY_CACHE_URL=%s\nRUNBOX_REGISTRY_CACHE_TOKEN=%s\n' "$url" "$tok" >"$RHOME/.config/gha/registry-cache.env"
   chmod 0600 "$RHOME/.config/gha/registry-cache.env"
   owned_by_runner "$RHOME/.config" "$RHOME/.config/gha" "$RHOME/.config/gha/registry-cache.env"
   # Drop a credsStore "gha" an older image (< rfc GHA-021) put into the
@@ -105,7 +107,7 @@ disable() {
   done
 }
 
-need_root() { [[ $EUID -eq 0 || -n "${GHA_REGISTRIES_TEST:-}" ]] || { echo "gha-registries $1: run with sudo" >&2; exit 1; }; }
+need_root() { [[ $EUID -eq 0 || -n "${GHA_REGISTRIES_TEST:-}" ]] || { echo "runbox-registries $1: run with sudo" >&2; exit 1; }; }
 
 case "${1:-show}" in
   render) need_root render; render ;;
@@ -126,5 +128,5 @@ case "${1:-show}" in
     done
     [[ $found == 1 ]] || echo "no registries routed through the registry cache"
     ;;
-  *) echo "usage: gha-registries render|off|on|show" >&2; exit 2 ;;
+  *) echo "usage: runbox-registries render|off|on|show" >&2; exit 2 ;;
 esac

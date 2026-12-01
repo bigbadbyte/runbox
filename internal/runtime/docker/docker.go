@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"io"
 	"net/netip"
 	"path/filepath"
@@ -180,7 +181,11 @@ func (d *Docker) CheckRuntimeSupport(ctx context.Context, img, runtimeName strin
 
 // EnvConfined tells the image's entrypoint it runs in a Confined
 // container: delegate cgroups and re-protect /proc before dockerd.
-const EnvConfined = "GHA_RUNNER_CONFINED"
+// legacyEnvConfined: what runner images up to 0.23.0 read.
+const (
+	EnvConfined       = brand.EnvPrefix + "CONFINED"
+	legacyEnvConfined = "GHA_RUNNER_CONFINED"
+)
 
 // Variant is how a Docker backend runs its containers (rfc GHA-017).
 type Variant struct {
@@ -222,7 +227,7 @@ func (d *Docker) Start(ctx context.Context, v Variant, s runtime.RunnerSpec) (st
 		setLabel(cfg.Labels, LabelRuntime, v.Backend)
 	}
 	if v.Confined {
-		cfg.Env = append(cfg.Env, EnvConfined+"=1")
+		cfg.Env = append(cfg.Env, EnvConfined+"=1", legacyEnvConfined+"=1")
 	}
 	created, err := d.c.ContainerCreate(ctx, cfg, hostConfig(v, s), nil, nil, s.Name)
 	if err != nil {

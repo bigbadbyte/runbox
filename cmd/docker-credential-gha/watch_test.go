@@ -238,7 +238,7 @@ func TestWatchUnionAcrossFixedAndTempConfigs(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		gw.mu.Lock()
 		for _, c := range gw.calls {
-			if c == "DELETE /_gha/creds/ghcr.io" {
+			if c == "DELETE /_runbox/creds/ghcr.io" {
 				gw.mu.Unlock()
 				t.Fatalf("job-home login was deleted with the temp config: %v", gw.calls)
 			}
@@ -251,7 +251,7 @@ func TestWatchUnionAcrossFixedAndTempConfigs(t *testing.T) {
 	for i := 0; i < 400 && !deleted; i++ {
 		gw.mu.Lock()
 		for _, c := range gw.calls {
-			if c == "DELETE /_gha/creds/ghcr.io" {
+			if c == "DELETE /_runbox/creds/ghcr.io" {
 				deleted = true
 			}
 		}

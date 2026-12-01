@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// renderRegistries runs the runner image's gha-registries render against
+// renderRegistries runs the runner image's runbox-registries render against
 // temp dirs (as the entrypoint does at container start), with an existing
 // Docker config (nil = none). Returns the runner's Docker config afterwards
 // ("" = not written) and the home dir.
@@ -30,7 +30,8 @@ func renderRegistries(t *testing.T, existing map[string]any) (map[string]any, st
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("bash", "../../image/gha-registries.sh", "render")
+	// the 0.2x env names: a 1.x image under a 0.2x daemon (rfc RBX-001)
+	cmd := exec.Command("bash", "../../image/runbox-registries.sh", "render")
 	cmd.Env = append(os.Environ(), "GHA_REGISTRIES_TEST=1",
 		"GHA_CERTS_DIR="+filepath.Join(root, "certs"), "GHA_STATE_DIR="+filepath.Join(root, "state"),
 		"GHA_RUNNER_HOME="+home, "GHA_RUNNER_USER=runner",
@@ -46,7 +47,7 @@ func renderRegistries(t *testing.T, existing map[string]any) (map[string]any, st
 		}
 	}
 	env, err := os.ReadFile(filepath.Join(home, ".config", "gha", "registry-cache.env"))
-	if err != nil || !strings.Contains(string(env), "GHA_REGISTRY_CACHE_TOKEN=tokTOKENtokTOKEN1234") {
+	if err != nil || !strings.Contains(string(env), "RUNBOX_REGISTRY_CACHE_TOKEN=tokTOKENtokTOKEN1234") {
 		t.Fatalf("relay config: %v %s", err, env)
 	}
 	if st, _ := os.Stat(filepath.Join(home, ".config", "gha", "registry-cache.env")); st.Mode().Perm() != 0o600 {

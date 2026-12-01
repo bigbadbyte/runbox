@@ -134,6 +134,18 @@ func started(runner, owner, repo string) *scaleset.RunnerScaleSetMessage {
 	return m
 }
 
+// A 1.x image writes /run/runbox-phases; it wins over a stale old file
+// (images up to 0.23.0 write /run/gha-phases; the other tests use that).
+func TestEarlyAttachReadsRunboxPhasesFirst(t *testing.T) {
+	s, rt, m, sp, base := earlyScaler(t)
+	rt.SetFile(rt.IDs()[0], "/run/gha-phases", "job_claim 1.0 other/repo 100\n")
+	rt.SetFile(rt.IDs()[0], "/run/runbox-phases", "job_hook 1.0\njob_claim 1.0 org/app 100\n")
+	s.checkClaims(context.Background())
+	if got := m.AttachedSrc(sp.JobSlots[0].Slot); got != base+"/repos/org/app" {
+		t.Fatalf("repo volume from the runbox phases file: %q", got)
+	}
+}
+
 // A claim matching an accepted offer attaches the repo volume at once, and
 // the workflow volume too (the run has one workflow here); the start message
 // confirms both.

@@ -45,37 +45,47 @@ RUN set -e; ppa=$(ls /etc/apt/sources.list.d/*git-core* 2>/dev/null || true); \
  && mkdir -p /etc/docker /var/lib/docker \
  && docker compose version && docker buildx version
 
-COPY --from=credhelper /out/docker-credential-gha /usr/local/bin/docker-credential-gha
-COPY image/entrypoint.sh /usr/local/bin/gha-entrypoint
-COPY image/job-started.sh /usr/local/bin/gha-job-started.sh
-COPY image/gha-registries.sh /usr/local/bin/gha-registries
+COPY --from=credhelper /out/docker-credential-gha /usr/local/bin/docker-credential-runbox
+COPY image/entrypoint.sh /usr/local/bin/runbox-entrypoint
+COPY image/job-started.sh /usr/local/bin/runbox-job-started.sh
+COPY image/runbox-registries.sh /usr/local/bin/runbox-registries
 # The CI agent's job identity for the job-started hook (rfc GHA-038; GHA-023:
 # per-agent, the hook itself stays CI-neutral).
-COPY image/agent/github/job-identity /usr/local/lib/gha-agent/job-identity
-RUN chmod 0755 /usr/local/bin/gha-entrypoint /usr/local/bin/gha-job-started.sh /usr/local/bin/gha-registries /usr/local/lib/gha-agent/job-identity
+COPY image/agent/github/job-identity /usr/local/lib/runbox-agent/job-identity
+# The 0.2x names stay as symlinks through 1.x (rfc RBX-001): workflows run
+# `sudo gha-registries off` and read /etc/gha-scaleset/buildkitd.toml.
+RUN chmod 0755 /usr/local/bin/runbox-entrypoint /usr/local/bin/runbox-job-started.sh /usr/local/bin/runbox-registries \
+      /usr/local/lib/runbox-agent/job-identity \
+ && ln -s runbox-entrypoint /usr/local/bin/gha-entrypoint \
+ && ln -s runbox-job-started.sh /usr/local/bin/gha-job-started.sh \
+ && ln -s runbox-registries /usr/local/bin/gha-registries \
+ && ln -s docker-credential-runbox /usr/local/bin/docker-credential-gha \
+ && install -d -m 0755 /etc/runbox && ln -s runbox /etc/gha-scaleset
 # Waits for the per-job volumes (attached from the host on JobStarted).
 # The runner only accepts hook paths ending in .sh, .ps1 or .js and fails every
 # job otherwise ("... is not a valid path to a script").
-ENV ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/gha-job-started.sh
+ENV ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/runbox-job-started.sh
 
 # Runner-image contract: which CI driver this image serves, and which runner
 # runtimes it supports (rfc GHA-017: runc needs the confined entrypoint
-# steps); both checked by gha-scaleset at preflight.
-LABEL io.bbb.gha-scaleset.contract="github/v1"
-LABEL io.bbb.gha-scaleset.runtimes="sysbox-runc,runc,host"
+# steps); both checked by the daemon at preflight. Also under the 0.2x label
+# names, which daemons up to 0.23.0 read.
+LABEL io.github.bigbadbyte.runbox.contract="github/v1" io.bbb.gha-scaleset.contract="github/v1"
+LABEL io.github.bigbadbyte.runbox.runtimes="sysbox-runc,runc,host" io.bbb.gha-scaleset.runtimes="sysbox-runc,runc,host"
 
 # Which build this is (VERSION and the git commit; passed
 # by make image and the release/PR workflows; "dev" otherwise). Readable in
-# the container (/etc/gha-runner-version, GHA_RUNNER_VERSION; the entrypoint
-# logs it first) and on the host (labels; gha-scaleset logs it per runner).
+# the container (/etc/gha-runner-version, RUNBOX_RUNNER_VERSION and the 0.2x
+# GHA_RUNNER_VERSION; the entrypoint logs it first) and on the host (labels;
+# the daemon logs it per runner).
 ARG GHA_RUNNER_VERSION=dev
 ARG GHA_RUNNER_REVISION=unknown
 RUN printf 'version=%s\nrevision=%s\n' "$GHA_RUNNER_VERSION" "$GHA_RUNNER_REVISION" >/etc/gha-runner-version \
  && chmod 0644 /etc/gha-runner-version
-ENV GHA_RUNNER_VERSION=${GHA_RUNNER_VERSION}
-LABEL io.bbb.gha-scaleset.runner-version="${GHA_RUNNER_VERSION}"
-LABEL io.bbb.gha-scaleset.runner-revision="${GHA_RUNNER_REVISION}"
+ENV RUNBOX_RUNNER_VERSION=${GHA_RUNNER_VERSION} GHA_RUNNER_VERSION=${GHA_RUNNER_VERSION}
+LABEL io.github.bigbadbyte.runbox.runner-version="${GHA_RUNNER_VERSION}" io.bbb.gha-scaleset.runner-version="${GHA_RUNNER_VERSION}"
+LABEL io.github.bigbadbyte.runbox.runner-revision="${GHA_RUNNER_REVISION}" io.bbb.gha-scaleset.runner-revision="${GHA_RUNNER_REVISION}"
 
 # Entrypoint starts as root (inside the Sysbox user namespace root maps to an
 # unprivileged host UID), starts dockerd, then drops to the 'runner' user.
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/gha-entrypoint"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/runbox-entrypoint"]

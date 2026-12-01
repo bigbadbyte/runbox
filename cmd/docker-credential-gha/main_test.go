@@ -30,13 +30,16 @@ func (f *fakeGW) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	switch {
-	case r.Method == http.MethodPost && r.URL.Path == "/_gha/creds":
+	switch { // a 1.x registry cache (a 0.2x one: TestRelayFallsBackToLegacyPath)
+	case r.Method == http.MethodPost && r.URL.Path == "/_runbox/creds":
 		var b map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&b)
 		f.creds[hostOf(b["registry"])] = b["username"] // the real registry cache normalizes too
-	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/_gha/creds/"):
-		delete(f.creds, strings.TrimPrefix(r.URL.Path, "/_gha/creds/"))
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/_runbox/creds/"):
+		delete(f.creds, strings.TrimPrefix(r.URL.Path, "/_runbox/creds/"))
+	default:
+		w.WriteHeader(http.StatusNotFound)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -88,7 +91,7 @@ func TestStoreGetEraseRelays(t *testing.T) {
 	if err := run("get", []byte("https://ghcr.io"), io.Discard); !errors.Is(err, errNotFound) {
 		t.Fatalf("after erase: %v", err)
 	}
-	if len(gw.creds) != 0 || gw.calls[len(gw.calls)-1] != "DELETE /_gha/creds/ghcr.io" {
+	if len(gw.creds) != 0 || gw.calls[len(gw.calls)-1] != "DELETE /_runbox/creds/ghcr.io" {
 		t.Fatalf("erase not relayed: %v", gw.calls)
 	}
 	st, _ := os.Stat(filepath.Join(h, ".docker", "gha-credstore.json"))
@@ -118,7 +121,7 @@ func TestCacheDownNeverFailsLogin(t *testing.T) {
 		t.Fatalf("login must succeed with the registry cache down: %v", err)
 	}
 	log, _ := os.ReadFile(filepath.Join(h, ".docker", "gha-credstore.log"))
-	if !strings.Contains(string(log), "relay POST /_gha/creds failed") {
+	if !strings.Contains(string(log), "relay POST /_runbox/creds failed") {
 		t.Fatalf("failure not logged: %s", log)
 	}
 }

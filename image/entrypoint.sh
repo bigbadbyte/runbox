@@ -2,13 +2,24 @@
 # Starts a private dockerd, then runs exactly one job with the JIT config.
 set -euo pipefail
 
-log() { echo "[gha-entrypoint] $*" >&2; }
-log "gha-runner ${GHA_RUNNER_VERSION:-dev} ($(sed -n 's/^revision=//p' /etc/gha-runner-version 2>/dev/null || echo unknown))"
-# Startup phases for gha-scaleset's prep metrics (read from the host via
+log() { echo "[runbox-entrypoint] $*" >&2; }
+log "gha-runner ${RUNBOX_RUNNER_VERSION:-dev} ($(sed -n 's/^revision=//p' /etc/gha-runner-version 2>/dev/null || echo unknown))"
+# The daemon sends each setting as RUNBOX_<X>; a daemon up to 0.23.0 sends the
+# old names only (rfc RBX-001). Use the new name, else the old one.
+compat() { local n=$1 o=$2; [[ -n "${!n:-}" || -z "${!o:-}" ]] || export "$n=${!o}"; }
+compat RUNBOX_CONFINED GHA_RUNNER_CONFINED
+compat RUNBOX_DNS GHA_RUNNER_DNS
+compat RUNBOX_REGISTRY_CACHE_URL GHA_REGISTRY_CACHE_URL
+compat RUNBOX_REGISTRY_CACHE_TOKEN GHA_REGISTRY_CACHE_TOKEN
+compat RUNBOX_REGISTRY_CACHE_REGISTRIES GHA_REGISTRY_CACHE_REGISTRIES
+compat RUNBOX_JOB_MOUNTS GHA_SCALESET_JOB_MOUNTS
+# Startup phases for the daemon's prep metrics (read from the host via
 # /proc/<pid>/root): "<phase> <unix seconds with ns>". World-readable, no secrets.
-PHASES=/run/gha-phases
+# /run/gha-phases: the same file for a daemon up to 0.23.0.
+PHASES=/run/runbox-phases
 mark() { printf '%s %s\n' "$1" "$(date +%s.%N)" >>"$PHASES"; }
 : >"$PHASES"; chown root:runner "$PHASES"; chmod 0664 "$PHASES"   # the job hook (uid runner) appends (truncated: a kept root has the last run's)
+ln -sfn "$PHASES" /run/gha-phases
 mark entrypoint
 # Drop to the runner user (uid 1001, groups runner/docker/sudo) keeping the environment.
 as_runner() { setpriv --reuid=runner --regid=runner --init-groups -- env HOME=/home/runner USER=runner LOGNAME=runner "$@"; }
@@ -18,7 +29,7 @@ if [[ -z "${ACTIONS_RUNNER_INPUT_JITCONFIG:-}" ]]; then
 fi
 
 # --- confined runc runner (rfc GHA-017) ---------------------------------------
-# gha-scaleset starts runc runners (and host runners, whose sandbox gives
+# runbox starts runc runners (and host runners, whose sandbox gives
 # them their own cgroup namespace and a fresh /proc) with every capability but SYS_MODULE,
 # SYS_RAWIO and SYS_BOOT, seccomp/AppArmor/the /proc+/sys masks lifted and the
 # default device cgroup (no host block devices). Before dockerd: delegate the
@@ -50,10 +61,10 @@ confine() {
   done
   return 0
 }
-if [[ "${GHA_RUNNER_CONFINED:-}" == 1 ]]; then
+if [[ "${RUNBOX_CONFINED:-}" == 1 ]]; then
   confine || { log "confined runner setup failed"; exit 70; }
 fi
-unset GHA_RUNNER_CONFINED
+unset RUNBOX_CONFINED GHA_RUNNER_CONFINED
 
 # --- private Docker daemon ---------------------------------------------------
 # Pick the iptables backend that works on this kernel (nft first, legacy fallback).
@@ -80,18 +91,18 @@ fi
 # docker run, builds, compose) resolve through the same servers as the runner.
 # Docker's embedded DNS in user networks forwards to these; the default bridge
 # writes them into the container's resolv.conf. A job can still override them.
-if [[ -n "${GHA_RUNNER_DNS:-}" ]]; then
-  daemon_json=$(jq -c --arg d "$GHA_RUNNER_DNS" '. + {"dns": ($d | split(","))}' <<<"$daemon_json")
+if [[ -n "${RUNBOX_DNS:-}" ]]; then
+  daemon_json=$(jq -c --arg d "$RUNBOX_DNS" '. + {"dns": ($d | split(","))}' <<<"$daemon_json")
 fi
 echo "$daemon_json" > /etc/docker/daemon.json
 
 # Registry cache (rfc GHA-006): per-registry mirrors through the registry cache with
-# this runner's token, credential helper config. No-op without GHA_REGISTRY_CACHE_*.
+# this runner's token, credential helper config. No-op without RUNBOX_REGISTRY_CACHE_*.
 mark config
-/usr/local/bin/gha-registries render
+/usr/local/bin/runbox-registries render
 # The token is only for the login relay (via its 0600 file); don't leak it
 # into the job environment.
-unset GHA_REGISTRY_CACHE_TOKEN GHA_GATEWAY_TOKEN
+unset RUNBOX_REGISTRY_CACHE_TOKEN GHA_REGISTRY_CACHE_TOKEN GHA_GATEWAY_TOKEN
 # Relay the job's `docker login`s to the registry cache (rfc GHA-021): watches
 # the runner's and the container job's plain Docker configs; ends with the
 # container.
@@ -99,7 +110,7 @@ if [[ -s /home/runner/.config/gha/registry-cache.env ]]; then
   # The watcher runs as root with the runner's HOME: job containers write
   # their docker configs as root (0600), which the runner user cannot read
   # (rfc GHA-030). It only reads configs and relays them to the cache.
-  HOME=/home/runner /usr/local/bin/docker-credential-gha watch </dev/null >/dev/null 2>&1 &
+  HOME=/home/runner /usr/local/bin/docker-credential-runbox watch </dev/null >/dev/null 2>&1 &
 fi
 
 mark dockerd_start

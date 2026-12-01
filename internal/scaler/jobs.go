@@ -129,7 +129,7 @@ func (s *Scaler) notePrep(j ci.RunnerJob) {
 				return
 			}
 			ctx, cancel := context.WithTimeout(s.bg, 5*time.Second)
-			b, err := s.readFile(ctx, h, "/run/gha-phases")
+			b, err := s.readPhases(ctx, h)
 			cancel()
 			if err == nil {
 				ParseContainerPhases(strings.NewReader(string(b)), &ph)
@@ -288,6 +288,18 @@ func (s *Scaler) volumeAttacher(ctx context.Context, h runtime.Handle) (func(*ru
 }
 
 // readFile reads a file from inside a runner, if the backend can.
+// readPhases reads a runner's startup phases file: runtime.PhasesFile, else
+// the file runner images up to 0.23.0 write (rfc RBX-001).
+func (s *Scaler) readPhases(ctx context.Context, h runtime.Handle) ([]byte, error) {
+	b, err := s.readFile(ctx, h, runtime.PhasesFile)
+	if err != nil || len(b) == 0 {
+		if old, oerr := s.readFile(ctx, h, runtime.LegacyPhasesFile); oerr == nil {
+			return old, nil
+		}
+	}
+	return b, err
+}
+
 func (s *Scaler) readFile(ctx context.Context, h runtime.Handle, path string) ([]byte, error) {
 	fr, ok := s.rt.(runtime.FileReader)
 	if !ok {

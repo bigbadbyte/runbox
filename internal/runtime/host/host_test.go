@@ -434,7 +434,8 @@ func TestUntarStaysInside(t *testing.T) {
 
 func TestEnvOrder(t *testing.T) {
 	got := env([]string{"PATH=/bin", "A=1"}, spec("n"))
-	if got[0] != "PATH=/bin" || got[1] != "A=runner" || got[len(got)-2] != "HOSTNAME=n" || got[len(got)-1] != envConfined+"=1" {
+	if got[0] != "PATH=/bin" || got[1] != "A=runner" || got[len(got)-3] != "HOSTNAME=n" || got[len(got)-2] != envConfined+"=1" ||
+		got[len(got)-1] != legacyEnvConfined+"=1" {
 		t.Fatalf("env %v", got)
 	}
 }

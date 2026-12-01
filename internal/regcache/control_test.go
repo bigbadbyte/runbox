@@ -99,3 +99,33 @@ func TestCredsRelayOnlyForOwnToken(t *testing.T) {
 		t.Fatal("runner registration reachable on the public listener")
 	}
 }
+
+// Runner images up to 0.23.0 relay to /_gha/creds, 1.x images to
+// /_runbox/creds: the cache serves both (rfc RBX-001).
+func TestCredsRelayBothPaths(t *testing.T) {
+	rs := NewRunners()
+	st, _ := OpenStore(t.TempDir(), nil)
+	g := New(Options{Registries: []string{"ghcr.io"}}, rs, st)
+	srv := httptest.NewServer(Public(g, rs))
+	t.Cleanup(srv.Close)
+	rs.Register(tokA)
+	for _, p := range []string{"/_runbox/creds", "/_gha/creds"} {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+p, strings.NewReader(`{"registry":"ghcr.io","username":"u","secret":"s"}`))
+		req.Header.Set("X-Runner-Token", tokA)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 204 {
+			t.Fatalf("POST %s: %d", p, resp.StatusCode)
+		}
+		req, _ = http.NewRequest(http.MethodDelete, srv.URL+p+"/ghcr.io", nil)
+		req.Header.Set("X-Runner-Token", tokA)
+		resp, _ = http.DefaultClient.Do(req)
+		resp.Body.Close()
+		if resp.StatusCode != 204 {
+			t.Fatalf("DELETE %s: %d", p, resp.StatusCode)
+		}
+	}
+}

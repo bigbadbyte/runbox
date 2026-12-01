@@ -26,8 +26,8 @@
 #   - run: docker pull ghcr.io/my-org/private-image:1.2.3     # through the cache
 # BuildKit (docker/setup-buildx-action, docker-container driver) needs:
 #   with: {buildkitd-config: /etc/gha-scaleset/buildkitd.toml}
-# Bypass for one job: `sudo gha-registries off` as the first step;
-# `gha-registries show` lists the routing.
+# Bypass for one job: `sudo runbox-registries off` as the first step (0.2x name gha-registries works too);
+# `runbox-registries show` lists the routing.
 #
 # Setup (once, after deploy/install.sh):
 #   sudo ./deploy/install-registry-cache.sh /etc/gha-scaleset/config.yaml

@@ -170,3 +170,19 @@ func TestJobStartedHookMarkerNotWritable(t *testing.T) {
 		t.Fatalf("exit %v, output %q", err, out)
 	}
 }
+
+// A 1.x daemon sends RUNBOX_JOB_MOUNTS (a 0.2x daemon the old name, which
+// runJobStarted uses): the hook waits for those mounts (rfc RBX-001).
+func TestJobStartedHookReadsRunboxJobMounts(t *testing.T) {
+	mi := filepath.Join(t.TempDir(), "mountinfo")
+	if err := os.WriteFile(mi, []byte("36 1 0:30 / / rw - ext4 /dev/sda1 rw\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", "../../image/job-started.sh")
+	cmd.Env = append(os.Environ(), "GHA_MOUNTINFO_TEST="+mi, "RUNBOX_JOB_MOUNTS=/mnt/repo", "GHA_SCALESET_JOB_MOUNTS=",
+		"RUNNER_VOLUME_WAIT_SECONDS=1", "GHA_PHASES_TEST="+filepath.Join(t.TempDir(), "phases"))
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "/mnt/repo") || !strings.Contains(string(out), "title=runbox::") {
+		t.Fatalf("hook must wait for RUNBOX_JOB_MOUNTS and fail when missing: %v\n%s", err, out)
+	}
+}

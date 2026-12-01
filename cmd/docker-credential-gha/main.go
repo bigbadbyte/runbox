@@ -119,21 +119,37 @@ func cacheConf() (string, string) {
 		for _, l := range strings.Split(string(b), "\n") {
 			k, v, _ := strings.Cut(strings.TrimSpace(l), "=")
 			switch k {
-			case "GHA_REGISTRY_CACHE_URL", "GHA_GATEWAY_URL":
+			case "RUNBOX_REGISTRY_CACHE_URL", "GHA_REGISTRY_CACHE_URL", "GHA_GATEWAY_URL":
 				base = v
-			case "GHA_REGISTRY_CACHE_TOKEN", "GHA_GATEWAY_TOKEN":
+			case "RUNBOX_REGISTRY_CACHE_TOKEN", "GHA_REGISTRY_CACHE_TOKEN", "GHA_GATEWAY_TOKEN":
 				tok = v
 			}
 		}
 	}
 	if base == "" {
-		base = os.Getenv("GHA_REGISTRY_CACHE_URL")
+		base = firstEnv("RUNBOX_REGISTRY_CACHE_URL", "GHA_REGISTRY_CACHE_URL")
 	}
 	if tok == "" {
-		tok = os.Getenv("GHA_REGISTRY_CACHE_TOKEN")
+		tok = firstEnv("RUNBOX_REGISTRY_CACHE_TOKEN", "GHA_REGISTRY_CACHE_TOKEN")
 	}
 	return base, tok
 }
+
+func firstEnv(names ...string) string {
+	for _, n := range names {
+		if v := os.Getenv(n); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// credsPath is the relay endpoint; a registry cache of 0.2x serves only
+// legacyCredsPath, which relay falls back to on 404 (rfc RBX-001).
+const (
+	credsPath       = "/_runbox/creds"
+	legacyCredsPath = "/_gha/creds"
+)
 
 var client = &http.Client{Timeout: 3 * time.Second}
 
@@ -159,6 +175,10 @@ func relay(method, path string, body any) {
 		return
 	}
 	resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound && strings.HasPrefix(path, credsPath) {
+		relay(method, legacyCredsPath+strings.TrimPrefix(path, credsPath), body)
+		return
+	}
 	if resp.StatusCode/100 != 2 {
 		logf("relay %s %s: registry cache answered %d", method, path, resp.StatusCode)
 		return
@@ -206,7 +226,7 @@ func store(in []byte, _ io.Writer) error {
 		return err
 	}
 	logf("store %s user=%s", hostOf(e.ServerURL), e.Username)
-	relay(http.MethodPost, "/_gha/creds", map[string]string{"registry": e.ServerURL, "username": e.Username, "secret": e.Secret})
+	relay(http.MethodPost, credsPath, map[string]string{"registry": e.ServerURL, "username": e.Username, "secret": e.Secret})
 	return nil
 }
 
@@ -232,7 +252,7 @@ func erase(in []byte, _ io.Writer) error {
 		return err
 	}
 	logf("erase %s", hostOf(key))
-	relay(http.MethodDelete, "/_gha/creds/"+hostOf(key), nil)
+	relay(http.MethodDelete, credsPath+"/"+hostOf(key), nil)
 	return nil
 }
 
