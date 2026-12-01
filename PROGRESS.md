@@ -14,37 +14,36 @@ Next release from this repository: **1.0.0**, then GA.
 
 Before the repository is made public:
 
-1. **Review the internal identifiers** the history and tree carry (they were
-   fine in a private monorepo). Inventory as of the move (tree at HEAD; the
-   history has more):
-   - GitHub App client id `Iv23liEXAMPLEclient1` and installation id
-     `12345678` (31 / 30 files: `examples/`, `docs/spikes`, `docs/bench`):
-     not secrets, but a live App's identity. Replace with placeholders in the
-     tree; decide whether the history must be rewritten.
-   - Host names and environments in docs, RFCs and test data: `bbb-invoices`
-     (~200 lines, 32 file names under `docs/`), `ci-host-*`, `hoster-a`, `hoster-b`,
-     `nt-broker`, `/home/bbb`; resolver IPs `213.136.95.x` in tests and RFCs.
-   - Other orgs' repositories in examples and RFCs: `bigbadbyte/*` (infra,
-     invoices-parsing-new, arx-nodes*), `unusnullus/arx-messnenger` (also in
-     `internal/scaler/early_test.go`).
-   - Person names in RFC front matter and text (`owner:`, authors).
-   - Secrets: none found. gitleaks over all 245 commits reports 2 matches,
-     both placeholder PEM blocks (`MIIEinline`, `...`).
-2. **Rename identifiers** gha-scaleset → runbox (binary, service, metrics
-   `gha_scaleset_*`, `/etc/gha-scaleset`, `GHA_SCALESET_*`, image
-   `gha-runner`), with the old names still accepted for one release so
-   existing installs, dashboards and alerts keep working. Write it as an
-   `RBX-` ticket first. Not started.
+1. **History cleaned (done 2026-12-01, owner's decisions).** All history
+   was rewritten with git filter-repo: the GitHub App client/installation/App
+   ids became placeholders (`Iv23liEXAMPLEclient1`, `12345678`, `123456`);
+   provider and host names (`hoster-a`, `hoster-b`, `ci-host-N`, `node-aN`,
+   `ci-rack-N`, `monitoring.example.com`); public IPs became documentation
+   ranges (192.0.2.x, 198.51.100.x, 2001:db8::). A 20 MB binary committed by
+   mistake (`gha-scaleset`, Nov 11) was dropped. Kept by decision:
+   `bbb-invoices` (host name only), people's names / GitHub handles,
+   `bigbadbyte` and `unusnullus` org names. Rescan: none of the old values in
+   any blob or commit message; gitleaks: only the 2 placeholder PEMs. Backup
+   of the pre-rewrite repo: `/tmp/opencode/runbox-pre-furnace-*.bundle`.
+   Only `gha-scaleset-v*` tags were kept (the lib-devops chart/devops tags
+   pointed at unrelated history).
+2. **Rename identifiers: [RBX-001](rfc/wip/RBX-001-rename-identifiers-to-runbox.md),
+   WIP.** Phases 1–5 done (binary, env, metrics, labels and runner names,
+   runner image contract; old names keep working). Phase 6 (systemd units,
+   users, state dirs, network, firewall chains, slices, migrate script) waits
+   on four owner decisions listed in the ticket; phase 7 (docs, guard test,
+   "Upgrading to 1.0.0") after that. README still describes 0.2x names in
+   many places: phase 7.
 3. **GHA-023** (split into a CI-neutral hub + CI adapters) is being done by
    the owner in another session on another server; it comes here for review.
    Do not start it here.
-4. **CI**: the workflows still run on `runs-on: bbb-ci` (the owner's
-   self-hosted pool) and the go-env action expects its shared `/cache`. A
-   public repository on self-hosted runners runs fork PRs' code on them: decide
-   on GitHub-hosted runners for PRs (or "require approval for all outside
-   collaborators") before going public.
-5. Publish: create `github.com/bigbadbyte/runbox` (or the final org), push,
-   enable GHCR for `ghcr.io/bigbadbyte/runbox/gha-runner`.
+4. **CI (done):** jobs run on `vars.RUNS_ON` (a self-hosted label) or
+   `ubuntu-latest`; PRs from forks always run on `ubuntu-latest`. Still to do
+   on GitHub: set `RUNS_ON`, turn on "Require approval for all outside
+   collaborators".
+5. Publish: create `github.com/bigbadbyte/runbox`, push (main + the
+   `gha-scaleset-v*` tags), enable GHCR for `ghcr.io/bigbadbyte/runbox/gha-runner`.
+   lib-devops removal: its REPO-001 (committed there locally, not pushed).
 
 ## Open RFCs (carried over)
 

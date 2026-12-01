@@ -120,6 +120,41 @@ metric label names, the `GHA-NNN` RFC ids, the scale set defaults
 `make gate`; `make lint`; image build; the live upgrade above, recorded under
 `docs/spikes/rename-1.0.0/`.
 
+## Progress (2026-12-01)
+
+Done, each its own commit, `make gate` green each:
+
+| Phase | Commit | What |
+|---|---|---|
+| 1 | `7a6d176` | `internal/brand`; `cmd/runbox`; release assets `runbox-V-*`; help, logs, SystemInfo, schema title |
+| 2 | `6f7ed2c` | env `RUNBOX_*`, `GHA_SCALESET_*` read with a warning; secret scrubbed under both names |
+| 3 | `184ad6d` | metrics `runbox_*`; `metrics.legacyNames` (default true) serves `gha_scaleset_*` too |
+| 4 | `3ac0dce` | labels written under both names, read either; List/Count query both; runner prefix `rbx-`, `gha-` leftovers still released |
+| 5 | `3c2bed3` | image contract: runner env, phases file, relay path, helper names, image labels, all with 0.2x fallbacks both ways; image built and checked |
+
+Open: phase 6 (host plumbing) and phase 7 (docs, guard test). Phase 6
+decisions needed before coding (see PROGRESS.md):
+
+1. **State dir with mounted runner disks.** `/var/lib/gha-scaleset/disks/<runner>`
+   are loop mounts of live runners; the unit's `StateDirectory=` decides the
+   path. Options: (a) unit keeps `StateDirectory=gha-scaleset` through 1.x and
+   only new installs get `runbox` (the daemon resolves whichever exists);
+   (b) migrate script moves it only when no runner disk is mounted (drain
+   first); (c) code looks in both for disks, new disks under the new dir.
+   Recommended: (c) for disks + (a) for the unit.
+2. **Unit and user renames on running hosts** (`gha-scaleset.service` ->
+   `runbox.service`, users `gha-scaleset`/`gha-dns`/`gha-registry-cache`):
+   a script on hosts that are Marius's. Ship `deploy/migrate-1.0.0.sh`
+   (dry-run by default) and let the host owner run it, or keep the old unit
+   and user names on upgraded hosts and use the new ones on new installs only?
+3. **Docker network `gha-ci`** holds live runners and the subnet: the
+   legacy-default rule (old network exists, new doesn't, key unset -> keep
+   using `gha-ci`) avoids a second network. Same for `/var/lib/gha-host-runners`
+   and `/srv/gha/registry-cache`. Confirm.
+4. **Firewall chains** `GHA-CI`/`GHA-CI-IN` -> `RUNBOX`/`RUNBOX-IN`: on apply,
+   remove the old jumps and chains (otherwise stale rules keep filtering).
+   Two daemons sharing one runner network must then run the same major.
+
 ## Completion
 - Commit/PR:
 - Date:
