@@ -5,11 +5,12 @@ package privdrop
 
 import (
 	"errors"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"os"
 )
 
 // EnvChild marks the re-executed, unprivileged child.
-const EnvChild = "GHA_SCALESET_DROPPED"
+const EnvChild = brand.EnvPrefix + "DROPPED"
 
 // VolumeCaps is empty off Linux (no per-job volumes there).
 var VolumeCaps []uintptr

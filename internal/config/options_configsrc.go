@@ -21,7 +21,7 @@ type ConfigSource struct {
 // SrcConfig: a remote document (git first). Empty Type: the -config file.
 type SrcConfig struct {
 	Type, URL, Ref, Path, Identity, SecretFile, KnownHosts string
-	// Secret: inline (env GHA_SCALESET_CONFIG_SRC_SECRET); never printed.
+	// Secret: inline (env RUNBOX_CONFIG_SRC_SECRET); never printed.
 	Secret  string
 	Origins []string // allowed source URLs (regexes, anchored); default: URL only
 }
@@ -49,9 +49,9 @@ func configSrcOptions() []option {
 			func(c *Config) *string { return &c.ConfigSource.Src.Path }),
 		s("config.src.identity", "HTTPS: user name (GitHub: any, e.g. x-access-token); SSH: user (default git).",
 			func(c *Config) *string { return &c.ConfigSource.Src.Identity }),
-		s("config.src.secretFile", "HTTPS token or SSH private key (PEM), as a file (root:root 0600). Or env GHA_SCALESET_CONFIG_SRC_SECRET; set exactly one. Never from a fetched document.",
+		s("config.src.secretFile", "HTTPS token or SSH private key (PEM), as a file (root:root 0600). Or env RUNBOX_CONFIG_SRC_SECRET; set exactly one. Never from a fetched document.",
 			func(c *Config) *string { return &c.ConfigSource.Src.SecretFile }),
-		s("config.src.secret", "HTTPS token or SSH private key inline. Use env GHA_SCALESET_CONFIG_SRC_SECRET (on the CLI it is visible in the process list). Never printed.",
+		s("config.src.secret", "HTTPS token or SSH private key inline. Use env RUNBOX_CONFIG_SRC_SECRET (on the CLI it is visible in the process list). Never printed.",
 			func(c *Config) *string { return &c.ConfigSource.Src.Secret }).secretValue(),
 		s("config.src.knownHosts", "SSH: known_hosts file with the git host's key (required for ssh; no trust on first use).",
 			func(c *Config) *string { return &c.ConfigSource.Src.KnownHosts }),
@@ -85,7 +85,7 @@ func checkCLIOnly(b []byte, path string) error {
 	m := doc.Content[0]
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == "config" {
-			return fmt.Errorf("%s: config.* (config source, interval, timeout) can only be set on the command line or in env (GHA_SCALESET_CONFIG_*), not in a config file", path)
+			return fmt.Errorf("%s: config.* (config source, interval, timeout) can only be set on the command line or in env (RUNBOX_CONFIG_*), not in a config file", path)
 		}
 	}
 	return nil
@@ -104,7 +104,7 @@ func (c ConfigSource) ValidateSource() error {
 		return errors.New("config.src: url and path are required")
 	}
 	if s.Secret != "" && s.SecretFile != "" {
-		return errors.New("config.src: set either secretFile or the secret (env GHA_SCALESET_CONFIG_SRC_SECRET), not both")
+		return errors.New("config.src: set either secretFile or the secret (env RUNBOX_CONFIG_SRC_SECRET), not both")
 	}
 	if strings.HasPrefix(strings.ToLower(s.URL), "ssh://") || strings.Contains(s.URL, "@") && !strings.Contains(s.URL, "://") {
 		if s.KnownHosts == "" {

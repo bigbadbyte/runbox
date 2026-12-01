@@ -629,7 +629,7 @@ func TestRunAllAndDaemonWithoutDocker(t *testing.T) {
 	}
 	noDocker(t)
 	t.Setenv("STATE_DIRECTORY", t.TempDir())
-	t.Setenv("GHA_SCALESET_DROPPED", "")
+	t.Setenv("RUNBOX_DROPPED", "")
 	fixturePaths(t)
 	ctx := context.Background()
 	// no profiles: nothing to preflight; -check exits ok, a real run ends ok
@@ -675,7 +675,7 @@ func TestSetupNotRoot(t *testing.T) {
 		t.Skip("as root setup changes the host")
 	}
 	noDocker(t)
-	t.Setenv("GHA_SCALESET_DROPPED", "")
+	t.Setenv("RUNBOX_DROPPED", "")
 	res := &config.Resolved{User: "nobody", Profiles: []config.Profile{testProfile("a", "a")}}
 	res.Limits.CPUs = 4
 	for _, check := range []bool{true, false} {
@@ -685,7 +685,7 @@ func TestSetupNotRoot(t *testing.T) {
 		}
 	}
 	// the dropped child: slices were set up by the parent
-	t.Setenv("GHA_SCALESET_DROPPED", "1")
+	t.Setenv("RUNBOX_DROPPED", "1")
 	d := &daemon{res: res, log: discard()}
 	if code, done := d.setup(context.Background(), "", nil); code != 0 || done || d.slices["a"] != "gha-runners-a.slice" {
 		t.Fatalf("child: %d %v %v", code, done, d.slices)

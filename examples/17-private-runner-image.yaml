@@ -16,8 +16,8 @@
 #
 # The secret, exactly one of:
 #   passwordFile  root:root 0600 file (read by root, handed to user: child)
-#   env           GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD
-#                 (aux profiles: GHA_SCALESET_AUX_<P>_RUNNER_IMAGEAUTH_PASSWORD)
+#   env           RUNBOX_RUNNER_IMAGEAUTH_PASSWORD
+#                 (aux profiles: RUNBOX_AUX_<P>_RUNNER_IMAGEAUTH_PASSWORD)
 #   password      inline (ends up in config backups; avoid)
 url: https://github.com/bigbadbyte
 name: bbb-ci

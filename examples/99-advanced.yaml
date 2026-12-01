@@ -3,7 +3,7 @@
 # 99 - Advanced: every option, with the reasoning for each value.
 #
 # Equivalent CLI flag for any key: --<dotted.key>, e.g. --runner.resources.max.memoryMB 16384
-# Equivalent env variable:          GHA_SCALESET_<KEY>, e.g. GHA_SCALESET_RUNNER_RESOURCES_MAX_MEMORYMB
+# Equivalent env variable:          RUNBOX_<KEY>, e.g. RUNBOX_RUNNER_RESOURCES_MAX_MEMORYMB
 # Precedence: built-in defaults < this file < env < flags.
 #
 # Changes to this file apply while the daemon runs (rfc GHA-029): it is
@@ -55,9 +55,9 @@ app:
   #   ...
   #   -----END RSA PRIVATE KEY-----
   # Inline keys end up in config backups and copies of this file; prefer the
-  # file, or env GHA_SCALESET_APP_PRIVATEKEY. Never printed by -print-config.
+  # file, or env RUNBOX_APP_PRIVATEKEY. Never printed by -print-config.
 # token: github_pat_...                    # PAT alternative; mutually exclusive in practice.
-#                                          # Prefer GHA_SCALESET_TOKEN over the file.
+#                                          # Prefer RUNBOX_TOKEN over the file.
 
 # --- runner containers -------------------------------------------------------
 runner:
@@ -66,7 +66,7 @@ runner:
   # A private runner image (rfc GHA-028): the daemon pulls it with these;
   # they never reach a runner. GHCR: a token with read:packages. Omit for a
   # public image. The secret: passwordFile, or env
-  # GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD, or inline (exactly one):
+  # RUNBOX_RUNNER_IMAGEAUTH_PASSWORD, or inline (exactly one):
   imageAuth:
     username: bigbadbyte-bot
     passwordFile: /etc/gha-scaleset/ghcr-read.token
@@ -338,7 +338,7 @@ logFormat: json        # text | json
 # runner.resources.max.*/runner.timeouts.* may only be lowered,
 # minRunners only raised; runner.runtime only within the root
 # runner.allowedRuntimes; runner.network and logging cannot be set here.
-# CLI: --aux.gloss.maxRunners 1    env: GHA_SCALESET_AUX_GLOSS_MAXRUNNERS=1
+# CLI: --aux.gloss.maxRunners 1    env: RUNBOX_AUX_GLOSS_MAXRUNNERS=1
 aux:
   gloss:
     driver: github
@@ -360,7 +360,7 @@ aux:
     runner:
       image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
       # their own registry login for the image: clear the inherited file
-      # first (or use GHA_SCALESET_AUX_GLOSS_RUNNER_IMAGEAUTH_PASSWORD)
+      # first (or use RUNBOX_AUX_GLOSS_RUNNER_IMAGEAUTH_PASSWORD)
       imageAuth: {username: gloss-bot, passwordFile: "", password: PLACEHOLDER-use-env}
       runtime: sysbox-runc   # per profile, one of the root runner.allowedRuntimes
       # This client opts out of the registry cache (registries: ~ / []) and uses its
@@ -428,12 +428,12 @@ aux:
   # runners; fine-grained PAT with "Administration: Read & write" on the repo
   # for repo-level ones. Tied to that user and expires - prefer an App.
   # Keep the real token out of the file:
-  #   GHA_SCALESET_AUX_ACME_TOKEN=github_pat_...   (or --aux.acme.token)
+  #   RUNBOX_AUX_ACME_TOKEN=github_pat_...   (or --aux.acme.token)
   acme:
     url: https://github.com/acme-corp
     name: acme-ci
     app: ~
-    token: github_pat_PLACEHOLDER_use_GHA_SCALESET_AUX_ACME_TOKEN
+    token: github_pat_PLACEHOLDER_use_RUNBOX_AUX_ACME_TOKEN
     volumes:
       shared:
         hostPath: ""                      # the root's shared dir belongs to another owner

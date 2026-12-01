@@ -7,7 +7,7 @@ package config
 //     it has a url; otherwise it is just the template aux profiles inherit from.
 //   - aux.<name> overrides any non-global key of the root, for that profile only
 //     (YAML: aux: {gloss: {app: {installationID: 2}}}, flags: --aux.gloss.app.installationID 2,
-//     env: GHA_SCALESET_AUX_GLOSS_APP_INSTALLATIONID=2).
+//     env: RUNBOX_AUX_GLOSS_APP_INSTALLATIONID=2).
 //   - Precedence per profile: root (defaults < file < env < flags) < aux file < aux env < aux flags.
 //   - Global keys (logLevel, logFormat, metrics.*, runner.runtime, runner.network, registryCache.*,
 //     dns.*, ...: options marked root()) are root-only.

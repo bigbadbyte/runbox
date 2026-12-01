@@ -101,12 +101,12 @@ func TestDeprecatedTimeoutKeys(t *testing.T) {
 	if got != "--runner.timeouts.lifetime 1h -runner.timeouts.idle=5m --aux.p.runner.timeouts.admission=1m" {
 		t.Fatalf("flags: %s", got)
 	}
-	env := map[string]string{"GHA_SCALESET_RUNNER_MAXLIFETIME": "1h"}
-	if v, ok := deprecatedEnv(func(k string) (string, bool) { v, ok := env[k]; return v, ok })("GHA_SCALESET_RUNNER_TIMEOUTS_LIFETIME"); !ok || v != "1h" {
+	env := map[string]string{"RUNBOX_RUNNER_MAXLIFETIME": "1h"}
+	if v, ok := deprecatedEnv(func(k string) (string, bool) { v, ok := env[k]; return v, ok })("RUNBOX_RUNNER_TIMEOUTS_LIFETIME"); !ok || v != "1h" {
 		t.Fatal("env not mapped")
 	}
-	ae := renameDeprecatedAuxEnv([]string{"GHA_SCALESET_AUX_P_RUNNER_IDLETIMEOUT=3m", "OTHER=1"})
-	if ae[0] != "GHA_SCALESET_AUX_P_RUNNER_TIMEOUTS_IDLE=3m" || ae[1] != "OTHER=1" {
+	ae := renameDeprecatedAuxEnv([]string{"RUNBOX_AUX_P_RUNNER_IDLETIMEOUT=3m", "OTHER=1"})
+	if ae[0] != "RUNBOX_AUX_P_RUNNER_TIMEOUTS_IDLE=3m" || ae[1] != "OTHER=1" {
 		t.Fatalf("aux env: %v", ae)
 	}
 }

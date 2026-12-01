@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"strings"
 	"sync"
 
@@ -40,7 +41,7 @@ func Deprecations() []string {
 
 // renames: deprecated config keys (dotted, as flags) -> their replacement.
 // Accepted with a warning in YAML (root and aux profiles), flags
-// (--<old>, --aux.<p>.<old>) and env (GHA_SCALESET_<OLD>, ..._AUX_<P>_<OLD>);
+// (--<old>, --aux.<p>.<old>) and env (RUNBOX_<OLD>, ..._AUX_<P>_<OLD>);
 // setting both the old and the new key is an error. A prefix entry (old
 // ends with ".") renames a whole subtree.
 var renames = []struct{ old, new, until string }{
@@ -201,7 +202,7 @@ func deprecatedEnv(getenv func(string) (string, bool)) func(string) (string, boo
 			return v, ok
 		}
 		for _, r := range renames {
-			newE, oldE := "GHA_SCALESET_"+envName(r.new), "GHA_SCALESET_"+envName(r.old)
+			newE, oldE := brand.EnvPrefix+envName(r.new), brand.EnvPrefix+envName(r.old)
 			if strings.HasSuffix(r.old, ".") && strings.HasPrefix(name, newE) {
 				old := oldE + strings.TrimPrefix(name, newE)
 				if v, ok := getenv(old); ok {
@@ -219,12 +220,12 @@ func deprecatedEnv(getenv func(string) (string, bool)) func(string) (string, boo
 	}
 }
 
-// renameDeprecatedAuxEnv maps GHA_SCALESET_AUX_<P>_<OLD> to the new name.
+// renameDeprecatedAuxEnv maps RUNBOX_AUX_<P>_<OLD> to the new name.
 func renameDeprecatedAuxEnv(environ []string) []string {
 	out := make([]string, 0, len(environ))
 	for _, kv := range environ {
 		k, v, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(k, "GHA_SCALESET_AUX_") {
+		if strings.HasPrefix(k, auxEnvPrefix) {
 			for _, r := range renames {
 				oldE, newE := "_"+envName(r.old), "_"+envName(r.new)
 				if strings.HasSuffix(r.old, ".") && strings.Contains(k, oldE) || strings.HasSuffix(k, oldE) {

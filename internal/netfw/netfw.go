@@ -27,7 +27,7 @@ import (
 
 // Chains used (kept from setup-network.sh so existing installs are adopted).
 // Variables only so scratch tests can use their own chains
-// (GHA_SCALESET_FW_CHAIN_PREFIX, see cmd/runbox).
+// (RUNBOX_FW_CHAIN_PREFIX, see cmd/runbox).
 var (
 	ChainForward = "GHA-CI"
 	ChainHost    = "GHA-CI-IN"

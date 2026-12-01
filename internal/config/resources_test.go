@@ -33,6 +33,7 @@ func TestRemovedRunnerKeys(t *testing.T) {
 	for env, want := range map[string]string{
 		"GHA_SCALESET_RUNNER_CPUS=2":             "use runner.resources.max.cpus (env GHA_SCALESET_RUNNER_RESOURCES_MAX_CPUS)",
 		"GHA_SCALESET_AUX_G_RUNNER_MEMORYMB=100": "env GHA_SCALESET_AUX_G_RUNNER_RESOURCES_MAX_MEMORYMB",
+		"RUNBOX_RUNNER_CPUS=2":                   "use runner.resources.max.cpus (env RUNBOX_RUNNER_RESOURCES_MAX_CPUS)",
 	} {
 		if _, err := AuxEnv([]string{env}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", env, want, err)

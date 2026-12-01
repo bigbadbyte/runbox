@@ -150,7 +150,7 @@ func TestEveryOptionHasFlagAndEnvAndSchemaEntry(t *testing.T) {
 			node = n
 		}
 	}
-	if EnvName("app.clientID") != "GHA_SCALESET_APP_CLIENTID" {
+	if EnvName("app.clientID") != "RUNBOX_APP_CLIENTID" {
 		t.Fatal(EnvName("app.clientID"))
 	}
 }
@@ -486,13 +486,16 @@ func checkFlagsExample(t *testing.T, path string) {
 				t.Errorf("example uses unknown flag --%s", name)
 			}
 		}
-		if strings.HasPrefix(line, "export GHA_SCALESET_VOLUMES_") {
+		if strings.HasPrefix(line, "export RUNBOX_VOLUMES_") {
 			if _, err := RootVolumeEnv([]string{strings.TrimPrefix(line, "export ")}); err != nil {
 				t.Errorf("example uses invalid volume env: %v", err)
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "export GHA_SCALESET_") {
+			t.Errorf("example uses the old env prefix: %s", line)
+		}
+		if strings.HasPrefix(line, "export RUNBOX_") {
 			env := strings.SplitN(strings.TrimPrefix(line, "export "), "=", 2)[0]
 			found := false
 			for _, o := range options {

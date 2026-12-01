@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"log/slog"
 	"net/netip"
 	"os"
@@ -36,7 +37,7 @@ import (
 const restartCode = 75
 
 // envDocFile: in the child, the document the parent keeps current.
-const envDocFile = "GHA_SCALESET_CONFIG_DOC"
+const envDocFile = brand.EnvPrefix + "CONFIG_DOC"
 
 // docSourceFor: the document source of this process: in a dropped child
 // the copy the root parent keeps current; else the owned source.

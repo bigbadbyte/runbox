@@ -80,7 +80,7 @@ func TestLoadConfig(t *testing.T) {
 	_ = os.WriteFile(cfgFile, []byte("url: https://github.com/o\nname: fromfile\nmaxRunners: 3\n"+
 		"app: {clientID: Iv1.x, installationID: 1, privateKeyFile: "+key+"}\n"+
 		"aux: {acme: {url: https://github.com/acme, name: acme-ci}}\n"), 0o600)
-	t.Setenv("GHA_SCALESET_MAXRUNNERS", "5")
+	t.Setenv("RUNBOX_MAXRUNNERS", "5")
 	load := func(args ...string) (*config.Resolved, *cliFlags, error) {
 		fs, f := newFlagSet()
 		fs.Init("t", flag.ContinueOnError)

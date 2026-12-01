@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -87,20 +88,30 @@ func checkRemovedArgs(args []string) error {
 // CheckRemovedArgs is checkRemovedArgs for cmd/runbox (before parsing).
 func CheckRemovedArgs(args []string) error { return checkRemovedArgs(args) }
 
-// checkRemovedEnv rejects GHA_SCALESET_RUNNER_<OLD> and
-// GHA_SCALESET_AUX_<P>_RUNNER_<OLD>.
+// checkRemovedEnv rejects <P>RUNNER_<OLD> and <P>AUX_<X>_RUNNER_<OLD> for
+// both env prefixes (RUNBOX_, GHA_SCALESET_), naming the replacement under
+// the prefix the variable used.
 func checkRemovedEnv(environ []string) error {
 	for _, kv := range environ {
 		k, _, _ := strings.Cut(kv, "=")
-		if !strings.HasPrefix(k, "GHA_SCALESET_") {
-			continue
-		}
-		for old, repl := range removedRunnerKeys {
-			suffix := "RUNNER_" + strings.ToUpper(old)
-			if k == "GHA_SCALESET_"+suffix || (strings.HasPrefix(k, "GHA_SCALESET_AUX_") && strings.HasSuffix(k, "_"+suffix)) {
-				return fmt.Errorf("env %s: runner.%s was removed in 0.11.0, use %s (env %s)", k, old, repl,
-					strings.Replace(k, suffix, envName(strings.Fields(repl)[0]), 1))
+		for _, pre := range []string{brand.EnvPrefix, brand.LegacyEnvPrefix} {
+			if err := removedEnvKey(k, pre); err != nil {
+				return err
 			}
+		}
+	}
+	return nil
+}
+
+func removedEnvKey(k, pre string) error {
+	if !strings.HasPrefix(k, pre) {
+		return nil
+	}
+	for old, repl := range removedRunnerKeys {
+		suffix := "RUNNER_" + strings.ToUpper(old)
+		if k == pre+suffix || (strings.HasPrefix(k, pre+"AUX_") && strings.HasSuffix(k, "_"+suffix)) {
+			return fmt.Errorf("env %s: runner.%s was removed in 0.11.0, use %s (env %s)", k, old, repl,
+				strings.Replace(k, suffix, envName(strings.Fields(repl)[0]), 1))
 		}
 	}
 	return nil

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"io"
 	"os"
 	"os/exec"
@@ -26,7 +27,7 @@ import (
 // where the parent writes it once the root is ready: the file is root's
 // 0600 (it carries the registration config) and the child's root is an
 // unprivileged host uid.
-const envStage = "GHA_HOST_RUNNER_STAGE"
+const envStage = brand.EnvPrefix + "HOST_RUNNER_STAGE"
 
 // Helper is the sandbox helper (argv: <self> host-runner-sandbox <spec>),
 // the main process of a host runner's systemd unit. Stage 1 joins the

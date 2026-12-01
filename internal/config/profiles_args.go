@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"sort"
 	"strings"
 )
@@ -115,9 +116,11 @@ func RootVolumeArgs(args []string) ([]string, []AuxOverride, error) {
 	return rest, out, nil
 }
 
-// RootVolumeEnv parses GHA_SCALESET_VOLUMES_<NAME>_<FIELD>.
+// RootVolumeEnv parses RUNBOX_VOLUMES_<NAME>_<FIELD> (and the 1.x legacy
+// GHA_SCALESET_VOLUMES_...).
 func RootVolumeEnv(environ []string) ([]AuxOverride, error) {
-	const prefix = "GHA_SCALESET_VOLUMES_"
+	environ = legacyEnviron(environ)
+	const prefix = brand.EnvPrefix + "VOLUMES_"
 	var out []AuxOverride
 	var errs []error
 	for _, kv := range environ {
@@ -145,13 +148,14 @@ func ApplyRootVolumes(c *Config, env, flags []AuxOverride) error {
 	return applyOverrides(c, DefaultProfile, flags)
 }
 
-// AuxEnv parses GHA_SCALESET_AUX_<PROFILE>_<KEY>=value entries ("_" in the
-// profile part stands for "-"). The longest matching option suffix wins.
+// AuxEnv parses RUNBOX_AUX_<PROFILE>_<KEY>=value entries ("_" in the
+// profile part stands for "-"; GHA_SCALESET_AUX_... too in 1.x). The longest
+// matching option suffix wins.
 func AuxEnv(environ []string) ([]AuxOverride, error) {
-	environ = renameDeprecatedAuxEnv(environ)
 	if err := checkRemovedEnv(environ); err != nil {
 		return nil, err
 	}
+	environ = renameDeprecatedAuxEnv(legacyEnviron(environ))
 	var out []AuxOverride
 	var errs []error
 	for _, kv := range environ {
@@ -172,7 +176,7 @@ func AuxEnv(environ []string) ([]AuxOverride, error) {
 	return out, errors.Join(errs...)
 }
 
-const auxEnvPrefix = "GHA_SCALESET_AUX_"
+const auxEnvPrefix = brand.EnvPrefix + "AUX_"
 
 // auxEnvOverride parses <PROFILE>_<KEY> (rest of k after the prefix): the
 // longest matching option suffix wins, else <PROFILE>_VOLUMES_<NAME>_<FIELD>.

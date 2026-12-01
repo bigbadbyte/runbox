@@ -50,6 +50,7 @@ func RegistryCacheEnv(g CacheSpec) []string {
 
 // jobSlotEnv returns RUNNER_<KIND>_DIR per job slot plus
 // GHA_SCALESET_JOB_MOUNTS listing all slot mounts (nil without slots).
+// (Runner image contract, renamed in RBX-001 phase 5.)
 func jobSlotEnv(slots []JobSlot) []string {
 	var env, waitFor []string
 	for _, js := range slots {

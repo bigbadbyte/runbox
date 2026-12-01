@@ -80,7 +80,11 @@ func binaryReachable(user string, log *slog.Logger) bool {
 
 // scrubSourceSecret removes the config source secret from this process's
 // environment before the child is started (it inherits the environment).
-func scrubSourceSecret() { _ = os.Unsetenv(config.EnvName("config.src.secret")) }
+func scrubSourceSecret() {
+	for _, n := range config.EnvNames("config.src.secret") {
+		_ = os.Unsetenv(n)
+	}
+}
 
 // handoffEnv: root-only files (config, App keys, registry passwords) read
 // here and handed to the dropped child.

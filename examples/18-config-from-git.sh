@@ -13,15 +13,15 @@
 #
 # As a systemd drop-in (systemctl edit gha-scaleset):
 #   [Service]
-#   Environment=GHA_SCALESET_CONFIG_SRC_TYPE=git
-#   Environment=GHA_SCALESET_CONFIG_SRC_URL=https://github.com/bigbadbyte/infra
-#   Environment=GHA_SCALESET_CONFIG_SRC_PATH=hosts/bbb-invoices/gha-scaleset.yaml
-#   EnvironmentFile=/etc/gha-scaleset/secrets.env   # GHA_SCALESET_CONFIG_SRC_SECRET=..., 0600
+#   Environment=RUNBOX_CONFIG_SRC_TYPE=git
+#   Environment=RUNBOX_CONFIG_SRC_URL=https://github.com/bigbadbyte/infra
+#   Environment=RUNBOX_CONFIG_SRC_PATH=hosts/bbb-invoices/gha-scaleset.yaml
+#   EnvironmentFile=/etc/gha-scaleset/secrets.env   # RUNBOX_CONFIG_SRC_SECRET=..., 0600
 
 # Fine-grained GitHub token, Contents: read on that one repository.
-export GHA_SCALESET_CONFIG_SRC_SECRET="${GHA_SCALESET_CONFIG_SRC_SECRET:?}"
+export RUNBOX_CONFIG_SRC_SECRET="${RUNBOX_CONFIG_SRC_SECRET:?}"
 # The App key in env too, so the repository can say nothing about it.
-export GHA_SCALESET_APP_PRIVATEKEY="${GHA_SCALESET_APP_PRIVATEKEY:?}"
+export RUNBOX_APP_PRIVATEKEY="${RUNBOX_APP_PRIVATEKEY:?}"
 
 exec gha-scaleset \
   -config /etc/gha-scaleset/config.yaml \
@@ -36,6 +36,6 @@ exec gha-scaleset \
 
 # SSH instead of HTTPS (deploy key, read-only):
 #   --config.src.url git@github.com:bigbadbyte/infra.git
-#   --config.src.secretFile /etc/gha-scaleset/deploy-key   (or GHA_SCALESET_CONFIG_SRC_SECRET)
+#   --config.src.secretFile /etc/gha-scaleset/deploy-key   (or RUNBOX_CONFIG_SRC_SECRET)
 #   --config.src.knownHosts /etc/gha-scaleset/known_hosts  (ssh-keyscan github.com, verified)
 #   --config.src.identity git

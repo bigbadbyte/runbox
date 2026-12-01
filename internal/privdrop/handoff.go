@@ -2,6 +2,7 @@ package privdrop
 
 import (
 	"encoding/base64"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"os"
 	"strings"
 )
@@ -11,10 +12,10 @@ import (
 // environment variables that the child removes from its own environment as
 // soon as it has read them (and that are never passed on to runners).
 //
-// One variable per file: GHA_SCALESET_FILE_<n>=<path>|<base64 content>
+// One variable per file: RUNBOX_FILE_<n>=<path>|<base64 content>
 // (env values can't hold NUL; paths with "|" are not supported).
 
-const envFilePrefix = "GHA_SCALESET_FILE_"
+const envFilePrefix = brand.EnvPrefix + "FILE_"
 
 // HandoffEnv returns env entries carrying the given files' contents.
 func HandoffEnv(paths []string) ([]string, error) {

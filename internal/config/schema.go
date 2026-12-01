@@ -20,7 +20,7 @@ func Schema() []byte {
 	root["$id"] = SchemaID
 	root["title"] = "runbox configuration"
 	root["description"] = "Config file for runbox (formerly gha-scaleset; GitHub Actions runner scale sets on Docker + Sysbox). " +
-		"Every key can also be set with --<dotted.key> on the CLI or GHA_SCALESET_<KEY> in the environment " +
+		"Every key can also be set with --<dotted.key> on the CLI or RUNBOX_<KEY> in the environment " +
 		"(precedence: defaults < file < env < flags). url and either app.* or token are required, but may come from flags/env."
 	addOptions(root, func(o option) bool { return !o.cliOnlyKey }) // config.*: CLI/env only (rfc GHA-029)
 	root["$defs"] = map[string]any{
@@ -84,7 +84,7 @@ func auxSchema() map[string]any {
 		"description": "Extra GitHub connections served by the same daemon (other orgs/repos/Apps/clients). " +
 			"Each entry is a profile: one scale set + listener, with its values overriding the root for that profile only. " +
 			"The root is the \"default\" profile (\"root\" in metrics; both names are reserved) and is active only when it has a url. " +
-			"CLI: --aux.<profile>.<key>, env: GHA_SCALESET_AUX_<PROFILE>_<KEY>. " +
+			"CLI: --aux.<profile>.<key>, env: RUNBOX_AUX_<PROFILE>_<KEY>. " +
 			"Global keys (root only): see runbox -h, e.g. logLevel, metrics.*, runner.runtime, runner.network, registryCache.*, dns.*. Root values are absolute limits: " +
 			"a profile may only lower maxRunners, runner.resources.max.*, runner.maxLifetime/idleTimeout and only raise " +
 			"minRunners; all profiles together never exceed the root maxRunners, and the sum of profile minRunners must fit within it. " +
@@ -148,7 +148,7 @@ func volumesSchema(defs string) map[string]any {
 	return map[string]any{
 		"type": "object",
 		"description": "Named mounts. shared, repo and workflow are predefined, managed volumes; any other name is an extra volume: a host path (hostPath) or a cloned volume (source.clone). " +
-			"Profiles inherit every volume and may override single fields or add volumes. CLI: --volumes.<name>.<field>, env: GHA_SCALESET_VOLUMES_<NAME>_<FIELD>. " +
+			"Profiles inherit every volume and may override single fields or add volumes. CLI: --volumes.<name>.<field>, env: RUNBOX_VOLUMES_<NAME>_<FIELD>. " +
 			"{profile: free override} {reload: graceful daemon restart}",
 		"properties":           props,
 		"propertyNames":        map[string]any{"pattern": volumeNameRE.String()},

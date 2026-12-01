@@ -75,7 +75,7 @@ func runnerOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.ImageAuth.Username })
 			}),
-		mk("runner.imageAuth.password", kString, "", "Registry password or token for runner.image (GHCR: a token with read:packages). Prefer env GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD (aux: GHA_SCALESET_AUX_<P>_RUNNER_IMAGEAUTH_PASSWORD) or passwordFile; set exactly one. Never printed by -print-config.",
+		mk("runner.imageAuth.password", kString, "", "Registry password or token for runner.image (GHCR: a token with read:packages). Prefer env RUNBOX_RUNNER_IMAGEAUTH_PASSWORD (aux: RUNBOX_AUX_<P>_RUNNER_IMAGEAUTH_PASSWORD) or passwordFile; set exactly one. Never printed by -print-config.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.ImageAuth.Password })
 			}).secretValue(),

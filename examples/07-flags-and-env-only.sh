@@ -1,7 +1,7 @@
 #!/bin/sh
 # 07 - No config file: everything via flags and environment.
 #
-# Every key is a --<dotted.key> flag and a GHA_SCALESET_<KEY> env variable
+# Every key is a --<dotted.key> flag and a RUNBOX_<KEY> env variable
 # (dots -> underscores, upper-case). Precedence: defaults < file < env < flags.
 # Lists are comma-separated; an empty value clears the list (--labels '').
 #
@@ -14,10 +14,10 @@
 # Inspect the merged result without starting:  ... -print-config
 # Validate config + docker + GitHub credentials: ... -check
 
-export GHA_SCALESET_APP_PRIVATEKEYFILE=/etc/gha-scaleset/app.pem
+export RUNBOX_APP_PRIVATEKEYFILE=/etc/gha-scaleset/app.pem
 # A private runner image (rfc GHA-028): the secret from env, never on the CLI
 # (the process list). Add: --runner.imageAuth.username <user>
-# export GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD=ghp_...
+# export RUNBOX_RUNNER_IMAGEAUTH_PASSWORD=ghp_...
 
 exec gha-scaleset \
   --url https://github.com/bigbadbyte \

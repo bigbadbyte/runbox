@@ -75,14 +75,14 @@ func TestDocSourceForChild(t *testing.T) {
 	if err != nil || src.Name() != "file:/etc/x.yaml" {
 		t.Fatalf("not a child: the owned source: %v %v", src, err)
 	}
-	t.Setenv("GHA_SCALESET_DROPPED", "1")
+	t.Setenv("RUNBOX_DROPPED", "1")
 	if src, _ := docSourceFor(config.ConfigSource{}, "/etc/x.yaml", discard()); !strings.HasSuffix(src.Name(), "document.yaml") {
 		t.Fatalf("child reads the parent's copy: %s", src.Name())
 	}
 }
 
 func TestSourceArgs(t *testing.T) {
-	t.Setenv("GHA_SCALESET_CONFIG_SRC_SECRET", "tok")
+	t.Setenv("RUNBOX_CONFIG_SRC_SECRET", "tok")
 	fs, f := newFlagSet()
 	cs, path, skip := sourceArgs(fs, f, []string{"-config", "/etc/c.yaml", "--config.src.type", "git",
 		"--config.src.url", "https://github.com/o/cfg", "--aux.x.maxRunners", "1", "--volumes.shared.hostPath", "/s"})
@@ -165,10 +165,14 @@ func TestLoadFuncAdapter(t *testing.T) {
 }
 
 func TestScrubSourceSecret(t *testing.T) {
-	t.Setenv("GHA_SCALESET_CONFIG_SRC_SECRET", "tok")
+	for _, n := range []string{"RUNBOX_CONFIG_SRC_SECRET", "GHA_SCALESET_CONFIG_SRC_SECRET"} {
+		t.Setenv(n, "tok")
+	}
 	scrubSourceSecret()
-	if _, ok := os.LookupEnv("GHA_SCALESET_CONFIG_SRC_SECRET"); ok {
-		t.Fatal("secret still in the environment the child inherits")
+	for _, n := range []string{"RUNBOX_CONFIG_SRC_SECRET", "GHA_SCALESET_CONFIG_SRC_SECRET"} {
+		if _, ok := os.LookupEnv(n); ok {
+			t.Fatalf("%s still in the environment the child inherits", n)
+		}
 	}
 }
 

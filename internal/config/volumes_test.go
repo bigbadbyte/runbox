@@ -133,14 +133,14 @@ func TestVolumeFlagsAndEnv(t *testing.T) {
 	if _, _, err := RootVolumeArgs([]string{"--volumes.sock.bogus", "1"}); err == nil {
 		t.Error("unknown volume field accepted")
 	}
-	env, err := RootVolumeEnv([]string{"GHA_SCALESET_VOLUMES_CI_TOOLS_HOSTPATH=/opt/t", "GHA_SCALESET_VOLUMES_CI_TOOLS_MODE=r", "OTHER=1"})
+	env, err := RootVolumeEnv([]string{"RUNBOX_VOLUMES_CI_TOOLS_HOSTPATH=/opt/t", "RUNBOX_VOLUMES_CI_TOOLS_MODE=r", "OTHER=1"})
 	if err != nil || len(env) != 2 || env[0].Key != "volumes.ci-tools.hostPath" {
 		t.Fatalf("env: %+v %v", env, err)
 	}
-	if _, err := RootVolumeEnv([]string{"GHA_SCALESET_VOLUMES_X_NOPE=1"}); err == nil {
+	if _, err := RootVolumeEnv([]string{"RUNBOX_VOLUMES_X_NOPE=1"}); err == nil {
 		t.Error("bad env accepted")
 	}
-	aux, err := AuxEnv([]string{"GHA_SCALESET_AUX_GLOSS_VOLUMES_REPO_MODE=rx"})
+	aux, err := AuxEnv([]string{"RUNBOX_AUX_GLOSS_VOLUMES_REPO_MODE=rx"})
 	if err != nil || len(aux) != 1 || aux[0].Profile != "gloss" || aux[0].Key != "volumes.repo.mode" {
 		t.Fatalf("aux env: %+v %v", aux, err)
 	}
@@ -155,7 +155,7 @@ func TestVolumeFlagsAndEnv(t *testing.T) {
 
 func TestHelpDocumentsVolumes(t *testing.T) {
 	h := VolumesHelp()
-	for _, w := range []string{"shared", "repo", "workflow", "unsafe", "mode", "rwx/7", "noexec", "GHA_SCALESET_VOLUMES_"} {
+	for _, w := range []string{"shared", "repo", "workflow", "unsafe", "mode", "rwx/7", "noexec", "RUNBOX_VOLUMES_"} {
 		if !strings.Contains(h, w) {
 			t.Errorf("volume help lacks %q", w)
 		}

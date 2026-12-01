@@ -319,7 +319,7 @@ func TestRootPhaseNotRoot(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("as root")
 	}
-	t.Setenv("GHA_SCALESET_DROPPED", "")
+	t.Setenv("RUNBOX_DROPPED", "")
 	res := &config.Resolved{User: "nobody", Profiles: []config.Profile{testProfile("a", "a")}}
 	res.Limits.MemoryMB = 100
 	if sl, err := rootPhase(context.Background(), nil, res, discard(), false); sl != nil || err != nil {
@@ -338,7 +338,7 @@ func TestRootPhaseNotRoot(t *testing.T) {
 		t.Fatal("unknown user must fail")
 	}
 	logCaps(discard()) // not the child: no-op
-	t.Setenv("GHA_SCALESET_DROPPED", "1")
+	t.Setenv("RUNBOX_DROPPED", "1")
 	if sl, err := rootPhase(context.Background(), nil, res, discard(), false); err != nil || sl["a"] != "gha-runners-a.slice" {
 		t.Fatalf("child: slices from config: %v %v", sl, err)
 	}

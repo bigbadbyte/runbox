@@ -471,7 +471,7 @@ func VolumesHelp() string {
     maxSize    cloned volumes: per-runner limit, base + own growth (quota)
     source     clone: see below
   CLI:  --volumes.<name>.<field> value   (--aux.<p>.volumes.<name>.<field> for a profile)
-  Env:  GHA_SCALESET_VOLUMES_<NAME>_<FIELD>   (GHA_SCALESET_AUX_<P>_VOLUMES_<NAME>_<FIELD>)
+  Env:  RUNBOX_VOLUMES_<NAME>_<FIELD>   (RUNBOX_AUX_<P>_VOLUMES_<NAME>_<FIELD>)
   Profiles inherit every volume from the root and may override any field or add volumes.
   Cloned volume example (the runner's Docker state):
     dockerdata:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -130,7 +131,7 @@ func cacheHostPorts(res *config.Resolved, gw string) []int {
 }
 
 func setupNetwork(ctx context.Context, dk *dockerbackend.Docker, res *config.Resolved, log *slog.Logger, checkOnly bool) error {
-	netfw.SetChainPrefix(os.Getenv("GHA_SCALESET_FW_CHAIN_PREFIX")) // scratch tests only
+	netfw.SetChainPrefix(os.Getenv(brand.EnvPrefix + "FW_CHAIN_PREFIX")) // scratch tests only
 	h, allow, err := runnerNetwork(ctx, dk, res, checkOnly)
 	if err != nil {
 		return err

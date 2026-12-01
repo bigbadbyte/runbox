@@ -21,6 +21,7 @@ package privdrop
 import (
 	"errors"
 	"fmt"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -34,7 +35,7 @@ import (
 )
 
 // EnvChild marks the re-executed, unprivileged child.
-const EnvChild = "GHA_SCALESET_DROPPED"
+const EnvChild = brand.EnvPrefix + "DROPPED"
 
 // Caps the daemon keeps when it manages per-job volumes.
 var VolumeCaps = []uintptr{unix.CAP_SYS_ADMIN, unix.CAP_SYS_PTRACE, unix.CAP_DAC_OVERRIDE, unix.CAP_CHOWN}
@@ -96,7 +97,7 @@ func Exec(name string, caps []uintptr, extraEnv ...string) (int, error) {
 
 // EnvKeepCaps tells the child which capabilities to keep when it locks
 // itself down (ExecServe: the parent stays root).
-const EnvKeepCaps = "GHA_SCALESET_KEEP_CAPS"
+const EnvKeepCaps = brand.EnvPrefix + "KEEP_CAPS"
 
 // ExecServe is Exec with privilege separation (rfc GHA-026 §4): with serve
 // set, the root parent keeps its privileges and, after starting the child,

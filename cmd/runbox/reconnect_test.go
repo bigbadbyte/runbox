@@ -272,7 +272,7 @@ func TestFlagsExampleParses(t *testing.T) {
 	_ = os.WriteFile(key, []byte("-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\n"), 0o600)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestFlagsExampleParses$")
 	cmd.Env = append(os.Environ(), "GHA_TEST_SUBPROC_07=1", "GHA_TEST_ARGS="+strings.Join(args, " "), "GHA_TEST_RULES="+rules,
-		"GHA_SCALESET_APP_PRIVATEKEYFILE="+key)
+		"RUNBOX_APP_PRIVATEKEYFILE="+key)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("example 07 does not parse: %v\n%s", err, out)

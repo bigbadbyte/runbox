@@ -15,11 +15,11 @@ func credentialsOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.App.PrivateKeyFile })
 			}),
-		mk("app.privateKey", kString, "", "GitHub App private key inline (PEM text), instead of app.privateKeyFile; set exactly one. Prefer the file or env GHA_SCALESET_APP_PRIVATEKEY: inline keys end up in config backups, and on the CLI in the process list. Never printed by -print-config.",
+		mk("app.privateKey", kString, "", "GitHub App private key inline (PEM text), instead of app.privateKeyFile; set exactly one. Prefer the file or env RUNBOX_APP_PRIVATEKEY: inline keys end up in config backups, and on the CLI in the process list. Never printed by -print-config.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.App.PrivateKey })
 			}).secretValue(),
-		mk("token", kString, "", "Personal access token alternative to the GitHub App (not recommended). Prefer env GHA_SCALESET_TOKEN over the CLI.",
+		mk("token", kString, "", "Personal access token alternative to the GitHub App (not recommended). Prefer env RUNBOX_TOKEN over the CLI.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Token })
 			}).secretValue(),

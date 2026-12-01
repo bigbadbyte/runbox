@@ -7,7 +7,7 @@
 # with "Self-hosted runners: Read and write"). Prefer the App for anything shared.
 #
 # Keep the token out of the file and out of argv; pass it via the environment:
-#   GHA_SCALESET_TOKEN=github_pat_... gha-scaleset -config 06-repo-level-pat.yaml
+#   RUNBOX_TOKEN=github_pat_... gha-scaleset -config 06-repo-level-pat.yaml
 url: https://github.com/bigbadbyte/lib-devops
 name: lib-devops-ci
 labels: [self-hosted]

@@ -5,6 +5,7 @@ package host
 import (
 	"errors"
 	"fmt"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"os"
 	"os/exec"
 	"strconv"
@@ -91,8 +92,10 @@ func unitArgs(u Unit) []string {
 	return append(a, u.Argv...)
 }
 
-// EnvNetPid passes the holder's pid to the helper.
-const EnvNetPid = "GHA_HOST_RUNNER_NETPID"
+// EnvNetPid passes the holder's pid to the helper. No 0.2x fallback: the
+// unit is transient without Restart=, so a running one already read its
+// environment with the binary that started it.
+const EnvNetPid = brand.EnvPrefix + "HOST_RUNNER_NETPID"
 
 // StartUnit starts u and returns its main pid.
 func (HostSys) StartUnit(u Unit) (int, error) {

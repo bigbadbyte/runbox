@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"sort"
 	"strconv"
 	"strings"
@@ -266,12 +267,13 @@ func Flags(fs *flag.FlagSet) func(c *Config) error {
 	}
 }
 
-// ApplyEnv overlays GHA_SCALESET_<KEY> environment variables (dots -> "_",
-// upper-case, e.g. GHA_SCALESET_APP_CLIENTID). Lets secrets like the token stay
-// out of argv. Precedence: defaults < file < env < flags.
+// ApplyEnv overlays RUNBOX_<KEY> environment variables (dots -> "_",
+// upper-case, e.g. RUNBOX_APP_CLIENTID; GHA_SCALESET_<KEY> too in 1.x,
+// legacyenv.go). Lets secrets like the token stay out of argv. Precedence:
+// defaults < file < env < flags.
 func ApplyEnv(c *Config, getenv func(string) (string, bool)) error {
-	getenv = deprecatedEnv(getenv)
-	// Exact names only, so GHA_SCALESET_AUX_* (see AuxEnv) never matches here.
+	getenv = deprecatedEnv(legacyEnvLookup(getenv))
+	// Exact names only, so RUNBOX_AUX_* (see AuxEnv) never matches here.
 	for _, o := range options {
 		if strings.HasPrefix(o.key, "volumes.") {
 			continue
@@ -286,7 +288,13 @@ func ApplyEnv(c *Config, getenv func(string) (string, bool)) error {
 }
 
 // EnvName returns the environment variable for a dotted key.
-func EnvName(key string) string { return "GHA_SCALESET_" + envSuffix(key) }
+func EnvName(key string) string { return brand.EnvPrefix + envSuffix(key) }
+
+// EnvNames returns every env name a key is read from: EnvName and, in 1.x,
+// the GHA_SCALESET_ one (e.g. to scrub a secret from both).
+func EnvNames(key string) []string {
+	return []string{EnvName(key), brand.LegacyEnvPrefix + envSuffix(key)}
+}
 
 func envSuffix(key string) string { return strings.ToUpper(strings.ReplaceAll(key, ".", "_")) }
 
@@ -368,7 +376,7 @@ const profilesIntroHelp = `Profiles (one daemon, several GitHub orgs/repos/clien
   the root for that profile only:
     file:  aux: {gloss: {url: https://github.com/gloss, app: {installationID: 2}}}
     flag:  --aux.gloss.app.installationID 2
-    env:   GHA_SCALESET_AUX_GLOSS_APP_INSTALLATIONID=2
+    env:   RUNBOX_AUX_GLOSS_APP_INSTALLATIONID=2
   Per profile: root (defaults < file < env < flags) < aux file < aux env < aux flags.
 
   How each option relates to the root:
