@@ -19,10 +19,10 @@ jobs:
   version:
     # Same convention as the charts: VERSION must be SemVer, and a change to the
     # tool should come with a bump (otherwise main tests it but doesn't release).
-    # Repository variable RUNS_ON (e.g. a self-hosted pool's label); unset:
-    # GitHub-hosted ubuntu-latest. A public repository's fork PRs run their code
-    # on whatever runner this names: keep self-hosted pools for trusted events.
-    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+    # Fork PRs always run GitHub-hosted: their code is untrusted and must
+    # never reach a self-hosted pool. Everything else: repository variable
+    # RUNS_ON (a self-hosted pool's label) or, unset, ubuntu-latest.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || vars.RUNS_ON || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,10 +47,10 @@ jobs:
           fi
 
   test:
-    # Repository variable RUNS_ON (e.g. a self-hosted pool's label); unset:
-    # GitHub-hosted ubuntu-latest. A public repository's fork PRs run their code
-    # on whatever runner this names: keep self-hosted pools for trusted events.
-    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+    # Fork PRs always run GitHub-hosted: their code is untrusted and must
+    # never reach a self-hosted pool. Everything else: repository variable
+    # RUNS_ON (a self-hosted pool's label) or, unset, ubuntu-latest.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || vars.RUNS_ON || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -91,10 +91,10 @@ jobs:
     permissions:
       contents: read
       packages: write  # layer cache gha-runner:buildcache (read; written outside PRs)
-    # Repository variable RUNS_ON (e.g. a self-hosted pool's label); unset:
-    # GitHub-hosted ubuntu-latest. A public repository's fork PRs run their code
-    # on whatever runner this names: keep self-hosted pools for trusted events.
-    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+    # Fork PRs always run GitHub-hosted: their code is untrusted and must
+    # never reach a self-hosted pool. Everything else: repository variable
+    # RUNS_ON (a self-hosted pool's label) or, unset, ubuntu-latest.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || vars.RUNS_ON || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3

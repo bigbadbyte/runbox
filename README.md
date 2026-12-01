@@ -1460,10 +1460,11 @@ the runner's.
     deploy tarball (deploy/, examples/, schema, README, LICENSE, NOTICE) and `SHA256SUMS`
 - PR checks also cross-compile every release platform, vet for darwin, and build
   the runner image for both architectures.
-- **Runners**: GitHub-hosted `ubuntu-latest` unless the repository variable
-  `RUNS_ON` names a label (e.g. a runbox pool). A public repository runs fork
-  PRs' code on that runner: point `RUNS_ON` at a self-hosted pool only with
-  "require approval for outside collaborators" on.
+- **Runners**: the repository variable `RUNS_ON` (e.g. a runbox pool's label),
+  else GitHub-hosted `ubuntu-latest`. **PRs from forks always run on
+  `ubuntu-latest`**, whatever `RUNS_ON` says: their code is untrusted and never
+  reaches a self-hosted pool. Also keep "Require approval for all outside
+  collaborators" on (Settings → Actions → General).
 
 To release: bump `VERSION` in the PR, merge.
 
