@@ -6,7 +6,7 @@
 # (adopted, unchanged). Steps:
 #   1. /metrics series (names + label keys) of the OLD binary, idle
 #   2. same for the NEW binary, idle: must be identical
-#   3. NEW binary runs tools-gha-scaleset-containers.yaml (6 jobs: per-job
+#   3. NEW binary runs probe-containers.yaml (6 jobs: per-job
 #      volumes, registry cache, nested docker, container jobs) with the DNS
 #      forwarder; checks the daemon log and the jobs' PROBE results
 # Prints "CHECK <name> ok|FAIL <detail>". Cleans up everything.

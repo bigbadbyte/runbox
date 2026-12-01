@@ -138,7 +138,7 @@ numbers survive in the journal without any metrics setting.
 - [x] Live check on bbb-invoices: two runs of the same workflow at once
       are distinguishable by `workflow_run_id`; series gone after a short TTL.
       Scraped by Prometheus 3.16, VictoriaMetrics 1.156, Vector 0.61
-      ([results](../../tools/gha-scaleset/docs/spikes/per-run-metrics-2026-11/results-bbb-invoices-2026-11-10.txt)).
+      ([results](../../docs/spikes/per-run-metrics-2026-11/results-bbb-invoices-2026-11-10.txt)).
 
 ## Completion
 - Commit/PR: 0.9.0 (1c68146) job_info ids, perRun; 0.10.0 (638f912) runLabels, exemplars,

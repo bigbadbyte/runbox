@@ -158,8 +158,8 @@ rate-limited to one per 10 s), instead of waiting for `sweepInterval`.
     pressure and as orphans for TTL. The sweeper reads manifests without
     touching them (else every sweep would reset all TTLs).
   - Live check on bbb-invoices with a scratch cache and real Docker Hub
-    pulls ([script](../../tools/gha-scaleset/docs/spikes/registry-cache-rules-2026-11/rulestest.sh),
-    [results](../../tools/gha-scaleset/docs/spikes/registry-cache-rules-2026-11/results-bbb-invoices-2026-11-07.txt)):
+    pulls ([script](../../docs/spikes/registry-cache-rules-2026-11/rulestest.sh),
+    [results](../../docs/spikes/registry-cache-rules-2026-11/results-bbb-invoices-2026-11-07.txt)):
     `cache: false` stored nothing; a 20 s rule TTL deleted busybox's manifest
     and layers from disk in one sweep (7 objects, 2.1 MiB) after a cache
     restart (meta persisted); with the limit cut to 1 MiB the unpinned image

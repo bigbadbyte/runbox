@@ -1,6 +1,6 @@
 [Unit]
 Description=gha-scaleset registry cache (caching pull-through for runners, rfc GHA-006)
-Documentation=https://github.com/bigbadbyte/lib-devops/tree/main/tools/gha-scaleset
+Documentation=https://github.com/bigbadbyte/runbox
 # Listens on the gha-ci bridge IP, which gha-scaleset creates at start.
 After=network-online.target docker.service gha-registry-cache-storage.service
 Wants=network-online.target

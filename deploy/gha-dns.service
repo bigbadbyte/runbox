@@ -1,6 +1,6 @@
 [Unit]
 Description=gha-scaleset runner DNS forwarder (caching, retrying, IPv6-aware; rfc GHA-018)
-Documentation=https://github.com/bigbadbyte/lib-devops/tree/main/tools/gha-scaleset
+Documentation=https://github.com/bigbadbyte/runbox
 # Listens on the gha-ci bridge IP (IP_FREEBIND: may start before the bridge exists).
 After=network-online.target
 Wants=network-online.target

@@ -165,7 +165,7 @@ authorized (`anon=false`) through the cache.
 - [x] The race is measured and the chosen mitigation implemented.
       (glob watch ~200 ms + `CredsGrace` 3 s cache-side;
       `TestPrivateManifestWaitsForRelayedCreds`, `TestPrivateManifestGraceExpires`)
-- [x] Probe (`tools-gha-scaleset-logins.yaml`, `credentials-field` job) on
+- [x] Probe (`probe-logins.yaml`, `credentials-field` job) on
       bbb-invoices: **zero cache refusals for that job**, manifest/blob hits
       > 0 for its private image, and a second run served from cache
       (repeat-pull check after `rmi` equivalent for job images).

@@ -1,6 +1,6 @@
 [Unit]
 Description=gha-scaleset registry cache storage (ext4 disk image of exactly storage.limit, loop-mounted with direct I/O at registryCache.dir)
-Documentation=https://github.com/bigbadbyte/lib-devops/tree/main/tools/gha-scaleset
+Documentation=https://github.com/bigbadbyte/runbox
 # A separate, unsandboxed oneshot so the mount happens in the HOST mount
 # namespace. (ExecStartPre=+ of the sandboxed cache unit runs inside that
 # unit's private namespace: the mount would be invisible to the host and lost

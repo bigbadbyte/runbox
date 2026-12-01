@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs a SCRATCH gha-scaleset daemon on bbb-invoices for the container-jobs
-# probe workflow (tools-gha-scaleset-containers.yaml), collecting the nested
+# probe workflow (probe-containers.yaml), collecting the nested
 # container metrics (rfc GHA-012): own scale set "gha-ctr-probe", own volumes
 # under /srv/gha-ctrprobe, own runner name prefix, metrics on 127.0.0.1:19464,
 # scraped every 3 s while the jobs run. Shares
@@ -65,7 +65,7 @@ while [ "$(date +%s)" -lt "$end" ]; do
       [ -f "$f" ] && python3 -c "import json,sys;d=json.load(open(sys.argv[1]));c=d['Config'];print('RAW',d['Name'],c.get('Image'),list((c.get('Labels') or {}).keys())[:3],c.get('Entrypoint'),{k:v.get('Aliases') for k,v in (d.get('NetworkSettings') or {}).get('Networks',{}).items()})" "$f" 2>/dev/null
     done
   done >> "$W/raw.log"
-  # all 9 jobs of tools-gha-scaleset-containers.yaml done (by name: GitHub
+  # all 9 jobs of probe-containers.yaml done (by name: GitHub
   # sometimes re-dispatches one, so counting completions is not enough)
   done_jobs=$(grep -oE 'msg="job completed" runner=[^ ]+ job=[^ ]+' "$W/daemon.log" | awk '{print $NF}' | sort -u | wc -l)
   [ "$done_jobs" -ge 9 ] && break
@@ -78,12 +78,12 @@ sleep 10
 echo "--- daemon (jobs, volumes, prep)"
 grep -E 'job (started|completed)|volume attached|NOT attached|runner prep' "$W/daemon.log" | sed -E 's/^time=[^ ]+T([0-9:]+)\.[0-9]+\+[0-9:]+ /\1 /; s/ profile=default driver=github component=scaler//; s/workflowRef=[^ ]*//' | cut -c1-200
 echo "--- live per-container series (while jobs ran)"
-cat "$W"/scrape.live "$W"/scrape.service "$W"/scrape.step 2>/dev/null | grep -E '^gha_scaleset_runner_container_(cpu_seconds_total\{.*mode="user"|memory_peak_bytes)' | sed -E 's/profile="default",//; s/scale_set="gha-ctr-probe",//; s/repo="bigbadbyte\/lib-devops",//; s/workflow="tools-gha-scaleset-containers.yaml",//' | sort -u
+cat "$W"/scrape.live "$W"/scrape.service "$W"/scrape.step 2>/dev/null | grep -E '^gha_scaleset_runner_container_(cpu_seconds_total\{.*mode="user"|memory_peak_bytes)' | sed -E 's/profile="default",//; s/scale_set="gha-ctr-probe",//; s/repo="bigbadbyte\/lib-devops",//; s/workflow="probe-containers.yaml",//' | sort -u
 echo "--- raw nested container configs seen"
 sort -u "$W/raw.log" 2>/dev/null | cut -c1-220
 echo "--- job_info"
 cat "$W"/scrape.* 2>/dev/null | grep -E '^gha_scaleset_runner_job_info' | grep -oE 'job="[^"]+",job_mode="[a-z]+"' | sort -u
 echo "--- per-job histograms after the jobs"
-grep -E '^gha_scaleset_job_(container_cpu_seconds|cpu_seconds)_count' "$W/scrape.after" | sed -E 's/profile="default",//; s/scale_set="gha-ctr-probe",//; s/repo="bigbadbyte\/lib-devops",//; s/workflow="tools-gha-scaleset-containers.yaml",//'
-grep -E '^gha_scaleset_job_container_cpu_seconds_sum' "$W/scrape.after" | sed -E 's/profile="default",//; s/scale_set="gha-ctr-probe",//; s/repo="bigbadbyte\/lib-devops",//; s/workflow="tools-gha-scaleset-containers.yaml",//'
+grep -E '^gha_scaleset_job_(container_cpu_seconds|cpu_seconds)_count' "$W/scrape.after" | sed -E 's/profile="default",//; s/scale_set="gha-ctr-probe",//; s/repo="bigbadbyte\/lib-devops",//; s/workflow="probe-containers.yaml",//'
+grep -E '^gha_scaleset_job_container_cpu_seconds_sum' "$W/scrape.after" | sed -E 's/profile="default",//; s/scale_set="gha-ctr-probe",//; s/repo="bigbadbyte\/lib-devops",//; s/workflow="probe-containers.yaml",//'
 echo DONE

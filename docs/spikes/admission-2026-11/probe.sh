@@ -2,7 +2,7 @@
 # Live check for rfc GHA-011 on bbb-invoices: a SCRATCH gha-scaleset daemon
 # with two profiles (scale sets gha-adm-a, gha-adm-b), each runner min 12
 # CPUs / 4 GiB, on a host pinned to 16 allocatable CPUs (host.capacity 18,
-# reserve 2). tools-gha-scaleset-admission.yaml gives each one job at the
+# reserve 2). probe-admission.yaml gives each one job at the
 # same time: the second must wait (deferred, job queued at GitHub) until the
 # first runner is gone. Also checks the floors on the live runner cgroups
 # (cpu.weight, memory.low, io.max IOPS) and the slice protection, and the

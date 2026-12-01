@@ -1,10 +1,10 @@
 # PROJECT.md — libs/go/configuration
 
-Component context (repository map: [../../../PROJECT.md](../../../PROJECT.md)).
+Component context (repository map: [../../PROJECT.md](../../PROJECT.md)).
 
 - **What:** a reusable Go configuration module: layered, reloadable,
   read by key at the point of use; file and git sources. Spec:
-  [CFG-001](../../../rfc/archive/CFG-001-reloadable-configuration-module.md).
+  [CFG-001](../../rfc/archive/CFG-001-reloadable-configuration-module.md).
   Usage and model: [README.md](README.md).
 - **RFC prefix:** `CFG`.
 - **Consumers:** gha-scaleset (GHA-029). Other projects import it by module

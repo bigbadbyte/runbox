@@ -349,7 +349,7 @@ Setup: throwaway loopback FUSE on `hanwen/go-fuse/v2` v2.12.1 (static,
      detection from the proxy's own handle table is feasible.
 4. **Performance: FAIL for small files, tolerable for large files.** Full
    method, tables, raw output and scripts to reproduce:
-   [`tools/gha-scaleset/docs/bench/fuse-proxy-2026-10/`](../../tools/gha-scaleset/docs/bench/fuse-proxy-2026-10/README.md).
+   [`tools/gha-scaleset/docs/bench/fuse-proxy-2026-10/`](../../docs/bench/fuse-proxy-2026-10/README.md).
    Summary (FUSE vs direct, inside a Sysbox runner as uid 1001):
 
    | Workload | Slower through FUSE |

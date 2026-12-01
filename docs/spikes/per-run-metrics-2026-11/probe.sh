@@ -5,7 +5,7 @@
 #   - Prometheus 3 (native histograms + exemplar storage on, protobuf/OpenMetrics)
 #   - VictoriaMetrics (vmsingle -promscrape, its own negotiation)
 #   - Vector (prometheus_scrape source -> console)
-# while two runs of tools-gha-scaleset-runs.yaml (2 jobs each) run at once.
+# while two runs of probe-runs.yaml (2 jobs each) run at once.
 # After the jobs: daemon restart (persistence), then wait past the ttl
 # (expiry). Prints "CHECK <name> ok|FAIL <detail>". Cleans up everything.
 # Run as root. Env: BIN, APPKEY, OUT, WAIT (seconds for the 4 jobs, default 900).
@@ -129,8 +129,8 @@ for r in $runs; do
   c=$(grep -cE "^gha_scaleset_run_job_[a-z_]+_count\{.*workflow_run_id=\"$r\"" "$W/text")
   [ "$c" -gt 0 ] && check perRun:$r ok "$c _count series, cpu: $(grep -E "^gha_scaleset_run_job_cpu_seconds_sum\{.*workflow_run_id=\"$r\"" "$W/text" | grep -oE 'job="[^"]+"|\} [0-9.e+]+' | tr '\n' ' ')" || check perRun:$r FAIL
 done
-tot=$(grep -E '^gha_scaleset_job_cpu_seconds_count\{.*workflow="tools-gha-scaleset-runs.yaml"' "$W/text" | awk '{s+=$NF} END{print s+0}')
-prs=$(grep -E '^gha_scaleset_run_job_cpu_seconds_count\{.*workflow="tools-gha-scaleset-runs.yaml"' "$W/text" | awk '{s+=$NF} END{print s+0}')
+tot=$(grep -E '^gha_scaleset_job_cpu_seconds_count\{.*workflow="probe-runs.yaml"' "$W/text" | awk '{s+=$NF} END{print s+0}')
+prs=$(grep -E '^gha_scaleset_run_job_cpu_seconds_count\{.*workflow="probe-runs.yaml"' "$W/text" | awk '{s+=$NF} END{print s+0}')
 [ "$tot" = "$prs" ] && check perRun:sums-to-job ok "count job_*=$tot run_job_*=$prs" || check perRun:sums-to-job FAIL "job_*=$tot run_job_*=$prs"
 echo "series: text total $(grep -vc '^#' "$W/text"), run_job_* $(grep -c '^gha_scaleset_run_job_' "$W/text"), bytes text $(wc -c <"$W/text") om $(wc -c <"$W/om")"
 
@@ -144,11 +144,11 @@ for r in $runs; do
 done
 n=$(pq query_exemplars 'gha_scaleset_job_cpu_seconds_bucket' "start=$(( $(date +%s) - 3600 ))" "end=$(date +%s)" | python3 -c 'import json,sys;d=json.load(sys.stdin)["data"];print(sum(len(s["exemplars"]) for s in d), sorted({e["labels"].get("workflow_run_id") for s in d for e in s["exemplars"]}))')
 case "$n" in 0*) check prom:exemplars FAIL "$n";; *) check prom:exemplars ok "$n";; esac
-v=$(pq query 'histogram_quantile(0.9, sum by (le) (gha_scaleset_job_cpu_seconds_bucket{workflow="tools-gha-scaleset-runs.yaml"}))' | python3 -c 'import json,sys;d=json.load(sys.stdin)["data"]["result"];print(d[0]["value"][1] if d else "none")')
+v=$(pq query 'histogram_quantile(0.9, sum by (le) (gha_scaleset_job_cpu_seconds_bucket{workflow="probe-runs.yaml"}))' | python3 -c 'import json,sys;d=json.load(sys.stdin)["data"]["result"];print(d[0]["value"][1] if d else "none")')
 [ "$v" != none ] && check prom:classic-quantile ok "p90 cpu=$v s" || check prom:classic-quantile FAIL
-v=$(pq query 'count by (le) (gha_scaleset_job_cpu_seconds_bucket{workflow="tools-gha-scaleset-runs.yaml",job="load"})' | python3 -c 'import json,sys;print(sorted({r["metric"]["le"] for r in json.load(sys.stdin)["data"]["result"]}, key=lambda x: float(x))[:4])')
+v=$(pq query 'count by (le) (gha_scaleset_job_cpu_seconds_bucket{workflow="probe-runs.yaml",job="load"})' | python3 -c 'import json,sys;print(sorted({r["metric"]["le"] for r in json.load(sys.stdin)["data"]["result"]}, key=lambda x: float(x))[:4])')
 check prom:le-values info "$v"
-v=$(pq query 'histogram_quantile(0.9, sum(gha_scaleset_job_cpu_seconds{workflow="tools-gha-scaleset-runs.yaml"}))' | python3 -c 'import json,sys;d=json.load(sys.stdin)["data"]["result"];print(d[0]["value"][1] if d else "none")')
+v=$(pq query 'histogram_quantile(0.9, sum(gha_scaleset_job_cpu_seconds{workflow="probe-runs.yaml"}))' | python3 -c 'import json,sys;d=json.load(sys.stdin)["data"]["result"];print(d[0]["value"][1] if d else "none")')
 [ "$v" != none ] && check prom:native-quantile ok "p90 cpu=$v s (native)" || check prom:native-quantile FAIL
 
 # --- VictoriaMetrics
@@ -157,7 +157,7 @@ for r in $runs; do
   v=$(vq "sum(gha_scaleset_run_job_cpu_seconds_count{workflow_run_id=\"$r\"})")
   [ "$v" = 2 ] && check vm:classic:$r ok "_count=$v" || check vm:classic:$r FAIL "$v"
 done
-v=$(vq 'histogram_quantile(0.9, sum by (le) (gha_scaleset_job_cpu_seconds_bucket{workflow="tools-gha-scaleset-runs.yaml"}))')
+v=$(vq 'histogram_quantile(0.9, sum by (le) (gha_scaleset_job_cpu_seconds_bucket{workflow="probe-runs.yaml"}))')
 [ "$v" != none ] && check vm:classic-quantile ok "p90 cpu=$v s" || check vm:classic-quantile FAIL
 v=$(curl -s "127.0.0.1:18428/api/v1/query" --data-urlencode 'query=count by (le) (gha_scaleset_job_cpu_seconds_bucket{job="load"})' | python3 -c 'import json,sys;print(sorted({r["metric"]["le"] for r in json.load(sys.stdin)["data"]["result"]}, key=lambda x: float(x))[:4])')
 check vm:le-values info "$v"

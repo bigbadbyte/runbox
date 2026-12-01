@@ -73,7 +73,7 @@ content only after upstream accepted the runner's own credentials).
 - Date: 2026-11-11
 - Notes: deployed on bbb-invoices (binary 0.15.1, runner image
   ghcr.io/bigbadbyte/lib-devops/gha-runner:0.15.1). Live results:
-  [results](../../tools/gha-scaleset/docs/spikes/docker-logins-2026-11/results-bbb-invoices-2026-11-11.md).
+  [results](../../docs/spikes/docker-logins-2026-11/results-bbb-invoices-2026-11-11.md).
   The first release attempts failed for unrelated reasons: Hoster A's resolvers
   SERVFAIL for *.ubuntu.com (Canonical IPv4 unreachable; bbb-invoices now has
   `dns.upstreams: [host, 9.9.9.9]`), then CI caught scaler tests that read

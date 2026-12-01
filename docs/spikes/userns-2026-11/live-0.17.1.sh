@@ -3,7 +3,7 @@
 # daemons next to prod (each `user: gha-scaleset`, like prod), one with
 # runner.sandbox.host.userns (scale set gha-us-ns) and one without
 # (gha-us-plain), sharing the prod network/firewall/DNS forwarder. Waits
-# for the bench workflow (.github/workflows/tools-gha-scaleset-userns.yaml),
+# for the bench workflow (.github/workflows/probe-userns.yaml),
 # inspects the live runners from the host, prints
 # "CHECK <name> ok|FAIL|info <detail>", cleans up.
 # Run as root. Env: BIN, APPKEY, OUT, IMAGE, WAIT (seconds, default 900).

@@ -1,6 +1,6 @@
 [Unit]
 Description=GitHub Actions runner scale sets (ephemeral Sysbox containers)
-Documentation=https://github.com/bigbadbyte/lib-devops/tree/main/tools/gha-scaleset
+Documentation=https://github.com/bigbadbyte/runbox
 After=network-online.target docker.service sysbox.service
 Wants=network-online.target
 Requires=docker.service sysbox.service

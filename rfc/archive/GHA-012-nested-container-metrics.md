@@ -104,8 +104,8 @@ nested containers tracked per runner: 50 (more are summed into
     when the daemon removes it: job summaries now use the last periodic
     sample (5 s). Before, a job's histogram was silently skipped whenever
     the container exited first (also for the GHA-008 histograms).
-  - Live check via tools-gha-scaleset-containers.yaml on a scratch scale set
-    ([results](../../tools/gha-scaleset/docs/spikes/nested-metrics-2026-11/results-bbb-invoices-2026-11-10.txt)):
+  - Live check via probe-containers.yaml on a scratch scale set
+    ([results](../../docs/spikes/nested-metrics-2026-11/results-bbb-invoices-2026-11-10.txt)):
     8 jobs, every job and nested container in the histograms with the right
     role and job_mode.
   - Found on the way: a staging mount whose source dir was deleted and

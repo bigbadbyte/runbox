@@ -189,7 +189,7 @@ Moved to GHA-014.
 - [x] Metrics/logs above; README section with the k8s comparison.
 - [x] Live check on bbb-invoices: two 12-CPU-min profiles on 16 cores, second
       job waits until the first finishes
-      ([results](../../tools/gha-scaleset/docs/spikes/admission-2026-11/results-bbb-invoices-2026-11-11.txt)).
+      ([results](../../docs/spikes/admission-2026-11/results-bbb-invoices-2026-11-11.txt)).
       "Normal jobs keep their floor" under contention was not run live (see
       Notes); the floors themselves are verified on the live runner cgroup.
 

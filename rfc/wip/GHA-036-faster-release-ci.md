@@ -13,7 +13,7 @@ found-in: owner, release 0.21.1 (2026-11-21): "build + push runner image took ~1
 
 ## Context
 
-The release of 0.21.1 (`.github/workflows/tools-gha-scaleset-release.yaml`,
+The release of 0.21.1 (`.github/workflows/release.yaml`,
 one job on a gha-scaleset runner on bbb-invoices) took about 40 minutes.
 The owner saw "build + push runner image" at ~15 min and `setup-go` at
 ~7 min. Both run inside an ephemeral runner, so nothing is cached between

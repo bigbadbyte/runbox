@@ -385,7 +385,7 @@ IP)**.
 ## Acceptance criteria
 
 - [x] Spike (§8) recorded; design adjusted where it disagrees
-      ([results](../../tools/gha-scaleset/docs/spikes/dns-forwarder-2026-11/results-bbb-invoices-2026-11-11.md)).
+      ([results](../../docs/spikes/dns-forwarder-2026-11/results-bbb-invoices-2026-11-11.md)).
 - [x] Forwarder: cache (positive/negative, TTL clamps, LRU bound), coalescing,
       retry/failover, TCP fallback, serve-stale, AAAA policies incl.
       `ipv6hint`; unit tests, including "A lost, AAAA answered" → no IPv6-only

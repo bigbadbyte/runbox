@@ -6,7 +6,7 @@ ARG RUNNER_VERSION=2.338.1
 ARG GO_VERSION=1.27.3
 
 # docker-credential-gha (registry cache credential relay), static, built from
-# this tool's sources (build context: tools/gha-scaleset, see Makefile).
+# this repository's sources (build context: the repository root, see Makefile).
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS credhelper
 ARG TARGETOS TARGETARCH
 WORKDIR /src
@@ -64,7 +64,7 @@ ENV ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/gha-job-started.sh
 LABEL io.bbb.gha-scaleset.contract="github/v1"
 LABEL io.bbb.gha-scaleset.runtimes="sysbox-runc,runc,host"
 
-# Which build this is (tools/gha-scaleset/VERSION and the git commit; passed
+# Which build this is (VERSION and the git commit; passed
 # by make image and the release/PR workflows; "dev" otherwise). Readable in
 # the container (/etc/gha-runner-version, GHA_RUNNER_VERSION; the entrypoint
 # logs it first) and on the host (labels; gha-scaleset logs it per runner).

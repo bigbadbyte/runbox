@@ -2,7 +2,7 @@
 # Live check for rfc GHA-026 runner.sticky on bbb-invoices: a SCRATCH daemon
 # with one sticky profile (scale set gha-st-probe, maxRunners 1) per runtime
 # given in RUNTIME (sysbox-runc | runc | host), runs
-# tools-gha-scaleset-sticky.yaml (two jobs in a row), then -sticky-reset.
+# probe-sticky.yaml (two jobs in a row), then -sticky-reset.
 # Prints "CHECK <name> ok|FAIL <detail>". Cleans up everything.
 # Run as root. Env: BIN, IMAGE, APPKEY, OUT, RUNTIME, WAIT (default 1500).
 set -u

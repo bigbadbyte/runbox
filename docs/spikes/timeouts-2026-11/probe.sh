@@ -6,7 +6,7 @@
 #   1. start: the warm runner uses a STUCK image (entrypoint sleeps before
 #      starting the runner, so runner_start never comes): it must be
 #      replaced after ~1m, repeatedly; then the image is switched back.
-#   2. job: tools-gha-scaleset-timeouts.yaml sleeps 10 min: its runner must
+#   2. job: probe-timeouts.yaml sleeps 10 min: its runner must
 #      be removed ~2m after the job started (GitHub fails the job).
 # Prints "CHECK <name> ok|FAIL <detail>". Cleans up everything.
 # Run as root. Env: BIN, IMAGE, APPKEY, OUT.

@@ -112,8 +112,8 @@ live check on bbb-invoices: stop outbound to a registry for the gateway user
     runner token that resolved the tag before; `staleMaxAge` from the last
     successful check. Evicted digests are forgotten.
   - Live outage test on bbb-invoices
-    ([script](../../tools/gha-scaleset/docs/spikes/registry-gateway-2026-11/outagetest.sh),
-    [results](../../tools/gha-scaleset/docs/spikes/registry-gateway-2026-11/outagetest-results-bbb-invoices-2026-11-06.txt)):
+    ([script](../../docs/spikes/registry-gateway-2026-11/outagetest.sh),
+    [results](../../docs/spikes/registry-gateway-2026-11/outagetest-results-bbb-invoices-2026-11-06.txt)):
     outbound https blocked for the scratch gateway's uid only; cached public
     ghcr image served to the runner that pulled it and to one that never
     did; an uncached tag got 502; normal path after the outage.
@@ -134,8 +134,8 @@ live check on bbb-invoices: stop outbound to a registry for the gateway user
   unit's root `ExecStartPre` (`gha-scaleset registry-cache-storage`, Go,
   syscall loop setup; replaces `gateway-storage.sh`); existing plain-dir
   caches are moved into the image; `storage.image: none` opts out. Live
-  check: [script](../../tools/gha-scaleset/docs/spikes/registry-cache-image-2026-11/storagetest.sh),
-  [results](../../tools/gha-scaleset/docs/spikes/registry-cache-image-2026-11/storagetest-results-bbb-invoices-2026-11-07.txt) (11/11).
+  check: [script](../../docs/spikes/registry-cache-image-2026-11/storagetest.sh),
+  [results](../../docs/spikes/registry-cache-image-2026-11/storagetest-results-bbb-invoices-2026-11-07.txt) (11/11).
 - Renamed "registry gateway" to **registry cache** everywhere (config
   `registryCache:`, unit/user `gha-registry-cache`, metrics
   `gha_scaleset_registry_cache_*`); old config/flag/env names accepted

@@ -21,7 +21,7 @@ file system inside the image and again as the host's page cache of the image
 file, and flushed twice.
 
 Measured on bbb-invoices 2026-11-20 (QEMU disk, 3 GB, three runs per
-mode; [results](../../tools/gha-scaleset/docs/spikes/cloned-volumes-2026-11/results-bbb-invoices-2026-11-19.md)):
+mode; [results](../../docs/spikes/cloned-volumes-2026-11/results-bbb-invoices-2026-11-19.md)):
 an ordinary buffered writer + fsync got 52-233 MB/s through a buffered
 loop, 273-310 MB/s through a direct-I/O loop, 319-330 MB/s native. A writer
 that already uses O_DIRECT saw no reliable difference (an earlier single

@@ -46,11 +46,11 @@ the gateway; Podman/other clients.
 
 ## Evidence (spikes 2026-11-05)
 
-All under [`tools/gha-scaleset/docs/spikes/`](../../tools/gha-scaleset/docs/spikes/).
+All under [`tools/gha-scaleset/docs/spikes/`](../../docs/spikes/).
 
 ### A. Which client config each pull path honours
 
-[`registry-mirrors-2026-11/mirrortest.sh`](../../tools/gha-scaleset/docs/spikes/registry-mirrors-2026-11/mirrortest.sh),
+[`registry-mirrors-2026-11/mirrortest.sh`](../../docs/spikes/registry-mirrors-2026-11/mirrortest.sh),
 Docker 29.9.2, containerd image store:
 
 | Pull path | `daemon.json` `registry-mirrors` | `/etc/docker/certs.d/<registry>/hosts.toml` | `buildkitd.toml` |
@@ -70,20 +70,20 @@ pulling, so credentials must reach the gateway another way (§3).
   served a planted image from an earlier upstream under a later upstream's
   name (image substitution); two instances can't share storage; ~150–190 MiB
   RSS; one of four parallel cold pulls hung.
-  [`zottest.sh`](../../tools/gha-scaleset/docs/spikes/registry-mirrors-2026-11/zottest.sh).
+  [`zottest.sh`](../../docs/spikes/registry-mirrors-2026-11/zottest.sh).
 - **distribution (`registry:2/3`) pull-through**: small (~20–50 MiB) and
   reliable, but one shared upstream credential and no per-client access
   decision, so it can't cache private images safely.
-  [`footprint-registry2-2026-11-05.txt`](../../tools/gha-scaleset/docs/spikes/registry-mirrors-2026-11/footprint-registry2-2026-11-05.txt).
+  [`footprint-registry2-2026-11-05.txt`](../../docs/spikes/registry-mirrors-2026-11/footprint-registry2-2026-11-05.txt).
 
 ### C. Gateway prototype (the design below)
 
-[`registry-gateway-2026-11/`](../../tools/gha-scaleset/docs/spikes/registry-gateway-2026-11/):
+[`registry-gateway-2026-11/`](../../docs/spikes/registry-gateway-2026-11/):
 ~450-line Go gateway on `go-containerregistry` v0.22.1 + ~200-line credential
 helper; two real Sysbox runners (`bbb-gha-runner:0.2.1`) on `gha-ci`; a fake
 Basic-auth private registry and a **real private GHCR package**
 (`ghcr.io/bigbadbyte/lib-devops/devops-tools:0.1.2`, 14 layers).
-[Results](../../tools/gha-scaleset/docs/spikes/registry-gateway-2026-11/results-bbb-invoices-2026-11-05.txt):
+[Results](../../docs/spikes/registry-gateway-2026-11/results-bbb-invoices-2026-11-05.txt):
 
 | # | Check | Result |
 |---|---|---|
@@ -110,8 +110,8 @@ quota.
 The real `gha-scaleset gateway` (running as `nobody`, 300 MiB hard cap) and
 the real runner image (credential helper and `gha-registries` from the
 image), on bbb-invoices, scratch ports;
-[`livetest.sh`](../../tools/gha-scaleset/docs/spikes/registry-gateway-2026-11/livetest.sh),
-[results](../../tools/gha-scaleset/docs/spikes/registry-gateway-2026-11/livetest-results-bbb-invoices-2026-11-06.txt):
+[`livetest.sh`](../../docs/spikes/registry-gateway-2026-11/livetest.sh),
+[results](../../docs/spikes/registry-gateway-2026-11/livetest-results-bbb-invoices-2026-11-06.txt):
 login relayed; private image cached and re-served; runner B refused (incl. a
 cached blob by digest); public `busybox` (docker.io) and ghcr images shared from
 cache; `docker build` and buildx with the image's `buildkitd.toml`; `sudo

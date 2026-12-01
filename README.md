@@ -1,6 +1,14 @@
-# gha-scaleset
+# runbox
 
-GitHub Actions **runner scale sets** backed by plain Docker + **Sysbox**. No Kubernetes.
+Single-use, sandboxed CI runners on one host: GitHub Actions **runner scale
+sets** backed by plain Docker + **Sysbox**. No Kubernetes. Apache-2.0
+([LICENSE](LICENSE)).
+
+> **Naming.** The project is *runbox*. The binary, service, metrics
+> (`gha_scaleset_*`), env (`GHA_SCALESET_*`) and paths (`/etc/gha-scaleset`)
+> still use the old name `gha-scaleset`; this README uses those names because
+> they are what you type. They change in a later release, with the old names
+> kept working for a transition period.
 Trusted jobs that Sysbox can't run (e.g. bubblewrap) can use the `runc` or `host`
 runtime on their own scale set ([Runtimes](#runtimes-runnerruntime)).
 
@@ -61,7 +69,7 @@ Workflows: `runs-on: [self-hosted, linux, x64]` (the defaults) or the scale set 
 [Runner DNS](#runner-dns-forwarder-rfc-gha-018) ·
 [Metrics](#metrics) · [Runner image](#the-runner-image) ·
 [GitHub auth](#github-authentication) · [Operations](#operations) ·
-[Upgrading](#upgrading) · [Deploy (bbb-invoices)](#deploy-bbb-invoices) ·
+[Upgrading](#upgrading) · [Deploy](#deploy) ·
 [Security model](#security-model-what-this-does-and-doesnt-protect) ·
 [CI drivers](#ci-drivers) · [Platforms](#platforms) · [CI/CD](#cicd-and-versioning) ·
 [Layout](#layout)
@@ -69,13 +77,13 @@ Workflows: `runs-on: [self-hosted, linux, x64]` (the defaults) or the scale set 
 ## Layout
 
 Contributing: [PROJECT.md](PROJECT.md) (invariants, package rings,
-`make gate`), with the repo's [AGENTS.md](../../AGENTS.md) and
-[DEVELOPMENT.md](../../DEVELOPMENT.md).
+`make gate`), with [AGENTS.md](AGENTS.md) and
+[DEVELOPMENT.md](DEVELOPMENT.md); tickets in [rfc/](rfc/README.md).
 
 | Path | What |
 |---|---|
 | `cmd/gha-scaleset` | daemon: CLI, one goroutine per profile running its CI pool with independent backoff; config reload (`reload*.go`, `supervisor.go`: profiles started, stopped, updated live; `parentwatch.go`, `docsource.go`: the config source and the `user:` parent side; rfc GHA-029) |
-| [`libs/go/configuration`](../../libs/go/configuration) | reusable module (rfc CFG-001): layered, reloadable configuration, change notification, file and git sources (own git v2 client over HTTPS/SSH) |
+| `internal/configuration` | configuration package (rfc CFG-001; [notes](docs/configuration-lib/README.md)): layered, reloadable configuration, change notification, file and git sources (own git v2 client over HTTPS/SSH) |
 | `internal/ci` | CI-driver contract: `Driver`, `Pool`, neutral `Event`/`Job`/`Registration`, registry |
 | `internal/driver/github` | GitHub Actions driver: scale sets, JIT registrations, message sessions, label sync |
 | `cmd/labelprobe`, `cmd/volprobe` | diagnostics: GitHub label handling; live volume checks (modes, per-job attach, unsafe socket) on a host |
@@ -370,7 +378,7 @@ jobs:
 ```
 
 Measured on `bbb-ci` (2026-11-09,
-[workflow](../../.github/workflows/tools-gha-scaleset-containers.yaml),
+[workflow](.github/workflows/probe-containers.yaml),
 [results](docs/spikes/container-jobs-2026-11/results-bbb-invoices-2026-11-09.txt)):
 
 | | plain job | `container:` job / nested container |
@@ -678,7 +686,7 @@ the p95 peak memory of a workflow:
 `histogram_quantile(0.95, sum by (le) (rate(gha_scaleset_job_memory_peak_bytes_bucket{workflow="ci.yml"}[7d])))`.
 
 **Containers inside a job** (rfc
-[GHA-012](../../rfc/archive/GHA-012-nested-container-metrics.md)): the runner
+[GHA-012](rfc/archive/GHA-012-nested-container-metrics.md)): the runner
 totals above include everything the job starts. The breakdown per container
 is `gha_scaleset_runner_container_{cpu_seconds_total,memory_bytes,memory_peak_bytes,io_bytes_total,pressure_seconds_total}`
 with the runner labels plus `container`, `image`, `role`, `service`, and per
@@ -704,7 +712,7 @@ on bbb-invoices:
 [results](docs/spikes/nested-metrics-2026-11/results-bbb-invoices-2026-11-10.txt).
 
 **Per workflow run** (rfc
-[GHA-013](../../rfc/archive/GHA-013-per-run-metrics.md)). Live runner series
+[GHA-013](rfc/archive/GHA-013-per-run-metrics.md)). Live runner series
 join to their run through `job_info`, e.g. CPU per run right now:
 `sum by (workflow_run_id) (rate(gha_scaleset_runner_cpu_seconds_total[1m]) * on (runner) group_left (workflow_run_id) gha_scaleset_runner_job_info)`.
 
@@ -839,7 +847,7 @@ left out.
 - `/readyz`: 200 once every profile passed preflight
 
 Per-profile series carry `profile`, `scale_set` and `driver` labels (rfc
-[GHA-017](../../rfc/archive/GHA-017-metrics-driver-label-root-profile.md)):
+[GHA-017](rfc/archive/GHA-017-metrics-driver-label-root-profile.md)):
 
 | Label | Value |
 |---|---|
@@ -973,7 +981,7 @@ Start order doesn't matter. Rollback: `runner.dns.use: host`, restart
 gha-scaleset.
 
 **Firewall drift:** another gha-scaleset on the same runner network rewrites
-the runner firewall from its own config ([GHA-015](../../rfc/backlog/GHA-015-shared-firewall-chain-ownership.md)).
+the runner firewall from its own config ([GHA-015](rfc/backlog/GHA-015-shared-firewall-chain-ownership.md)).
 Every `dns.checkInterval` the daemon checks that the forwarder's port is still
 open; if not it logs a warning once and sets `gha_scaleset_dns_firewall_ok 0`
 (runners then use the fallback). It does not re-add the rule. Reading the
@@ -1044,8 +1052,8 @@ The registry cache (`gha-scaleset registry-cache`, its own service) caches image
 all runners, **including private ones**, without ever handing a private image
 to a runner that couldn't pull it itself. Config walk-through:
 [`examples/12-registry-cache.yaml`](examples/12-registry-cache.yaml). Design and
-test evidence: [rfc GHA-006](../../rfc/archive/GHA-006-registry-caches.md),
-[GHA-007](../../rfc/archive/GHA-007-gateway-outages-cap-metrics.md); latest
+test evidence: [rfc GHA-006](rfc/archive/GHA-006-registry-caches.md),
+[GHA-007](rfc/archive/GHA-007-gateway-outages-cap-metrics.md); latest
 live checks: [private GHCR artifact](docs/spikes/registry-cache-image-2026-11/ghcrtest-results-bbb-invoices-2026-11-07.txt)
 (A logged in: fetched; B logged in: served from cache, zero upstream bytes;
 C without login: refused although cached),
@@ -1157,7 +1165,7 @@ holds (when pins fill the cache, new images pass through uncached; pins above
 the limit refuse to start, above half of it warn).
 
 **Per-image rules** (`registryCache.rules`, rfc
-[GHA-010](../../rfc/archive/GHA-010-registry-cache-per-image-rules.md)): first
+[GHA-010](rfc/archive/GHA-010-registry-cache-per-image-rules.md)): first
 `match` (regexp on `<registry>/<repo>`, e.g. `docker.io/library/busybox`)
 wins, and overrides only what it sets:
 
@@ -1222,7 +1230,8 @@ the job-started hook for repo volumes, and the registry cache client
 (`docker build -f image/Dockerfile .`), because the credential helper is built
 from `cmd/`. Any image with the same contract works, but
 the release workflow publishes this one as
-`ghcr.io/bigbadbyte/lib-devops/gha-runner:<version>`, and each binary's default
+`ghcr.io/bigbadbyte/runbox/gha-runner:<version>` (releases up to 0.23.0:
+`ghcr.io/bigbadbyte/lib-devops/gha-runner`), and each binary's default
 `runner.image` is the image of the same release.
 
 **A private runner image** (rfc GHA-028): set `runner.imageAuth.username`
@@ -1281,7 +1290,7 @@ label are accepted unchecked).
 
 Today only `github` is implemented. The plan for GitLab, Bitbucket and Jenkins,
 including version pinning of driver libraries and in-image agents, is
-[`rfc/backlog/GHA-002-multi-ci-drivers.md`](../../rfc/backlog/GHA-002-multi-ci-drivers.md).
+[`rfc/backlog/GHA-002-multi-ci-drivers.md`](rfc/backlog/GHA-002-multi-ci-drivers.md).
 
 ## Platforms
 
@@ -1431,52 +1440,52 @@ the runner's.
 
 ## CI/CD and versioning
 
-Same conventions as the rest of `lib-devops` (charts, `tools/j2`):
-
-- **Version**: [`VERSION`](VERSION), SemVer, checked with `tools/semver/semver.bash --check`.
-- **PR checks** (`.github/workflows/tools-gha-scaleset-pr.yaml`, on changes under
-  `tools/gha-scaleset/**`, `tools/semver/**` or the workflows): VERSION is valid
-  SemVer, a warning when the tool changed without a VERSION bump or the version is
+- **Version**: [`VERSION`](VERSION), SemVer, checked with `scripts/semver.bash --check`.
+- **PR checks** (`.github/workflows/pr.yaml`, every PR; on `main` everything
+  but `docs/`, `rfc/` and Markdown other than this README): VERSION is valid
+  SemVer, a warning when code changed without a VERSION bump or the version is
   already tagged; gofmt, vet, race tests, schema freshness, build, shellcheck, and
   a build (no push) of the runner image.
-- **Release** (`.github/workflows/tools-gha-scaleset-release.yaml`, on `main` for
+- **Release** (`.github/workflows/release.yaml`, on `main` for
   the same paths): runs the tests; releases only when `VERSION` differs from the
-  latest `gha-scaleset-v*` tag (or on manual dispatch). Versions are immutable
+  latest `v*` tag (or on manual dispatch). Versions are immutable
   (rfc BASE-001): if the git tag, the GHCR image tag or the GitHub Release of that
   version already exists, it fails **before** publishing anything.
 - **Artifacts of version V**:
-  - git tag `gha-scaleset-vV` on the released commit
-  - runner image `ghcr.io/bigbadbyte/lib-devops/gha-runner:V` (+ `:V-<ts>-<sha>`, `:latest`),
+  - git tag `vV` on the released commit (up to 0.23.0, in lib-devops: `gha-scaleset-vV`)
+  - runner image `ghcr.io/<owner>/<repo>/gha-runner:V` (+ `:V-<ts>-<sha>`, `:latest`),
     multi-arch `linux/amd64` + `linux/arm64`
-  - GitHub Release `gha-scaleset-vV`: `gha-scaleset-V-{linux-amd64,linux-arm64,darwin-arm64}`
+  - GitHub Release `vV`: `gha-scaleset-V-{linux-amd64,linux-arm64,darwin-arm64}`
     (default `runner.image` = the image of the same release), the config schema, a
-    deploy tarball (deploy/, examples/, schema, README) and `SHA256SUMS`
+    deploy tarball (deploy/, examples/, schema, README, LICENSE, NOTICE) and `SHA256SUMS`
 - PR checks also cross-compile every release platform, vet for darwin, and build
   the runner image for both architectures.
+- **Runners**: GitHub-hosted `ubuntu-latest` unless the repository variable
+  `RUNS_ON` names a label (e.g. a runbox pool). A public repository runs fork
+  PRs' code on that runner: point `RUNS_ON` at a self-hosted pool only with
+  "require approval for outside collaborators" on.
 
 To release: bump `VERSION` in the PR, merge.
 
-## Deploy (bbb-invoices)
+## Deploy
 
-Prereqs already on the host: Docker 29 with `live-restore`, Sysbox 0.7.1 (`sysbox-runc`).
+Prereqs on the host: Docker with `live-restore`, Sysbox (`sysbox-runc`).
 For a cloned volume also `btrfs-progs` (or `zfsutils-linux` with
 `backend: zfs`); see [Filesystem for the cloned volume](#filesystem-for-the-cloned-volume).
 **Nothing below restarts Docker.**
 
-1. **GitHub App** (org `bigbadbyte`): Settings → Developer settings → GitHub Apps → New.
+1. **GitHub App** (on your org): Settings → Developer settings → GitHub Apps → New.
    Permissions: *Organization → Self-hosted runners: Read & write* (nothing else; add
    *Repository → Actions: Read* and *Contents: Read* only for a cloned volume with
    `refs`/`protectedRef` rules). Install it
    on the org. Note the **Client ID** (or App ID), the **Installation ID** (URL of the
    installation page), and generate a **private key**.
-2. Build locally and copy:
+2. Get the binary and deploy files: a release's `gha-scaleset-V-linux-<arch>` and
+   `gha-scaleset-V-deploy.tar.gz`, or build them (`make dist`: `bin/gha-scaleset`,
+   static, tests run first) and copy the checkout to the host.
+3. On the host, in the unpacked deploy files:
    ```bash
-   make dist                       # bin/gha-scaleset (static), tests run first
-   rsync -a --exclude .git ./ bbb-invoices:/opt/gha-scaleset-src/
-   ```
-3. On the host:
-   ```bash
-   cd /opt/gha-scaleset-src && sudo ./deploy/install.sh   # installs binary/unit, builds image, creates /srv/gha/{shared,repos}
+   sudo ./deploy/install.sh                          # installs binary/unit, builds image, creates /srv/gha/{shared,repos}
    sudo install -m 0600 app.pem /etc/gha-scaleset/app.pem
    sudo $EDITOR /etc/gha-scaleset/config.yaml        # add `user: gha-scaleset` to run unprivileged
    sudo ./deploy/install-dns.sh /etc/gha-scaleset/config.yaml && sudo systemctl enable --now gha-dns   # runner DNS forwarder
@@ -1484,19 +1493,12 @@ For a cloned volume also `btrfs-progs` (or `zfsutils-linux` with
    sudo gha-scaleset -config /etc/gha-scaleset/config.yaml -check
    journalctl -fu gha-scaleset
    ```
-4. Point workflows at it: `runs-on: bbb-ci`. Keep host-deploy workflows on the old
-   `[self-hosted, nt-broker]` runner. Note that `bbb-ci` also answers
-   `[self-hosted, linux, x64]`, so jobs with exactly those labels may land on
-   either runner; jobs that use the host Docker (and leave compose networks
-   behind) belong on `nt-broker` explicitly, everything else on `bbb-ci`.
+4. Point workflows at it: `runs-on: <scale set name>`. The scale set also answers
+   its labels (default `[self-hosted, linux, x64]`): if another self-hosted runner
+   answers the same labels, jobs with exactly those labels may land on either, so
+   name the scale set in `runs-on`.
 
-As deployed (2026-11-12, gha-scaleset 0.16.0): config `/home/bbb/gha-scaleset/config.yaml`
-(`user: gha-scaleset`, runtime `sysbox-runc` only, registry cache for
-docker.io/ghcr.io/quay.io/public.ecr.aws, 50 GiB image; DNS forwarder `gha-dns`
-with defaults; runner image `ghcr.io/bigbadbyte/lib-devops/gha-runner:0.16.0`;
-config backup `config.yaml.bak-pre-0.16.0`, previous binary
-`/usr/local/bin/gha-scaleset.0.15.1`), binary `/usr/local/bin/gha-scaleset`, metrics
-`127.0.0.1:9464`. Copies for `gha-dns` / `gha-registry-cache`:
+Copies of the config for `gha-dns` / `gha-registry-cache`:
 `/etc/gha-scaleset/dns.yaml`, `/etc/gha-scaleset/registry-cache.yaml`
 (re-run `install-dns.sh` / `install-registry-cache.sh` after config changes).
 

@@ -167,8 +167,8 @@ private address (reachable when allowed, blocked otherwise); live run with
     it (the gateway is a separate unit); the daemon-side helper
     `internal/diskimg` is the same logic in Go, used for runner disks.
   - Live e2e on bbb-invoices with a scratch daemon/network/chains/user/
-    scale set ([script](../../tools/gha-scaleset/docs/spikes/gha-009-2026-11/e2e.sh),
-    [results](../../tools/gha-scaleset/docs/spikes/gha-009-2026-11/e2e-results-bbb-invoices-2026-11-06.txt)):
+    scale set ([script](../../docs/spikes/gha-009-2026-11/e2e.sh),
+    [results](../../docs/spikes/gha-009-2026-11/e2e-results-bbb-invoices-2026-11-06.txt)):
     10/10 checks, everything cleaned up, scratch scale set deleted.
   - 0.5.1 (from the prod switch): the binary must be reachable by `user:`
     (it was under /home/bbb, 0750) -> checked before the drop with a clear

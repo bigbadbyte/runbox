@@ -3,7 +3,7 @@
 # two aux profiles on one host, gha-rt-sysbox (sysbox-runc) and gha-rt-runc
 # (runc, acknowledged in the root runner.allowedRuntimes), sharing the prod
 # network/firewall/cache/DNS forwarder (adopted, unchanged). Runs
-# tools-gha-scaleset-runtimes.yaml (one job per runtime), collects the
+# probe-runtimes.yaml (one job per runtime), collects the
 # PROBE lines from the runners' _diag logs, scrapes runtime_info and the
 # runner metrics. Prints "CHECK <name> ok|FAIL <detail>". Cleans up.
 # Run as root. Env: BIN, APPKEY, OUT, WAIT (seconds, default 900),

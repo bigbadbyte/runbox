@@ -11,7 +11,7 @@ Status: **measured** = a live probe on bbb-invoices saw it refused (source
 in brackets); **by construction** = follows from the setup, not probed;
 **open** = not known yet.
 
-Probes: `.github/workflows/tools-gha-scaleset-runtimes.yaml` (run by
+Probes: `.github/workflows/probe-runtimes.yaml` (run by
 `docs/spikes/runtime-runc-2026-11/probe.sh`; results
 `results-three-runtimes-bbb-invoices-2026-11-12.txt`), the privilege-helper
 attack harness in `docs/spikes/privsep-2026-11/`, the user-namespace

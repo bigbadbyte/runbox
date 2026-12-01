@@ -2,7 +2,7 @@
 
 Measures what routing a runner volume through a user-space FUSE proxy costs,
 compared with today's direct bind mount. Input for
-[GHA-001](../../../../../rfc/backlog/GHA-001-volume-retention.md) (retention
+[GHA-001](../../../rfc/backlog/GHA-001-volume-retention.md) (retention
 via a FUSE proxy). The proxy here is a benchmark-only loopback, not part of
 gha-scaleset.
 
