@@ -1,0 +1,12 @@
+runbox
+Copyright 2026 Digital IT Team
+
+This product includes software developed at Digital IT Team.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The runner image (image/Dockerfile) is built on top of
+ghcr.io/actions/actions-runner, the GitHub Actions runner, which is distributed
+by GitHub, Inc. under the MIT License; that image and the packages installed
+into it keep their own licenses. Go module dependencies are listed in go.mod;
+each keeps its own license.
