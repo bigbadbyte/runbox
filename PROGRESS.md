@@ -28,12 +28,11 @@ Before the repository is made public:
    Only `gha-scaleset-v*` tags were kept (the lib-devops chart/devops tags
    pointed at unrelated history).
 2. **Rename identifiers: [RBX-001](rfc/wip/RBX-001-rename-identifiers-to-runbox.md),
-   WIP.** Phases 1–5 done (binary, env, metrics, labels and runner names,
-   runner image contract; old names keep working). Phase 6 (systemd units,
-   users, state dirs, network, firewall chains, slices, migrate script) waits
-   on four owner decisions listed in the ticket; phase 7 (docs, guard test,
-   "Upgrading to 1.0.0") after that. README still describes 0.2x names in
-   many places: phase 7.
+   code and docs done** (all phases; old names keep working through 1.x;
+   README "Upgrading to 1.0.0"; `deploy/migrate-1.0.0.sh`). Open: the live
+   in-place upgrade of a 0.23.0 host with a running job (ci-host-4/5) before
+   archiving the ticket and releasing 1.0.0. `VERSION` is still 0.23.0: bump
+   to 1.0.0 in the release PR.
 3. **GHA-023** (split into a CI-neutral hub + CI adapters) is being done by
    the owner in another session on another server; it comes here for review.
    Do not start it here.
