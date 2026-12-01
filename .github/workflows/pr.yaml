@@ -1,40 +1,28 @@
-name: tools/gha-scaleset — PR checks
+name: PR checks
 
 on:
-  # Any change to the tool (code, image, deploy files, examples, docs), to the
-  # version checker it uses, or to either gha-scaleset workflow. Keep in sync
-  # with the push trigger below.
+  # Every PR. On main: everything except design docs and tickets.
   pull_request:
-    paths:
-      - 'tools/gha-scaleset/**'
-      - 'libs/go/configuration/**'   # gha-scaleset builds against it (replace in go.mod)
-      - 'tools/semver/semver.bash'
-      - '.github/workflows/tools-gha-scaleset-*.yaml'
-      - '.github/actions/go-env/**'
   push:
     branches: [main]
-    paths:
-      - 'tools/gha-scaleset/**'
-      - 'libs/go/configuration/**'   # gha-scaleset builds against it (replace in go.mod)
-      - 'tools/semver/semver.bash'
-      - '.github/workflows/tools-gha-scaleset-*.yaml'
-      - '.github/actions/go-env/**'
+    paths-ignore:
+      - 'docs/**'
+      - 'rfc/**'
+      - '*.md'
+      - '!README.md'   # README ships in the deploy tarball
   workflow_dispatch:
 
 permissions:
   contents: read
 
-defaults:
-  run:
-    working-directory: tools/gha-scaleset
-
 jobs:
   version:
     # Same convention as the charts: VERSION must be SemVer, and a change to the
     # tool should come with a bump (otherwise main tests it but doesn't release).
-    # bbb-ci: gha-scaleset's own scale set. Not `self-hosted`: the old nt-broker
-    # runner also answers it and has no HOME (setup-go fails there).
-    runs-on: bbb-ci
+    # Repository variable RUNS_ON (e.g. a self-hosted pool's label); unset:
+    # GitHub-hosted ubuntu-latest. A public repository's fork PRs run their code
+    # on whatever runner this names: keep self-hosted pools for trusted events.
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,7 +31,7 @@ jobs:
         id: v
         run: |
           V=$(head -n1 VERSION | tr -d '\r\n')
-          ../semver/semver.bash --check "$V"
+          scripts/semver.bash --check "$V"
           echo "version=$V" >> "$GITHUB_OUTPUT"
       - name: bumped?
         if: github.event_name == 'pull_request'
@@ -51,24 +39,25 @@ jobs:
           V: ${{ steps.v.outputs.version }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if git rev-parse -q --verify "refs/tags/gha-scaleset-v$V" >/dev/null; then
-            echo "::warning::gha-scaleset-v$V is already released; bump tools/gha-scaleset/VERSION to release these changes"
+          if git rev-parse -q --verify "refs/tags/v$V" >/dev/null; then
+            echo "::warning::v$V is already released; bump VERSION to release these changes"
           fi
           if git diff --quiet "$BASE" HEAD -- VERSION; then
-            echo "::warning::tools/gha-scaleset changed but VERSION did not; merging will test but not release"
+            echo "::warning::code changed but VERSION did not; merging will test but not release"
           fi
 
   test:
-    # bbb-ci: gha-scaleset's own scale set. Not `self-hosted`: the old nt-broker
-    # runner also answers it and has no HOME (setup-go fails there).
-    runs-on: bbb-ci
+    # Repository variable RUNS_ON (e.g. a self-hosted pool's label); unset:
+    # GitHub-hosted ubuntu-latest. A public repository's fork PRs run their code
+    # on whatever runner this names: keep self-hosted pools for trusted events.
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/go-env
         with:
-          go-mod: tools/gha-scaleset/go.mod
-          cache-dependency-path: tools/gha-scaleset/go.sum
+          go-mod: go.mod
+          cache-dependency-path: go.sum
 
       - name: gofmt
         run: |
@@ -95,16 +84,17 @@ jobs:
           v=v0.11.0
           curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/$v/shellcheck-$v.linux.x86_64.tar.xz" \
             | tar -xJ -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/shellcheck-$v/shellcheck" -S warning deploy/*.sh image/*.sh examples/*.sh ../../.github/actions/go-env/*.sh
+          "$RUNNER_TEMP/shellcheck-$v/shellcheck" -S warning deploy/*.sh image/*.sh examples/*.sh scripts/*.bash .github/actions/go-env/*.sh
 
   image:
     # Build (don't push) the runner image so Dockerfile breakage shows up in PRs.
     permissions:
       contents: read
       packages: write  # layer cache gha-runner:buildcache (read; written outside PRs)
-    # bbb-ci: gha-scaleset's own scale set. Not `self-hosted`: the old nt-broker
-    # runner also answers it and has no HOME (setup-go fails there).
-    runs-on: bbb-ci
+    # Repository variable RUNS_ON (e.g. a self-hosted pool's label); unset:
+    # GitHub-hosted ubuntu-latest. A public repository's fork PRs run their code
+    # on whatever runner this names: keep self-hosted pools for trusted events.
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -129,12 +119,12 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
         with:
-          context: ./tools/gha-scaleset
-          file: ./tools/gha-scaleset/image/Dockerfile
+          context: .
+          file: ./image/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: false
-          cache-from: type=registry,ref=ghcr.io/bigbadbyte/lib-devops/gha-runner:buildcache
-          cache-to: ${{ github.event_name != 'pull_request' && 'type=registry,ref=ghcr.io/bigbadbyte/lib-devops/gha-runner:buildcache,mode=max,image-manifest=true,oci-mediatypes=true' || '' }}
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}/gha-runner:buildcache
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=registry,ref=ghcr.io/{0}/gha-runner:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', github.repository) || '' }}
           build-args: |
             GHA_RUNNER_VERSION=pr-${{ github.run_id }}
             GHA_RUNNER_REVISION=${{ github.sha }}

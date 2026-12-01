@@ -1,4 +1,4 @@
-name: tools/gha-scaleset — startup benchmark
+name: probe — startup benchmark
 
 # Measures how long a job waits for a gha-scaleset runner and where the time
 # goes. Triggered by pushes to bench/gha-scaleset-startup-* branches (or manually), so

@@ -1,11 +1,11 @@
-name: tools/gha-scaleset — container jobs probe
+name: probe — container jobs probe
 
 # What a `container:` job, `services:`, `docker run` and compose see of
 # gha-scaleset's volumes, env and registry cache; also the live check for
 # per-nested-container metrics (rfc GHA-012: the `load-*` jobs run long
 # enough for the daemon's 5 s sampling). Runs only on a SCRATCH
 # scale set (`runs-on: gha-ctr-probe`, created by
-# tools/gha-scaleset/docs/spikes/container-jobs-2026-11/probe.sh on the server
+# docs/spikes/container-jobs-2026-11/probe.sh on the server
 # while the test runs), triggered by pushing bench/gha-scaleset-ctr-* branches.
 #
 # Each check prints "PROBE <job>:<check> <ok|FAIL|info> <detail>" and appends

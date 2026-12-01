@@ -1,9 +1,9 @@
-name: tools/gha-scaleset — per-run metrics probe
+name: probe — per-run metrics probe
 
 # Live check for rfc GHA-013 (per-run metrics): two jobs per run, one plain
 # CPU load, one in a nested container. Runs only on a SCRATCH scale set
 # (`runs-on: gha-run-probe`, created by
-# tools/gha-scaleset/docs/spikes/per-run-metrics-2026-11/probe.sh while the
+# docs/spikes/per-run-metrics-2026-11/probe.sh while the
 # test runs), triggered by pushing bench/gha-scaleset-run-* branches; push two
 # at once for two simultaneous runs of this workflow.
 

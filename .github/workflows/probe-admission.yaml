@@ -1,9 +1,9 @@
-name: tools/gha-scaleset — admission probe
+name: probe — admission probe
 
 # Live check for rfc GHA-011 (runner min/max, admission): one job per
 # scratch scale set (`gha-adm-a`, `gha-adm-b`, both min 12 CPUs on a
 # 16-CPU allocatable host), created by
-# tools/gha-scaleset/docs/spikes/admission-2026-11/probe.sh while the test
+# docs/spikes/admission-2026-11/probe.sh while the test
 # runs. Triggered by pushing a bench/gha-scaleset-adm-* branch. Each job
 # holds its runner for ~90 s, so the second one has to wait for the first.
 

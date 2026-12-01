@@ -167,7 +167,8 @@ parse() {
 #  local maj min patch rel build
   local semver=${1:?Cannot parse SemVer. Not provided}
   local pattern='^([0-9]+)\.([0-9]+)\.([0-9]+)(-([a-zA-Z0-9-]+))?([+-]([a-zA-Z0-9-]+))?$'
-  local parsed=$(sed -nr "s/${pattern}/\1%\2%\3%\5%\7/p" <<<"${semver}")
+  local parsed
+  parsed=$(sed -nr "s/${pattern}/\1%\2%\3%\5%\7/p" <<<"${semver}")
    if [ $? != 0 ] || [ -z "${parsed}" ] ; then
     echo "Cannot parse SemVer '${semver}' with regexp /${pattern}/" >&2
     return 1

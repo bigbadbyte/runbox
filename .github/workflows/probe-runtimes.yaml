@@ -1,10 +1,10 @@
-name: tools/gha-scaleset — runtime probe
+name: probe — runtime probe
 
 # Live check for rfc GHA-017 (selectable runner runtime): what a job sees on
 # a runc runner vs a sysbox-runc runner (nested Docker, bwrap from the
 # arx payment tests, devices, /sys). Runs only on SCRATCH scale sets
 # (`runs-on: gha-rt-runc` / `gha-rt-sysbox`, created by
-# tools/gha-scaleset/docs/spikes/runtime-runc-2026-11/probe.sh on the server
+# docs/spikes/runtime-runc-2026-11/probe.sh on the server
 # while the test runs), triggered by pushing bench/gha-scaleset-rt-* branches.
 #
 # Each check prints "PROBE <runtime>:<check> <ok|FAIL|info> <detail>" and

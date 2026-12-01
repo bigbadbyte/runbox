@@ -1,9 +1,9 @@
-name: tools/gha-scaleset — timeouts probe
+name: probe — timeouts probe
 
 # Live check for rfc GHA-026 runner.timeouts.job: one job that runs longer
 # than the scratch scale set's job timeout (2m). Runs only on a SCRATCH
 # scale set (`runs-on: gha-to-probe`, created by
-# tools/gha-scaleset/docs/spikes/timeouts-2026-11/probe.sh while the test
+# docs/spikes/timeouts-2026-11/probe.sh while the test
 # runs), triggered by pushing bench/gha-scaleset-to-* branches. The job is
 # expected to fail (runner removed by the daemon).
 

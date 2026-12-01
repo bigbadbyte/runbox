@@ -1,4 +1,4 @@
-name: tools/gha-scaleset — docker login probe
+name: probe — docker login probe
 
 # Live check for rfc GHA-021: where a job's `docker login` works, and whether
 # the registry cache serves the private image afterwards. Triggered by pushing

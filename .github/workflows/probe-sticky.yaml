@@ -1,8 +1,8 @@
-name: tools/gha-scaleset — sticky probe
+name: probe — sticky probe
 
 # Live check for rfc GHA-026 runner.sticky: two jobs in a row on a SCRATCH
 # sticky scale set (`runs-on: gha-st-probe`, created by
-# tools/gha-scaleset/docs/spikes/sticky-2026-11/probe.sh while the test
+# docs/spikes/sticky-2026-11/probe.sh while the test
 # runs), triggered by pushing bench/gha-scaleset-st-* branches. The second
 # job must find what the first installed (package, Docker image, files).
 # Each check prints "PROBE sticky:<check> <ok|FAIL|info> <detail>" to the
