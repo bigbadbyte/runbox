@@ -74,7 +74,7 @@ type Response struct {
 // Limits on what a request may carry.
 var (
 	runnerName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	unitName   = regexp.MustCompile(`^gha-host-runner-[0-9a-f]{12}$`)
+	unitName   = regexp.MustCompile(`^(runbox|gha)-host-runner-[0-9a-f]{12}$`) // gha-: runners started by 0.2x
 	imageID    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	stickyKey  = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,99}$`)
 )

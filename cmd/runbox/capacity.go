@@ -19,8 +19,8 @@ import (
 
 // hostCapacity is host.capacity (0 = detected) minus host.reserve: what
 // runner mins may book (rfc GHA-011). Detected: online CPUs, MemTotal, free
-// space of the filesystem holding runner disks (/var/lib/gha-scaleset, else
-// Docker's root) at start.
+// space of the filesystem holding runner disks (the state dir, else Docker's
+// root) at start.
 func hostCapacity(res *config.Resolved, log *slog.Logger) scaler.Capacity {
 	c, r := res.Host.Capacity, res.Host.Reserve
 	if c.CPUs <= 0 {
@@ -30,7 +30,7 @@ func hostCapacity(res *config.Resolved, log *slog.Logger) scaler.Capacity {
 		c.MemoryMB = memTotalMB()
 	}
 	if c.DiskMB <= 0 {
-		for _, d := range []string{"/var/lib/gha-scaleset", "/var/lib/docker", "/"} {
+		for _, d := range []string{stateDirOr("/var/lib/runbox"), "/var/lib/docker", "/"} {
 			if n, ok := freeDiskMB(d); ok {
 				c.DiskMB = n
 				break

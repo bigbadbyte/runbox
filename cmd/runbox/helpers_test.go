@@ -266,7 +266,7 @@ func TestRootPhaseHelpers(t *testing.T) {
 		r := &config.Resolved{Profiles: []config.Profile{testProfile("a", "a"), testProfile("b.x", "b"), testProfile("c", "c")}}
 		mut(r)
 		sl := profileSlices(r)
-		if !limitsUsed(r) || len(sl) != 3 || sl["a"] != "gha-runners-a.slice" || sl["b.x"] != "gha-runners-b_x.slice" {
+		if !limitsUsed(r) || len(sl) != 3 || sl["a"] != "runbox-runners-a.slice" || sl["b.x"] != "runbox-runners-b_x.slice" {
 			t.Errorf("%s: slices %v", name, sl)
 		}
 	}
@@ -310,7 +310,7 @@ func TestRootPhaseHelpers(t *testing.T) {
 		t.Fatal("dedupe nil")
 	}
 	im := runnerDisk{sizeMB: 512}.img("gha-x-1")
-	if im.File != filepath.Join(diskRoot, "gha-x-1.img") || im.Mount != filepath.Join(diskRoot, "gha-x-1") || im.SizeMB != 512 {
+	if im.File != filepath.Join(diskRoot(), "gha-x-1.img") || im.Mount != filepath.Join(diskRoot(), "gha-x-1") || im.SizeMB != 512 {
 		t.Fatalf("disk image %+v", im)
 	}
 }
@@ -339,7 +339,7 @@ func TestRootPhaseNotRoot(t *testing.T) {
 	}
 	logCaps(discard()) // not the child: no-op
 	t.Setenv("RUNBOX_DROPPED", "1")
-	if sl, err := rootPhase(context.Background(), nil, res, discard(), false); err != nil || sl["a"] != "gha-runners-a.slice" {
+	if sl, err := rootPhase(context.Background(), nil, res, discard(), false); err != nil || sl["a"] != "runbox-runners-a.slice" {
 		t.Fatalf("child: slices from config: %v %v", sl, err)
 	}
 	log, buf := bufLogger()

@@ -11,9 +11,9 @@ import (
 )
 
 func TestUnitArgs(t *testing.T) {
-	a := strings.Join(unitArgs(Unit{Name: "gha-host-runner-abc", Slice: "gha-runners-p.slice", NetPid: 77, Argv: []string{"/bin/gs", HelperArg, "/s.json"},
+	a := strings.Join(unitArgs(Unit{Name: "runbox-host-runner-abc", Slice: "runbox-runners-p.slice", NetPid: 77, Argv: []string{"/bin/gs", HelperArg, "/s.json"},
 		Limits: runtime.ResourceLimits{CPUs: 2.5, MemoryMB: 4096, PidsLimit: 500, CPUShares: 2048, MemoryLowMB: 512}}), " ")
-	for _, want := range []string{"--unit gha-host-runner-abc.service", "--slice gha-runners-p.slice", "-p DevicePolicy=closed",
+	for _, want := range []string{"--unit runbox-host-runner-abc.service", "--slice runbox-runners-p.slice", "-p DevicePolicy=closed",
 		"-p DeviceAllow=/dev/null rwm", "-p KillMode=control-group", "-p MemoryMax=4096M", "-p MemorySwapMax=0", "-p CPUQuota=250%",
 		"-p TasksMax=500", "-p CPUWeight=200", "-p MemoryLow=512M", "-E " + EnvNetPid + "=77 -- /bin/gs " + HelperArg + " /s.json"} {
 		if !strings.Contains(a, want) {
@@ -65,7 +65,7 @@ func TestHostSysUnprivileged(t *testing.T) {
 	if !mounted("/") || mounted(t.TempDir()) {
 		t.Fatal("mounted()")
 	}
-	if s.UnitActive("gha-host-runner-surely-not-a-unit") {
+	if s.UnitActive("runbox-host-runner-surely-not-a-unit") {
 		t.Fatal("unknown unit active")
 	}
 	_ = s.Check() // environment-dependent; must not panic

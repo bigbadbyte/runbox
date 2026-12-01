@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-var pol = Policy{Dir: "/var/lib/gha-host-runners", Slices: map[string]bool{"": true, "gha-runners-p.slice": true}}
+var pol = Policy{Dir: "/var/lib/runbox-host-runners", Slices: map[string]bool{"": true, "runbox-runners-p.slice": true}}
 
 const img = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
@@ -14,10 +14,10 @@ func TestValidate(t *testing.T) {
 		{Op: OpUnpackImage, ImageID: img},
 		{Op: OpPrepareRoot, Runner: "gha-p-1a2b", ImageID: img, ResolvConf: "nameserver 10.0.0.1\n"},
 		{Op: OpCleanupRoot, Runner: "gha-p-1a2b"},
-		{Op: OpStartUnit, Runner: "gha-p-1a2b", Unit: "gha-host-runner-0123456789ab", Slice: "gha-runners-p.slice", NetPid: 4242, MemoryMB: 1024},
-		{Op: OpStartUnit, Runner: "r", Unit: "gha-host-runner-0123456789ab", NetPid: 2},
-		{Op: OpStopUnit, Unit: "gha-host-runner-0123456789ab"},
-		{Op: OpUnitActive, Unit: "gha-host-runner-0123456789ab"},
+		{Op: OpStartUnit, Runner: "gha-p-1a2b", Unit: "runbox-host-runner-0123456789ab", Slice: "runbox-runners-p.slice", NetPid: 4242, MemoryMB: 1024},
+		{Op: OpStartUnit, Runner: "r", Unit: "runbox-host-runner-0123456789ab", NetPid: 2},
+		{Op: OpStopUnit, Unit: "runbox-host-runner-0123456789ab"},
+		{Op: OpUnitActive, Unit: "runbox-host-runner-0123456789ab"},
 		{Op: OpReadFile, Runner: "gha-p-1a2b", Path: "/run/gha-phases"},
 	}
 	for _, r := range ok {
@@ -34,10 +34,10 @@ func TestValidate(t *testing.T) {
 		"bad image":        {Op: OpUnpackImage, ImageID: "../x"},
 		"short image":      {Op: OpPrepareRoot, Runner: "r", ImageID: "abc"},
 		"any unit":         {Op: OpStopUnit, Unit: "sshd"},
-		"unit with suffix": {Op: OpStopUnit, Unit: "gha-host-runner-0123456789ab.service"},
-		"foreign slice":    {Op: OpStartUnit, Runner: "r", Unit: "gha-host-runner-0123456789ab", Slice: "system.slice", NetPid: 5},
-		"pid 1":            {Op: OpStartUnit, Runner: "r", Unit: "gha-host-runner-0123456789ab", NetPid: 1},
-		"negative limit":   {Op: OpStartUnit, Runner: "r", Unit: "gha-host-runner-0123456789ab", NetPid: 5, MemoryMB: -1},
+		"unit with suffix": {Op: OpStopUnit, Unit: "runbox-host-runner-0123456789ab.service"},
+		"foreign slice":    {Op: OpStartUnit, Runner: "r", Unit: "runbox-host-runner-0123456789ab", Slice: "system.slice", NetPid: 5},
+		"pid 1":            {Op: OpStartUnit, Runner: "r", Unit: "runbox-host-runner-0123456789ab", NetPid: 1},
+		"negative limit":   {Op: OpStartUnit, Runner: "r", Unit: "runbox-host-runner-0123456789ab", NetPid: 5, MemoryMB: -1},
 		"relative read":    {Op: OpReadFile, Runner: "r", Path: "etc/shadow"},
 		"unclean read":     {Op: OpReadFile, Runner: "r", Path: "/a/../../etc/shadow"},
 		"huge resolv.conf": {Op: OpPrepareRoot, Runner: "r", ImageID: img, ResolvConf: strings.Repeat("x", 5000)},
@@ -47,7 +47,7 @@ func TestValidate(t *testing.T) {
 			t.Errorf("%s accepted: %+v", name, r)
 		}
 	}
-	if pol.RunnerDir("r") != "/var/lib/gha-host-runners/runners/r" || pol.RootfsDir(img) != "/var/lib/gha-host-runners/rootfs/"+img {
+	if pol.RunnerDir("r") != "/var/lib/runbox-host-runners/runners/r" || pol.RootfsDir(img) != "/var/lib/runbox-host-runners/rootfs/"+img {
 		t.Fatal("dirs")
 	}
 }
@@ -56,7 +56,7 @@ func TestDecodeStrict(t *testing.T) {
 	if _, err := Decode([]byte(`{"op":"host.stopUnit","unit":"x","argv":["sh"]}`)); err == nil {
 		t.Fatal("unknown field accepted")
 	}
-	r, err := Decode([]byte(`{"op":"host.stopUnit","unit":"gha-host-runner-0123456789ab"}`))
+	r, err := Decode([]byte(`{"op":"host.stopUnit","unit":"runbox-host-runner-0123456789ab"}`))
 	if err != nil || r.Op != OpStopUnit {
 		t.Fatal(r, err)
 	}

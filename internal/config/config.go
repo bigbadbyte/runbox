@@ -335,7 +335,7 @@ func Default() *Config {
 	c := &Config{}
 	for _, o := range options {
 		if o.def != "" {
-			if err := o.set(c, o.def); err != nil {
+			if err := o.set(c, legacyDefault(o.key, o.def)); err != nil {
 				panic(fmt.Sprintf("bad default for %s: %v", o.key, err))
 			}
 		}

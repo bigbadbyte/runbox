@@ -169,7 +169,7 @@ func TestFirewallCheckLoop(t *testing.T) {
 	rec := metrics.New("t")
 	log, buf := bufLogger()
 	d := &daemon{log: log, res: res, rec: rec}
-	installed := "-A GHA-CI-IN -d 10.213.0.1/32 -p tcp -m tcp --dport 53 -j RETURN\n-A GHA-CI-IN -d 10.213.0.1/32 -p udp -m udp --dport 53 -j RETURN\n"
+	installed := "-A RUNBOX-IN -d 10.213.0.1/32 -p tcp -m tcp --dport 53 -j RETURN\n-A RUNBOX-IN -d 10.213.0.1/32 -p udp -m udp --dport 53 -j RETURN\n"
 	var mu sync.Mutex
 	run := func(args ...string) (string, error) {
 		mu.Lock()
@@ -182,7 +182,7 @@ func TestFirewallCheckLoop(t *testing.T) {
 	go func() { d.firewallCheckLoop(ctx, run); close(done) }()
 	waitFor(t, func() bool { return strings.Contains(scrape(t, rec), "runbox_dns_firewall_ok 1") })
 	mu.Lock()
-	installed = "-A GHA-CI-IN -d 10.213.0.1/32 -p tcp -m tcp --dport 5500 -j RETURN\n"
+	installed = "-A RUNBOX-IN -d 10.213.0.1/32 -p tcp -m tcp --dport 5500 -j RETURN\n"
 	mu.Unlock()
 	waitFor(t, func() bool { return strings.Contains(scrape(t, rec), "runbox_dns_firewall_ok 0") })
 	waitFor(t, func() bool { return strings.Contains(buf.String(), "no longer lets runners reach the DNS forwarder") })

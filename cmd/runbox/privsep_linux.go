@@ -38,7 +38,7 @@ func helperPolicy(res *config.Resolved) (privhelper.Policy, *hostrt.Local) {
 	for _, p := range res.Profiles {
 		for _, v := range p.Volumes {
 			if v.HostPath != "" {
-				allowed = append(allowed, filepath.Clean(v.HostPath), filepath.Join(stageDir, p.ID+"-"))
+				allowed = append(allowed, filepath.Clean(v.HostPath), filepath.Join(stageDir(), p.ID+"-"))
 			}
 		}
 		for _, jv := range jobVolumes(p.Config) {

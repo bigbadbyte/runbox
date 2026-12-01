@@ -37,7 +37,8 @@ getent group gha-dns >/dev/null && usermod -aG gha-dns gha-scaleset
 # line. No user is needed: the root helper writes the maps itself.
 for f in /etc/subuid /etc/subgid; do
   touch "$f"
-  grep -qxF 'gha-host-runners:1879048192:4194304' "$f" || echo 'gha-host-runners:1879048192:4194304' >>"$f"
+  # a host set up by 0.2x reserves it as gha-host-runners: the same block, kept
+  grep -qxE '(runbox|gha)-host-runners:1879048192:4194304' "$f" || echo 'runbox-host-runners:1879048192:4194304' >>"$f"
 done
 
 # Runner image (builds locally; nothing is pushed anywhere).

@@ -31,7 +31,29 @@ func Apply(run Runner, forward, host, jumps []Rule) error {
 			return err
 		}
 	}
+	for i, old := range legacyChains {
+		dropChain(run, jumps[i], old)
+	}
 	return nil
+}
+
+// dropChain removes chain old and every jump to it from jump's parent
+// chain, whatever the jump matched on. Called after the current chain is
+// in, so the bridge stays filtered.
+func dropChain(run Runner, jump Rule, old string) {
+	if _, err := run("-S", old); err != nil {
+		return // not there
+	}
+	parent := jump[0]
+	out, _ := run("-S", parent)
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Fields(l)
+		if len(f) > 2 && f[0] == "-A" && f[1] == parent && f[len(f)-2] == "-j" && f[len(f)-1] == old {
+			_, _ = run(append(Rule{"-D"}, f[1:]...)...)
+		}
+	}
+	_, _ = run("-F", old)
+	_, _ = run("-X", old)
 }
 
 // applyChain swaps one chain in: build <name>-NEW, point the jump at it,

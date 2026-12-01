@@ -30,15 +30,20 @@ import (
 
 // The user namespace block (rfc GHA-026 §5).
 const (
-	UsernsOwner = "gha-host-runners" // /etc/subuid owner of the reserved block
-	UsernsBase  = 0x70000000         // 1879048192
-	UsernsSize  = 65536              // ids per runner
-	UsernsSlots = 64                 // concurrent host runners with userns
+	UsernsOwner = "runbox-host-runners" // /etc/subuid owner of the reserved block
+	UsernsBase  = 0x70000000            // 1879048192
+	UsernsSize  = 65536                 // ids per runner
+	UsernsSlots = 64                    // concurrent host runners with userns
 )
 
+// legacyUsernsOwner: the owner name hosts set up by 0.2x use (rfc RBX-001).
+const legacyUsernsOwner = "gha-host-runners"
+
 // SubuidLine is the /etc/subuid and /etc/subgid entry reserving the block.
-func SubuidLine() string {
-	return fmt.Sprintf("%s:%d:%d", UsernsOwner, UsernsBase, UsernsSize*UsernsSlots)
+func SubuidLine() string { return subuidLineFor(UsernsOwner) }
+
+func subuidLineFor(owner string) string {
+	return fmt.Sprintf("%s:%d:%d", owner, UsernsBase, UsernsSize*UsernsSlots)
 }
 
 // Userns: whether host runners run in a user namespace.
@@ -79,7 +84,7 @@ func checkSubidFile(name, content string) error {
 	found := false
 	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
-		if line == SubuidLine() {
+		if line == SubuidLine() || line == subuidLineFor(legacyUsernsOwner) {
 			found = true
 			continue
 		}

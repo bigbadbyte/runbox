@@ -17,7 +17,7 @@ func dnsServiceOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.DNS.Listen })
 			}).root(),
-		mk("dns.control", kString, "/run/gha-dns/control.sock", "Unix socket between daemon and forwarder (runner registration, stats). Never exposed to runners.",
+		mk("dns.control", kString, "/run/runbox-dns/control.sock", "Unix socket between daemon and forwarder (runner registration, stats). Never exposed to runners.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.DNS.Control })
 			}).root(),

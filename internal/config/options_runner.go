@@ -49,7 +49,7 @@ func sandboxOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.Run.Sticky.Enabled })
 			}),
-		mk("runner.sandbox.host.dir", kString, "/var/lib/gha-host-runners", "runtime host: where runner roots and the unpacked runner images live (an image takes ~2 GiB, one dir per runner). Must be an absolute path the daemon owns; not under /tmp, /proc, /sys, /dev, /run.",
+		mk("runner.sandbox.host.dir", kString, "/var/lib/runbox-host-runners", "runtime host: where runner roots and the unpacked runner images live (an image takes ~2 GiB, one dir per runner). Must be an absolute path the daemon owns; not under /tmp, /proc, /sys, /dev, /run.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Sandbox.Host.Dir })
 			}).root(),
@@ -91,7 +91,7 @@ func runnerOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return list(func(c *Config) *[]string { return &c.Run.AllowedRuntimes })
 			}).root(),
-		mk("runner.network", kString, "gha-ci", "Docker network runners attach to. Adopted if it exists, else created (first free /24 in 10.213.0.0/16); the daemon firewalls it at start (internet + DNS only; exceptions: network.allow).",
+		mk("runner.network", kString, "runbox", "Docker network runners attach to. Adopted if it exists, else created (first free /24 in 10.213.0.0/16); the daemon firewalls it at start (internet + DNS only; exceptions: network.allow).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Network })
 			}).root(),

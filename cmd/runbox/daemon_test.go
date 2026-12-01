@@ -165,13 +165,13 @@ func TestRunnerSpecFromConfig(t *testing.T) {
 	p := testProfile("acme", "acme-ci")
 	p.Config.Run.Resources.Max = config.ResourceMax{CPUs: 2, MemoryMB: 4096, Pids: 500}
 	p.Config.Run.RegistryMirror = "https://mirror.example.com"
-	d := &daemon{log: discard(), slices: map[string]string{"acme": "gha-runners-acme.slice"}}
+	d := &daemon{log: discard(), slices: map[string]string{"acme": "runbox-runners-acme.slice"}}
 	s, err := d.runnerSpec(p, discard())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s.Image != "img:1" || s.Network != "gha-ci" || s.CPUs != 2 || s.MemoryMB != 4096 ||
-		s.PidsLimit != 500 || s.RegistryMirror != "https://mirror.example.com" || s.Slice != "gha-runners-acme.slice" {
+		s.PidsLimit != 500 || s.RegistryMirror != "https://mirror.example.com" || s.Slice != "runbox-runners-acme.slice" {
 		t.Fatalf("spec: %+v", s)
 	}
 	if s.CPUShares != 0 || s.MemoryLowMB != 0 || s.IOWeight != 0 || s.IODev != "" || len(ioAt) != 0 {
@@ -202,7 +202,7 @@ func TestRunnerSpecFromConfig(t *testing.T) {
 		t.Fatalf("I/O limits: %v %+v at=%v", err, s, ioAt)
 	}
 	p.Config.Run.Resources.Max.DiskMB = 1024
-	if _, err := d.runnerSpec(p, discard()); err != nil || ioAt[1] != filepath.Dir(diskRoot) {
+	if _, err := d.runnerSpec(p, discard()); err != nil || ioAt[1] != filepath.Dir(diskRoot()) {
 		t.Fatalf("disk-capped runners: device of %v (%v)", ioAt, err)
 	}
 	ioDeviceOf = func(string) (string, error) { return "", errors.New("no such device") }
@@ -222,7 +222,7 @@ func TestNewScalerWiring(t *testing.T) {
 	t.Setenv("STATE_DIRECTORY", state)
 	rt := testutil.NewFake()
 	rec := metrics.New("test")
-	d := &daemon{log: discard(), rec: rec, slices: map[string]string{"acme": "gha-runners-acme.slice"}}
+	d := &daemon{log: discard(), rec: rec, slices: map[string]string{"acme": "runbox-runners-acme.slice"}}
 	d.budget = scaler.NewBudget(1)
 	d.ledger = scaler.NewLedger(scaler.Capacity{CPUs: 4, MemoryMB: 8192}, nil)
 	p := testProfile("acme", "acme-ci")
@@ -233,7 +233,7 @@ func TestNewScalerWiring(t *testing.T) {
 		t.Fatalf("MinRunners=1 must start one runner, started %d", len(rt.Started))
 	}
 	s := rt.Started[0]
-	if !strings.HasPrefix(s.Name, "gha-acme-") || s.Slice != "gha-runners-acme.slice" || s.CPUShares != 1536 ||
+	if !strings.HasPrefix(s.Name, "gha-acme-") || s.Slice != "runbox-runners-acme.slice" || s.CPUShares != 1536 ||
 		s.MemoryLowMB != 1024 || s.Owner != "acme/acme-ci" || s.Profile != "acme" || s.ScaleSet != "acme-ci" {
 		t.Fatalf("started spec: %+v", s)
 	}
@@ -687,7 +687,7 @@ func TestSetupNotRoot(t *testing.T) {
 	// the dropped child: slices were set up by the parent
 	t.Setenv("RUNBOX_DROPPED", "1")
 	d := &daemon{res: res, log: discard()}
-	if code, done := d.setup(context.Background(), "", nil); code != 0 || done || d.slices["a"] != "gha-runners-a.slice" {
+	if code, done := d.setup(context.Background(), "", nil); code != 0 || done || d.slices["a"] != "runbox-runners-a.slice" {
 		t.Fatalf("child: %d %v %v", code, done, d.slices)
 	}
 }

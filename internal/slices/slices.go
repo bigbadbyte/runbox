@@ -18,7 +18,7 @@ import (
 )
 
 // Root is the slice holding all runners.
-const Root = "gha-runners.slice"
+const Root = "runbox-runners.slice"
 
 // Limits for one slice (0 = none).
 type Limits struct {
@@ -37,10 +37,10 @@ type Exec func(args ...string) error
 var reSafe = regexp.MustCompile(`[^a-zA-Z0-9_]`)
 
 // ProfileSlice is the slice name of a profile. systemd nests by dashes:
-// gha-runners-<x>.slice is a child of gha-runners.slice, so the profile
+// runbox-runners-<x>.slice is a child of runbox-runners.slice, so the profile
 // part must contain no dashes ("-" -> "_").
 func ProfileSlice(profile string) string {
-	return "gha-runners-" + reSafe.ReplaceAllString(profile, "_") + ".slice"
+	return "runbox-runners-" + reSafe.ReplaceAllString(profile, "_") + ".slice"
 }
 
 // Dir is where unit files go (overridable in tests).
@@ -48,7 +48,7 @@ var Dir = "/run/systemd/system"
 
 // Ensure writes the slice units and (re)starts them.
 func Ensure(x Exec, root Limits, profiles map[string]Limits) (map[string]string, error) {
-	units := map[string]string{Root: unit("All gha-scaleset runners", root)}
+	units := map[string]string{Root: unit("All runbox runners", root)}
 	names := map[string]string{}
 	for p, l := range profiles {
 		n := ProfileSlice(p)
@@ -56,7 +56,7 @@ func Ensure(x Exec, root Limits, profiles map[string]Limits) (map[string]string,
 			return nil, fmt.Errorf("profiles %q and %q map to the same slice %s", prev, p, n)
 		}
 		names[n] = p
-		units[n] = unit("gha-scaleset runners of profile "+p, l)
+		units[n] = unit("runbox runners of profile "+p, l)
 	}
 	if err := os.MkdirAll(Dir, 0o755); err != nil {
 		return nil, err
@@ -83,7 +83,7 @@ func Ensure(x Exec, root Limits, profiles map[string]Limits) (map[string]string,
 
 func unit(desc string, l Limits) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# managed by gha-scaleset (rfc GHA-009); rewritten at every start\n[Unit]\nDescription=%s\n\n[Slice]\n", desc)
+	fmt.Fprintf(&b, "# managed by runbox (rfc GHA-009); rewritten at every start\n[Unit]\nDescription=%s\n\n[Slice]\n", desc)
 	if l.CPUs > 0 {
 		fmt.Fprintf(&b, "CPUQuota=%s%%\n", strconv.FormatFloat(l.CPUs*100, 'f', -1, 64))
 	}

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/bigbadbyte/runbox/internal/brand"
+	"github.com/bigbadbyte/runbox/internal/hostpaths"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -284,16 +285,24 @@ func selectProfiles(res *config.Resolved, only string) error {
 }
 
 // stateDir is where the daemon keeps small state files: systemd's
-// $STATE_DIRECTORY (StateDirectory=gha-scaleset), else /var/lib/gha-scaleset
-// if writable, else none (state kept in memory only).
+// $STATE_DIRECTORY (StateDirectory= of the unit), else /var/lib/runbox
+// (/var/lib/gha-scaleset on a host upgraded from 0.2x, rfc RBX-001) if
+// writable, else none (state kept in memory only).
 func stateDir() string {
 	if d := os.Getenv("STATE_DIRECTORY"); d != "" {
+		return d // systemd created it
+	}
+	d := hostpaths.Host.Pick("", "/var/lib/runbox", "/var/lib/gha-scaleset")
+	if err := os.MkdirAll(d, 0o700); err == nil {
 		return d
 	}
-	if err := os.MkdirAll("/var/lib/gha-scaleset", 0o700); err == nil {
-		return "/var/lib/gha-scaleset"
-	}
 	return ""
+}
+
+// runDir is the daemon's runtime dir (RuntimeDirectory=, kept across
+// restarts): staging mounts and the config document.
+func runDir() string {
+	return hostpaths.Host.Pick(os.Getenv("RUNTIME_DIRECTORY"), "/run/runbox", "/run/gha-scaleset")
 }
 
 func newLogger(level, format string) *slog.Logger {

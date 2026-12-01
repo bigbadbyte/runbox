@@ -38,7 +38,7 @@ func docFileFor() string {
 	if d := stateDir(); d != "" {
 		return filepath.Join(d, "config-document.yaml")
 	}
-	return filepath.Join("/run/gha-scaleset", "config-document.yaml")
+	return filepath.Join(runDir(), "config-document.yaml")
 }
 
 // watchSpec: what the parent watcher needs.

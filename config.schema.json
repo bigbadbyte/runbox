@@ -1395,7 +1395,7 @@
           "type": "string"
         },
         "control": {
-          "default": "/run/gha-dns/control.sock",
+          "default": "/run/runbox-dns/control.sock",
           "description": "Unix socket between daemon and forwarder (runner registration, stats). Never exposed to runners. {global: root only} {reload: graceful daemon restart}",
           "type": "string"
         },
@@ -1643,13 +1643,13 @@
       "description": "Registry cache (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own unprivileged service, runbox-registry-cache (runbox registry-cache); with storage.cap: hard on an ext4 image of exactly storage.limit. See examples/12-registry-cache.yaml.",
       "properties": {
         "control": {
-          "default": "/run/gha-registry-cache/control.sock",
+          "default": "/run/runbox-registry-cache/control.sock",
           "description": "Unix socket between daemon and registry cache (runner registration). Never exposed to runners. {global: root only} {reload: graceful daemon restart}",
           "pattern": "^(/.*)?$",
           "type": "string"
         },
         "dir": {
-          "default": "/srv/gha/registry-cache",
+          "default": "/srv/runbox/registry-cache",
           "description": "Cache directory (owned by the registry cache user). {global: root only} {reload: graceful daemon restart}",
           "pattern": "^(/.*)?$",
           "type": "string"
@@ -1899,7 +1899,7 @@
           "type": "string"
         },
         "network": {
-          "default": "gha-ci",
+          "default": "runbox",
           "description": "Docker network runners attach to. Adopted if it exists, else created (first free /24 in 10.213.0.0/16); the daemon firewalls it at start (internet + DNS only; exceptions: network.allow). {global: root only} {reload: graceful daemon restart}",
           "type": "string"
         },
@@ -2037,7 +2037,7 @@
               "description": "",
               "properties": {
                 "dir": {
-                  "default": "/var/lib/gha-host-runners",
+                  "default": "/var/lib/runbox-host-runners",
                   "description": "runtime host: where runner roots and the unpacked runner images live (an image takes ~2 GiB, one dir per runner). Must be an absolute path the daemon owns; not under /tmp, /proc, /sys, /dev, /run. {global: root only} {reload: graceful daemon restart}",
                   "type": "string"
                 },

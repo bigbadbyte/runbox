@@ -23,7 +23,7 @@ aux:
 		t.Fatal(err)
 	}
 	g := r.RegistryCache
-	if !g.Enabled || g.Listen != "auto" || g.Dir != "/srv/gha/registry-cache" || g.Storage.Cap != "hard" ||
+	if !g.Enabled || g.Listen != "auto" || g.Dir != "/srv/runbox/registry-cache" || g.Storage.Cap != "hard" ||
 		g.Eviction.Strategy != "lru" || g.Eviction.HighWater != 90 || g.Eviction.LowWater != 80 {
 		t.Fatalf("defaults: %+v", g)
 	}
@@ -147,7 +147,7 @@ func TestCacheImagePath(t *testing.T) {
 			t.Errorf("cap=%s image=%q: got %q want %q", c.cap, c.image, got, c.want)
 		}
 	}
-	if _, err := resolveFile(t, gwBase+"registryCache: {enabled: true, storage: {image: /srv/gha/registry-cache/x.img}}\n", nil, nil); err == nil {
+	if _, err := resolveFile(t, gwBase+"registryCache: {enabled: true, storage: {image: /srv/runbox/registry-cache/x.img}}\n", nil, nil); err == nil {
 		t.Error("image inside the cache dir accepted")
 	}
 	if _, err := resolveFile(t, gwBase+"registryCache: {enabled: true, storage: {image: none}}\n", nil, nil); err != nil {

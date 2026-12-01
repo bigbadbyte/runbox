@@ -42,7 +42,7 @@ const Name = "host"
 // Dir is where host runners live: rootfs/<image id>, runners/<name>. Not
 // under the daemon's state dir (0700 for its user): the overlay's lower
 // and upper are resolved for the runner's own users (uid 1001) too.
-var Dir = "/var/lib/gha-host-runners"
+var Dir = "/var/lib/runbox-host-runners" // set from runner.sandbox.host.dir at start
 
 // Engine is what the backend needs from Docker (holders, image export);
 // a fake in tests.

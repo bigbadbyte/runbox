@@ -221,7 +221,7 @@ func spec(name string) runtime.RunnerSpec {
 	s := runtime.RunnerSpec{Image: "runner:1", Network: "gha-ci", Env: map[string]string{"A": "runner", "JIT": "x"},
 		Mounts:   []runtime.VolumeMount{{Source: "/srv/s", Target: "/mnt/shared", Env: "RUNNER_SHARED_DIR"}},
 		JobSlots: []runtime.JobSlot{{Kind: "repo", Slot: "/srv/r/.slots/" + name, Mount: "/mnt/repo"}}}
-	s.Name, s.Owner, s.Slice, s.MemoryMB = name, "p/ci", "gha-runners-p.slice", 2048
+	s.Name, s.Owner, s.Slice, s.MemoryMB = name, "p/ci", "runbox-runners-p.slice", 2048
 	return s
 }
 
@@ -234,7 +234,7 @@ func TestStartRemoveLifecycle(t *testing.T) {
 	}
 	unit := resources.HostUnit(h.ID)
 	u, ok := sys.units[unit]
-	if !ok || u.Slice != "gha-runners-p.slice" || u.NetPid != 777 || u.Limits.MemoryMB != 2048 ||
+	if !ok || u.Slice != "runbox-runners-p.slice" || u.NetPid != 777 || u.Limits.MemoryMB != 2048 ||
 		strings.Join(u.Argv, " ") != "/usr/local/bin/gha-scaleset "+HelperArg+" "+filepath.Join(runnerDir("r1"), "sandbox.json") {
 		t.Fatalf("unit %+v", u)
 	}

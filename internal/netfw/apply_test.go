@@ -105,10 +105,10 @@ func TestApplyIdempotentAndCheck(t *testing.T) {
 	if f.gaps != 0 {
 		t.Fatalf("bridge was unfiltered during re-apply (%d steps)", f.gaps)
 	}
-	if n := strings.Count(strings.Join(f.chains["DOCKER-USER"], "\n"), "GHA-CI"); n != 1 {
+	if n := strings.Count(strings.Join(f.chains["DOCKER-USER"], "\n"), "RUNBOX"); n != 1 {
 		t.Fatalf("DOCKER-USER jumps: %v", f.chains["DOCKER-USER"])
 	}
-	if _, ok := f.chains["GHA-CI-NEW"]; ok {
+	if _, ok := f.chains["RUNBOX-NEW"]; ok {
 		t.Fatal("temporary chain left behind")
 	}
 	if f.chains["INPUT"][len(f.chains["INPUT"])-1] != "-j ts-input" {
@@ -123,8 +123,8 @@ func TestApplyIdempotentAndCheck(t *testing.T) {
 }
 
 func TestNormalizeIptablesOutput(t *testing.T) {
-	got := normalize("-A GHA-CI -d 192.0.2.10/32 -p udp -m udp --dport 53 -j RETURN")
-	want := normalize("-A GHA-CI -d 192.0.2.10 -p udp --dport 53 -j RETURN")
+	got := normalize("-A RUNBOX -d 192.0.2.10/32 -p udp -m udp --dport 53 -j RETURN")
+	want := normalize("-A RUNBOX -d 192.0.2.10 -p udp --dport 53 -j RETURN")
 	if got != want {
 		t.Fatalf("%s != %s", got, want)
 	}
@@ -161,5 +161,44 @@ func TestMissing(t *testing.T) {
 	f.chains = map[string][]string{}
 	if m, err := Missing(f.run, want); err == nil || m != nil {
 		t.Fatalf("unreadable chain must be an error, got %v %v", m, err)
+	}
+}
+
+// A host upgraded from 0.2x has GHA-CI / GHA-CI-IN with their jumps: Apply
+// installs RUNBOX / RUNBOX-IN and then removes the old chains and jumps, the
+// bridge filtered throughout (rfc RBX-001).
+func TestApplyReplacesLegacyChains(t *testing.T) {
+	h, _ := Detect(bbb())
+	fw, host, jumps := Rules(h, nil, TCP(5500))
+	f := newFake()
+	f.chains["GHA-CI"] = []string{"-m conntrack --ctstate ESTABLISHED,RELATED -j RETURN", "-d 10.0.0.0/8 -j REJECT --reject-with icmp-admin-prohibited"}
+	f.chains["GHA-CI-IN"] = []string{"-j REJECT --reject-with icmp-admin-prohibited"}
+	f.chains["DOCKER-USER"] = []string{"-i br-gha-ci -j GHA-CI", "-i br-old -j GHA-CI"}
+	f.chains["INPUT"] = append([]string{"-i br-gha-ci -j GHA-CI-IN"}, f.chains["INPUT"]...)
+	f.installed = true
+	if err := Apply(f.run, fw, host, jumps); err != nil {
+		t.Fatal(err)
+	}
+	if f.gaps != 0 {
+		t.Fatalf("bridge unfiltered during the switch (%d steps)", f.gaps)
+	}
+	for _, c := range []string{"GHA-CI", "GHA-CI-IN"} {
+		if _, ok := f.chains[c]; ok {
+			t.Errorf("legacy chain %s left", c)
+		}
+	}
+	for _, p := range []string{"DOCKER-USER", "INPUT"} {
+		if strings.Contains(strings.Join(f.chains[p], "\n"), "GHA-CI") {
+			t.Errorf("legacy jump left in %s: %v", p, f.chains[p])
+		}
+	}
+	if err := Check(f.run, fw, host, jumps); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestChainNames(t *testing.T) {
+	if ChainForward != "RUNBOX" || ChainHost != "RUNBOX-IN" {
+		t.Fatal(ChainForward, ChainHost)
 	}
 }

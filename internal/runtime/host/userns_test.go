@@ -32,7 +32,7 @@ func TestCheckSubuid(t *testing.T) {
 		{"missing in subgid", ok, "bbb:100000:65536\n", "/etc/subgid lacks"},
 		{"missing in subuid", "", ok, "/etc/subuid lacks"},
 		{"other entry overlaps", ok + "x:1879113728:10\n", ok, "overlaps"},
-		{"wrong size is not ours", "gha-host-runners:1879048192:65536\n", ok, "overlaps"},
+		{"wrong size is not ours", "runbox-host-runners:1879048192:65536\n", ok, "overlaps"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -268,7 +268,7 @@ func TestStartUserns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u, ok := sys.units[resources.HostUnit(h.ID)]; !ok || u.Slice != "gha-runners-p.slice" {
+	if u, ok := sys.units[resources.HostUnit(h.ID)]; !ok || u.Slice != "runbox-runners-p.slice" {
 		t.Fatalf("unit %+v", u)
 	}
 	sp := readSpecFile(t, "r1")
@@ -399,5 +399,19 @@ func TestCapabilitiesUserns(t *testing.T) {
 	}
 	if !b.root.(*Local).Userns {
 		t.Fatal("SetUserns must reach a local root side")
+	}
+}
+
+// Hosts set up by 0.2x reserve the block for gha-host-runners: accepted
+// (the owner name is only a label for the range) (rfc RBX-001).
+func TestSubuidAcceptsLegacyOwner(t *testing.T) {
+	if err := checkSubidFile("subuid", "root:100000:65536\ngha-host-runners:1879048192:4194304\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkSubidFile("subuid", "runbox-host-runners:1879048192:4194304\n"); err != nil {
+		t.Fatal(err)
+	}
+	if SubuidLine() != "runbox-host-runners:1879048192:4194304" {
+		t.Fatal(SubuidLine())
 	}
 }

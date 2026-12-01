@@ -76,15 +76,11 @@ func (r *Reader) CgroupDir(containerID string) string {
 		delete(r.dirs, containerID)
 	}
 	r.mu.Unlock()
-	// runner slices (systemd nests by dashes: gha.slice/gha-runners.slice/...);
+	// runner slices (slicePatterns);
 	// host runners (rfc GHA-017) are units named after their holder's id
 	var matches []string
-	for _, unit := range []string{HostUnit(containerID) + ".service", scope} { // a host runner's unit before its holder's scope
-		for _, pat := range []string{
-			filepath.Join(r.Root, "system.slice", unit),
-			filepath.Join(r.Root, "gha.slice", "gha-runners.slice", unit),
-			filepath.Join(r.Root, "gha.slice", "gha-runners.slice", "gha-runners-*.slice", unit),
-		} {
+	for _, unit := range []string{HostUnit(containerID) + ".service", LegacyHostUnit(containerID) + ".service", scope} { // a host runner's unit before its holder's scope
+		for _, pat := range slicePatterns(r.Root, unit) {
 			m, _ := filepath.Glob(pat)
 			matches = append(matches, m...)
 		}
@@ -104,14 +100,26 @@ func (r *Reader) CgroupDir(containerID string) string {
 // isHostRunner: containerID is a host runner's holder (its unit exists
 // somewhere); its own scope is idle, the runner's processes are the unit's.
 func (r *Reader) isHostRunner(containerID string) bool {
-	unit := HostUnit(containerID) + ".service"
-	for _, pat := range []string{filepath.Join(r.Root, "system.slice", unit), filepath.Join(r.Root, "gha.slice", "gha-runners.slice", "*", unit),
-		filepath.Join(r.Root, "gha.slice", "gha-runners.slice", unit)} {
-		if m, _ := filepath.Glob(pat); len(m) > 0 {
-			return true
+	for _, unit := range []string{HostUnit(containerID) + ".service", LegacyHostUnit(containerID) + ".service"} {
+		for _, pat := range slicePatterns(r.Root, unit) {
+			if m, _ := filepath.Glob(pat); len(m) > 0 {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// slicePatterns: where a unit's cgroup can be. systemd nests slices by
+// dashes: runbox.slice/runbox-runners.slice/runbox-runners-<p>.slice
+// (gha.slice/gha-runners.slice/... for runners started by 0.2x).
+func slicePatterns(root, unit string) []string {
+	out := []string{filepath.Join(root, "system.slice", unit)}
+	for _, b := range []string{"runbox", "gha"} {
+		out = append(out, filepath.Join(root, b+".slice", b+"-runners.slice", unit),
+			filepath.Join(root, b+".slice", b+"-runners.slice", b+"-runners-*.slice", unit))
+	}
+	return out
 }
 
 // HostUnit is the systemd unit (without suffix) of the host runner whose
@@ -120,7 +128,13 @@ func HostUnit(containerID string) string {
 	if len(containerID) > 12 {
 		containerID = containerID[:12]
 	}
-	return "gha-host-runner-" + containerID
+	return "runbox-host-runner-" + containerID
+}
+
+// LegacyHostUnit is the unit name 0.2x gave a host runner: runners started
+// before an upgrade keep it until they are removed (rfc RBX-001).
+func LegacyHostUnit(containerID string) string {
+	return "gha-" + HostUnit(containerID)[len("runbox-"):]
 }
 
 // Read samples a container by its cgroup dir and init pid (pid 0 = no net).

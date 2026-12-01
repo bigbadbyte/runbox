@@ -24,11 +24,11 @@ func cacheServiceOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.RegistryCache.Listen })
 			}),
-		mk("registryCache.control", kString, "/run/gha-registry-cache/control.sock", "Unix socket between daemon and registry cache (runner registration). Never exposed to runners.",
+		mk("registryCache.control", kString, "/run/runbox-registry-cache/control.sock", "Unix socket between daemon and registry cache (runner registration). Never exposed to runners.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.RegistryCache.Control })
 			}),
-		mk("registryCache.dir", kString, "/srv/gha/registry-cache", "Cache directory (owned by the registry cache user).",
+		mk("registryCache.dir", kString, "/srv/runbox/registry-cache", "Cache directory (owned by the registry cache user).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.RegistryCache.Dir })
 			}),

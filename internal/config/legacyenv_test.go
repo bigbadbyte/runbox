@@ -102,3 +102,29 @@ func TestNamePrefixDefaultsAndLegacy(t *testing.T) {
 		t.Fatalf("an explicit prefix has no legacy one, got %q", got)
 	}
 }
+
+func TestDefaultsOnAnUpgradedHostKeepTheOldPaths(t *testing.T) {
+	defer func(p func(cur, legacy string) (string, bool)) { legacyPath = p }(legacyPath)
+	legacyPath = func(cur, legacy string) (string, bool) { return cur, false }
+	c := Default()
+	if c.Run.Network != "runbox" || c.Run.Sandbox.Host.Dir != "/var/lib/runbox-host-runners" ||
+		c.RegistryCache.Dir != "/srv/runbox/registry-cache" || c.DNS.Control != "/run/runbox-dns/control.sock" ||
+		c.RegistryCache.Control != "/run/runbox-registry-cache/control.sock" {
+		t.Fatalf("fresh host defaults: %+v / %q %q %q %q", c.Run.Network, c.Run.Sandbox.Host.Dir, c.RegistryCache.Dir, c.DNS.Control, c.RegistryCache.Control)
+	}
+	legacyPath = func(cur, legacy string) (string, bool) { return legacy, true }
+	Deprecations()
+	c = Default()
+	if c.Run.Network != "gha-ci" || c.Run.Sandbox.Host.Dir != "/var/lib/gha-host-runners" ||
+		c.RegistryCache.Dir != "/srv/gha/registry-cache" || c.DNS.Control != "/run/gha-dns/control.sock" ||
+		c.RegistryCache.Control != "/run/gha-registry-cache/control.sock" {
+		t.Fatalf("upgraded host defaults: %q %q %q %q %q", c.Run.Network, c.Run.Sandbox.Host.Dir, c.RegistryCache.Dir, c.DNS.Control, c.RegistryCache.Control)
+	}
+	if len(Deprecations()) != 0 {
+		t.Fatal("legacy defaults are normal on an upgraded host: no warning per load")
+	}
+	// explicit values always win
+	if err := LoadBytes(c, []byte("runner:\n  network: mine\n"), "t"); err != nil || c.Run.Network != "mine" {
+		t.Fatalf("explicit: %q %v", c.Run.Network, err)
+	}
+}

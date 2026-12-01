@@ -195,7 +195,7 @@ func TestSandboxConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	sb := r.Profiles[0].Run.Sandbox
-	if sb.TmpMB != 512 || !sb.TmpNoexec || sb.ShmMB != 256 || sb.ReadOnly[0] != "/etc/ssl" || sb.Host.Dir != "/var/lib/gha-host-runners" {
+	if sb.TmpMB != 512 || !sb.TmpNoexec || sb.ShmMB != 256 || sb.ReadOnly[0] != "/etc/ssl" || sb.Host.Dir != "/var/lib/runbox-host-runners" {
 		t.Fatalf("%+v", sb)
 	}
 	for body, want := range map[string]string{

@@ -107,11 +107,11 @@ func TestDirSize(t *testing.T) {
 	}
 }
 
-// Runners in gha-runners*.slice (limits.* or resources.min) are found too.
+// Runners in runbox-runners*.slice (limits.* or resources.min) are found too.
 func TestCgroupDirInRunnerSlice(t *testing.T) {
 	root := t.TempDir()
 	r := &Reader{Root: root, Proc: t.TempDir()}
-	in := filepath.Join(root, "gha.slice", "gha-runners.slice", "gha-runners-default.slice", "docker-sl1.scope")
+	in := filepath.Join(root, "runbox.slice", "runbox-runners.slice", "runbox-runners-default.slice", "docker-sl1.scope")
 	_ = os.MkdirAll(in, 0o755)
 	if got := r.CgroupDir("sl1"); got != in {
 		t.Fatalf("CgroupDir: %s", got)
@@ -132,7 +132,7 @@ func TestCgroupDirHostRunner(t *testing.T) {
 	r := &Reader{Root: root}
 	id := "0123456789abcdef0123"
 	holder := filepath.Join(root, "system.slice", "docker-"+id+".scope")
-	unit := filepath.Join(root, "gha.slice", "gha-runners.slice", "gha-runners-p.slice", HostUnit(id)+".service")
+	unit := filepath.Join(root, "runbox.slice", "runbox-runners.slice", "runbox-runners-p.slice", HostUnit(id)+".service")
 	for _, d := range []string{holder, unit} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -141,7 +141,7 @@ func TestCgroupDirHostRunner(t *testing.T) {
 	if got := r.CgroupDir(id); got != unit {
 		t.Fatalf("CgroupDir = %s, want the runner unit", got)
 	}
-	if HostUnit(id) != "gha-host-runner-0123456789ab" {
+	if HostUnit(id) != "runbox-host-runner-0123456789ab" {
 		t.Fatal(HostUnit(id))
 	}
 	other := "fedcba9876543210"

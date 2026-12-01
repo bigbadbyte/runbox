@@ -15,18 +15,18 @@ func TestEnsure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got["default"] != "gha-runners-default.slice" || got["gloss-2"] != "gha-runners-gloss_2.slice" {
+	if got["default"] != "runbox-runners-default.slice" || got["gloss-2"] != "runbox-runners-gloss_2.slice" {
 		t.Fatalf("names: %v", got)
 	}
 	root, _ := os.ReadFile(filepath.Join(Dir, Root))
 	if !strings.Contains(string(root), "CPUQuota=1200%") || !strings.Contains(string(root), "MemoryMax=49152M") {
 		t.Fatalf("root unit:\n%s", root)
 	}
-	g, _ := os.ReadFile(filepath.Join(Dir, "gha-runners-gloss_2.slice"))
+	g, _ := os.ReadFile(filepath.Join(Dir, "runbox-runners-gloss_2.slice"))
 	if !strings.Contains(string(g), "CPUQuota=150%") || strings.Contains(string(g), "MemoryMax") {
 		t.Fatalf("profile unit:\n%s", g)
 	}
-	d, _ := os.ReadFile(filepath.Join(Dir, "gha-runners-default.slice"))
+	d, _ := os.ReadFile(filepath.Join(Dir, "runbox-runners-default.slice"))
 	if strings.Contains(string(d), "CPUQuota") {
 		t.Fatalf("no limits must write no quota:\n%s", d)
 	}

@@ -2,11 +2,11 @@
 // everything is detected from the host; the only setting is network.allow.
 //
 // Policy (same as the former deploy/setup-network.sh):
-//   - forward path (chain GHA-CI from DOCKER-USER, -i <bridge>): established
+//   - forward path (chain RUNBOX from DOCKER-USER, -i <bridge>): established
 //     traffic, then the detected upstream DNS servers (53/udp+tcp), then each
 //     network.allow entry, then REJECT every private/special range; the rest
 //     (the internet) passes.
-//   - host path (chain GHA-CI-IN from INPUT, -i <bridge>): established, the
+//   - host path (chain RUNBOX-IN from INPUT, -i <bridge>): established, the
 //     host ports on the bridge gateway IP (registry cache tcp, DNS forwarder
 //     udp+tcp), network.allow entries that are host addresses, then REJECT.
 //
@@ -25,18 +25,24 @@ import (
 	"strings"
 )
 
-// Chains used (kept from setup-network.sh so existing installs are adopted).
-// Variables only so scratch tests can use their own chains
-// (RUNBOX_FW_CHAIN_PREFIX, see cmd/runbox).
+// Chains used. Variables only so scratch tests can use their own chains
+// (RUNBOX_FW_CHAIN_PREFIX, see cmd/runbox). legacyChains: the chains of
+// 0.2x (and deploy/setup-network.sh); Apply removes them and their jumps
+// once the new chains are in, so no stale rule keeps filtering (rfc
+// RBX-001). A daemon of 0.2x sharing the runner network would put them
+// back: run the same major on one network.
 var (
-	ChainForward = "GHA-CI"
-	ChainHost    = "GHA-CI-IN"
+	ChainForward = "RUNBOX"
+	ChainHost    = "RUNBOX-IN"
+	legacyChains = []string{"GHA-CI", "GHA-CI-IN"}
 )
 
-// SetChainPrefix renames the chains to <prefix> and <prefix>-IN.
+// SetChainPrefix renames the chains to <prefix> and <prefix>-IN (and
+// leaves any other chains alone: scratch tests run next to a live daemon).
 func SetChainPrefix(p string) {
 	if p != "" {
 		ChainForward, ChainHost = p, p+"-IN"
+		legacyChains = nil
 	}
 }
 
@@ -356,7 +362,7 @@ func sortHostPorts(in []HostPort) []HostPort {
 	return out
 }
 
-// HostPortRule is the GHA-CI-IN rule opening p on gw (also used by the
+// HostPortRule is the RUNBOX-IN rule opening p on gw (also used by the
 // drift check).
 func HostPortRule(gw netip.Addr, p HostPort) Rule {
 	return Rule{"-A", ChainHost, "-d", gw.String(), "-p", p.Proto, "--dport", strconv.Itoa(p.Port), "-j", "RETURN"}

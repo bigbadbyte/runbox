@@ -395,14 +395,15 @@ func jobVolumes(cfg *config.Config) []*runtime.JobVolume {
 	return out
 }
 
-// stageDir holds staging mounts that carry volume flags (ro/noexec/...).
-const stageDir = "/run/gha-scaleset/stage"
+// stageDir holds staging mounts that carry volume flags (ro/noexec/...),
+// kept across restarts (RuntimeDirectoryPreserve=restart).
+func stageDir() string { return filepath.Join(runDir(), "stage") }
 
 // startMounts builds the mounts applied at container start: the shared volume
 // (managed: always nosuid,nodev) and every extra volume, with their mode.
 // volumeStager stages volume flags on the host; a variable only so tests can
 // record staging instead of mounting.
-var volumeStager runtime.Stager = runtime.HostStager{Dir: stageDir}
+var volumeStager runtime.Stager = runtime.HostStager{Dir: stageDir()}
 
 func startMounts(p config.Profile, st runtime.Stager) ([]runtime.VolumeMount, error) {
 	var out []runtime.VolumeMount
@@ -538,7 +539,7 @@ func (d *daemon) runnerSpec(p config.Profile, log *slog.Logger) (runtime.RunnerS
 		// the device holding runner data: the disk images if capped, else Docker's root
 		at := "/var/lib/docker"
 		if mx.DiskMB > 0 {
-			at = filepath.Dir(diskRoot)
+			at = filepath.Dir(diskRoot())
 		}
 		if tmpl.IODev, err = ioDeviceOf(at); err != nil {
 			return runtime.RunnerSpec{}, fmt.Errorf("runner I/O limits: find the disk of %s: %w", at, err)

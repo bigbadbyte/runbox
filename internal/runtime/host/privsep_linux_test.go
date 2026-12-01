@@ -23,7 +23,7 @@ func TestBackendThroughHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pol := privhelper.Policy{Dir: Dir, Slices: map[string]bool{"": true, "gha-runners-p.slice": true}}
+	pol := privhelper.Policy{Dir: Dir, Slices: map[string]bool{"": true, "runbox-runners-p.slice": true}}
 	local := &Local{Sys: sys, Self: "/usr/local/bin/gha-scaleset", Allowed: func(p string) bool {
 		return p == "/srv/s" || strings.HasPrefix(p, "/srv/r/.slots/")
 	}}
@@ -36,7 +36,7 @@ func TestBackendThroughHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, m := sys.counts(); !sys.UnitActive("gha-host-runner-"+h.ID[:12]) || m != 1 || e.exports != 1 {
+	if _, m := sys.counts(); !sys.UnitActive("runbox-host-runner-"+h.ID[:12]) || m != 1 || e.exports != 1 {
 		t.Fatalf("not started via helper: mounts %d", m)
 	}
 	_ = os.WriteFile(filepath.Join(runnerDir("r1"), "merged", "phases"), []byte("x 1"), 0o644)
@@ -59,7 +59,7 @@ func TestBackendThroughHelper(t *testing.T) {
 	if err := cl.PrepareRoot(Prepare{Runner: "evil", ImageID: testImageID, Spec: sp}); err == nil || !strings.Contains(err.Error(), "not the runner's") {
 		t.Fatalf("root /: %v", err)
 	}
-	if err := cl.StartUnit(UnitRequest{Runner: "r", Unit: "gha-host-runner-0123456789ab", Slice: "system.slice", NetPid: 9}); err == nil || !strings.Contains(err.Error(), "refused") {
+	if err := cl.StartUnit(UnitRequest{Runner: "r", Unit: "runbox-host-runner-0123456789ab", Slice: "system.slice", NetPid: 9}); err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("foreign slice: %v", err)
 	}
 	if err := cl.StopUnit("sshd"); err == nil || !strings.Contains(err.Error(), "refused") {

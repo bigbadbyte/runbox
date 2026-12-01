@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/bigbadbyte/runbox/internal/brand"
+	"github.com/bigbadbyte/runbox/internal/hostpaths"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -262,8 +263,23 @@ func setupSlices(res *config.Resolved, log *slog.Logger) (map[string]string, err
 	return sl, nil
 }
 
-// diskRoot holds per-runner disk images (runner.resources.max.diskMB).
-const diskRoot = "/var/lib/gha-scaleset/disks"
+// diskRoot holds per-runner disk images (runner.resources.max.diskMB), in
+// the daemon's state dir. diskRoots also lists the 0.2x location: runners
+// started before an upgrade keep their (mounted) images there until removed
+// (rfc RBX-001).
+func diskRoot() string { return filepath.Join(stateDirOr("/var/lib/runbox"), "disks") }
+
+func diskRoots() []string {
+	return dedupe([]string{diskRoot(), "/var/lib/runbox/disks", "/var/lib/gha-scaleset/disks"})
+}
+
+// stateDirOr: stateDir, or def when there is none.
+func stateDirOr(def string) string {
+	if d := stateDir(); d != "" {
+		return d
+	}
+	return def
+}
 
 // setupDirs creates what the dropped daemon writes to and hands it over.
 func setupDirs(res *config.Resolved) error {
@@ -274,7 +290,8 @@ func setupDirs(res *config.Resolved) error {
 	if err != nil {
 		return err
 	}
-	for _, d := range append([]string{stageDir, "/var/lib/gha-scaleset", diskRoot}, clonePoolDirs(res)...) {
+	sd := stateDirOr("/var/lib/runbox")
+	for _, d := range append([]string{stageDir(), sd, diskRoot()}, clonePoolDirs(res)...) {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return err
 		}
@@ -283,10 +300,10 @@ func setupDirs(res *config.Resolved) error {
 		}
 	}
 	// state files written by an earlier root daemon (e.g. jobs-*.json)
-	ents, _ := os.ReadDir("/var/lib/gha-scaleset")
+	ents, _ := os.ReadDir(sd)
 	for _, e := range ents {
 		if !e.IsDir() {
-			_ = os.Chown(filepath.Join("/var/lib/gha-scaleset", e.Name()), int(uid), int(gid))
+			_ = os.Chown(filepath.Join(sd, e.Name()), int(uid), int(gid))
 		}
 	}
 	return nil
@@ -350,7 +367,8 @@ type runnerDisk struct {
 }
 
 func (d runnerDisk) img(name string) diskimg.Image {
-	return diskimg.Image{File: filepath.Join(diskRoot, name+".img"), Mount: filepath.Join(diskRoot, name), SizeMB: d.sizeMB}
+	dir := hostpaths.Host.FindDisk(diskRoots(), name)
+	return diskimg.Image{File: filepath.Join(dir, name+".img"), Mount: filepath.Join(dir, name), SizeMB: d.sizeMB}
 }
 
 func (d runnerDisk) Prepare(name string) (string, string, error) {

@@ -37,27 +37,27 @@ func TestRulesMatchLegacyScript(t *testing.T) {
 	fw, host, jumps := Rules(h, nil, TCP(5500))
 	got := join(fw)
 	want := strings.Join([]string{
-		"-A GHA-CI -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN",
-		"-A GHA-CI -d 192.0.2.10 -p udp --dport 53 -j RETURN",
-		"-A GHA-CI -d 192.0.2.10 -p tcp --dport 53 -j RETURN",
-		"-A GHA-CI -d 192.0.2.11 -p udp --dport 53 -j RETURN",
-		"-A GHA-CI -d 192.0.2.11 -p tcp --dport 53 -j RETURN",
-		"-A GHA-CI -d 10.0.0.0/8 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 10.0.0.0/8 -j REJECT --reject-with icmp-admin-prohibited",
-		"-A GHA-CI -d 172.16.0.0/12 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 172.16.0.0/12 -j REJECT --reject-with icmp-admin-prohibited",
-		"-A GHA-CI -d 192.168.0.0/16 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 192.168.0.0/16 -j REJECT --reject-with icmp-admin-prohibited",
-		"-A GHA-CI -d 100.64.0.0/10 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 100.64.0.0/10 -j REJECT --reject-with icmp-admin-prohibited",
-		"-A GHA-CI -d 169.254.0.0/16 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 169.254.0.0/16 -j REJECT --reject-with icmp-admin-prohibited",
-		"-A GHA-CI -d 127.0.0.0/8 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 127.0.0.0/8 -j REJECT --reject-with icmp-admin-prohibited",
-		"-A GHA-CI -d 224.0.0.0/4 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 224.0.0.0/4 -j REJECT --reject-with icmp-admin-prohibited",
-		"-A GHA-CI -d 0.0.0.0/8 -p tcp -j REJECT --reject-with tcp-reset", "-A GHA-CI -d 0.0.0.0/8 -j REJECT --reject-with icmp-admin-prohibited",
-		"-A GHA-CI -j RETURN"}, "\n")
+		"-A RUNBOX -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN",
+		"-A RUNBOX -d 192.0.2.10 -p udp --dport 53 -j RETURN",
+		"-A RUNBOX -d 192.0.2.10 -p tcp --dport 53 -j RETURN",
+		"-A RUNBOX -d 192.0.2.11 -p udp --dport 53 -j RETURN",
+		"-A RUNBOX -d 192.0.2.11 -p tcp --dport 53 -j RETURN",
+		"-A RUNBOX -d 10.0.0.0/8 -p tcp -j REJECT --reject-with tcp-reset", "-A RUNBOX -d 10.0.0.0/8 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A RUNBOX -d 172.16.0.0/12 -p tcp -j REJECT --reject-with tcp-reset", "-A RUNBOX -d 172.16.0.0/12 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A RUNBOX -d 192.168.0.0/16 -p tcp -j REJECT --reject-with tcp-reset", "-A RUNBOX -d 192.168.0.0/16 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A RUNBOX -d 100.64.0.0/10 -p tcp -j REJECT --reject-with tcp-reset", "-A RUNBOX -d 100.64.0.0/10 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A RUNBOX -d 169.254.0.0/16 -p tcp -j REJECT --reject-with tcp-reset", "-A RUNBOX -d 169.254.0.0/16 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A RUNBOX -d 127.0.0.0/8 -p tcp -j REJECT --reject-with tcp-reset", "-A RUNBOX -d 127.0.0.0/8 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A RUNBOX -d 224.0.0.0/4 -p tcp -j REJECT --reject-with tcp-reset", "-A RUNBOX -d 224.0.0.0/4 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A RUNBOX -d 0.0.0.0/8 -p tcp -j REJECT --reject-with tcp-reset", "-A RUNBOX -d 0.0.0.0/8 -j REJECT --reject-with icmp-admin-prohibited",
+		"-A RUNBOX -j RETURN"}, "\n")
 	if got != want {
 		t.Fatalf("forward rules:\n%s\nwant:\n%s", got, want)
 	}
-	if join(host) != "-A GHA-CI-IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN\n-A GHA-CI-IN -d 10.213.0.1 -p tcp --dport 5500 -j RETURN\n-A GHA-CI-IN -p tcp -j REJECT --reject-with tcp-reset\n-A GHA-CI-IN -j REJECT --reject-with icmp-admin-prohibited" {
+	if join(host) != "-A RUNBOX-IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN\n-A RUNBOX-IN -d 10.213.0.1 -p tcp --dport 5500 -j RETURN\n-A RUNBOX-IN -p tcp -j REJECT --reject-with tcp-reset\n-A RUNBOX-IN -j REJECT --reject-with icmp-admin-prohibited" {
 		t.Fatalf("host rules:\n%s", join(host))
 	}
-	if join(jumps) != "DOCKER-USER -i br-gha-ci -j GHA-CI\nINPUT -i br-gha-ci -j GHA-CI-IN" {
+	if join(jumps) != "DOCKER-USER -i br-gha-ci -j RUNBOX\nINPUT -i br-gha-ci -j RUNBOX-IN" {
 		t.Fatalf("jumps: %s", join(jumps))
 	}
 }
@@ -188,11 +188,11 @@ func TestUDPHostPorts(t *testing.T) {
 	h, _ := Detect(bbb())
 	ports := append(TCP(5500, 53), HostPort{Port: 53, Proto: "udp"})
 	_, host, _ := Rules(h, nil, ports)
-	want := "-A GHA-CI-IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN\n" +
-		"-A GHA-CI-IN -d 10.213.0.1 -p tcp --dport 53 -j RETURN\n" +
-		"-A GHA-CI-IN -d 10.213.0.1 -p udp --dport 53 -j RETURN\n" +
-		"-A GHA-CI-IN -d 10.213.0.1 -p tcp --dport 5500 -j RETURN\n" +
-		"-A GHA-CI-IN -p tcp -j REJECT --reject-with tcp-reset\n-A GHA-CI-IN -j REJECT --reject-with icmp-admin-prohibited"
+	want := "-A RUNBOX-IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN\n" +
+		"-A RUNBOX-IN -d 10.213.0.1 -p tcp --dport 53 -j RETURN\n" +
+		"-A RUNBOX-IN -d 10.213.0.1 -p udp --dport 53 -j RETURN\n" +
+		"-A RUNBOX-IN -d 10.213.0.1 -p tcp --dport 5500 -j RETURN\n" +
+		"-A RUNBOX-IN -p tcp -j REJECT --reject-with tcp-reset\n-A RUNBOX-IN -j REJECT --reject-with icmp-admin-prohibited"
 	if join(host) != want {
 		t.Fatalf("host rules:\n%s", join(host))
 	}
