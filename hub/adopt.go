@@ -111,7 +111,7 @@ func (h *Hub) startBackend(ctx context.Context, client string, c Client, b sandb
 
 // adoptOne adopts info (returning its handle) or removes it ("" handle):
 // stopped, or not placeable (unknown name, a profile the client lost, a
-// backend the profile no longer allows).
+// backend the profile neither allows nor adopts from).
 func (h *Hub) adoptOne(ctx context.Context, client string, c Client, b sandbox.Backend, info sandbox.Info) (Handle, error) {
 	sb, err := b.Adopt(ctx, info.ID, c.Owner)
 	if err != nil {
@@ -131,7 +131,7 @@ func (h *Hub) adoptOne(ctx context.Context, client string, c Client, b sandbox.B
 	}
 	h.box[e.key()] = e
 	h.mu.Unlock()
-	h.adm.Force(e.key(), Capacity{CPUs: res.Resources.CPUs, MemoryMB: res.Resources.MemoryMB})
+	h.adm.Force(e.key(), Capacity{CPUs: res.Resources.CPUs, MemoryMB: res.Resources.MemoryMB, DiskMB: res.Resources.DiskMB})
 	if res.Mode == ModeAgent {
 		h.watch(e)
 	}
@@ -147,7 +147,7 @@ func (h *Hub) placeable(c Client, b sandbox.Backend, info sandbox.Info) (Resolve
 		return Resolved{}, false
 	}
 	p := h.cfg.Profiles[profile]
-	if !contains(p.Backends, b.Name()) {
+	if !contains(p.Backends, b.Name()) && !contains(p.Adopts, b.Name()) {
 		return Resolved{}, false
 	}
 	return Resolved{

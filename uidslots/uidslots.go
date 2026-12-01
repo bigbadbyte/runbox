@@ -167,6 +167,29 @@ func (a *Allocator) Release(owner string) error {
 	return nil
 }
 
+// Prune frees every slot whose owner gone reports as gone (an owner
+// removed without Release, e.g. after a crash). An empty claim counts as
+// gone.
+func (a *Allocator) Prune(gone func(owner string) bool) error {
+	unlock, err := a.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	for i := 0; i < a.block.Slots; i++ {
+		b, err := os.ReadFile(a.slotFile(i))
+		if err != nil {
+			continue
+		}
+		if owner := strings.TrimSuffix(string(b), "\n"); owner == "" || gone(owner) {
+			if err := os.Remove(a.slotFile(i)); err != nil {
+				return fmt.Errorf("uid slots: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
 // lock takes the allocator's flock (across goroutines and processes).
 func (a *Allocator) lock() (func(), error) {
 	if err := os.MkdirAll(a.dir, 0o700); err != nil {

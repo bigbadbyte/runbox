@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -39,6 +40,25 @@ func TestCreateExecDelete(t *testing.T) {
 	if err := f.hub.Delete(bg, "wisp", h); !errors.Is(err, sandbox.ErrNotFound) {
 		t.Fatalf("second delete: %v", err)
 	}
+}
+
+// List may run while a sandbox starts (the GHA adapter's DNS link polls
+// it); go test -race catches unlocked writes to the entry.
+func TestListDuringCreate(t *testing.T) {
+	f := newFixture(t, nil)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 200 {
+			_, _ = f.hub.List(bg, "wisp")
+		}
+	}()
+	for i := range 5 {
+		if _, _, err := f.hub.Create(bg, "wisp", execJob(fmt.Sprintf("l%d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-done
 }
 
 func TestCreateRandomNameAndDuplicate(t *testing.T) {
@@ -190,6 +210,20 @@ func TestLedgerMemoryAndDefaults(t *testing.T) {
 	}
 }
 
+func TestLedgerDisk(t *testing.T) {
+	l := &Ledger{DiskMB: 10000}
+	if r := l.Admit(Request{Key: "a", Need: Capacity{DiskMB: 6000}}); r != nil {
+		t.Fatal(r)
+	}
+	r := l.Admit(Request{Key: "b", Need: Capacity{DiskMB: 6000}})
+	if r == nil || !strings.Contains(r.Reason, "disk: need 6000MB, free 4000MB of 10000MB") {
+		t.Fatalf("refusal: %+v", r)
+	}
+	if u := l.Used(); u != (Capacity{DiskMB: 6000}) {
+		t.Fatalf("used: %+v", u)
+	}
+}
+
 func TestClientQuota(t *testing.T) {
 	f := newFixture(t, func(c *Config) {
 		cl := c.Clients["wisp"]
@@ -275,4 +309,26 @@ func TestQuotaEvictNeverTakesBusySandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.create("wisp", execJob("b"))
+}
+
+// The resolved image, the profile's named network and DNS reach the spec.
+func TestCreateSpecImageNetworkDNS(t *testing.T) {
+	var got sandbox.Spec
+	f := newFixture(t, func(c *Config) {
+		p := c.Profiles["agent"]
+		p.Image, p.Network, p.DNS = "runner:1", "gha-ci", []string{"10.213.0.1"}
+		p.Overridable = Overrides{Fields: map[string]Bound{keyImage: {Allow: []string{"runner:2"}}}}
+		p.Prepare = func(_ context.Context, _ Resolved, s *sandbox.Spec) error { got = *s; return nil }
+		c.Profiles["agent"] = p
+	})
+	f.create("ci", agentJob("a"))
+	if got.Image != "runner:1" || got.Network != "gha-ci" || !slices.Equal(got.DNS, []string{"10.213.0.1"}) {
+		t.Fatalf("spec: %+v", got)
+	}
+	j := agentJob("b")
+	j.Start.Image = "runner:2"
+	f.create("ci", j)
+	if got.Image != "runner:2" {
+		t.Fatalf("override image: %q", got.Image)
+	}
 }

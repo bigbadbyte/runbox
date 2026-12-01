@@ -187,3 +187,30 @@ type adoptFails struct{ *sandboxtest.Backend }
 func (adoptFails) Adopt(_ context.Context, id, _ string) (sandbox.Sandbox, error) {
 	return nil, sandbox.ErrForeign
 }
+
+// A profile moved to another backend keeps its running sandboxes on the
+// old one when it lists it in Adopts; without it they are reaped.
+func TestStartAdoptsFromFormerBackend(t *testing.T) {
+	f := newFixture(t, nil)
+	f.create("ci", agentJob("old"))
+	h := f.restart(func(c *Config) {
+		p := c.Profiles["agent"]
+		p.Backends, p.Adopts = []string{"strong"}, []string{"weak"}
+		c.Profiles["agent"] = p
+	})
+	if rep := h.Start(bg); !slices.Equal(rep.Adopted, []Handle{"agent.old"}) || len(rep.Reaped) != 0 {
+		t.Fatalf("with adopts: %+v", rep)
+	}
+	h = f.restart(func(c *Config) {
+		p := c.Profiles["agent"]
+		p.Backends = []string{"strong"}
+		c.Profiles["agent"] = p
+	})
+	if rep := h.Start(bg); len(rep.Adopted) != 0 || len(rep.Reaped) != 1 {
+		t.Fatalf("without: %+v", rep)
+	}
+	f.cfg.Profiles["agent"] = Profile{Backends: []string{"weak"}, Adopts: []string{"nope"}}
+	if _, err := New(f.cfg); err == nil || !strings.Contains(err.Error(), `backend "nope"`) {
+		t.Fatalf("unknown adopts backend: %v", err)
+	}
+}

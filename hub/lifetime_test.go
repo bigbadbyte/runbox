@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -256,36 +257,207 @@ func TestDrainRemovesEverything(t *testing.T) {
 	}
 }
 
-// failingSandbox fails Stop and Remove, to check error paths.
-type failingSandbox struct{ sandbox.Sandbox }
+// failingSandbox fails Stop and Remove while fail is set.
+type failingSandbox struct {
+	sandbox.Sandbox
+	fail *atomic.Bool
+}
 
 var errRemove = errors.New("remove failed")
 
-func (failingSandbox) Stop(context.Context, time.Duration) error { return errRemove }
-func (failingSandbox) Remove(context.Context) error              { return errRemove }
+func (f failingSandbox) Stop(ctx context.Context, d time.Duration) error {
+	if f.fail.Load() {
+		return errRemove
+	}
+	return f.Sandbox.Stop(ctx, d)
+}
+
+func (f failingSandbox) Remove(ctx context.Context) error {
+	if f.fail.Load() {
+		return errRemove
+	}
+	return f.Sandbox.Remove(ctx)
+}
+
+// breakRemoval makes h's removals fail until the returned flag is cleared.
+func (f *fixture) breakRemoval(client string, h Handle) *atomic.Bool {
+	fail := &atomic.Bool{}
+	fail.Store(true)
+	f.hub.mu.Lock()
+	e := f.hub.box[client+"/"+string(h)]
+	e.sb = failingSandbox{e.sb, fail}
+	f.hub.mu.Unlock()
+	return fail
+}
+
+func (f *fixture) state(client string, h Handle) State {
+	f.t.Helper()
+	infos, _ := f.hub.List(bg, client)
+	for _, i := range infos {
+		if i.Handle == h {
+			return i.State
+		}
+	}
+	return ""
+}
+
+// A failed removal keeps the sandbox (removing, still booked), tells the
+// client, and is retried with backoff by Sweep; Delete retries at once.
+func TestFailedRemovalIsKeptAndRetried(t *testing.T) {
+	f := newFixture(t, func(c *Config) {
+		c.StopGrace = time.Millisecond
+		c.Clients["wisp"] = Client{Owner: "wisp", Profiles: []string{"exec", "agent"}, MaxSandboxes: 1}
+	})
+	ev, _ := f.hub.Events(bg, "wisp")
+	h := f.create("wisp", execJob("a"))
+	fail := f.breakRemoval("wisp", h)
+	f.clock.Add(2 * time.Hour)
+	f.hub.Sweep(bg)
+	if e := recv(t, ev); e.Kind != EventRemoveFailed || e.Detail != "max-expired: lifetime.max 1h0m0s; remove failed: remove failed" {
+		t.Fatalf("event: %+v", e)
+	}
+	if st := f.state("wisp", h); st != StateRemoving {
+		t.Fatalf("state %q", st)
+	}
+	if _, _, err := f.hub.Create(bg, "wisp", execJob("b")); !errors.Is(err, ErrAdmission) {
+		t.Fatalf("slot freed by a failed removal: %v", err)
+	}
+	if err := f.run("wisp", h); !errors.Is(err, sandbox.ErrNotFound) {
+		t.Fatalf("exec on a removing sandbox: %v", err)
+	}
+	f.clock.Add(DefaultRemoveRetry - time.Second)
+	f.hub.Sweep(bg) // backoff not over: no attempt
+	f.clock.Add(time.Second)
+	f.hub.Sweep(bg)
+	if e := recv(t, ev); e.Kind != EventRemoveFailed {
+		t.Fatalf("retry event: %+v", e)
+	}
+	if err := f.hub.Delete(bg, "wisp", h); !errors.Is(err, errRemove) {
+		t.Fatalf("delete: %v", err)
+	}
+	recv(t, ev)
+	fail.Store(false)
+	f.clock.Add(time.Minute)
+	f.hub.Sweep(bg)
+	if e := recv(t, ev); e.Kind != EventMaxExpired || e.Detail != "lifetime.max 1h0m0s" {
+		t.Fatalf("final event: %+v", e)
+	}
+	if len(f.handles("wisp")) != 0 {
+		t.Fatal("still listed")
+	}
+	f.create("wisp", execJob("b"))
+}
 
 func TestRemoveErrorsReported(t *testing.T) {
 	f := newFixture(t, func(c *Config) { c.StopGrace = time.Millisecond })
 	ev, _ := f.hub.Events(bg, "wisp")
 	h := f.create("wisp", execJob("a"))
-	f.hub.mu.Lock()
-	e := f.hub.box["wisp/"+string(h)]
-	e.sb = failingSandbox{e.sb}
-	f.hub.mu.Unlock()
+	fail := f.breakRemoval("wisp", h)
 	if err := f.hub.Drain(bg); !errors.Is(err, errRemove) {
 		t.Fatalf("drain: %v", err)
 	}
-	h = f.create("wisp", execJob("b"))
-	f.hub.mu.Lock()
-	e = f.hub.box["wisp/"+string(h)]
-	e.sb = failingSandbox{e.sb}
-	f.hub.mu.Unlock()
-	f.clock.Add(2 * time.Hour)
-	f.hub.Sweep(bg)
-	if e := recv(t, ev); !strings.Contains(e.Detail, "remove failed") {
-		t.Fatalf("event detail: %+v", e)
+	if e := recv(t, ev); e.Kind != EventRemoveFailed || e.Detail != "remove failed: remove failed" {
+		t.Fatalf("event: %+v", e)
 	}
-	if err := removeSandbox(bg, failingSandbox{}, 0); !errors.Is(err, errRemove) {
+	fail.Store(false)
+	if err := f.hub.Drain(bg); err != nil {
+		t.Fatalf("drain retry: %v", err)
+	}
+	fail.Store(true)
+	if err := removeSandbox(bg, failingSandbox{nil, fail}, 0); !errors.Is(err, errRemove) {
 		t.Fatal(err)
 	}
+}
+
+// A removal already in flight is not started twice.
+func TestRemovalInFlight(t *testing.T) {
+	f := newFixture(t, nil)
+	h := f.create("wisp", execJob("a"))
+	f.hub.mu.Lock()
+	e := f.hub.box["wisp/"+string(h)]
+	e.inFlight = true
+	f.hub.mu.Unlock()
+	if err := f.hub.Delete(bg, "wisp", h); !errors.Is(err, ErrRemoving) {
+		t.Fatalf("delete: %v", err)
+	}
+	f.hub.mu.Lock()
+	e.inFlight = false
+	f.hub.mu.Unlock()
+	if err := f.hub.Delete(bg, "wisp", h); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ReadFile reads from an agent-mode sandbox without counting as use;
+// unknown handles, other clients and file-less backends are refused.
+func TestReadFile(t *testing.T) {
+	f := newFixture(t, nil)
+	h := f.create("ci", agentJob("a"))
+	sb := f.store.weak.Sandbox("ci/agent.a")
+	sb.SetFile("/run/gha-phases", []byte("runner_start 1\n"))
+	if got, err := f.hub.ReadFile(bg, "ci", h, "/run/gha-phases"); err != nil || string(got) != "runner_start 1\n" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if _, err := f.hub.ReadFile(bg, "ci", h, "/nope"); !errors.Is(err, sandbox.ErrNotFound) {
+		t.Fatalf("missing file: %v", err)
+	}
+	if _, err := f.hub.ReadFile(bg, "wisp", h, "/run/gha-phases"); !errors.Is(err, sandbox.ErrNotFound) {
+		t.Fatalf("other client: %v", err)
+	}
+	if f.store.weak.Sandbox("ci/none") != nil {
+		t.Fatal("store lookup of an unknown sandbox")
+	}
+	if err := sb.Remove(bg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.ReadFile(bg, "/run/gha-phases"); !errors.Is(err, sandbox.ErrRemoved) {
+		t.Fatalf("removed: %v", err)
+	}
+	g := newFixture(t, func(c *Config) {
+		reg, err := sandbox.NewRegistry(noFilesBackend{&sandboxtest.Backend{BackendName: "weak", Handler: okHandler}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Registry = reg
+		c.Profiles = map[string]Profile{"agent": {Backends: []string{"weak"}, Mode: ModeAgent}}
+		c.Clients = map[string]Client{"ci": {Owner: "ci", Profiles: []string{"agent"}}}
+	})
+	h = g.create("ci", agentJob("b"))
+	if _, err := g.hub.ReadFile(bg, "ci", h, "/run/gha-phases"); !errors.Is(err, sandbox.ErrUnsupported) {
+		t.Fatalf("no reader: %v", err)
+	}
+}
+
+// InitPid asks the client's own running sandbox; others and pid-less
+// backends are refused.
+func TestInitPid(t *testing.T) {
+	f := newFixture(t, nil)
+	h := f.create("ci", agentJob("p"))
+	if pid, err := f.hub.InitPid(bg, "ci", h); err != nil || pid != sandboxtest.FakePid {
+		t.Fatalf("%d %v", pid, err)
+	}
+	if _, err := f.hub.InitPid(bg, "wisp", h); !errors.Is(err, sandbox.ErrNotFound) {
+		t.Fatalf("other client: %v", err)
+	}
+	g := newFixture(t, func(c *Config) {
+		reg, err := sandbox.NewRegistry(noFilesBackend{&sandboxtest.Backend{BackendName: "weak", Handler: okHandler}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Registry = reg
+		c.Profiles = map[string]Profile{"agent": {Backends: []string{"weak"}, Mode: ModeAgent}}
+		c.Clients = map[string]Client{"ci": {Owner: "ci", Profiles: []string{"agent"}}}
+	})
+	h = g.create("ci", agentJob("q"))
+	if _, err := g.hub.InitPid(bg, "ci", h); !errors.Is(err, sandbox.ErrUnsupported) {
+		t.Fatalf("no pids: %v", err)
+	}
+}
+
+// noFilesBackend makes sandboxes without ReadFile or InitPid.
+type noFilesBackend struct{ *sandboxtest.Backend }
+
+func (b noFilesBackend) Create(ctx context.Context, s sandbox.Spec) (sandbox.Sandbox, error) {
+	sb, err := b.Backend.Create(ctx, s)
+	return struct{ sandbox.Sandbox }{sb}, err
 }

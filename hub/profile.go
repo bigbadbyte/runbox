@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -18,10 +19,15 @@ type Profile struct {
 	// Backends is the allow-list in preference order; Select picks the
 	// first registered one that meets Require. Never downgrades.
 	Backends []string
+	// Adopts are further backends whose running sandboxes of this profile
+	// Adopt keeps (made before the profile moved to another backend); new
+	// sandboxes never go there.
+	Adopts []string
 	// Mode is the default when a job omits it (ModeAgent | ModeExec).
 	Mode string
-	// Image is the default image; turning an image into a rootfs is the
-	// Prepare hook's job (a profile with an image needs one).
+	// Image is the default image. It becomes Spec.Image; on a backend
+	// without FeatureImage the Prepare hook must turn it into a rootfs (and
+	// clear Spec.Image), or the create fails naming the feature.
 	Image string
 	// Resources are the defaults; zero fields mean unlimited.
 	Resources Resources
@@ -29,8 +35,10 @@ type Profile struct {
 	Priority int
 	// Idle and Max are the default lifetimes; 0 = none.
 	Idle, Max time.Duration
-	// Network, RootFS, Mounts, UIDMap and GIDMap go into every Spec.
+	// Network, DNS, RootFS, Mounts, UIDMap and GIDMap go into every Spec.
+	// Network may name an engine network the host operator made.
 	Network sandbox.Network
+	DNS     []string
 	RootFS  sandbox.RootFS
 	Mounts  []sandbox.Mount
 	UIDMap  []sandbox.IDMapping
@@ -131,13 +139,10 @@ func (p Profile) check(name string, reg *sandbox.Registry, v *violations) {
 	if len(p.Backends) == 0 {
 		v.add("profile %q: backends: at least one required", name)
 	}
-	for _, b := range p.Backends {
+	for _, b := range append(slices.Clone(p.Backends), p.Adopts...) {
 		if _, ok := reg.Get(b); !ok {
 			v.add("profile %q: backend %q is not registered", name, b)
 		}
-	}
-	if p.Image != "" && p.Prepare == nil {
-		v.add("profile %q: image needs a Prepare hook", name)
 	}
 	p.Overridable.check(name, p.Backends, v)
 }

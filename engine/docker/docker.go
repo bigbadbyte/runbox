@@ -12,7 +12,10 @@ package docker
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strconv"
 
+	"github.com/docker/docker/api/types/blkiodev"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"
 	dockerclient "github.com/docker/docker/client"
@@ -24,7 +27,12 @@ import (
 // Docker is an engine.Engine over the Docker Engine API.
 type Docker struct{ c *dockerclient.Client }
 
-var _ engine.Engine = (*Docker)(nil)
+var (
+	_ engine.Engine     = (*Docker)(nil)
+	_ engine.FileReader = (*Docker)(nil)
+	_ engine.Pider      = (*Docker)(nil)
+	_ engine.AuthPuller = (*Docker)(nil)
+)
 
 // New connects using DOCKER_HOST or the default socket, negotiating the API
 // version. Extra options are applied after those (tests point the client at
@@ -65,7 +73,7 @@ func containerConfig(c engine.Container) *container.Config {
 var logConfig = container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "20m", "max-file": "2"}}
 
 // hostConfig: runtime, network, limits, mounts. No privilege can be gained
-// inside (no-new-privileges); capabilities stay Docker's default set, which
+// inside (no-new-privileges) unless c.PrivilegeGain; capabilities stay Docker's default set, which
 // the runtime confines (sysbox's user namespace, gVisor's kernel, kata's VM)
 // and which an inner dockerd needs. Restarts are off: the caller decides.
 func hostConfig(c engine.Container) *container.HostConfig {
@@ -75,14 +83,64 @@ func hostConfig(c engine.Container) *container.HostConfig {
 		NetworkMode:    container.NetworkMode(c.Network),
 		Init:           &init,
 		ReadonlyRootfs: c.ReadOnly,
-		SecurityOpt:    []string{"no-new-privileges:true"},
+		SecurityOpt:    noNewPrivileges(c.PrivilegeGain),
 		RestartPolicy:  container.RestartPolicy{Name: container.RestartPolicyDisabled},
 		LogConfig:      logConfig,
-		Mounts:         bindMounts(c.Mounts),
+		Mounts:         append(bindMounts(c.Mounts), namedVolumes(c.Volumes)...),
+		DNS:            c.DNS,
 	}
 	applyLimits(&hc.Resources, c.Limits)
+	applyFS(hc, c.FS)
+	applySecurity(hc, c)
 	return hc
 }
+
+// applySecurity: the backend's relaxations (engine.Security). Docker's
+// device cgroup stays: no host block device is visible or creatable.
+func applySecurity(hc *container.HostConfig, c engine.Container) {
+	s := c.Security
+	hc.CapAdd, hc.CapDrop = slices.Clone(s.CapAdd), slices.Clone(s.CapDrop)
+	if s.Unconfined {
+		hc.SecurityOpt = append(hc.SecurityOpt, "seccomp=unconfined", "apparmor=unconfined")
+		// the CLI's --security-opt systempaths=unconfined; FS.ReadOnlyPaths
+		// stay read-only
+		hc.MaskedPaths = []string{}
+		hc.ReadonlyPaths = append([]string{}, c.FS.ReadOnlyPaths...)
+	}
+	for _, t := range s.Scratch {
+		if !slices.ContainsFunc(hc.Mounts, func(m mount.Mount) bool { return m.Target == t }) {
+			hc.Mounts = append([]mount.Mount{{Type: mount.TypeVolume, Target: t}}, hc.Mounts...)
+		}
+	}
+}
+
+func noNewPrivileges(gain bool) []string {
+	if gain {
+		return nil
+	}
+	return []string{"no-new-privileges:true"}
+}
+
+// applyFS: tmpfs /tmp, shm size and read-only paths (gha-scaleset
+// applySandbox); zero values leave Docker's defaults.
+func applyFS(hc *container.HostConfig, fs sandbox.FS) {
+	if fs.TmpBytes > 0 {
+		opt := "rw,nosuid,nodev,size=" + strconv.FormatInt(fs.TmpBytes>>10, 10) + "k,mode=1777"
+		if fs.TmpNoexec {
+			opt += ",noexec"
+		}
+		hc.Tmpfs = map[string]string{"/tmp": opt}
+	}
+	hc.ShmSize = fs.ShmBytes
+	if len(fs.ReadOnlyPaths) > 0 {
+		// setting the field replaces Docker's defaults: keep them listed
+		hc.ReadonlyPaths = append(slices.Clone(dockerReadonlyPaths), fs.ReadOnlyPaths...)
+	}
+}
+
+// dockerReadonlyPaths are Docker's default read-only paths (moby
+// oci.DefaultSpec), kept when paths are added.
+var dockerReadonlyPaths = []string{"/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"}
 
 func applyLimits(r *container.Resources, l sandbox.Limits) {
 	r.NanoCPUs = l.CPUMillis * 1_000_000
@@ -93,12 +151,34 @@ func applyLimits(r *container.Resources, l sandbox.Limits) {
 		pids := l.Pids
 		r.PidsLimit = &pids
 	}
+	r.CPUShares = l.CPUShares
+	r.MemoryReservation = l.MemoryLowBytes // memory.low on cgroup v2
+	r.BlkioWeight = l.IOWeight
+	r.CgroupParent = l.Parent
+	if io := l.IO; io.Set() {
+		r.BlkioDeviceReadBps = throttle(io.Device, io.ReadBps)
+		r.BlkioDeviceWriteBps = throttle(io.Device, io.WriteBps)
+		r.BlkioDeviceReadIOps = throttle(io.Device, io.ReadIOPS)
+		r.BlkioDeviceWriteIOps = throttle(io.Device, io.WriteIOPS)
+	}
+}
+
+// throttle is a one-device throttle list, nil for rate 0 (unlimited).
+func throttle(dev string, rate uint64) []*blkiodev.ThrottleDevice {
+	if rate == 0 {
+		return nil
+	}
+	return []*blkiodev.ThrottleDevice{{Path: "/dev/block/" + dev, Rate: rate}}
 }
 
 func bindMounts(ms []sandbox.Mount) []mount.Mount {
 	var out []mount.Mount
 	for _, m := range ms {
-		out = append(out, mount.Mount{Type: mount.TypeBind, Source: m.Source, Target: m.Target, ReadOnly: m.ReadOnly})
+		bm := mount.Mount{Type: mount.TypeBind, Source: m.Source, Target: m.Target, ReadOnly: m.ReadOnly}
+		if m.Receive {
+			bm.BindOptions = &mount.BindOptions{Propagation: mount.PropagationRSlave}
+		}
+		out = append(out, bm)
 	}
 	return out
 }

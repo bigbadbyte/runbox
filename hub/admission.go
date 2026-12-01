@@ -10,6 +10,7 @@ import (
 type Capacity struct {
 	CPUs     float64
 	MemoryMB int64
+	DiskMB   int64
 }
 
 // Request asks Admission for room for one sandbox.
@@ -34,12 +35,13 @@ type Admission interface {
 	Release(key string)
 }
 
-// Ledger is the in-process Admission: fixed CPU and memory totals. Zero
+// Ledger is the in-process Admission: fixed CPU, memory and disk totals. Zero
 // totals are unlimited. Priority is not used yet: every request competes
 // equally (no preemption, no queue).
 type Ledger struct {
 	CPUs       float64
 	MemoryMB   int64
+	DiskMB     int64
 	RetryAfter time.Duration // suggested wait on refusal; 0 = DefaultRetryAfter
 
 	mu     sync.Mutex
@@ -61,6 +63,9 @@ func (l *Ledger) Admit(req Request) *Refusal {
 	}
 	if l.MemoryMB > 0 && used.MemoryMB+req.Need.MemoryMB > l.MemoryMB {
 		return l.refuse("memory: need %dMB, free %dMB of %dMB", req.Need.MemoryMB, l.MemoryMB-used.MemoryMB, l.MemoryMB)
+	}
+	if l.DiskMB > 0 && used.DiskMB+req.Need.DiskMB > l.DiskMB {
+		return l.refuse("disk: need %dMB, free %dMB of %dMB", req.Need.DiskMB, l.DiskMB-used.DiskMB, l.DiskMB)
 	}
 	l.bookLocked(req.Key, req.Need)
 	return nil
@@ -99,6 +104,7 @@ func (l *Ledger) usedLocked() Capacity {
 	for _, b := range l.booked {
 		c.CPUs += b.CPUs
 		c.MemoryMB += b.MemoryMB
+		c.DiskMB += b.DiskMB
 	}
 	return c
 }

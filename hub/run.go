@@ -29,6 +29,32 @@ func (h *Hub) Exec(ctx context.Context, client string, hd Handle, p sandbox.Proc
 	return &trackedProcess{Process: proc, done: func() { h.use(e, -1) }}, nil
 }
 
+// ReadFile implements Reader.
+func (h *Hub) ReadFile(ctx context.Context, client string, hd Handle, path string) ([]byte, error) {
+	e, err := h.lookup(client, hd)
+	if err != nil {
+		return nil, err
+	}
+	fr, ok := e.sb.(sandbox.FileReader)
+	if !ok {
+		return nil, fmt.Errorf("%w: backend %s can't read files", sandbox.ErrUnsupported, e.res.Backend)
+	}
+	return fr.ReadFile(ctx, path)
+}
+
+// InitPid implements Pider.
+func (h *Hub) InitPid(ctx context.Context, client string, hd Handle) (int, error) {
+	e, err := h.lookup(client, hd)
+	if err != nil {
+		return 0, err
+	}
+	p, ok := e.sb.(sandbox.Pider)
+	if !ok {
+		return 0, fmt.Errorf("%w: backend %s can't report init pids", sandbox.ErrUnsupported, e.res.Backend)
+	}
+	return p.InitPid(ctx)
+}
+
 // use marks e as used now and adjusts its in-flight exec count.
 func (h *Hub) use(e *entry, delta int) {
 	h.mu.Lock()
@@ -54,6 +80,7 @@ func (p *trackedProcess) Signal(sig os.Signal) error { return p.Process.Signal(s
 
 // Sweep enforces lifetimes once: sandboxes past lifetime.max, and idle
 // ones (no exec in flight) past lifetime.idle, are removed with an event.
+// Failed removals are retried once their backoff has passed.
 // Start runs it every SweepEvery; tests call it directly.
 func (h *Hub) Sweep(ctx context.Context) {
 	now := h.now()
@@ -65,6 +92,9 @@ func (h *Hub) Sweep(ctx context.Context) {
 	var due []expired
 	h.mu.Lock()
 	for _, e := range h.box {
+		if e.state == StateRemoving && !e.inFlight && !now.Before(e.retryAt) {
+			due = append(due, expired{e: e}) // retry; the first kind and detail are kept
+		}
 		if e.state != StateRunning {
 			continue
 		}

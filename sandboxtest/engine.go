@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,20 +22,36 @@ type Engine struct {
 	Handler     Handler  // nil = HostHandler
 	RuntimeList []string // Runtimes' answer
 	// Errors injected per operation ("run", "inspect", "list", "stop",
-	// "remove", "wait", "exec", "runtimes", "image").
+	// "remove", "wait", "exec", "runtimes", "image", "read", "pid",
+	// "imageinfo", "commit", "rmi", "rmvolume", "imageconfig", "export", "ip",
+	// "netconfig").
 	Errs map[string]error
+	Auth engine.ImageAuth // what EnsureImageAuth was last given
 
-	mu   sync.Mutex
-	cs   map[string]*fakeContainer
-	runs []engine.Container
-	seq  int
+	mu       sync.Mutex
+	cs       map[string]*fakeContainer
+	runs     []engine.Container
+	seq      int
+	images   map[string]Image
+	volumes  map[string]bool
+	networks map[string]*fakeNetwork
+	exports  int
 }
 
-var _ engine.Engine = (*Engine)(nil)
+var (
+	_ engine.Engine     = (*Engine)(nil)
+	_ engine.FileReader = (*Engine)(nil)
+	_ engine.Pider      = (*Engine)(nil)
+	_ engine.Keeper     = (*Engine)(nil)
+)
 
 type fakeContainer struct {
-	st   engine.State
-	done chan struct{}
+	st      engine.State
+	done    chan struct{}
+	files   map[string][]byte
+	image   string
+	network string
+	ip      netip.Addr
 }
 
 func (e *Engine) err(op string) error {
@@ -55,6 +73,56 @@ func (e *Engine) Put(name string, labels map[string]string, running bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.put(name, labels, running)
+}
+
+// SetFile puts a file into container name (by name or id) for ReadFile.
+func (e *Engine) SetFile(name, path string, data []byte) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if c, err := e.find(name); err == nil {
+		if c.files == nil {
+			c.files = map[string][]byte{}
+		}
+		c.files[path] = append([]byte(nil), data...)
+	}
+}
+
+// ReadFile implements engine.FileReader: a file set with SetFile; a
+// missing file or container is engine.ErrNotFound ("read" in Errs fails it).
+func (e *Engine) ReadFile(_ context.Context, id, path string) ([]byte, error) {
+	if err := e.err("read"); err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c, err := e.find(id)
+	if err != nil {
+		return nil, err
+	}
+	b, ok := c.files[path]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s in %s", engine.ErrNotFound, path, id)
+	}
+	return append([]byte(nil), b...), nil
+}
+
+// Pid implements engine.Pider: 1000 + the container's sequence number
+// while it runs ("pid" in Errs fails it).
+func (e *Engine) Pid(_ context.Context, id string) (int, error) {
+	if err := e.err("pid"); err != nil {
+		return 0, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c, err := e.find(id)
+	if err != nil {
+		return 0, err
+	}
+	if !c.st.Running {
+		return 0, fmt.Errorf("%w: %s", sandbox.ErrStopped, id)
+	}
+	n, _ := strconv.Atoi(strings.TrimPrefix(c.st.ID, "c"))
+	return 1000 + n, nil
 }
 
 // SetLabel changes one label of container name (a tampered container).
@@ -96,7 +164,7 @@ func (e *Engine) find(ref string) (*fakeContainer, error) {
 	return nil, fmt.Errorf("%w: %s", engine.ErrNotFound, ref)
 }
 
-// Run implements engine.Engine.
+// Run implements engine.Engine; missing named volumes are created.
 func (e *Engine) Run(_ context.Context, c engine.Container) (string, error) {
 	if err := e.err("run"); err != nil {
 		return "", err
@@ -107,7 +175,16 @@ func (e *Engine) Run(_ context.Context, c engine.Container) (string, error) {
 		return "", fmt.Errorf("conflict: name %s in use", c.Name)
 	}
 	e.runs = append(e.runs, c)
-	return e.put(c.Name, c.Labels, true).st.ID, nil
+	for _, v := range c.Volumes {
+		if e.volumes == nil {
+			e.volumes = map[string]bool{}
+		}
+		e.volumes[v.Name] = true
+	}
+	fc := e.put(c.Name, c.Labels, true)
+	fc.image = c.Image
+	e.address(fc, string(c.Network))
+	return fc.st.ID, nil
 }
 
 // Inspect implements engine.Engine.
@@ -236,8 +313,31 @@ func (e *Engine) Runtimes(context.Context) ([]string, error) {
 	return append([]string(nil), e.RuntimeList...), nil
 }
 
-// EnsureImage implements engine.Engine.
-func (e *Engine) EnsureImage(context.Context, string) error { return e.err("image") }
+// EnsureImage implements engine.Engine; the image is then local (id
+// "sha256:" + ref) unless it already was.
+func (e *Engine) EnsureImage(_ context.Context, ref string) error {
+	if err := e.err("image"); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if _, ok := e.images[ref]; !ok {
+		if e.images == nil {
+			e.images = map[string]Image{}
+		}
+		e.images[ref] = Image{ID: "sha256:" + ref}
+	}
+	return nil
+}
+
+// EnsureImageAuth implements engine.AuthPuller; Auth records the last
+// credentials.
+func (e *Engine) EnsureImageAuth(_ context.Context, ref string, auth engine.ImageAuth) error {
+	e.mu.Lock()
+	e.Auth = auth
+	e.mu.Unlock()
+	return e.EnsureImage(context.Background(), ref)
+}
 
 // EngineHarness drives Contract for an engine backend constructor over a
 // fake Engine; a restart is a new backend over the same engine and state.

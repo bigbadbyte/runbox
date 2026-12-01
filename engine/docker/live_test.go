@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/backends/confined"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/backends/gvisor"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/backends/sysbox"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
@@ -35,6 +36,17 @@ func liveBackend(t *testing.T, dir string) *engine.Backend {
 
 func liveBackendImage(t *testing.T, dir, image string) *engine.Backend {
 	t.Helper()
+	return liveBackendWith(t, engine.Options{Image: image, StateDir: dir})
+}
+
+// liveBackendKeep is liveBackend with kept state named by keepPrefix.
+func liveBackendKeep(t *testing.T, dir, keepPrefix string) *engine.Backend {
+	t.Helper()
+	return liveBackendWith(t, engine.Options{Image: envOr("SANDBOX_DOCKER_LIVE_IMAGE", "busybox:1"), StateDir: dir, KeepPrefix: keepPrefix})
+}
+
+func liveBackendWith(t *testing.T, o engine.Options) *engine.Backend {
+	t.Helper()
 	if os.Getenv("SANDBOX_DOCKER_LIVE") != "1" {
 		t.Skip("set SANDBOX_DOCKER_LIVE=1 (scripts/test-docker-live.sh)")
 	}
@@ -43,13 +55,15 @@ func liveBackendImage(t *testing.T, dir, image string) *engine.Backend {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	o := engine.Options{Engine: d, Image: image, Prefix: LivePrefix, StateDir: dir}
+	o.Engine, o.Prefix = d, LivePrefix
 	var b *engine.Backend
 	switch os.Getenv("SANDBOX_DOCKER_LIVE_BACKEND") {
 	case "sysbox":
 		b, err = sysbox.New(o)
 	case "gvisor":
 		b, err = gvisor.New(o)
+	case "confined":
+		b, err = confined.New(o)
 	default:
 		b, err = engine.New(engine.Config{Name: "live", Runtime: "runc", Options: o})
 	}
@@ -236,6 +250,41 @@ echo "uptime $(cut -d' ' -f1 /proc/uptime)"`)
 	// (weeks here). Fails only right after a host boot.
 	if up := liveUptime(out); up <= 0 || up > 3600 {
 		t.Errorf("/proc/uptime %v is not the sandbox's own", up)
+	}
+}
+
+// confined (inside the test's private dockerd only): an inner dockerd
+// starts, nested namespaces work, the dropped capabilities are gone and no
+// host block device is reachable.
+func TestLiveConfinedNested(t *testing.T) {
+	img := os.Getenv("SANDBOX_DOCKER_LIVE_NESTED_IMAGE")
+	if os.Getenv("SANDBOX_DOCKER_LIVE_BACKEND") != "confined" || img == "" {
+		t.Skip("scripts/test-docker-live.sh confined only")
+	}
+	b := liveBackendImage(t, t.TempDir(), img)
+	sb, err := b.Create(context.Background(), sandbox.Spec{Owner: "live", Name: "confined"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sb.Remove(context.Background()) })
+	out := liveRun(t, sb, `(dockerd >/tmp/d.log 2>&1 &); for i in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
+docker info >/dev/null 2>&1 && echo dockerd-ok || tail -5 /tmp/d.log
+unshare -m -p -f --mount-proc true && echo nested-ok
+grep CapEff /proc/self/status
+mknod /tmp/sda b 8 0 2>/dev/null && head -c1 /tmp/sda >/dev/null 2>&1 && echo blockdev-open
+awk '$5=="/var/lib/docker"{f=1} END{if(f)print "docker-volume"}' /proc/self/mountinfo`)
+	t.Logf("inside:\n%s", out)
+	for _, want := range []string{"dockerd-ok", "nested-ok", "docker-volume"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(out, "blockdev-open") {
+		t.Error("a host block device is readable")
+	}
+	_, capEff, _ := strings.Cut(out, "CapEff:")
+	if c, err := strconv.ParseUint(strings.TrimSpace(strings.SplitN(capEff, "\n", 2)[0]), 16, 64); err != nil || c&(1<<16|1<<17|1<<22) != 0 {
+		t.Errorf("CapEff %q: SYS_MODULE, SYS_RAWIO or SYS_BOOT kept (%v)", capEff, err)
 	}
 }
 

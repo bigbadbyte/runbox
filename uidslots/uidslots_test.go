@@ -190,3 +190,44 @@ func TestWriteFailureRemovesClaim(t *testing.T) {
 		t.Fatal("failed claim left its file")
 	}
 }
+
+// Prune frees the slots of gone owners (and empty claims) only.
+func TestPrune(t *testing.T) {
+	a := newAlloc(t, small)
+	for _, o := range []string{"live", "dead"} {
+		if _, err := a.Claim(o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(a.slotFile(2), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Prune(func(o string) bool { return o == "dead" }); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := a.Lookup("live"); !ok {
+		t.Fatal("live owner pruned")
+	}
+	if r, err := a.Claim("new"); err != nil || r.Base != small.Base+small.Size {
+		t.Fatalf("dead slot not reused: %+v %v", r, err)
+	}
+	if r, err := a.Claim("new2"); err != nil || r.Base != small.Base+2*small.Size {
+		t.Fatalf("empty slot not reused: %+v %v", r, err)
+	}
+	file := filepath.Join(t.TempDir(), "file")
+	_ = os.WriteFile(file, nil, 0o600)
+	b, _ := New(small, filepath.Join(file, "slots"), "")
+	if err := b.Prune(func(string) bool { return true }); err == nil {
+		t.Error("prune under a file")
+	}
+	if os.Geteuid() == 0 {
+		return
+	}
+	if err := os.Chmod(a.dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(a.dir, 0o700) })
+	if err := a.Prune(func(string) bool { return true }); err == nil {
+		t.Error("prune in a read-only dir")
+	}
+}

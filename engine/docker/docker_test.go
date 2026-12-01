@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,8 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/docker/docker/api/types/blkiodev"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/mount"
+	"github.com/docker/docker/api/types/registry"
 	"github.com/docker/docker/api/types/system"
 
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
@@ -34,7 +38,7 @@ func TestRunCreatesConfinedContainer(t *testing.T) {
 		Name: "sandbox-o.n", Image: "img:1", Runtime: "sysbox-runc", Init: []string{"/init"}, TinyInit: true,
 		Env: []string{"A=1"}, Hostname: "sandbox", Labels: map[string]string{"k": "v"}, Network: sandbox.NetworkNone,
 		Mounts:   []sandbox.Mount{{Source: "/srv", Target: "/data", ReadOnly: true}},
-		Limits:   sandbox.Limits{CPUMillis: 1500, MemoryBytes: 1 << 30, Pids: 64},
+		Limits:   sandbox.Limits{CPUMillis: 1500, MemoryBytes: 1 << 30, Pids: 64, CPUShares: 1536, MemoryLowBytes: 1 << 29, IOWeight: 150},
 		ReadOnly: true,
 	})
 	if err != nil || id != "abc" {
@@ -70,6 +74,9 @@ func checkResources(t *testing.T, r container.Resources) {
 	if r.NanoCPUs != 1_500_000_000 || r.Memory != 1<<30 || r.MemorySwap != 1<<30 || r.PidsLimit == nil || *r.PidsLimit != 64 {
 		t.Fatalf("limits: %+v", r)
 	}
+	if r.CPUShares != 1536 || r.MemoryReservation != 1<<29 || r.BlkioWeight != 150 {
+		t.Fatalf("floors: %+v", r)
+	}
 }
 
 func checkNoPrivilege(t *testing.T, hc container.HostConfig) {
@@ -82,10 +89,47 @@ func checkNoPrivilege(t *testing.T, hc container.HostConfig) {
 	}
 }
 
+// PrivilegeGain drops no-new-privileges and adds nothing else.
+func TestRunPrivilegeGain(t *testing.T) {
+	hc := hostConfig(engine.Container{PrivilegeGain: true})
+	if hc.SecurityOpt != nil || hc.Privileged || len(hc.CapAdd) > 0 {
+		t.Fatalf("host config %+v", hc)
+	}
+}
+
+// Security's grants reach the host config; the masks are lifted but asked
+// read-only paths stay; the scratch volume yields to a mount there.
+func TestRunSecurity(t *testing.T) {
+	sec := engine.Security{CapAdd: []string{"ALL"}, CapDrop: []string{"SYS_BOOT"}, Unconfined: true, Scratch: []string{"/var/lib/docker"}}
+	hc := hostConfig(engine.Container{Security: sec, FS: sandbox.FS{ReadOnlyPaths: []string{"/etc/x"}}})
+	if !slices.Equal(hc.CapAdd, []string{"ALL"}) || !slices.Equal(hc.CapDrop, []string{"SYS_BOOT"}) || hc.Privileged {
+		t.Fatalf("caps %+v", hc)
+	}
+	if !slices.Contains(hc.SecurityOpt, "seccomp=unconfined") || !slices.Contains(hc.SecurityOpt, "apparmor=unconfined") ||
+		hc.MaskedPaths == nil || len(hc.MaskedPaths) != 0 || !slices.Equal(hc.ReadonlyPaths, []string{"/etc/x"}) {
+		t.Fatalf("confinement %+v", hc)
+	}
+	if len(hc.Mounts) != 1 || hc.Mounts[0].Type != mount.TypeVolume || hc.Mounts[0].Source != "" || hc.Mounts[0].Target != "/var/lib/docker" {
+		t.Fatalf("scratch %+v", hc.Mounts)
+	}
+	hc = hostConfig(engine.Container{Security: sec, Volumes: []engine.NamedVolume{{Name: "k", Target: "/var/lib/docker"}}})
+	if len(hc.Mounts) != 1 || hc.Mounts[0].Source != "k" || hc.ReadonlyPaths == nil || len(hc.ReadonlyPaths) != 0 {
+		t.Fatalf("covered scratch %+v", hc)
+	}
+}
+
 func TestRunNoLimitsLeavesDefaults(t *testing.T) {
 	hc := hostConfig(engine.Container{})
-	if hc.Memory != 0 || hc.MemorySwap != 0 || hc.PidsLimit != nil || hc.NanoCPUs != 0 || *hc.Init {
+	if hc.Memory != 0 || hc.MemorySwap != 0 || hc.PidsLimit != nil || hc.NanoCPUs != 0 || *hc.Init || hc.DNS != nil {
 		t.Fatalf("defaults: %+v", hc)
+	}
+}
+
+// A named network and DNS servers go to the daemon as given.
+func TestRunNamedNetworkAndDNS(t *testing.T) {
+	hc := hostConfig(engine.Container{Network: "gha-ci", DNS: []string{"10.213.0.1"}})
+	if hc.NetworkMode != "gha-ci" || !slices.Equal(hc.DNS, []string{"10.213.0.1"}) {
+		t.Fatalf("network/dns: %+v", hc)
 	}
 }
 
@@ -238,5 +282,65 @@ func TestNewBadHost(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "::bad")
 	if _, err := New(); err == nil {
 		t.Fatal("bad DOCKER_HOST accepted")
+	}
+}
+
+// EnsureImageAuth pulls with the encoded credentials; errors name the user
+// but never the password. No username = anonymous.
+func TestEnsureImageAuth(t *testing.T) {
+	e, d := newFakeEngine(t)
+	var hdr string
+	e.on("POST /images/create", func(w http.ResponseWriter, r *http.Request) {
+		hdr = r.Header.Get("X-Registry-Auth")
+		writeErr(w, http.StatusUnauthorized, "denied")
+	})
+	err := d.EnsureImageAuth(bg, "priv:1", engine.ImageAuth{Username: "bot", Password: "s3cret"})
+	if err == nil || !strings.Contains(err.Error(), "(as bot)") || strings.Contains(err.Error(), "s3cret") {
+		t.Fatalf("auth pull: %v", err)
+	}
+	var got registry.AuthConfig
+	if b, derr := base64.URLEncoding.DecodeString(hdr); derr != nil || json.Unmarshal(b, &got) != nil || got.Username != "bot" || got.Password != "s3cret" {
+		t.Fatalf("header %q", hdr)
+	}
+	hdr = "unset"
+	if err := d.EnsureImageAuth(bg, "pub:1", engine.ImageAuth{}); err == nil || strings.Contains(err.Error(), "(as") || hdr != "" {
+		t.Fatalf("anonymous: %v %q", err, hdr)
+	}
+}
+
+// FS maps onto Docker's tmpfs, shm size and read-only paths (Docker's own
+// read-only paths kept); zero FS leaves Docker's defaults.
+func TestHostConfigFS(t *testing.T) {
+	hc := hostConfig(engine.Container{FS: sandbox.FS{TmpBytes: 64 << 20, TmpNoexec: true, ShmBytes: 1 << 30, ReadOnlyPaths: []string{"/etc/ssl"}}})
+	if hc.Tmpfs["/tmp"] != "rw,nosuid,nodev,size=65536k,mode=1777,noexec" || hc.ShmSize != 1<<30 {
+		t.Fatalf("tmpfs/shm: %v %d", hc.Tmpfs, hc.ShmSize)
+	}
+	if !slices.Equal(hc.ReadonlyPaths, append(slices.Clone(dockerReadonlyPaths), "/etc/ssl")) {
+		t.Fatalf("read-only %v", hc.ReadonlyPaths)
+	}
+	hc = hostConfig(engine.Container{FS: sandbox.FS{TmpBytes: 1 << 20}})
+	if hc.Tmpfs["/tmp"] != "rw,nosuid,nodev,size=1024k,mode=1777" || hc.ShmSize != 0 || hc.ReadonlyPaths != nil {
+		t.Fatalf("exec tmp: %+v", hc)
+	}
+	if hc = hostConfig(engine.Container{}); hc.Tmpfs != nil || hc.ShmSize != 0 || hc.ReadonlyPaths != nil {
+		t.Fatalf("defaults: %+v", hc)
+	}
+}
+
+// IO limits become one-device blkio throttles; 0 rates stay unlimited.
+func TestApplyIOLimits(t *testing.T) {
+	var r container.Resources
+	applyLimits(&r, sandbox.Limits{IO: sandbox.IOLimits{Device: "8:0", ReadBps: 1 << 20, WriteIOPS: 500}})
+	if len(r.BlkioDeviceReadBps) != 1 || *r.BlkioDeviceReadBps[0] != (blkiodev.ThrottleDevice{Path: "/dev/block/8:0", Rate: 1 << 20}) ||
+		len(r.BlkioDeviceWriteIOps) != 1 || r.BlkioDeviceWriteIOps[0].Rate != 500 || r.BlkioDeviceWriteBps != nil || r.BlkioDeviceReadIOps != nil {
+		t.Fatalf("throttles %+v", r)
+	}
+	r = container.Resources{}
+	if applyLimits(&r, sandbox.Limits{Parent: "gha-runners.slice"}); r.CgroupParent != "gha-runners.slice" {
+		t.Fatalf("parent %q", r.CgroupParent)
+	}
+	r = container.Resources{}
+	if applyLimits(&r, sandbox.Limits{}); r.BlkioDeviceReadBps != nil || r.CgroupParent != "" {
+		t.Fatal("no limits set throttles")
 	}
 }

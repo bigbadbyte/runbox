@@ -48,6 +48,24 @@ type Sandbox interface {
 	Remove(ctx context.Context) error
 }
 
+// FileReader is an optional Sandbox ability: read one small file from
+// inside the sandbox without starting a process (an agent-mode sandbox's
+// image reports its progress this way, e.g. gha-scaleset's /run/gha-phases).
+// Reads are capped at MaxReadFile bytes. Sandboxes without it can't.
+type FileReader interface {
+	ReadFile(ctx context.Context, path string) ([]byte, error)
+}
+
+// MaxReadFile caps FileReader reads (1 MiB, as gha-scaleset's).
+const MaxReadFile = 1 << 20
+
+// Pider is an optional Sandbox ability: the host pid of a running
+// sandbox's init process (a frontend's privileged helper joins its
+// namespaces, e.g. for ID-mapped mounts). Sandboxes without it can't.
+type Pider interface {
+	InitPid(ctx context.Context) (int, error)
+}
+
 // Process is one process started by Sandbox.Exec.
 type Process interface {
 	// Wait blocks until the process exits and its output is flushed.

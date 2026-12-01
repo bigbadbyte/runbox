@@ -165,12 +165,25 @@ var featureEdits = map[sandbox.Feature]func(*sandbox.Spec){
 	sandbox.FeatureReadOnlyMounts: func(s *sandbox.Spec) {
 		s.Mounts = append(s.Mounts, sandbox.Mount{Source: "/tmp", Target: "/mnt", ReadOnly: true})
 	},
-	sandbox.FeatureNetworkHost: func(s *sandbox.Spec) { s.Network = sandbox.NetworkHost },
-	sandbox.FeatureLimitCPU:    func(s *sandbox.Spec) { s.Limits.CPUMillis = 500 },
-	sandbox.FeatureLimitMemory: func(s *sandbox.Spec) { s.Limits.MemoryBytes = 64 << 20 },
-	sandbox.FeatureLimitPids:   func(s *sandbox.Spec) { s.Limits.Pids = 64 },
-	sandbox.FeatureIDMap:       func(s *sandbox.Spec) { s.UIDMap = []sandbox.IDMapping{{HostID: 100000, Size: 1}} },
-	sandbox.FeatureLabels:      func(s *sandbox.Spec) { s.Labels = map[string]string{"k": "v"} },
+	sandbox.FeatureMountsReceive: func(s *sandbox.Spec) {
+		s.Mounts = append(s.Mounts, sandbox.Mount{Source: "/tmp", Target: "/mnt", Receive: true})
+	},
+	sandbox.FeatureNetworkHost:   func(s *sandbox.Spec) { s.Network = sandbox.NetworkHost },
+	sandbox.FeatureLimitCPU:      func(s *sandbox.Spec) { s.Limits.CPUMillis = 500 },
+	sandbox.FeatureLimitMemory:   func(s *sandbox.Spec) { s.Limits.MemoryBytes = 64 << 20 },
+	sandbox.FeatureLimitPids:     func(s *sandbox.Spec) { s.Limits.Pids = 64 },
+	sandbox.FeatureLimitFloors:   func(s *sandbox.Spec) { s.Limits.CPUShares = 512 },
+	sandbox.FeatureLimitParent:   func(s *sandbox.Spec) { s.Limits.Parent = "sandbox-contract.slice" },
+	sandbox.FeatureLimitIO:       func(s *sandbox.Spec) { s.Limits.IO = sandbox.IOLimits{Device: "8:0", ReadBps: 1 << 20} },
+	sandbox.FeatureTmpfs:         func(s *sandbox.Spec) { s.FS.TmpBytes = 16 << 20 },
+	sandbox.FeatureShm:           func(s *sandbox.Spec) { s.FS.ShmBytes = 16 << 20 },
+	sandbox.FeatureReadOnlyPaths: func(s *sandbox.Spec) { s.FS.ReadOnlyPaths = []string{"/etc"} },
+	sandbox.FeatureIDMap:         func(s *sandbox.Spec) { s.UIDMap = []sandbox.IDMapping{{HostID: 100000, Size: 1}} },
+	sandbox.FeatureLabels:        func(s *sandbox.Spec) { s.Labels = map[string]string{"k": "v"} },
+	sandbox.FeatureImage:         func(s *sandbox.Spec) { s.Image = "contract-image:1" },
+	sandbox.FeatureNetworkNamed:  func(s *sandbox.Spec) { s.Network = "contract-net" },
+	sandbox.FeatureDNS:           func(s *sandbox.Spec) { s.DNS = []string{"192.0.2.53"} },
+	sandbox.FeatureKeep:          func(s *sandbox.Spec) { s.Keep.Key = "contract" },
 }
 
 // applyFeature makes s use feature f; false if f is not a Spec feature.

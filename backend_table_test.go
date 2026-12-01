@@ -7,11 +7,13 @@ import (
 	"testing"
 
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
+	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/backends/confined"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/backends/gvisor"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/backends/kata"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/backends/sysbox"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/host"
+	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/hostrun"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/oci/runc"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/sandboxtest"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/uidslots"
@@ -41,8 +43,12 @@ func tableBackends(t *testing.T) []sandbox.Backend {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := []sandbox.Backend{jail, rc}
-	for _, f := range []func(engine.Options) (*engine.Backend, error){gvisor.New, kata.New, sysbox.New} {
+	hr, err := hostrun.New(hostrun.Config{Engine: &sandboxtest.Engine{}, Root: &hostrun.Local{}, Image: "x:1", StateDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := []sandbox.Backend{jail, rc, hr}
+	for _, f := range []func(engine.Options) (*engine.Backend, error){confined.New, gvisor.New, kata.New, sysbox.New} {
 		b, err := f(engine.Options{Engine: &sandboxtest.Engine{}, Image: "x:1", StateDir: t.TempDir()})
 		if err != nil {
 			t.Fatal(err)

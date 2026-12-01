@@ -12,19 +12,30 @@ type FeatureSet = Set[Feature]
 const (
 	FeatureRootFSDir      Feature = "rootfs.dir"      // Spec.RootFS.Dir (image rootfs)
 	FeatureReadOnlyRoot   Feature = "rootfs.readonly" // Spec.RootFS.ReadOnly
+	FeatureImage          Feature = "image"           // Spec.Image (container image)
 	FeatureInit           Feature = "init"            // Spec.Init / Spec.Env
 	FeatureMounts         Feature = "mounts"          // Spec.Mounts (read-write)
 	FeatureReadOnlyMounts Feature = "mounts.readonly" // Spec.Mounts with ReadOnly
+	FeatureMountsReceive  Feature = "mounts.receive"  // Spec.Mounts with Receive
 	FeatureNetworkHost    Feature = "network.host"    // Spec.Network = host
 	FeatureNetworkNone    Feature = "network.none"    // Spec.Network = none (isolated)
+	FeatureNetworkNamed   Feature = "network.named"   // Spec.Network = an engine network name
+	FeatureDNS            Feature = "dns"             // Spec.DNS
 	FeatureLimitCPU       Feature = "limits.cpu"
 	FeatureLimitMemory    Feature = "limits.memory"
 	FeatureLimitPids      Feature = "limits.pids"
-	FeatureIDMap          Feature = "idmap" // Spec.UIDMap / GIDMap
+	FeatureLimitFloors    Feature = "limits.floors" // Limits.CPUShares / MemoryLowBytes / IOWeight
+	FeatureLimitIO        Feature = "limits.io"     // Limits.IO (block IO throttles)
+	FeatureLimitParent    Feature = "limits.parent" // Limits.Parent (cgroup parent)
+	FeatureTmpfs          Feature = "fs.tmpfs"      // FS.TmpBytes / TmpNoexec
+	FeatureShm            Feature = "fs.shm"        // FS.ShmBytes
+	FeatureReadOnlyPaths  Feature = "fs.readonly"   // FS.ReadOnlyPaths
+	FeatureIDMap          Feature = "idmap"         // Spec.UIDMap / GIDMap
 	FeatureLabels         Feature = "labels"
 	FeatureStdin          Feature = "exec.stdin"
 	FeatureStderr         Feature = "exec.stderr" // stderr separate from stdout
 	FeatureExecFiles      Feature = "exec.files"
+	FeatureKeep           Feature = "keep" // Spec.Keep (state kept across sandboxes)
 )
 
 // SpecFeatures returns the features a spec uses.
@@ -37,18 +48,29 @@ func SpecFeatures(s Spec) FeatureSet {
 	}
 	add(s.RootFS.Dir != "", FeatureRootFSDir)
 	add(s.RootFS.ReadOnly, FeatureReadOnlyRoot)
+	add(s.Image != "", FeatureImage)
 	add(len(s.Init) > 0 || len(s.Env) > 0, FeatureInit)
 	for _, m := range s.Mounts {
 		add(!m.ReadOnly, FeatureMounts)
 		add(m.ReadOnly, FeatureReadOnlyMounts)
+		add(m.Receive, FeatureMountsReceive)
 	}
 	add(s.EffectiveNetwork() == NetworkHost, FeatureNetworkHost)
 	add(s.EffectiveNetwork() == NetworkNone, FeatureNetworkNone)
+	add(s.Network.Named(), FeatureNetworkNamed)
+	add(len(s.DNS) > 0, FeatureDNS)
 	add(s.Limits.CPUMillis > 0, FeatureLimitCPU)
 	add(s.Limits.MemoryBytes > 0, FeatureLimitMemory)
 	add(s.Limits.Pids > 0, FeatureLimitPids)
+	add(s.Limits.HasFloors(), FeatureLimitFloors)
+	add(s.Limits.IO.Set(), FeatureLimitIO)
+	add(s.Limits.Parent != "", FeatureLimitParent)
+	add(s.FS.TmpBytes > 0, FeatureTmpfs)
+	add(s.FS.ShmBytes > 0, FeatureShm)
+	add(len(s.FS.ReadOnlyPaths) > 0, FeatureReadOnlyPaths)
 	add(len(s.UIDMap) > 0 || len(s.GIDMap) > 0, FeatureIDMap)
 	add(len(s.Labels) > 0, FeatureLabels)
+	add(s.Keep.Key != "", FeatureKeep)
 	return NewSet(used...)
 }
 

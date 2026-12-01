@@ -113,7 +113,7 @@ func parseHolder(s string) inventory.Record {
 func userLabels(l map[string]string) map[string]string {
 	var out map[string]string
 	for k, v := range l {
-		if key, ok := strings.CutPrefix(k, LabelUserPrefix); ok {
+		if key, ok := strings.CutPrefix(k, LabelUserPrefix); ok && v != "" { // "" = blanked by a kept image
 			if out == nil {
 				out = map[string]string{}
 			}

@@ -90,18 +90,22 @@ func (c *containerSandbox) Stop(ctx context.Context, grace time.Duration) error 
 }
 
 // Remove implements sandbox.Sandbox; idempotent. A container that is not
-// the owner's (a name reused by someone else) is never removed.
+// the owner's (a name reused by someone else) is never removed. A kept
+// sandbox's state is saved first; if that fails, nothing is removed.
 func (c *containerSandbox) Remove(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.removed {
 		return nil
 	}
-	err := c.b.owned(ctx, c.id)
+	st, err := c.b.ownedState(ctx, c.id)
 	if err != nil && !errors.Is(err, sandbox.ErrNotFound) {
 		return err
 	}
 	if err == nil {
+		if err := c.b.keepState(ctx, st); err != nil {
+			return err
+		}
 		if err := c.b.cfg.Engine.Remove(ctx, c.id); err != nil && !errors.Is(err, ErrNotFound) {
 			return fmt.Errorf("remove %s: %w", c.id, err)
 		}
@@ -111,20 +115,62 @@ func (c *containerSandbox) Remove(ctx context.Context) error {
 	return nil
 }
 
+// ReadFile implements sandbox.FileReader when the engine can copy files
+// out (engine.FileReader); otherwise it reports ErrUnsupported. Only the
+// owner's own container is read.
+func (c *containerSandbox) ReadFile(ctx context.Context, path string) ([]byte, error) {
+	fr, ok := c.b.cfg.Engine.(FileReader)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s can't read files", sandbox.ErrUnsupported, c.b.cfg.Name)
+	}
+	c.mu.Lock()
+	removed := c.removed
+	c.mu.Unlock()
+	if removed {
+		return nil, sandbox.ErrRemoved
+	}
+	if err := c.b.owned(ctx, c.id); err != nil {
+		return nil, err
+	}
+	return fr.ReadFile(ctx, c.id, path)
+}
+
+// InitPid implements sandbox.Pider when the engine can tell (engine.Pider);
+// otherwise ErrUnsupported. Only the owner's own container is asked.
+func (c *containerSandbox) InitPid(ctx context.Context) (int, error) {
+	p, ok := c.b.cfg.Engine.(Pider)
+	if !ok {
+		return 0, fmt.Errorf("%w: %s can't report init pids", sandbox.ErrUnsupported, c.b.cfg.Name)
+	}
+	if err := c.usable(); err != nil {
+		return 0, err
+	}
+	if err := c.b.owned(ctx, c.id); err != nil {
+		return 0, err
+	}
+	return p.Pid(ctx, c.id)
+}
+
 // owned checks that container id is a managed container of this backend
 // (ErrNotFound if it is gone, ErrForeign otherwise).
 func (b *Backend) owned(ctx context.Context, id string) error {
+	_, err := b.ownedState(ctx, id)
+	return err
+}
+
+// ownedState is owned that also returns the container's state.
+func (b *Backend) ownedState(ctx context.Context, id string) (State, error) {
 	st, err := b.cfg.Engine.Inspect(ctx, id)
 	if errors.Is(err, ErrNotFound) {
-		return fmt.Errorf("%w: %s", sandbox.ErrNotFound, id)
+		return st, fmt.Errorf("%w: %s", sandbox.ErrNotFound, id)
 	}
 	if err != nil {
-		return fmt.Errorf("inspect %s: %w", id, err)
+		return st, fmt.Errorf("inspect %s: %w", id, err)
 	}
 	if st.Name != id || !b.ours(st, st.Labels[LabelOwner]) {
-		return fmt.Errorf("%w: %s is not a sandbox container of %s", sandbox.ErrForeign, id, b.cfg.Name)
+		return st, fmt.Errorf("%w: %s is not a sandbox container of %s", sandbox.ErrForeign, id, b.cfg.Name)
 	}
-	return nil
+	return st, nil
 }
 
 func orDiscard(w io.Writer) io.Writer {

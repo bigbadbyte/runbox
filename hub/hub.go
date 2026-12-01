@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -25,12 +26,18 @@ type Config struct {
 	StopGrace time.Duration
 	// SweepEvery is how often lifetimes are checked; 0 = DefaultSweepEvery.
 	SweepEvery time.Duration
+	// RemoveRetry is the first wait before a failed removal is retried
+	// (doubling per attempt, at most 5m); 0 = DefaultRemoveRetry.
+	RemoveRetry time.Duration
 	// Now is the clock; nil = time.Now. Tests set it.
 	Now func() time.Time
 }
 
 // DefaultSweepEvery is the lifetime check interval when none is set.
 const DefaultSweepEvery = time.Second
+
+// DefaultRemoveRetry is the first retry delay of a failed removal.
+const DefaultRemoveRetry = 10 * time.Second
 
 // Hub is the in-process Service.
 type Hub struct {
@@ -59,6 +66,12 @@ type entry struct {
 	created  time.Time
 	lastUsed time.Time
 	active   int // execs in flight; an active sandbox is never idle
+	// Removal (state removing): why, whether an attempt runs, the retry.
+	goneKind   EventKind
+	goneDetail string
+	inFlight   bool
+	attempts   int
+	retryAt    time.Time
 }
 
 func (e *entry) key() string { return e.client + "/" + string(e.handle) }
@@ -133,37 +146,84 @@ func (h *Hub) profileFor(c Client, name string) (Profile, error) {
 
 // lookup returns the client's running sandbox h.
 func (h *Hub) lookup(client string, hd Handle) (*entry, error) {
+	return h.find(client, hd, StateRunning)
+}
+
+// find returns the client's sandbox h if it is in one of states.
+func (h *Hub) find(client string, hd Handle, states ...State) (*entry, error) {
 	if _, err := h.client(client); err != nil {
 		return nil, err
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	e, ok := h.box[client+"/"+string(hd)]
-	if !ok || e.state != StateRunning {
+	if !ok || !slices.Contains(states, e.state) {
 		return nil, fmt.Errorf("%w: %s", sandbox.ErrNotFound, hd)
 	}
 	return e, nil
 }
 
-// remove takes e out of the hub, removes its sandbox, frees its booking
-// and, if kind is set, tells the client.
+// remove removes e's sandbox; then it takes e out of the hub, frees its
+// booking and, if kind is set, tells the client. A failed removal keeps e
+// (state removing, its slot still booked) for Sweep to retry, and sends
+// EventRemoveFailed; the first kind and detail are kept for the retry.
 func (h *Hub) remove(ctx context.Context, e *entry, kind EventKind, detail string) error {
 	h.mu.Lock()
 	if h.box[e.key()] != e {
 		h.mu.Unlock()
 		return nil // someone else removed it
 	}
-	delete(h.box, e.key())
+	if e.inFlight {
+		h.mu.Unlock()
+		return fmt.Errorf("%w: %s", ErrRemoving, e.handle)
+	}
+	if e.state != StateRemoving {
+		e.state, e.goneKind, e.goneDetail = StateRemoving, kind, detail
+	}
+	e.inFlight = true
+	kind, detail = e.goneKind, e.goneDetail
 	h.mu.Unlock()
 	err := removeSandbox(ctx, e.sb, h.cfg.StopGrace)
-	h.adm.Release(e.key())
+	h.mu.Lock()
+	e.inFlight = false
 	if err != nil {
-		detail += "; remove failed: " + err.Error()
+		e.attempts++
+		e.retryAt = h.now().Add(min(h.removeRetry()<<min(e.attempts-1, 5), maxRemoveRetry))
+	} else {
+		delete(h.box, e.key())
 	}
+	h.mu.Unlock()
+	if err != nil {
+		h.emit(e.client, Event{Kind: EventRemoveFailed, Handle: e.handle, At: h.now(), Detail: removeFailed(kind, detail, err)})
+		return err
+	}
+	h.adm.Release(e.key())
 	if kind != "" {
 		h.emit(e.client, Event{Kind: kind, Handle: e.handle, At: h.now(), Detail: detail})
 	}
-	return err
+	return nil
+}
+
+// removeFailed describes a failed removal and why it was removed.
+func removeFailed(kind EventKind, detail string, err error) string {
+	why := string(kind)
+	if detail != "" {
+		why += ": " + detail
+	}
+	if why == "" {
+		return "remove failed: " + err.Error()
+	}
+	return why + "; remove failed: " + err.Error()
+}
+
+// maxRemoveRetry caps the backoff between removal attempts.
+const maxRemoveRetry = 5 * time.Minute
+
+func (h *Hub) removeRetry() time.Duration {
+	if h.cfg.RemoveRetry > 0 {
+		return h.cfg.RemoveRetry
+	}
+	return DefaultRemoveRetry
 }
 
 func removeSandbox(ctx context.Context, sb sandbox.Sandbox, grace time.Duration) error {
@@ -181,7 +241,7 @@ func (h *Hub) Drain(ctx context.Context) error {
 	h.mu.Lock()
 	all := make([]*entry, 0, len(h.box))
 	for _, e := range h.box {
-		if e.state == StateRunning {
+		if e.state == StateRunning || e.state == StateRemoving {
 			all = append(all, e)
 		}
 	}

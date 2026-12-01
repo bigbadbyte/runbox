@@ -44,18 +44,42 @@ type Config struct {
 	Properties sandbox.PropertySet // isolation the runtime provides
 	// Checks run at preflight before the engine is asked (e.g. /dev/kvm).
 	Checks []func(context.Context) error
+	// Security is how far the runtime's default confinement is relaxed
+	// (zero = not at all); fixed by the backend package.
+	Security Security
 	Options
+}
+
+// Security relaxes a container's confinement so nested workloads (an inner
+// dockerd, bwrap) run without a user namespace. Every field is a grant.
+type Security struct {
+	CapAdd, CapDrop []string // capabilities on top of the engine's default set ("ALL" allowed)
+	// Unconfined lifts seccomp, AppArmor and the /proc and /sys masks.
+	Unconfined bool
+	// Scratch are targets that get an anonymous engine volume (removed with
+	// the container) unless a mount or named volume already covers them.
+	Scratch []string
 }
 
 // Options are the deployment's settings, the same for every engine backend.
 type Options struct {
 	Engine   Engine
-	Image    string // image every sandbox runs (Spec has no image yet)
+	Image    string // default image; Spec.Image overrides it per sandbox
 	Prefix   string // container name = Prefix + owner + "." + Spec.Name
 	Hostname string
 	// StateDir holds the claim files of adopted containers; "" =
 	// <os.TempDir()>/sandbox-engine-<Name>.
 	StateDir string
+	// ImageAuth pulls Image (only Image, never a Spec.Image) with
+	// credentials; the Engine must be an AuthPuller then. Zero = anonymous.
+	ImageAuth ImageAuth
+	// PrivilegeGain lets processes in a sandbox gain privilege (setuid
+	// binaries such as sudo) up to the sandbox's own root; the runtime's
+	// confinement still holds. false = no-new-privileges.
+	PrivilegeGain bool
+	// KeepPrefix names kept state (Spec.Keep): image KeepPrefix/<owner>.<key>,
+	// volumes KeepPrefix-<owner>.<key>-<name>; "" = DefaultKeepPrefix.
+	KeepPrefix string
 }
 
 // Backend is a sandbox.Backend over an Engine.
@@ -68,11 +92,15 @@ var _ sandbox.Backend = (*Backend)(nil)
 
 // baseFeatures are honoured by every engine backend. Host networking is
 // added only with property host_network; image rootfs dirs, id maps (the
-// runtime owns the user namespace) and exec files are not supported.
+// runtime owns the user namespace) and exec files are not supported. Named
+// networks are engine networks the host operator made (the caller picks
+// which; the engine adapter never creates one).
 var baseFeatures = []sandbox.Feature{
-	sandbox.FeatureReadOnlyRoot, sandbox.FeatureInit, sandbox.FeatureMounts, sandbox.FeatureReadOnlyMounts,
+	sandbox.FeatureReadOnlyRoot, sandbox.FeatureInit, sandbox.FeatureMounts, sandbox.FeatureReadOnlyMounts, sandbox.FeatureMountsReceive,
 	sandbox.FeatureNetworkNone, sandbox.FeatureLimitCPU, sandbox.FeatureLimitMemory, sandbox.FeatureLimitPids,
+	sandbox.FeatureLimitFloors, sandbox.FeatureLimitIO, sandbox.FeatureLimitParent, sandbox.FeatureTmpfs, sandbox.FeatureShm, sandbox.FeatureReadOnlyPaths,
 	sandbox.FeatureLabels, sandbox.FeatureStdin, sandbox.FeatureStderr,
+	sandbox.FeatureImage, sandbox.FeatureNetworkNamed, sandbox.FeatureDNS,
 }
 
 // New validates cfg and returns the backend.
@@ -82,6 +110,9 @@ func New(cfg Config) (*Backend, error) {
 	}
 	if cfg.Hostname == "" {
 		cfg.Hostname = DefaultHostname
+	}
+	if cfg.KeepPrefix == "" {
+		cfg.KeepPrefix = DefaultKeepPrefix
 	}
 	if cfg.StateDir == "" {
 		cfg.StateDir = filepath.Join(os.TempDir(), "sandbox-engine-"+cfg.Name)
@@ -95,6 +126,7 @@ func New(cfg Config) (*Backend, error) {
 	if cfg.Engine == nil {
 		errs = append(errs, errors.New("engine is required"))
 	}
+	errs = append(errs, checkAuth(cfg))
 	if !filepath.IsAbs(cfg.StateDir) || filepath.Clean(cfg.StateDir) != cfg.StateDir {
 		errs = append(errs, fmt.Errorf("state dir %q must be an absolute, clean path", cfg.StateDir))
 	}
@@ -104,6 +136,9 @@ func New(cfg Config) (*Backend, error) {
 	feats := slices.Clone(baseFeatures)
 	if cfg.Properties.Has(sandbox.PropHostNetwork) {
 		feats = append(feats, sandbox.FeatureNetworkHost)
+	}
+	if _, ok := cfg.Engine.(Keeper); ok {
+		feats = append(feats, sandbox.FeatureKeep)
 	}
 	return &Backend{cfg: cfg, feats: sandbox.NewSet(feats...)}, nil
 }
@@ -133,19 +168,55 @@ func (b *Backend) Preflight(ctx context.Context) error {
 		slices.Sort(have)
 		return fmt.Errorf("%s: runtime %q not registered in the engine (have: %s)", b.cfg.Name, b.cfg.Runtime, strings.Join(have, ", "))
 	}
-	if err := b.cfg.Engine.EnsureImage(ctx, b.cfg.Image); err != nil {
+	if err := b.ensureDefaultImage(ctx); err != nil {
 		return fmt.Errorf("%s: image %s: %w", b.cfg.Name, b.cfg.Image, err)
 	}
 	return nil
 }
 
+// checkAuth: credentials come as a pair, and need an engine that pulls
+// with them.
+func checkAuth(cfg Config) error {
+	a := cfg.ImageAuth
+	if a == (ImageAuth{}) {
+		return nil
+	}
+	if a.Username == "" || a.Password == "" {
+		return errors.New("image auth needs both username and password")
+	}
+	if _, ok := cfg.Engine.(AuthPuller); cfg.Engine != nil && !ok {
+		return errors.New("image auth: the engine cannot pull with credentials")
+	}
+	return nil
+}
+
+// ensureDefaultImage makes Image present, with ImageAuth if set.
+func (b *Backend) ensureDefaultImage(ctx context.Context) error {
+	if b.cfg.ImageAuth == (ImageAuth{}) {
+		return b.cfg.Engine.EnsureImage(ctx, b.cfg.Image)
+	}
+	return b.cfg.Engine.(AuthPuller).EnsureImageAuth(ctx, b.cfg.Image, b.cfg.ImageAuth)
+}
+
 // Create implements sandbox.Backend: a running container with the owner's
-// labels, under the backend's runtime.
+// labels, under the backend's runtime. A per-sandbox image (Spec.Image) is
+// made present first; the default image is Preflight's. A kept sandbox
+// starts from its kept state when that fits (keepStart).
 func (b *Backend) Create(ctx context.Context, s sandbox.Spec) (sandbox.Sandbox, error) {
 	if err := sandbox.CheckSpec(b, s); err != nil {
 		return nil, err
 	}
 	c := b.container(s)
+	if c.Image != b.cfg.Image {
+		if err := b.cfg.Engine.EnsureImage(ctx, c.Image); err != nil {
+			return nil, fmt.Errorf("%s: image %s: %w", b.cfg.Name, c.Image, err)
+		}
+	}
+	if s.Keep.Key != "" {
+		if err := b.keepStart(ctx, &c, s.Owner, s.Keep); err != nil {
+			return nil, fmt.Errorf("%s: keep %s: %w", b.cfg.Name, s.Keep.Key, err)
+		}
+	}
 	if _, err := b.cfg.Engine.Run(ctx, c); err != nil {
 		return nil, fmt.Errorf("%s: create %s: %w", b.cfg.Name, c.Name, err)
 	}
@@ -159,11 +230,19 @@ func (b *Backend) container(s sandbox.Spec) Container {
 		init = KeepaliveArgs
 	}
 	return Container{
-		Name: b.containerName(s.Owner, s.Name), Image: b.cfg.Image, Runtime: b.cfg.Runtime,
+		Name: b.containerName(s.Owner, s.Name), Image: b.image(s), Runtime: b.cfg.Runtime,
 		Init: init, TinyInit: true, Env: s.Env, Hostname: b.cfg.Hostname,
-		Labels: b.labels(s), Mounts: s.Mounts, Network: s.EffectiveNetwork(),
-		Limits: s.Limits, ReadOnly: s.RootFS.ReadOnly,
+		Labels: b.labels(s), Mounts: s.Mounts, Network: s.EffectiveNetwork(), DNS: s.DNS,
+		Limits: s.Limits, FS: s.FS, ReadOnly: s.RootFS.ReadOnly, PrivilegeGain: b.cfg.PrivilegeGain,
+		Security: b.cfg.Security,
 	}
+}
+
+func (b *Backend) image(s sandbox.Spec) string {
+	if s.Image != "" {
+		return s.Image
+	}
+	return b.cfg.Image
 }
 
 func (b *Backend) labels(s sandbox.Spec) map[string]string {

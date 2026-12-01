@@ -153,7 +153,7 @@ func TestProfileConfigChecks(t *testing.T) {
 	}
 	for _, want := range []string{
 		"name must be", `mode "batch"`, "at least one required", `backend "nope" is not registered`,
-		"image needs a Prepare hook", `"gpu" is not a known key`, `max "lots" must be a number`,
+		`"gpu" is not a known key`, `max "lots" must be a number`,
 		`max "later" must be a duration`, "allow: at least one value", `runtime "kata" is not in the profile's backends`,
 		`client "a": owner is required`, `profile "missing" is not defined`, `share owner "x"`,
 	} {

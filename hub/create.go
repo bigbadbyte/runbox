@@ -56,7 +56,7 @@ func (h *Hub) reserve(ctx context.Context, client string, c Client, p Profile, r
 			return nil, fmt.Errorf("evict %s: %w", victim.handle, err)
 		}
 	}
-	need := Capacity{CPUs: res.Resources.CPUs, MemoryMB: res.Resources.MemoryMB}
+	need := Capacity{CPUs: res.Resources.CPUs, MemoryMB: res.Resources.MemoryMB, DiskMB: res.Resources.DiskMB}
 	if ref := h.adm.Admit(Request{Key: e.key(), Client: client, Profile: res.Profile, Need: need, Priority: res.Priority}); ref != nil {
 		h.forget(e)
 		return nil, ref
@@ -128,10 +128,13 @@ func (h *Hub) start(ctx context.Context, c Client, p Profile, e *entry, env map[
 	if err != nil {
 		return err
 	}
+	h.mu.Lock() // List reads e.res under the lock while this sandbox starts
 	e.res.Backend = b.Name()
-	spec := specFor(c.Owner, p, e.res, env)
+	res := e.res
+	h.mu.Unlock()
+	spec := specFor(c.Owner, p, res, env)
 	if p.Prepare != nil {
-		if err := p.Prepare(ctx, e.res, &spec); err != nil {
+		if err := p.Prepare(ctx, res, &spec); err != nil {
 			return fmt.Errorf("prepare %s: %w", e.handle, err)
 		}
 	}
@@ -154,9 +157,11 @@ func specFor(owner string, p Profile, r Resolved, env map[string]string) sandbox
 		Owner:   owner,
 		Name:    string(handleOf(r.Profile, r.Name)),
 		RootFS:  p.RootFS,
+		Image:   r.Image,
 		Env:     envList(env),
 		Mounts:  append([]sandbox.Mount(nil), p.Mounts...),
 		Network: p.Network,
+		DNS:     append([]string(nil), p.DNS...),
 		Limits:  r.limits(),
 		UIDMap:  p.UIDMap,
 		GIDMap:  p.GIDMap,
@@ -243,8 +248,9 @@ func startFieldsSet(j Job) error {
 }
 
 // Delete implements Lifecycle.
+// A sandbox whose removal failed is retried at once.
 func (h *Hub) Delete(ctx context.Context, client string, hd Handle) error {
-	e, err := h.lookup(client, hd)
+	e, err := h.find(client, hd, StateRunning, StateRemoving)
 	if err != nil {
 		return err
 	}

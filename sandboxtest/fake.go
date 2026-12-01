@@ -41,9 +41,10 @@ func HostHandler(ctx context.Context, p sandbox.ProcessSpec) (sandbox.ExitStatus
 // AllFeatures is every feature the fake backend honours by default.
 var AllFeatures = sandbox.NewSet(
 	sandbox.FeatureRootFSDir, sandbox.FeatureReadOnlyRoot, sandbox.FeatureInit, sandbox.FeatureMounts,
-	sandbox.FeatureReadOnlyMounts, sandbox.FeatureNetworkHost, sandbox.FeatureNetworkNone,
-	sandbox.FeatureLimitCPU, sandbox.FeatureLimitMemory, sandbox.FeatureLimitPids, sandbox.FeatureIDMap,
+	sandbox.FeatureReadOnlyMounts, sandbox.FeatureMountsReceive, sandbox.FeatureNetworkHost, sandbox.FeatureNetworkNone,
+	sandbox.FeatureLimitCPU, sandbox.FeatureLimitMemory, sandbox.FeatureLimitPids, sandbox.FeatureLimitFloors, sandbox.FeatureLimitIO, sandbox.FeatureLimitParent, sandbox.FeatureTmpfs, sandbox.FeatureShm, sandbox.FeatureReadOnlyPaths, sandbox.FeatureIDMap,
 	sandbox.FeatureLabels, sandbox.FeatureStdin, sandbox.FeatureStderr, sandbox.FeatureExecFiles,
+	sandbox.FeatureImage, sandbox.FeatureNetworkNamed, sandbox.FeatureDNS, sandbox.FeatureKeep,
 )
 
 // Backend is an in-memory sandbox.Backend. Its
@@ -73,6 +74,16 @@ func (b *Backend) store() *Store {
 		}
 	})
 	return b.Store
+}
+
+// Sandbox returns the live sandbox id ("<owner>/<name>"), or nil.
+func (s *Store) Sandbox(id string) *Sandbox {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sb := s.sandboxes[id]; sb != nil && !sb.isRemoved() {
+		return sb
+	}
+	return nil
 }
 
 // Name implements sandbox.Backend.
@@ -163,6 +174,46 @@ type Sandbox struct {
 	done    chan struct{}
 	// Execs records every process spec run (Args only), for assertions.
 	Execs [][]string
+	files map[string][]byte
+}
+
+// SetFile puts a file into the sandbox for ReadFile.
+func (s *Sandbox) SetFile(path string, data []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.files == nil {
+		s.files = map[string][]byte{}
+	}
+	s.files[path] = append([]byte(nil), data...)
+}
+
+// ReadFile implements sandbox.FileReader: a file set with SetFile, else
+// sandbox.ErrNotFound; a removed sandbox is sandbox.ErrRemoved.
+func (s *Sandbox) ReadFile(_ context.Context, path string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.removed {
+		return nil, sandbox.ErrRemoved
+	}
+	b, ok := s.files[path]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s in %s", sandbox.ErrNotFound, path, s.id)
+	}
+	return append([]byte(nil), b...), nil
+}
+
+// FakePid is the init pid every running fake sandbox reports.
+const FakePid = 4242
+
+// InitPid implements sandbox.Pider: FakePid, or ErrRemoved / ErrStopped.
+func (s *Sandbox) InitPid(context.Context) (int, error) {
+	switch {
+	case s.isRemoved():
+		return 0, sandbox.ErrRemoved
+	case s.isStopped():
+		return 0, sandbox.ErrStopped
+	}
+	return FakePid, nil
 }
 
 // ID implements sandbox.Sandbox.

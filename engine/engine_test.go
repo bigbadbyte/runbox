@@ -127,9 +127,46 @@ func TestCreateContainer(t *testing.T) {
 		t.Fatalf("id %q", sb.ID())
 	}
 	checkContainer(t, e.Runs()[0], s)
+	if e.Runs()[0].PrivilegeGain {
+		t.Fatal("privilege gain by default")
+	}
 	s.Init, s.Name = []string{"/agent"}, "agent"
 	if _, err := b.Create(bg, s); err != nil || !slices.Equal(e.Runs()[1].Init, []string{"/agent"}) {
 		t.Fatalf("init: %v", err)
+	}
+}
+
+func TestCreatePrivilegeGain(t *testing.T) {
+	e := &sandboxtest.Engine{}
+	b := newBackend(t, e, func(c *engine.Config) { c.PrivilegeGain = true })
+	if _, err := b.Create(bg, sandbox.Spec{Owner: "o", Name: "n"}); err != nil || !e.Runs()[0].PrivilegeGain {
+		t.Fatalf("privilege gain lost: %v", err)
+	}
+}
+
+// Spec.Image, a named network and DNS reach the container; an image other
+// than the default is ensured before the run.
+func TestCreateImageNetworkDNS(t *testing.T) {
+	e := &sandboxtest.Engine{}
+	b := newBackend(t, e, nil)
+	s := sandbox.Spec{Owner: "gha", Name: "r1", Image: "runner:2", Network: "gha-ci", DNS: []string{"10.213.0.1"}}
+	if _, err := b.Create(bg, s); err != nil {
+		t.Fatal(err)
+	}
+	c := e.Runs()[0]
+	if c.Image != "runner:2" || c.Network != "gha-ci" || !slices.Equal(c.DNS, s.DNS) {
+		t.Fatalf("container: %+v", c)
+	}
+	bad := &sandboxtest.Engine{Errs: map[string]error{"image": errors.New("pull denied")}}
+	if _, err := newBackend(t, bad, nil).Create(bg, s); err == nil || !strings.Contains(err.Error(), "image runner:2: pull denied") {
+		t.Fatalf("missing image: %v", err)
+	}
+	if len(bad.Runs()) != 0 {
+		t.Fatal("ran without the image")
+	}
+	s.Image, s.Name = "", "r2"
+	if _, err := newBackend(t, bad, nil).Create(bg, s); err != nil || bad.Runs()[0].Image != "img:1" {
+		t.Fatalf("default image is Preflight's, not re-ensured: %v", err)
 	}
 }
 
@@ -170,5 +207,34 @@ func TestCreateErrors(t *testing.T) {
 	_, err := b.Create(bg, sandbox.Spec{Owner: "o", Name: "n", Network: sandbox.NetworkHost})
 	if !errors.Is(err, sandbox.ErrUnsupported) || !strings.Contains(err.Error(), "network.host") {
 		t.Fatalf("host network without the property: %v", err)
+	}
+}
+
+// noAuth is an engine that can only pull anonymously.
+type noAuth struct{ engine.Engine }
+
+// ImageAuth reaches the engine for the default image only; it must be a
+// complete pair and needs an AuthPuller.
+func TestImageAuth(t *testing.T) {
+	e := &sandboxtest.Engine{RuntimeList: []string{"sysbox-runc"}}
+	auth := engine.ImageAuth{Username: "u", Password: "p"}
+	b := newBackend(t, e, func(c *engine.Config) { c.ImageAuth = auth })
+	if err := b.Preflight(bg); err != nil || e.Auth != auth {
+		t.Fatalf("preflight: %v %+v", err, e.Auth)
+	}
+	base := engine.Config{Name: "s", Runtime: "r", Options: engine.Options{Engine: e, Image: "i"}}
+	for name, c := range map[string]struct {
+		eng  engine.Engine
+		auth engine.ImageAuth
+		want string
+	}{
+		"half":    {e, engine.ImageAuth{Username: "u"}, "both username and password"},
+		"no pull": {noAuth{e}, auth, "cannot pull with credentials"},
+	} {
+		cfg := base
+		cfg.Engine, cfg.ImageAuth = c.eng, c.auth
+		if _, err := engine.New(cfg); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

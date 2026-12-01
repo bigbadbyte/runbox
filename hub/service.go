@@ -38,6 +38,23 @@ type Executor interface {
 	Exec(ctx context.Context, client string, h Handle, p sandbox.ProcessSpec) (sandbox.Process, error)
 }
 
+// Reader reads small files from a sandbox in either mode (an agent's
+// image reports its progress in a file, e.g. gha-scaleset's
+// /run/gha-phases). A read does not count as use: the idle clock is left
+// alone. Errors: sandbox.ErrNotFound, sandbox.ErrUnsupported (the backend
+// can't read files).
+type Reader interface {
+	ReadFile(ctx context.Context, client string, h Handle, path string) ([]byte, error)
+}
+
+// Pider reports the host pid of a running sandbox's init (a frontend's
+// privileged helper joins its namespaces, e.g. gha-scaleset's ID-mapped
+// per-job volumes). Not part of Service: only local frontends can use a
+// host pid. Errors: sandbox.ErrNotFound, sandbox.ErrUnsupported.
+type Pider interface {
+	InitPid(ctx context.Context, client string, h Handle) (int, error)
+}
+
 // Observer shows profiles and sandbox events.
 type Observer interface {
 	// Profiles lists the profiles the client may use, with quota, use and
@@ -52,6 +69,7 @@ type Observer interface {
 type Service interface {
 	Lifecycle
 	Executor
+	Reader
 	Observer
 }
 
@@ -61,6 +79,9 @@ type State string
 const (
 	StateCreating State = "creating"
 	StateRunning  State = "running"
+	// StateRemoving: being removed, or a removal failed and is retried
+	// (the sandbox still counts against quotas and admission).
+	StateRemoving State = "removing"
 )
 
 // SandboxInfo describes one of a client's sandboxes.
@@ -101,6 +122,9 @@ const (
 	EventIdleExpired EventKind = "idle-expired"
 	// EventMaxExpired: removed after lifetime.max.
 	EventMaxExpired EventKind = "max-expired"
+	// EventRemoveFailed: a removal failed; the hub keeps the sandbox (state
+	// removing) and retries. The removal's own event follows its success.
+	EventRemoveFailed EventKind = "remove-failed"
 )
 
 // Event is one thing that happened to a client's sandbox.

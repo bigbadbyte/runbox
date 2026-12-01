@@ -179,14 +179,15 @@ func TestSpecValidate(t *testing.T) {
 		t.Fatalf("valid spec rejected: %v", err)
 	}
 	bad := sandbox.Spec{
-		Name: strings.Repeat("x", 65), Network: "bridge",
+		Name: strings.Repeat("x", 65), Network: "bad net", DNS: []string{"one.one"}, Image: "a b",
 		Mounts: []sandbox.Mount{{Source: "rel", Target: "/"}}, RootFS: sandbox.RootFS{Dir: "/a/../b"},
+		FS: sandbox.FS{TmpNoexec: true, ReadOnlyPaths: []string{"/", "etc"}}, Limits: sandbox.Limits{IO: sandbox.IOLimits{Device: "sda", ReadBps: 1}, Parent: "a/b"},
 	}
 	err := bad.Validate()
 	if !errors.Is(err, sandbox.ErrInvalidSpec) {
 		t.Fatalf("want ErrInvalidSpec, got %v", err)
 	}
-	for _, m := range []string{"owner is required", "name", "network", "mount", "rootfs"} {
+	for _, m := range []string{"owner is required", "name", "network", "dns", "image", "mount", "rootfs", "read-only path \"/\"", "read-only path \"etc\"", "tmp noexec", "io limits", "cgroup parent"} {
 		if !strings.Contains(err.Error(), m) {
 			t.Errorf("error %q lacks %q (every violation must be listed)", err, m)
 		}
@@ -195,6 +196,10 @@ func TestSpecValidate(t *testing.T) {
 		if (sandbox.Spec{Owner: "o", Name: n}).Validate() == nil {
 			t.Errorf("name %q accepted", n)
 		}
+	}
+	named := sandbox.Spec{Owner: "o", Name: "n", Network: "gha-ci", DNS: []string{"10.0.0.1", "fd00::1"}, Image: "r:1"}
+	if err := named.Validate(); err != nil || !named.Network.Named() || sandbox.NetworkHost.Named() || sandbox.Network("").Named() {
+		t.Fatalf("named network: %v", err)
 	}
 	if (sandbox.Spec{}).EffectiveNetwork() != sandbox.NetworkNone || (sandbox.Spec{Network: sandbox.NetworkHost}).EffectiveNetwork() != sandbox.NetworkHost {
 		t.Fatal("network default")
@@ -208,19 +213,24 @@ func TestSpecFeatures(t *testing.T) {
 	s := sandbox.Spec{
 		RootFS: sandbox.RootFS{Dir: "/img", ReadOnly: true}, Init: []string{"x"},
 		Mounts:  []sandbox.Mount{{Source: "/a", Target: "/b"}, {Source: "/c", Target: "/d", ReadOnly: true}},
-		Network: sandbox.NetworkHost, Limits: sandbox.Limits{CPUMillis: 1, MemoryBytes: 1, Pids: 1},
-		GIDMap: []sandbox.IDMapping{{}}, Labels: map[string]string{"a": "b"},
+		Network: sandbox.NetworkHost, Limits: sandbox.Limits{CPUMillis: 1, MemoryBytes: 1, Pids: 1, IOWeight: 10, IO: sandbox.IOLimits{Device: "8:0", WriteIOPS: 1}, Parent: "x.slice"},
+		FS:     sandbox.FS{TmpBytes: 1, ShmBytes: 1, ReadOnlyPaths: []string{"/etc"}},
+		GIDMap: []sandbox.IDMapping{{}}, Labels: map[string]string{"a": "b"}, Image: "i", DNS: []string{"1.1.1.1"},
 	}
 	got := sandbox.SpecFeatures(s)
 	for _, f := range []sandbox.Feature{sandbox.FeatureRootFSDir, sandbox.FeatureReadOnlyRoot, sandbox.FeatureInit,
 		sandbox.FeatureMounts, sandbox.FeatureReadOnlyMounts, sandbox.FeatureNetworkHost, sandbox.FeatureLimitCPU,
-		sandbox.FeatureLimitMemory, sandbox.FeatureLimitPids, sandbox.FeatureIDMap, sandbox.FeatureLabels} {
+		sandbox.FeatureLimitMemory, sandbox.FeatureLimitPids, sandbox.FeatureLimitFloors, sandbox.FeatureLimitIO, sandbox.FeatureLimitParent, sandbox.FeatureTmpfs, sandbox.FeatureShm, sandbox.FeatureReadOnlyPaths, sandbox.FeatureIDMap, sandbox.FeatureLabels,
+		sandbox.FeatureImage, sandbox.FeatureDNS} {
 		if !got.Has(f) {
 			t.Errorf("feature %s not detected", f)
 		}
 	}
-	if got.Has(sandbox.FeatureNetworkNone) {
-		t.Error("host network must not report network.none")
+	if got.Has(sandbox.FeatureNetworkNone) || got.Has(sandbox.FeatureNetworkNamed) {
+		t.Error("host network must not report network.none or network.named")
+	}
+	if !sandbox.SpecFeatures(sandbox.Spec{Network: "br"}).Has(sandbox.FeatureNetworkNamed) {
+		t.Error("named network not detected")
 	}
 	if minimal := sandbox.SpecFeatures(sandbox.Spec{}); minimal.String() != "{network.none}" {
 		t.Errorf("minimal spec uses %v", minimal)
@@ -281,5 +291,18 @@ func TestRunWaitError(t *testing.T) {
 	sb, _ := b.Create(context.Background(), sandbox.Spec{Owner: "o", Name: "w"})
 	if _, err := sandbox.Run(context.Background(), sb, sandbox.ProcessSpec{Args: []string{"x"}}, sandbox.RunOptions{}); err == nil {
 		t.Fatal("wait error must propagate")
+	}
+}
+
+// A cgroup parent is a systemd slice name or an absolute cgroup path.
+func TestLimitsParent(t *testing.T) {
+	for p, ok := range map[string]bool{
+		"gha-runners-default.slice": true, "/sandbox/x": true, "x.slice": true,
+		".slice": false, "a b.slice": false, "/": false, "/a/../b": false, "rel/x": false, "x": false,
+	} {
+		s := sandbox.Spec{Owner: "o", Name: "n", Limits: sandbox.Limits{Parent: p}}
+		if err := s.Validate(); (err == nil) != ok {
+			t.Errorf("parent %q: %v", p, err)
+		}
 	}
 }

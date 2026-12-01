@@ -23,6 +23,8 @@ var (
 	// ErrWrongMode: the call does not fit the sandbox's mode (Exec on an
 	// agent-mode sandbox).
 	ErrWrongMode = errors.New("wrong sandbox mode")
+	// ErrRemoving: the sandbox is being removed right now; retry later.
+	ErrRemoving = errors.New("sandbox removal in progress")
 	// ErrClosed: the hub was closed.
 	ErrClosed = errors.New("hub closed")
 )

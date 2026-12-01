@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"archive/tar"
 	"context"
 	"errors"
 	"fmt"
@@ -13,7 +14,9 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/registry"
 
+	"github.com/bigbadbyte/lib-devops/libs/go/sandbox"
 	"github.com/bigbadbyte/lib-devops/libs/go/sandbox/engine"
 )
 
@@ -37,6 +40,18 @@ func (d *Docker) Inspect(ctx context.Context, id string) (engine.State, error) {
 	}
 	st.Running = insp.State != nil && insp.State.Running
 	return st, nil
+}
+
+// Pid implements engine.Pider: the init's host pid of a running container.
+func (d *Docker) Pid(ctx context.Context, id string) (int, error) {
+	insp, err := d.c.ContainerInspect(ctx, id)
+	if err != nil {
+		return 0, notFound(err)
+	}
+	if insp.State == nil || !insp.State.Running || insp.State.Pid <= 0 {
+		return 0, fmt.Errorf("%w: container %s is not running", sandbox.ErrStopped, id)
+	}
+	return insp.State.Pid, nil
 }
 
 // List implements engine.Containers: running or not, every label matched
@@ -102,6 +117,24 @@ func (d *Docker) Runtimes(ctx context.Context) ([]string, error) {
 
 // EnsureImage implements engine.Daemon: present, or pulled anonymously.
 func (d *Docker) EnsureImage(ctx context.Context, ref string) error {
+	return d.ensureImage(ctx, ref, image.PullOptions{}, "")
+}
+
+// EnsureImageAuth implements engine.AuthPuller: present, or pulled with
+// auth (gha-scaleset pullOptions; dockerd sends it to ref's registry only).
+// Errors name the user, never the password.
+func (d *Docker) EnsureImageAuth(ctx context.Context, ref string, auth engine.ImageAuth) error {
+	if auth.Username == "" {
+		return d.EnsureImage(ctx, ref)
+	}
+	enc, err := registry.EncodeAuthConfig(registry.AuthConfig{Username: auth.Username, Password: auth.Password})
+	if err != nil {
+		return errors.New("image credentials: cannot encode")
+	}
+	return d.ensureImage(ctx, ref, image.PullOptions{RegistryAuth: enc}, " (as "+auth.Username+")")
+}
+
+func (d *Docker) ensureImage(ctx context.Context, ref string, opts image.PullOptions, who string) error {
 	_, err := d.c.ImageInspect(ctx, ref)
 	if err == nil {
 		return nil
@@ -109,9 +142,9 @@ func (d *Docker) EnsureImage(ctx context.Context, ref string) error {
 	if !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("inspect %s: %w", ref, err)
 	}
-	rc, err := d.c.ImagePull(ctx, ref, image.PullOptions{})
+	rc, err := d.c.ImagePull(ctx, ref, opts)
 	if err != nil {
-		return fmt.Errorf("%s not present, and pulling it failed: %w", ref, err)
+		return fmt.Errorf("%s not present, and pulling it%s failed: %w", ref, who, err)
 	}
 	_, _ = io.Copy(io.Discard, rc)
 	_ = rc.Close()
@@ -119,4 +152,20 @@ func (d *Docker) EnsureImage(ctx context.Context, ref string) error {
 		return fmt.Errorf("%s not present after the pull: %w", ref, err)
 	}
 	return nil
+}
+
+// ReadFile implements engine.FileReader: one small file copied out over
+// the Engine API (gha-scaleset's ReadFile; works on exited containers and
+// needs no capabilities). At most sandbox.MaxReadFile bytes.
+func (d *Docker) ReadFile(ctx context.Context, id, path string) ([]byte, error) {
+	rc, _, err := d.c.CopyFromContainer(ctx, id, path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s in %s: %w", path, id, notFound(err))
+	}
+	defer rc.Close()
+	tr := tar.NewReader(rc)
+	if _, err := tr.Next(); err != nil {
+		return nil, fmt.Errorf("read %s in %s: %w", path, id, err)
+	}
+	return io.ReadAll(io.LimitReader(tr, sandbox.MaxReadFile))
 }
