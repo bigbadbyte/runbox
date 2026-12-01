@@ -97,7 +97,7 @@ type StickyResetter interface {
 
 // ImageInfo is what a runner was actually started from (logs, metrics):
 // the reference asked for, the resolved image ID, and the runner image's
-// own version and git revision (its io.bbb.gha-scaleset.runner-version /
+// own version and git revision (its io.github.bigbadbyte.runbox.runner-version /
 // -revision labels; "" for images built before 0.21.1).
 type ImageInfo struct {
 	Ref, ID, Version, Revision string

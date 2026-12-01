@@ -140,7 +140,7 @@ type PoolInfo struct {
 // Image is the runner-image contract a driver requires. The container runtime
 // is shared, but each CI system needs its own agent in the image.
 type ImageContract struct {
-	// Label that runner images declare, e.g. io.bbb.gha-scaleset.contract=github/v1.
+	// Label that runner images declare, e.g. io.github.bigbadbyte.runbox.contract=github/v1.
 	// Empty = no check.
 	Contract string
 }

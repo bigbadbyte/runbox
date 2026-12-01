@@ -23,8 +23,8 @@ import (
 )
 
 func main() {
-	root := flag.String("root", "/srv/gha-test", "base for shared/, repos/, workflows/, extra/")
-	img := flag.String("image", "bbb-gha-runner:next", "runner image")
+	root := flag.String("root", "/srv/runbox-test", "base for shared/, repos/, workflows/, extra/")
+	img := flag.String("image", "runbox-gha-runner:next", "runner image")
 	ref := flag.String("workflow-ref", "bigbadbyte/lib-devops/.github/workflows/ci.yml@refs/heads/main", "simulated jobWorkflowRef")
 	sock := flag.Bool("host-docker", false, "also mount the host docker socket (unsafe) and check it works")
 	flag.Parse()

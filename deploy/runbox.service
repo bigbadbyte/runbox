@@ -1,5 +1,5 @@
 [Unit]
-Description=GitHub Actions runner scale sets (ephemeral Sysbox containers)
+Description=runbox: single-use CI runners (GitHub Actions scale sets; ephemeral Sysbox containers)
 Documentation=https://github.com/bigbadbyte/runbox
 After=network-online.target docker.service sysbox.service
 Wants=network-online.target
@@ -13,18 +13,18 @@ Type=simple
 # with `user:` re-runs itself unprivileged keeping only the capabilities
 # per-job volumes / disk images need (rfc GHA-009). No ExecStartPre needed;
 # deploy/setup-network.sh is a legacy fallback for daemons that don't run as root.
-ExecStart=/usr/local/bin/runbox -config /etc/gha-scaleset/config.yaml
+ExecStart=/usr/local/bin/runbox -config /etc/runbox/config.yaml
 # Re-read the config now (rfc GHA-029; also every config.interval). Changes
 # apply in-process; keys that need root restart the daemon gracefully
 # (exit 75, Restart=always), busy runners are adopted. Config from git:
 # config.src.* in a drop-in (examples/18-config-from-git.sh).
 ExecReload=/bin/kill -HUP $MAINPID
-# Staging mounts for volume modes (ro/noexec/nosuid/nodev) live under /run/gha-scaleset.
-RuntimeDirectory=gha-scaleset
+# Staging mounts for volume modes (ro/noexec/nosuid/nodev) live under /run/runbox.
+RuntimeDirectory=runbox
 RuntimeDirectoryPreserve=restart
 # Small state (runner -> job for metrics labels across restarts) and
 # per-runner disk images (runner.resources.max.diskMB). The daemon chowns it to `user:`.
-StateDirectory=gha-scaleset
+StateDirectory=runbox
 StateDirectoryMode=0700
 # Busy runners are left running on stop/restart and re-adopted on start.
 KillSignal=SIGTERM

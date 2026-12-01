@@ -1,24 +1,24 @@
 [Unit]
-Description=gha-scaleset runner DNS forwarder (caching, retrying, IPv6-aware; rfc GHA-018)
+Description=runbox runner DNS forwarder (caching, retrying, IPv6-aware; rfc GHA-018)
 Documentation=https://github.com/bigbadbyte/runbox
-# Listens on the gha-ci bridge IP (IP_FREEBIND: may start before the bridge exists).
+# Listens on the runner bridge IP (IP_FREEBIND: may start before the bridge exists).
 After=network-online.target
 Wants=network-online.target
-Before=gha-scaleset.service
+Before=runbox.service
 
 [Service]
 Type=simple
-User=gha-dns
-Group=gha-dns
-# The daemon talks to the control socket; it is created 0660 gha-dns:gha-dns
-# inside RuntimeDirectory (gha-scaleset is in group gha-dns).
-RuntimeDirectory=gha-dns
+User=runbox-dns
+Group=runbox-dns
+# The daemon talks to the control socket; it is created 0660 runbox-dns:runbox-dns
+# inside RuntimeDirectory (the daemon user runbox is in group runbox-dns).
+RuntimeDirectory=runbox-dns
 RuntimeDirectoryMode=0750
-# Remembers the listen address announced by gha-scaleset (listen: auto,
+# Remembers the listen address announced by the runbox daemon (listen: auto,
 # rfc GHA-020), so a restart binds it without waiting for the daemon.
-StateDirectory=gha-dns
+StateDirectory=runbox-dns
 StateDirectoryMode=0700
-ExecStart=/usr/local/bin/runbox dns -config /etc/gha-scaleset/dns.yaml
+ExecStart=/usr/local/bin/runbox dns -config /etc/runbox/dns.yaml
 Restart=always
 RestartSec=2
 TimeoutStopSec=10

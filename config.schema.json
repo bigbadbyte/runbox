@@ -292,7 +292,7 @@
         },
         "driver": {
           "default": "github",
-          "description": "CI system this profile connects to. Each driver needs a matching runner image (contract label io.bbb.gha-scaleset.contract). {profile: free override} {reload: restarts this profile's session}",
+          "description": "CI system this profile connects to. Each driver needs a matching runner image (contract label io.github.bigbadbyte.runbox.contract). {profile: free override} {reload: restarts this profile's session}",
           "enum": [
             "github"
           ],
@@ -1432,7 +1432,7 @@
     },
     "driver": {
       "default": "github",
-      "description": "CI system this profile connects to. Each driver needs a matching runner image (contract label io.bbb.gha-scaleset.contract). {profile: free override} {reload: restarts this profile's session}",
+      "description": "CI system this profile connects to. Each driver needs a matching runner image (contract label io.github.bigbadbyte.runbox.contract). {profile: free override} {reload: restarts this profile's session}",
       "enum": [
         "github"
       ],

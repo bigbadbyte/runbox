@@ -3,7 +3,7 @@ package config
 // scalesetOptions: options for which CI pool a profile registers and how many runners.
 func scalesetOptions() []option {
 	return []option{
-		mk("driver", kString, "github", "CI system this profile connects to. Each driver needs a matching runner image (contract label io.bbb.gha-scaleset.contract).",
+		mk("driver", kString, "github", "CI system this profile connects to. Each driver needs a matching runner image (contract label io.github.bigbadbyte.runbox.contract).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Driver })
 			}).choices(Drivers...),

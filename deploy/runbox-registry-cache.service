@@ -1,26 +1,26 @@
 [Unit]
-Description=gha-scaleset registry cache (caching pull-through for runners, rfc GHA-006)
+Description=runbox registry cache (caching pull-through for runners, rfc GHA-006)
 Documentation=https://github.com/bigbadbyte/runbox
-# Listens on the gha-ci bridge IP, which gha-scaleset creates at start.
-After=network-online.target docker.service gha-registry-cache-storage.service
+# Listens on the runner bridge IP, which the runbox daemon creates at start.
+After=network-online.target docker.service runbox-registry-cache-storage.service
 Wants=network-online.target
-# Disk cap (storage.cap: hard, default): gha-registry-cache-storage.service
+# Disk cap (storage.cap: hard, default): runbox-registry-cache-storage.service
 # mounts the ext4 image at registryCache.dir on the host first.
-Requires=gha-registry-cache-storage.service
+Requires=runbox-registry-cache-storage.service
 
 [Service]
 Type=simple
-User=gha-registry-cache
-Group=gha-registry-cache
+User=runbox-registry-cache
+Group=runbox-registry-cache
 # The daemon (root today) talks to the control socket; it is created 0660
-# gha-registry-cache:gha-registry-cache inside RuntimeDirectory.
-RuntimeDirectory=gha-registry-cache
+# runbox-registry-cache:runbox-registry-cache inside RuntimeDirectory.
+RuntimeDirectory=runbox-registry-cache
 RuntimeDirectoryMode=0750
-# Remembers the listen address announced by gha-scaleset (listen: auto,
+# Remembers the listen address announced by the runbox daemon (listen: auto,
 # rfc GHA-020), so a restart binds it without waiting for the daemon.
-StateDirectory=gha-registry-cache
+StateDirectory=runbox-registry-cache
 StateDirectoryMode=0700
-ExecStart=/usr/local/bin/runbox registry-cache -config /etc/gha-scaleset/registry-cache.yaml
+ExecStart=/usr/local/bin/runbox registry-cache -config /etc/runbox/registry-cache.yaml
 Restart=always
 RestartSec=5
 TimeoutStopSec=30
@@ -60,7 +60,7 @@ SystemCallErrorNumber=EPERM
 # Only the cache (registryCache.dir) is writable. Keep in sync with registryCache.dir.
 # It must exist before start (systemd sets up the sandbox before
 # ExecStartPre); install-registry-cache.sh creates it. "-" = don't fail if missing.
-ReadWritePaths=-/srv/gha/registry-cache
+ReadWritePaths=-/srv/runbox/registry-cache
 MemoryMax=1G
 TasksMax=512
 
