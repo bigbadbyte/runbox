@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/clonevol"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
+	"github.com/bigbadbyte/runbox/internal/ci"
+	"github.com/bigbadbyte/runbox/internal/clonevol"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/metrics"
+	"github.com/bigbadbyte/runbox/internal/privdrop"
+	"github.com/bigbadbyte/runbox/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/scaler"
+	"github.com/bigbadbyte/runbox/internal/testutil"
 )
 
 // cloneVolume: a cloned volume at mountPath (any path: nothing special

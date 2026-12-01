@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 
 	"github.com/docker/docker/api/types/blkiodev"
 	"github.com/docker/docker/api/types/container"

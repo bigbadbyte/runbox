@@ -9,7 +9,7 @@ import (
 	"net/netip"
 	"os"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
+	"github.com/bigbadbyte/runbox/internal/netfw"
 )
 
 // Host files read by GatherDNS (variables so tests can point them at

@@ -25,7 +25,7 @@ func knownDriver(d string) bool {
 
 // DefaultRunnerImage is the released runner image; the release workflow pins the
 // tag via -ldflags "-X .../config.DefaultRunnerImage=...".
-var DefaultRunnerImage = "ghcr.io/bigbadbyte/lib-devops/gha-runner:latest"
+var DefaultRunnerImage = "ghcr.io/bigbadbyte/runbox/gha-runner:latest"
 
 type kind int
 

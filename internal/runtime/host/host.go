@@ -24,8 +24,8 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
+	"github.com/bigbadbyte/runbox/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/runtime/docker"
 )
 
 // envConfined: see docker.EnvConfined (the image's confine step).

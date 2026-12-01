@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/privdrop"
 )
 
 // dropPrivileges re-runs the daemon as res.User after the root phase,

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/ci"
+	"github.com/bigbadbyte/runbox/internal/metrics"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
 // runOf: exemplar labels of a job (rfc GHA-013).

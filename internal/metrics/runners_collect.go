@@ -6,7 +6,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
+	"github.com/bigbadbyte/runbox/internal/resources"
 )
 
 // Describe implements prometheus.Collector.

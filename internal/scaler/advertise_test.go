@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
+	"github.com/bigbadbyte/runbox/internal/testutil"
 )
 
 // How many more of a min the ledger could book now (rfc GHA-041).

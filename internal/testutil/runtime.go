@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
 // Fake is an in-memory runtime.Backend for tests.

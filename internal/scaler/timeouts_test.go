@@ -2,7 +2,7 @@ package scaler
 
 import (
 	"context"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,8 +11,8 @@ import (
 
 	"github.com/actions/scaleset"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
+	"github.com/bigbadbyte/runbox/internal/metrics"
+	"github.com/bigbadbyte/runbox/internal/testutil"
 )
 
 // rfc GHA-026: runner.timeouts.start - a runner whose image never reports

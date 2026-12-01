@@ -9,8 +9,8 @@ import (
 
 	"github.com/actions/scaleset"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
+	"github.com/bigbadbyte/runbox/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/testutil"
 )
 
 type fakeCache struct {

@@ -7,7 +7,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
+	"github.com/bigbadbyte/runbox/internal/resources"
 )
 
 // RunnerSource lists the runners of one profile (scaler.Scaler adapter).

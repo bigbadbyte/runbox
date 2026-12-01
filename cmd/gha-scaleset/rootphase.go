@@ -16,17 +16,17 @@ import (
 	"strings"
 	"syscall"
 
-	dockerbackend "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
+	dockerbackend "github.com/bigbadbyte/runbox/internal/runtime/docker"
 
 	"golang.org/x/sys/unix"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/diskimg"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
-	hostrt "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/slices"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/diskimg"
+	"github.com/bigbadbyte/runbox/internal/netfw"
+	"github.com/bigbadbyte/runbox/internal/privdrop"
+	hostrt "github.com/bigbadbyte/runbox/internal/runtime/host"
+	"github.com/bigbadbyte/runbox/internal/scaler"
+	"github.com/bigbadbyte/runbox/internal/slices"
 )
 
 // rootPhase does the privileged setup (rfc GHA-009) before profiles start:

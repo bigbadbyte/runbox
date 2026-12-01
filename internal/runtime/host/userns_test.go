@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host/sandbox"
+	"github.com/bigbadbyte/runbox/internal/resources"
+	"github.com/bigbadbyte/runbox/internal/runtime/host/sandbox"
 )
 
 func writeSubids(t *testing.T, dir, uid, gid string) {

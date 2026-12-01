@@ -10,9 +10,9 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/configuration"
+	"github.com/bigbadbyte/runbox/internal/configuration"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/runbox/internal/config"
 )
 
 // parentWatch (rfc GHA-029 §5): with user:, the root parent owns the

@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/clonevol"
+	"github.com/bigbadbyte/runbox/internal/clonevol"
 )
 
 // SchemaID is the $id of the generated schema.
-const SchemaID = "https://github.com/bigbadbyte/lib-devops/tools/gha-scaleset/config.schema.json"
+const SchemaID = "https://github.com/bigbadbyte/runbox/config.schema.json"
 
 // Schema returns the JSON Schema (draft 2020-12) for the YAML config file,
 // generated from the option table. Commit it as config.schema.json; a test

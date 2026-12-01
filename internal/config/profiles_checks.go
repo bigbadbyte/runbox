@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
+	"github.com/bigbadbyte/runbox/internal/netfw"
 )
 
 // validateGlobal checks the root-only settings.

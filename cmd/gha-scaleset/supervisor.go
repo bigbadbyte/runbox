@@ -8,12 +8,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/configuration"
+	"github.com/bigbadbyte/runbox/internal/configuration"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
+	"github.com/bigbadbyte/runbox/internal/ci"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/scaler"
 )
 
 // supervisor runs the profiles and applies config reloads to them (rfc

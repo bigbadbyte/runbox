@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host/sandbox"
+	"github.com/bigbadbyte/runbox/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/runtime/host/sandbox"
 )
 
 // Root is everything a host runner needs root for (rfc GHA-026 §4). The

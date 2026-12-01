@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/dnsfwd"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/rebind"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/dnsfwd"
+	"github.com/bigbadbyte/runbox/internal/netfw"
+	"github.com/bigbadbyte/runbox/internal/rebind"
 )
 
 // fakeNet answers GatherNetwork with a runner network on subnet.

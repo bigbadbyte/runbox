@@ -1,6 +1,6 @@
 package config
 
-import "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+import "github.com/bigbadbyte/runbox/internal/runtime"
 
 // timeoutOptions: runner.timeouts (rfc GHA-026), one runner's life on
 // every runtime. All ceilings: a profile may only shorten them. Checked

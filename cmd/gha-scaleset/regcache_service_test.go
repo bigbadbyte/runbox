@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/rebind"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/rebind"
 )
 
 func cacheRes(t *testing.T) *config.Resolved {

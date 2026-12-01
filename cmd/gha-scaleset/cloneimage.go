@@ -13,10 +13,10 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/clonevol"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/diskimg"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
+	"github.com/bigbadbyte/runbox/internal/clonevol"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/diskimg"
+	"github.com/bigbadbyte/runbox/internal/privdrop"
 )
 
 // cloneImages: the managed images of all profiles' cloned volumes (each

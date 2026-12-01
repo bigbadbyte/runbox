@@ -3,7 +3,7 @@ package scaler
 import (
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
 // Live is what may change while the scaler runs (rfc GHA-029: config

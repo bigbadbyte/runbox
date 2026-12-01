@@ -423,7 +423,7 @@
               ]
             },
             "image": {
-              "default": "ghcr.io/bigbadbyte/lib-devops/gha-runner:latest",
+              "default": "ghcr.io/bigbadbyte/runbox/gha-runner:latest",
               "description": "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/). {profile: free override} {reload: applied live}",
               "type": [
                 "string",
@@ -1296,7 +1296,7 @@
       "type": "object"
     }
   },
-  "$id": "https://github.com/bigbadbyte/lib-devops/tools/gha-scaleset/config.schema.json",
+  "$id": "https://github.com/bigbadbyte/runbox/config.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Config file for gha-scaleset (GitHub Actions runner scale set on Docker + Sysbox). Every key can also be set with --<dotted.key> on the CLI or GHA_SCALESET_<KEY> in the environment (precedence: defaults < file < env < flags). url and either app.* or token are required, but may come from flags/env.",
@@ -1866,7 +1866,7 @@
           "type": "object"
         },
         "image": {
-          "default": "ghcr.io/bigbadbyte/lib-devops/gha-runner:latest",
+          "default": "ghcr.io/bigbadbyte/runbox/gha-runner:latest",
           "description": "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/). {profile: free override} {reload: applied live}",
           "type": "string"
         },

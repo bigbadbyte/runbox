@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
+	"github.com/bigbadbyte/runbox/internal/ci"
 )
 
 // fakeAPI serves the two REST endpoints RunRef uses plus the App token

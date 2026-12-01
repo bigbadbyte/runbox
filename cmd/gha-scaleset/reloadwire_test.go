@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/configuration"
+	"github.com/bigbadbyte/runbox/internal/configuration"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/diskimg"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/diskimg"
+	"github.com/bigbadbyte/runbox/internal/metrics"
+	"github.com/bigbadbyte/runbox/internal/scaler"
 )
 
 // rfc GHA-029: the in-process reload wiring end to end, without docker: the

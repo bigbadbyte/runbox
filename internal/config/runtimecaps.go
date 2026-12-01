@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
 // capabilitiesOf reads the backend registry (a variable so tests can check

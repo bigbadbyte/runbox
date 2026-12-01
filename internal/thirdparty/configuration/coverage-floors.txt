@@ -1,3 +1,0 @@
-# Per-package coverage floors below the default 80% (DEVELOPMENT.md §3.2).
-# Format: <package path suffix> <percent> <reason>
-# None yet.

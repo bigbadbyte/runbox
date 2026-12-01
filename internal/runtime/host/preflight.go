@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
 // labelRuntimes: see docker.LabelRuntimes (not imported: tests fake it).

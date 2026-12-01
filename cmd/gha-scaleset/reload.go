@@ -9,9 +9,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/configuration"
+	"github.com/bigbadbyte/runbox/internal/configuration"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/runbox/internal/config"
 )
 
 // Config reload (rfc GHA-029 §2.1). The document (the -config file, or the

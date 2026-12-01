@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
 // checkVolumeDirs: every configured volume's host dir must exist; warn

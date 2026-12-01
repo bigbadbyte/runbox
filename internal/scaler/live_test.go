@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
 // rfc GHA-029: reloaded values apply to the next decision; running runners

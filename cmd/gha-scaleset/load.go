@@ -3,8 +3,8 @@ package main
 import (
 	"os"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/privdrop"
 )
 
 // loadConfig resolves the full configuration: defaults < file < env < flags

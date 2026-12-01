@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	dockerbackend "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
+	dockerbackend "github.com/bigbadbyte/runbox/internal/runtime/docker"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
 func main() {

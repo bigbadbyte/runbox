@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/clonevol"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
+	"github.com/bigbadbyte/runbox/internal/ci"
+	"github.com/bigbadbyte/runbox/internal/clonevol"
+	"github.com/bigbadbyte/runbox/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/scaler"
 )
 
 // cloneVol is one profile's cloned volume (scaler.RunnerVolume, Refresher,

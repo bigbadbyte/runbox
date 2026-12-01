@@ -1,9 +1,9 @@
 VERSION ?= $(shell head -n1 VERSION | tr -d '\r\n')
 # Default runner image baked into the binary; release CI pins it to the image
 # built from the same commit (IMAGE_TAG), so binary and image always match.
-IMAGE      ?= ghcr.io/bigbadbyte/lib-devops/gha-runner
+IMAGE      ?= ghcr.io/bigbadbyte/runbox/gha-runner
 IMAGE_TAG  ?= $(VERSION)
-PKG        := github.com/bigbadbyte/lib-devops/tools/gha-scaleset
+PKG        := github.com/bigbadbyte/runbox
 LDFLAGS    := -s -w -X main.version=$(VERSION) -X $(PKG)/internal/config.DefaultRunnerImage=$(IMAGE):$(IMAGE_TAG)
 PKGS       := ./cmd/... ./internal/...
 # Release targets: one binary per OS/arch (Go can't mix ELF and Mach-O in one file).

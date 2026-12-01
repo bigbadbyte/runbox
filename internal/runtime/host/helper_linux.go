@@ -18,7 +18,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host/sandbox"
+	"github.com/bigbadbyte/runbox/internal/runtime/host/sandbox"
 )
 
 // envStage marks the helper's second stage (inside the new namespaces):

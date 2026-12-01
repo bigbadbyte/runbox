@@ -18,11 +18,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/diskimg"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/rebind"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/regcache"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/diskimg"
+	"github.com/bigbadbyte/runbox/internal/privdrop"
+	"github.com/bigbadbyte/runbox/internal/rebind"
+	"github.com/bigbadbyte/runbox/internal/regcache"
 )
 
 // runRegistryCache is `gha-scaleset registry-cache`: the registry cache service (rfc

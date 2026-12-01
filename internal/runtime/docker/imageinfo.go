@@ -3,7 +3,7 @@ package docker
 import (
 	"context"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
 // Runner image version labels (image/Dockerfile).

@@ -27,7 +27,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
+	"github.com/bigbadbyte/runbox/internal/ci"
 )
 
 var _ ci.RefFacts = (*Pool)(nil)

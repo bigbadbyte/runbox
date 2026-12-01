@@ -2,7 +2,7 @@
 
 package host
 
-import "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privhelper"
+import "github.com/bigbadbyte/runbox/internal/privhelper"
 
 // Serve is unavailable off Linux.
 func Serve(*privhelper.Conn, privhelper.Policy, *Local) error { return errLinuxOnly }

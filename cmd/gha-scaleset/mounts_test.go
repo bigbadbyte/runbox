@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
 func TestStartMountsApplyModes(t *testing.T) {

@@ -9,8 +9,8 @@ import (
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/errdefs"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/hostnet"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
+	"github.com/bigbadbyte/runbox/internal/hostnet"
+	"github.com/bigbadbyte/runbox/internal/netfw"
 )
 
 // GatherNetwork collects the host facts netfw.Detect needs (rfc GHA-009).

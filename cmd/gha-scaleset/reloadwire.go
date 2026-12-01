@@ -10,10 +10,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/configuration"
+	"github.com/bigbadbyte/runbox/internal/configuration"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/privdrop"
 )
 
 // Reload wiring (rfc GHA-029 §5, §6).

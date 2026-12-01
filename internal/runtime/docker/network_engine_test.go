@@ -16,8 +16,8 @@ import (
 
 	"github.com/docker/docker/api/types/network"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/hostnet"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
+	"github.com/bigbadbyte/runbox/internal/hostnet"
+	"github.com/bigbadbyte/runbox/internal/netfw"
 )
 
 // hostDNSFixtures points hostnet.GatherDNS at temp files (missing unless written).

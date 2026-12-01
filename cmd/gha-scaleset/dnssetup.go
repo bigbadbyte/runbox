@@ -6,10 +6,10 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/dnsfwd"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/hostnet"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/netfw"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/dnsfwd"
+	"github.com/bigbadbyte/runbox/internal/hostnet"
+	"github.com/bigbadbyte/runbox/internal/netfw"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
 // hostDNSOf reads the host's upstream DNS (runners' fallback); a variable so

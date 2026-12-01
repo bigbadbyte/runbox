@@ -1,6 +1,6 @@
 package scaler
 
-import "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
+import "github.com/bigbadbyte/runbox/internal/metrics"
 
 // publishState exports current counts, the queue, and the shared budget to
 // metrics after each event/reconcile.

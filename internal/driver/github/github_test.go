@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/actions/scaleset"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/runbox/internal/ci"
+	"github.com/bigbadbyte/runbox/internal/config"
 )
 
 func TestRegistered(t *testing.T) {

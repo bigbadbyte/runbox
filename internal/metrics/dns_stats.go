@@ -3,7 +3,7 @@ package metrics
 import (
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/dnsfwd"
+	"github.com/bigbadbyte/runbox/internal/dnsfwd"
 )
 
 // dnsStatsDescs are the forwarder statistics of rfc GHA-020 (next to the

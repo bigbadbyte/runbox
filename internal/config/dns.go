@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/dnsfwd"
+	"github.com/bigbadbyte/runbox/internal/dnsfwd"
 )
 
 // validate checks the global dns section (rfc GHA-018).

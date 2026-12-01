@@ -11,8 +11,8 @@ import (
 
 	"github.com/actions/scaleset"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
+	"github.com/bigbadbyte/runbox/internal/metrics"
+	"github.com/bigbadbyte/runbox/internal/testutil"
 )
 
 func TestPhaseDurations(t *testing.T) {

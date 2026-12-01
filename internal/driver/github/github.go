@@ -16,7 +16,7 @@ import (
 
 	"github.com/actions/scaleset"
 	"github.com/actions/scaleset/listener"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
+	"github.com/bigbadbyte/runbox/internal/ci"
 )
 
 // Name of this driver in config (driver: github).

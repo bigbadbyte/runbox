@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/dnsfwd"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/dnsfwd"
 )
 
 // dnsControl is the forwarder control client the link needs (faked in tests).

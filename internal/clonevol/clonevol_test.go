@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/testutil"
+	"github.com/bigbadbyte/runbox/internal/testutil"
 )
 
 type clock struct{ t time.Time }

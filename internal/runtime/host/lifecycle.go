@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/hostnet"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/resources"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host/sandbox"
+	"github.com/bigbadbyte/runbox/internal/hostnet"
+	"github.com/bigbadbyte/runbox/internal/resources"
+	"github.com/bigbadbyte/runbox/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/runtime/host/sandbox"
 )
 
 // Unit is one host runner's transient systemd service.

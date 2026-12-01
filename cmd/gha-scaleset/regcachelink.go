@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/regcache"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/scaler"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/regcache"
+	"github.com/bigbadbyte/runbox/internal/scaler"
 )
 
 // cacheLink is the daemon side of the registry cache (rfc GHA-006): one

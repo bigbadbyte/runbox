@@ -5,7 +5,7 @@ package main
 import (
 	"os"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/runbox/internal/config"
 )
 
 // hostHelper: no privilege separation off Linux (user: is Linux only).

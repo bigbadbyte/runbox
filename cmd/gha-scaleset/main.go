@@ -13,18 +13,18 @@ import (
 	"strings"
 	"syscall"
 
-	dockerbackend "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
-	hostrt "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host"
+	dockerbackend "github.com/bigbadbyte/runbox/internal/runtime/docker"
+	hostrt "github.com/bigbadbyte/runbox/internal/runtime/host"
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/dnsfwd"
-	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/driver/github" // registers driver "github"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/metrics"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privdrop"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/regcache"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/dnsfwd"
+	_ "github.com/bigbadbyte/runbox/internal/driver/github" // registers driver "github"
+	"github.com/bigbadbyte/runbox/internal/metrics"
+	"github.com/bigbadbyte/runbox/internal/privdrop"
+	"github.com/bigbadbyte/runbox/internal/regcache"
+	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
 var version = "dev"

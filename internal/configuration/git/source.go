@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/configuration"
+	"github.com/bigbadbyte/runbox/internal/configuration"
 )
 
 // Source fetches one file at a ref from a git repository (configuration

@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/actions/scaleset"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker" // runner.runtime backends
-	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host"
+	"github.com/bigbadbyte/runbox/internal/config"
+	_ "github.com/bigbadbyte/runbox/internal/runtime/docker" // runner.runtime backends
+	_ "github.com/bigbadbyte/runbox/internal/runtime/host"
 )
 
 func main() {

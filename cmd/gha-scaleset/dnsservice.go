@@ -16,9 +16,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/dnsfwd"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/rebind"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/dnsfwd"
+	"github.com/bigbadbyte/runbox/internal/rebind"
 )
 
 // runDNS is `gha-scaleset dns`: the runner DNS forwarder service (rfc

@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/libs/go/configuration"
-	_ "github.com/bigbadbyte/lib-devops/libs/go/configuration/git" // source type "git"
+	"github.com/bigbadbyte/runbox/internal/configuration"
+	_ "github.com/bigbadbyte/runbox/internal/configuration/git" // source type "git"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/runbox/internal/config"
 )
 
 // The document source of the process that owns it (rfc GHA-029 §1):

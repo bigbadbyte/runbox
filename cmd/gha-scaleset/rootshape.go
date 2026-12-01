@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
+	"github.com/bigbadbyte/runbox/internal/config"
 )
 
 // rootShape (rfc GHA-029 §4): what the root phase, the privilege drop, the

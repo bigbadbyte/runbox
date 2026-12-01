@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/ci"
+	"github.com/bigbadbyte/runbox/internal/ci"
 )
 
 // Early per-job volume attach (rfc GHA-038). The job-started hook reports the

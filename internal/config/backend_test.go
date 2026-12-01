@@ -4,6 +4,6 @@ package config
 // sysbox-runc, which must be registered (rfc GHA-022). Importing the backend
 // package only registers it; no Docker daemon is contacted.
 import (
-	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
-	_ "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host"
+	_ "github.com/bigbadbyte/runbox/internal/runtime/docker"
+	_ "github.com/bigbadbyte/runbox/internal/runtime/host"
 )

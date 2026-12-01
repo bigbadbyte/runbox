@@ -7,10 +7,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/config"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/privhelper"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
-	hostrt "github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/host"
+	"github.com/bigbadbyte/runbox/internal/config"
+	"github.com/bigbadbyte/runbox/internal/privhelper"
+	"github.com/bigbadbyte/runbox/internal/runtime"
+	hostrt "github.com/bigbadbyte/runbox/internal/runtime/host"
 )
 
 // Privilege separation for the host runtime (rfc GHA-026 §4): the root

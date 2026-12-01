@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/clonevol"
+	"github.com/bigbadbyte/runbox/internal/clonevol"
 )
 
 // VolumeSource is a volume's source: exactly one type (rfc GHA-032). Only

@@ -4,8 +4,8 @@ import (
 	"os"
 	"sync"
 
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime"
-	"github.com/bigbadbyte/lib-devops/tools/gha-scaleset/internal/runtime/docker"
+	"github.com/bigbadbyte/runbox/internal/runtime"
+	"github.com/bigbadbyte/runbox/internal/runtime/docker"
 )
 
 func init() {
