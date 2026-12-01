@@ -45,7 +45,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Name != "bbb-ci" || c.MaxRunners != 4 || c.Run.Runtime != "sysbox-runc" || c.Run.Network != "gha-ci" ||
-		c.Volumes.Shared().MountPath != "/mnt/shared" || c.Volumes.Shared().Mode != "rwx" || c.Volumes.Repo().HostPath != "" || c.Run.Resources.Max.CPUs != 4 || c.Run.Resources.Max.MemoryMB != 10240 || c.Run.NamePrefix != "gha-bbb-ci-" ||
+		c.Volumes.Shared().MountPath != "/mnt/shared" || c.Volumes.Shared().Mode != "rwx" || c.Volumes.Repo().HostPath != "" || c.Run.Resources.Max.CPUs != 4 || c.Run.Resources.Max.MemoryMB != 10240 || c.Run.NamePrefix != "rbx-bbb-ci-" ||
 		c.Run.Image != DefaultRunnerImage || c.Run.Timeouts.Lifetime.String() != "6h0m0s" {
 		t.Fatalf("defaults: %+v", c)
 	}

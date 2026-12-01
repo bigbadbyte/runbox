@@ -462,7 +462,7 @@
               ]
             },
             "namePrefix": {
-              "description": "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override} {reload: restarts this profile's session}",
+              "description": "Runner/container name prefix (default rbx-<name>-; aux profiles rbx-<profile>-; up to 0.23.0 gha-..., whose leftovers are still found). Used to find leftovers after restarts. {profile: free override} {reload: restarts this profile's session}",
               "type": [
                 "string",
                 "null"
@@ -1895,7 +1895,7 @@
           "type": "object"
         },
         "namePrefix": {
-          "description": "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override} {reload: restarts this profile's session}",
+          "description": "Runner/container name prefix (default rbx-<name>-; aux profiles rbx-<profile>-; up to 0.23.0 gha-..., whose leftovers are still found). Used to find leftovers after restarts. {profile: free override} {reload: restarts this profile's session}",
           "type": "string"
         },
         "network": {

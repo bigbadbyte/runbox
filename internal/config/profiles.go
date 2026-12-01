@@ -217,7 +217,7 @@ func profileNames(root *Config, env, flags []AuxOverride) ([]string, error) {
 func auxProfile(root *Config, n string, env, flags []AuxOverride, skipSecrets bool) (*Config, error) {
 	p := root.clone()
 	// Never inherit the root's container name prefix: it would make two
-	// profiles' runners indistinguishable by name (default: gha-<profile>-).
+	// profiles' runners indistinguishable by name (default: rbx-<profile>-).
 	p.Run.NamePrefix = ""
 	if node, ok := root.Aux[n]; ok {
 		if err := overlayNode(p, &node); err != nil {

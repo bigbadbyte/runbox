@@ -27,9 +27,6 @@ import (
 // .../home/runner/_work: directory not empty", live 2026-11-12), which
 // the daemon uses to read the runner's prep phases.
 
-// LabelStickyBase records the runner image a kept state was built on.
-const LabelStickyBase = "io.bbb.gha-scaleset.sticky-base"
-
 // stickyKey: Docker-safe image/volume name part.
 var stickyKey = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,99}$`)
 
@@ -57,7 +54,7 @@ func (d *Docker) stickyStart(ctx context.Context, s *runtime.RunnerSpec) error {
 	}
 	kept, err := d.c.ImageInspect(ctx, stickyImage(s.Sticky))
 	switch {
-	case err == nil && kept.Config != nil && kept.Config.Labels[LabelStickyBase] == base.ID:
+	case err == nil && kept.Config != nil && label(kept.Config.Labels, LabelStickyBase) == base.ID:
 		s.Image = stickyImage(s.Sticky)
 	case err == nil: // built on another runner image: start over
 		if err := d.StickyReset(ctx, s.Sticky); err != nil {
@@ -81,14 +78,15 @@ func stickyMounts(s runtime.RunnerSpec) []mount.Mount {
 // runner's own registration (.runner, .credentials*) is not kept: the next
 // runner gets a fresh single-use one.
 func (d *Docker) stickyKeep(ctx context.Context, id string, insp container.InspectResponse) error {
-	key := insp.Config.Labels[LabelSticky]
+	key := label(insp.Config.Labels, LabelSticky)
 	if key == "" {
 		return nil
 	}
-	base := insp.Config.Labels[LabelStickyBase]
+	kept := map[string]string{}
+	setLabel(kept, LabelStickyBase, label(insp.Config.Labels, LabelStickyBase))
 	_, err := d.c.ContainerCommit(ctx, id, container.CommitOptions{
 		Reference: stickyImage(key),
-		Config:    &container.Config{Labels: map[string]string{LabelStickyBase: base}},
+		Config:    &container.Config{Labels: kept},
 		Pause:     true,
 		Changes:   nil,
 	})
@@ -97,9 +95,6 @@ func (d *Docker) stickyKeep(ctx context.Context, id string, insp container.Inspe
 	}
 	return nil
 }
-
-// LabelSticky marks a sticky runner's container with its key.
-const LabelSticky = "io.bbb.gha-scaleset.sticky"
 
 // StickyReset drops a key's kept state (image and volumes).
 func (d *Docker) StickyReset(ctx context.Context, key string) error {

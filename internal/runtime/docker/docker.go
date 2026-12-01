@@ -26,36 +26,20 @@ import (
 	"github.com/docker/docker/errdefs"
 )
 
-// Labels put on every runner container so leftovers can be found after a restart.
-const (
-	LabelManaged  = "io.bbb.gha-scaleset.managed"
-	LabelScaleSet = "io.bbb.gha-scaleset.scaleset"
-	LabelRunner   = "io.bbb.gha-scaleset.runner"
-	// LabelOwner = "<profile>/<scale set name>": the unit of ownership. Each
-	// profile's scaler only lists/removes containers carrying its own owner key.
-	LabelOwner = "io.bbb.gha-scaleset.owner"
-	// LabelProfile is informational (docker ps --filter label=...profile=gloss).
-	LabelProfile = "io.bbb.gha-scaleset.profile"
-	// LabelCacheToken carries the runner's registry cache token so a
-	// restarted daemon can re-register its adopted runners (rfc GHA-006).
-	// Visible to Docker API users only, who are root-equivalent anyway.
-	LabelCacheToken = "io.bbb.gha-scaleset.registry-cache-token"
-	// labelCacheTokenOld: runners started by < 0.6.0 (read only, so a daemon
-	// upgrade re-registers their tokens).
-	labelCacheTokenOld = "io.bbb.gha-scaleset.gateway-token"
-)
-
 // legacyOwner maps containers created before profiles existed (no owner label)
 // to the default profile, so an upgrade adopts its own running runners.
 func ownerOf(labels map[string]string) string {
-	if o := labels[LabelOwner]; o != "" {
+	if o := label(labels, LabelOwner); o != "" {
 		return o
 	}
-	if labels[LabelManaged] == "true" && labels[LabelScaleSet] != "" {
-		return runtime.OwnerKey("default", labels[LabelScaleSet])
+	if managed(labels) && label(labels, LabelScaleSet) != "" {
+		return runtime.OwnerKey("default", label(labels, LabelScaleSet))
 	}
 	return ""
 }
+
+// managed: the container is a runner (or holder) of some runbox daemon.
+func managed(labels map[string]string) bool { return label(labels, LabelManaged) == "true" }
 
 // Docker is the Docker Engine client the Docker backends use.
 type Docker struct {
@@ -152,10 +136,6 @@ func pullOptions(auth runtime.ImageAuth) (image.PullOptions, error) {
 	return image.PullOptions{RegistryAuth: enc}, nil
 }
 
-// LabelContract is the image label declaring which CI driver contract the image
-// implements, e.g. "github/v1". Drivers refuse images with a different one.
-const LabelContract = "io.bbb.gha-scaleset.contract"
-
 // CheckContract verifies the image declares the driver's contract. An image
 // without the label is accepted with no check (custom images), so existing
 // setups keep working; a DIFFERENT contract is an error.
@@ -169,7 +149,7 @@ func (d *Docker) CheckContract(ctx context.Context, img, want string) error {
 	}
 	got := ""
 	if insp.Config != nil {
-		got = insp.Config.Labels[LabelContract]
+		got = label(insp.Config.Labels, LabelContract)
 	}
 	if got != "" && got != want {
 		return fmt.Errorf("runner image %s implements %q, but the driver needs %q", img, got, want)
@@ -186,8 +166,8 @@ func (d *Docker) CheckRuntimeSupport(ctx context.Context, img, runtimeName strin
 		return fmt.Errorf("inspect %s: %w", img, err)
 	}
 	have := "sysbox-runc"
-	if insp.Config != nil && insp.Config.Labels[LabelRuntimes] != "" {
-		have = insp.Config.Labels[LabelRuntimes]
+	if insp.Config != nil && label(insp.Config.Labels, LabelRuntimes) != "" {
+		have = label(insp.Config.Labels, LabelRuntimes)
 	}
 	for _, r := range strings.Split(have, ",") {
 		if strings.TrimSpace(r) == runtimeName {
@@ -201,14 +181,6 @@ func (d *Docker) CheckRuntimeSupport(ctx context.Context, img, runtimeName strin
 // EnvConfined tells the image's entrypoint it runs in a Confined
 // container: delegate cgroups and re-protect /proc before dockerd.
 const EnvConfined = "GHA_RUNNER_CONFINED"
-
-// LabelRuntime records the backend (runner.runtime) that started a runner,
-// so adoption after a runtime change knows the leftover's backend.
-const LabelRuntime = "io.bbb.gha-scaleset.runtime"
-
-// LabelRuntimes lists the runtimes a runner image supports
-// ("sysbox-runc,runc"); images without it support sysbox-runc only.
-const LabelRuntimes = "io.bbb.gha-scaleset.runtimes"
 
 // Variant is how a Docker backend runs its containers (rfc GHA-017).
 type Variant struct {
@@ -243,10 +215,11 @@ func (d *Docker) Start(ctx context.Context, v Variant, s runtime.RunnerSpec) (st
 		if err != nil {
 			return "", fmt.Errorf("inspect %s: %w", baseImage, err)
 		}
-		cfg.Labels[LabelSticky], cfg.Labels[LabelStickyBase] = s.Sticky, base.ID
+		setLabel(cfg.Labels, LabelSticky, s.Sticky)
+		setLabel(cfg.Labels, LabelStickyBase, base.ID)
 	}
 	if v.Backend != "" {
-		cfg.Labels[LabelRuntime] = v.Backend
+		setLabel(cfg.Labels, LabelRuntime, v.Backend)
 	}
 	if v.Confined {
 		cfg.Env = append(cfg.Env, EnvConfined+"=1")
@@ -270,16 +243,14 @@ func containerConfig(s runtime.RunnerSpec) *container.Config {
 		Image:      s.Image,
 		Hostname:   s.Name,
 		Env:        containerEnv(s),
-		Labels: map[string]string{
-			LabelManaged:  "true",
-			LabelOwner:    s.Owner,
-			LabelProfile:  s.Profile,
-			LabelScaleSet: s.ScaleSet,
-			LabelRunner:   s.Name,
-		},
+		Labels:     map[string]string{},
+	}
+	for k, v := range map[string]string{LabelManaged: "true", LabelOwner: s.Owner, LabelProfile: s.Profile,
+		LabelScaleSet: s.ScaleSet, LabelRunner: s.Name} {
+		setLabel(cfg.Labels, k, v)
 	}
 	if s.RegistryCache.Token != "" {
-		cfg.Labels[LabelCacheToken] = s.RegistryCache.Token
+		setLabel(cfg.Labels, LabelCacheToken, s.RegistryCache.Token)
 	}
 	return cfg
 }
@@ -415,7 +386,7 @@ func (d *Docker) Remove(ctx context.Context, id, owner string) error {
 	if _, exists, err := d.Owned(ctx, id, owner); err != nil || !exists {
 		return err
 	}
-	if insp, err := d.c.ContainerInspect(ctx, id); err == nil && insp.Config != nil && insp.Config.Labels[LabelSticky] != "" {
+	if insp, err := d.c.ContainerInspect(ctx, id); err == nil && insp.Config != nil && label(insp.Config.Labels, LabelSticky) != "" {
 		if err := d.stickyKeep(ctx, id, insp); err != nil {
 			return err // retried like any failed removal: the state isn't lost
 		}
@@ -438,16 +409,15 @@ func (d *Docker) Owned(ctx context.Context, id, owner string) (string, bool, err
 		}
 		return "", false, err
 	}
-	if insp.Config == nil || insp.Config.Labels[LabelManaged] != "true" || ownerOf(insp.Config.Labels) != owner {
+	if insp.Config == nil || !managed(insp.Config.Labels) || ownerOf(insp.Config.Labels) != owner {
 		return "", true, fmt.Errorf("refusing to remove %s (%s): not a runner container of %s", short(id), insp.Name, owner)
 	}
-	return firstNonEmpty(insp.Config.Labels[LabelRunner], strings.TrimPrefix(insp.Name, "/")), true, nil
+	return firstNonEmpty(label(insp.Config.Labels, LabelRunner), strings.TrimPrefix(insp.Name, "/")), true, nil
 }
 
-// List returns managed containers owned by owner.
+// List returns managed containers owned by owner (labelled by 1.x or 0.2x).
 func (d *Docker) List(ctx context.Context, owner string) ([]runtime.Container, error) {
-	f := filters.NewArgs(filters.Arg("label", LabelManaged+"=true"))
-	cs, err := d.c.ContainerList(ctx, container.ListOptions{All: true, Filters: f})
+	cs, err := d.listManaged(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -456,17 +426,42 @@ func (d *Docker) List(ctx context.Context, owner string) ([]runtime.Container, e
 		if ownerOf(c.Labels) != owner {
 			continue
 		}
-		name := c.Labels[LabelRunner]
+		name := label(c.Labels, LabelRunner)
 		if name == "" && len(c.Names) > 0 {
 			name = strings.TrimPrefix(c.Names[0], "/")
 		}
 		out = append(out, runtime.Container{
-			Handle:     runtime.Handle{Backend: c.Labels[LabelRuntime], ID: c.ID},
+			Handle:     runtime.Handle{Backend: label(c.Labels, LabelRuntime), ID: c.ID},
 			Name:       name,
 			Running:    c.State == "running",
 			Created:    time.Unix(c.Created, 0),
-			CacheToken: firstNonEmpty(c.Labels[LabelCacheToken], c.Labels[labelCacheTokenOld]),
+			CacheToken: firstNonEmpty(label(c.Labels, LabelCacheToken), c.Labels[labelCacheTokenOld]),
 		})
+	}
+	return out, nil
+}
+
+// listManaged lists containers with the managed label under either name
+// (one query each; Docker ANDs label filters), each container once, in
+// the order the engine returned them.
+func (d *Docker) listManaged(ctx context.Context, runningOnly bool) ([]container.Summary, error) {
+	var out []container.Summary
+	seen := map[string]bool{}
+	for _, k := range []string{LabelManaged, legacyKey(LabelManaged)} {
+		f := filters.NewArgs(filters.Arg("label", k+"=true"))
+		if runningOnly {
+			f.Add("status", "running")
+		}
+		cs, err := d.c.ContainerList(ctx, container.ListOptions{All: !runningOnly, Filters: f})
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range cs {
+			if !seen[c.ID] {
+				seen[c.ID] = true
+				out = append(out, c)
+			}
+		}
 	}
 	return out, nil
 }
@@ -502,8 +497,7 @@ func (d *Docker) Pid(ctx context.Context, id string) (int, error) {
 
 // CountManaged counts running managed runner containers across all profiles.
 func (d *Docker) CountManaged(ctx context.Context) (int, error) {
-	f := filters.NewArgs(filters.Arg("label", LabelManaged+"=true"), filters.Arg("status", "running"))
-	cs, err := d.c.ContainerList(ctx, container.ListOptions{Filters: f})
+	cs, err := d.listManaged(ctx, true)
 	if err != nil {
 		return 0, err
 	}

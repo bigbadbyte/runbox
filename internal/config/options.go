@@ -404,7 +404,7 @@ const freeHelp = `
 `
 
 const freeNoteHelp = `       volumes.<name>.* (all fields of every volume, and new volumes; see "Volumes")
-      Exceptions: runner.namePrefix is never inherited (default gha-<profile>-);
+      Exceptions: runner.namePrefix is never inherited (default rbx-<profile>-);
       two profiles may not register the same scale set (url + runnerGroup + name);
       profiles of different GitHub owners may not share a volumes.*.hostPath
       (repo and workflow volumes are already split per owner/repo, so they may be shared).

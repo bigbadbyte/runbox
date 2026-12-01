@@ -4,14 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/bigbadbyte/runbox/internal/brand"
 	"os"
 	"strings"
 
 	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
-// labelRuntimes: see docker.LabelRuntimes (not imported: tests fake it).
-const labelRuntimes = "io.bbb.gha-scaleset.runtimes"
+// labelRuntimes: see docker.LabelRuntimes (not imported: tests fake it);
+// images up to 0.23.0 carry only the 0.2x name.
+var labelRuntimes, legacyLabelRuntimes = brand.Label("runtimes"), brand.LegacyLabel("runtimes")
 
 // Preflight implements runtime.Backend: root, systemd, the image declares
 // host, the image can be unpacked (done now, so the first job doesn't wait
@@ -43,8 +45,12 @@ func (b *Backend) Preflight(ctx context.Context, p runtime.PreflightSpec) error 
 	if err != nil {
 		return err
 	}
-	if !supports(info.Labels[labelRuntimes], Name) {
-		return fmt.Errorf("runner image %s supports runtimes %q (label %s), not %q", p.Image, info.Labels[labelRuntimes], labelRuntimes, Name)
+	have := info.Labels[labelRuntimes]
+	if have == "" {
+		have = info.Labels[legacyLabelRuntimes]
+	}
+	if !supports(have, Name) {
+		return fmt.Errorf("runner image %s supports runtimes %q (label %s), not %q", p.Image, have, labelRuntimes, Name)
 	}
 	_, _, err = b.rootfs(ctx, im, p.Image)
 	return err

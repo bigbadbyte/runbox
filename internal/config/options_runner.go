@@ -103,7 +103,7 @@ func runnerOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return list(func(c *Config) *[]string { return &c.Run.Registries })
 			}),
-		mk("runner.namePrefix", kString, "", "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts.",
+		mk("runner.namePrefix", kString, "", "Runner/container name prefix (default rbx-<name>-; aux profiles rbx-<profile>-; up to 0.23.0 gha-..., whose leftovers are still found). Used to find leftovers after restarts.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.NamePrefix })
 			}),

@@ -529,6 +529,27 @@ func TestStaleSlotsCleanedOnlyForOwnPrefix(t *testing.T) {
 	}
 }
 
+// Runners started before the upgrade to 1.0.0 are named gha-<x>-...: their
+// stale slots are released too (rfc RBX-001), still only this profile's.
+func TestStaleSlotsCleanedForLegacyPrefix(t *testing.T) {
+	base := t.TempDir()
+	m := &testutil.FakeMounter{}
+	rv := &runtime.JobVolume{Kind: "repo", Base: base, M: m}
+	for _, n := range []string{"rbx-ci-dead", "gha-ci-dead", "gha-gloss-live"} {
+		if _, err := rv.PrepareSlot(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := New(Options{Profile: "default", ScaleSetName: "ci", MaxRunners: 2, NamePrefix: "rbx-ci-", LegacyNamePrefix: "gha-ci-",
+		MaxLifetime: time.Hour, IdleTimeout: time.Hour, JobVolumes: []*runtime.JobVolume{rv}}, &fakePool{}, testutil.NewFake())
+	t.Cleanup(func() { s.Shutdown(context.Background(), true) })
+	s.CleanupStaleSlots()
+	names, _ := rv.Slots()
+	if len(names) != 1 || names[0] != "gha-gloss-live" {
+		t.Fatalf("want only other profile's slot left, got %v", names)
+	}
+}
+
 func TestScalerRecordsMetrics(t *testing.T) {
 	rec := metrics.New("t")
 	pm := rec.Profile(metrics.ProfileID{Profile: "root", ScaleSet: "ci", Driver: "github"})

@@ -6,12 +6,10 @@ import (
 	"github.com/bigbadbyte/runbox/internal/runtime"
 )
 
-// Runner image version labels (image/Dockerfile).
+// OCI version labels: images from before 0.21.1 have only these.
 const (
-	LabelRunnerVersion  = "io.bbb.gha-scaleset.runner-version"
-	LabelRunnerRevision = "io.bbb.gha-scaleset.runner-revision"
-	labelOCIVersion     = "org.opencontainers.image.version"
-	labelOCIRevision    = "org.opencontainers.image.revision"
+	labelOCIVersion  = "org.opencontainers.image.version"
+	labelOCIRevision = "org.opencontainers.image.revision"
 )
 
 // ImageInfo implements runtime.ImageInspector: the container's image
@@ -27,8 +25,8 @@ func (d *Docker) ImageInfo(ctx context.Context, id string) (runtime.ImageInfo, e
 	if c.Config != nil {
 		out.Ref, labels = c.Config.Image, c.Config.Labels
 	}
-	out.Version = first(labels, LabelRunnerVersion, labelOCIVersion)
-	out.Revision = first(labels, LabelRunnerRevision, labelOCIRevision)
+	out.Version = first(labels, LabelRunnerVersion, legacyKey(LabelRunnerVersion), labelOCIVersion)
+	out.Revision = first(labels, LabelRunnerRevision, legacyKey(LabelRunnerRevision), labelOCIRevision)
 	return out, nil
 }
 

@@ -474,8 +474,8 @@ func (d *daemon) newScaler(r readyProfile, dk runtime.Backend, pm *metrics.Profi
 	}
 	rec := d.rec
 	o := scaler.Options{}
-	o.Identity = scaler.Identity{Profile: p.ID, ScaleSetName: cfg.Name, NamePrefix: cfg.Run.NamePrefix, Template: tmpl,
-		Logger: r.log.With("component", "scaler")}
+	o.Identity = scaler.Identity{Profile: p.ID, ScaleSetName: cfg.Name, NamePrefix: cfg.Run.NamePrefix,
+		LegacyNamePrefix: cfg.LegacyNamePrefix(p.ID), Template: tmpl, Logger: r.log.With("component", "scaler")}
 	o.Sizing = scaler.Sizing{MinRunners: cfg.MinRunners, MaxRunners: cfg.MaxRunners, Budget: d.budget}
 	t := cfg.Run.Timeouts
 	o.Timing = scaler.Timing{MaxLifetime: t.Lifetime.Duration, IdleTimeout: t.Idle.Duration, StartTimeout: t.Start.Duration,

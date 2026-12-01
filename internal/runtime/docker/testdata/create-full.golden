@@ -39,7 +39,14 @@ POST /containers/create?name=gha-acme-9f8e7d6c
     "io.bbb.gha-scaleset.registry-cache-token": "tok",
     "io.bbb.gha-scaleset.runner": "gha-acme-9f8e7d6c",
     "io.bbb.gha-scaleset.runtime": "sysbox-runc",
-    "io.bbb.gha-scaleset.scaleset": "acme-ci"
+    "io.bbb.gha-scaleset.scaleset": "acme-ci",
+    "io.github.bigbadbyte.runbox.managed": "true",
+    "io.github.bigbadbyte.runbox.owner": "acme/acme-ci",
+    "io.github.bigbadbyte.runbox.profile": "acme",
+    "io.github.bigbadbyte.runbox.registry-cache-token": "tok",
+    "io.github.bigbadbyte.runbox.runner": "gha-acme-9f8e7d6c",
+    "io.github.bigbadbyte.runbox.runtime": "sysbox-runc",
+    "io.github.bigbadbyte.runbox.scaleset": "acme-ci"
   },
   "HostConfig": {
     "Binds": null,

@@ -87,15 +87,6 @@ type Options struct {
 	Resources
 }
 
-// Identity: who the scaler is and how it names runners.
-type Identity struct {
-	Profile      string // config profile ("default" or aux name)
-	ScaleSetName string // pool name (GitHub: scale set); part of the owner key
-	NamePrefix   string
-	Template     runtime.RunnerSpec // Name and Env are filled per runner
-	Logger       *slog.Logger
-}
-
 // Sizing: how many runners.
 type Sizing struct {
 	MinRunners int

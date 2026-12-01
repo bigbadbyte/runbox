@@ -22,7 +22,13 @@ POST /containers/create?name=gha-bbb-ci-1a2b3c4d
     "io.bbb.gha-scaleset.profile": "default",
     "io.bbb.gha-scaleset.runner": "gha-bbb-ci-1a2b3c4d",
     "io.bbb.gha-scaleset.runtime": "sysbox-runc",
-    "io.bbb.gha-scaleset.scaleset": "bbb-ci"
+    "io.bbb.gha-scaleset.scaleset": "bbb-ci",
+    "io.github.bigbadbyte.runbox.managed": "true",
+    "io.github.bigbadbyte.runbox.owner": "default/bbb-ci",
+    "io.github.bigbadbyte.runbox.profile": "default",
+    "io.github.bigbadbyte.runbox.runner": "gha-bbb-ci-1a2b3c4d",
+    "io.github.bigbadbyte.runbox.runtime": "sysbox-runc",
+    "io.github.bigbadbyte.runbox.scaleset": "bbb-ci"
   },
   "HostConfig": {
     "Binds": null,

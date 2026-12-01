@@ -83,3 +83,22 @@ func TestAuxEnvAndRootVolumeEnvAcceptLegacyPrefix(t *testing.T) {
 		t.Fatalf("volumes = %+v, %v", vols, err)
 	}
 }
+
+func TestNamePrefixDefaultsAndLegacy(t *testing.T) {
+	c := &Config{Name: "ci"}
+	if got := c.defaultNamePrefix(DefaultProfile); got != "rbx-ci-" {
+		t.Fatalf("default = %q", got)
+	}
+	c.Run.NamePrefix = "rbx-ci-"
+	if got := c.LegacyNamePrefix(DefaultProfile); got != "gha-ci-" {
+		t.Fatalf("legacy (root) = %q", got)
+	}
+	c.Run.NamePrefix = "rbx-gloss-"
+	if got := c.LegacyNamePrefix("gloss"); got != "gha-gloss-" {
+		t.Fatalf("legacy (aux) = %q", got)
+	}
+	c.Run.NamePrefix = "custom-"
+	if got := c.LegacyNamePrefix(DefaultProfile); got != "" {
+		t.Fatalf("an explicit prefix has no legacy one, got %q", got)
+	}
+}

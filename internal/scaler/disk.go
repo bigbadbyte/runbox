@@ -3,7 +3,6 @@ package scaler
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/bigbadbyte/runbox/internal/runtime"
 )
@@ -118,7 +117,7 @@ func (s *Scaler) cleanupStaleVolumes() {
 			continue
 		}
 		for _, n := range names {
-			if !strings.HasPrefix(n, s.o.NamePrefix) {
+			if !s.ownName(n) {
 				continue
 			}
 			s.mu.Lock()

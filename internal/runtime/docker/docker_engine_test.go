@@ -247,8 +247,11 @@ func TestStartSendsConfigAndStarts(t *testing.T) {
 	if cfg.Image != "runner:1" || cfg.Hostname != s.Name || !reflect.DeepEqual([]string(cfg.Entrypoint), []string{"/bin/sh"}) {
 		t.Errorf("config %+v", cfg)
 	}
-	wantLabels := map[string]string{LabelManaged: "true", LabelOwner: "gloss/ci", LabelProfile: "gloss",
-		LabelScaleSet: "ci", LabelRunner: s.Name, LabelCacheToken: "tok"}
+	wantLabels := map[string]string{}
+	for k, v := range map[string]string{LabelManaged: "true", LabelOwner: "gloss/ci", LabelProfile: "gloss",
+		LabelScaleSet: "ci", LabelRunner: s.Name, LabelCacheToken: "tok"} {
+		wantLabels[k], wantLabels[legacyKey(k)] = v, v
+	}
 	if !reflect.DeepEqual(cfg.Labels, wantLabels) {
 		t.Errorf("labels %v", cfg.Labels)
 	}
@@ -539,7 +542,7 @@ func TestListFiltersByOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if all != "1" || !reflect.DeepEqual(q["label"], []string{LabelManaged + "=true"}) || len(q["status"]) != 0 {
+	if all != "1" || !reflect.DeepEqual(q["label"], []string{legacyKey(LabelManaged) + "=true"}) || len(q["status"]) != 0 { // the last of the two queries
 		t.Fatalf("query all=%q filters=%v", all, q)
 	}
 	want := []runtime.Container{
@@ -573,7 +576,7 @@ func TestCountManaged(t *testing.T) {
 	if err != nil || n != 3 {
 		t.Fatalf("%d %v", n, err)
 	}
-	if all != "" || !reflect.DeepEqual(f.Get("label"), []string{LabelManaged + "=true"}) || !reflect.DeepEqual(f.Get("status"), []string{"running"}) {
+	if all != "" || !reflect.DeepEqual(f.Get("label"), []string{legacyKey(LabelManaged) + "=true"}) || !reflect.DeepEqual(f.Get("status"), []string{"running"}) {
 		t.Fatalf("all=%q filters=%v", all, f)
 	}
 	e.onErr("GET /containers/json", 500)

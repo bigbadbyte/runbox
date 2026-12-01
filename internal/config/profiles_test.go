@@ -83,7 +83,7 @@ func TestProfileInheritsAndOverrides(t *testing.T) {
 	if g.Volumes.Repo().HostPath != "/srv/gha-repo" || g.Volumes.Shared().HostPath != "/srv/gha-shared-gloss" || g.Volumes.Repo().MountPath != "/mnt/repo" {
 		t.Fatalf("volumes not inherited/overridden: %+v", g.Volumes)
 	}
-	if g.Run.NamePrefix != "gha-gloss-" || d.Run.NamePrefix != "gha-bbb-ci-" {
+	if g.Run.NamePrefix != "rbx-gloss-" || d.Run.NamePrefix != "rbx-bbb-ci-" {
 		t.Fatalf("name prefixes default=%q gloss=%q", d.Run.NamePrefix, g.Run.NamePrefix)
 	}
 	if d.MaxRunners != 6 || g.MaxRunners != 2 || r.GlobalMax != 6 {
@@ -292,7 +292,7 @@ func TestRepoVolumeBaseMayBeSharedAcrossOwners(t *testing.T) {
 }
 
 func TestOverlappingNamePrefixesRejected(t *testing.T) {
-	_, err := resolveFile(t, twoClients, nil, []string{"--aux.gloss.runner.namePrefix", "gha-bbb-ci-x"})
+	_, err := resolveFile(t, twoClients, nil, []string{"--aux.gloss.runner.namePrefix", "rbx-bbb-ci-x"})
 	if err == nil || !strings.Contains(err.Error(), "overlapping runner.namePrefix") {
 		t.Fatalf("want prefix overlap error, got %v", err)
 	}

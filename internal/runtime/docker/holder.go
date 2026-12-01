@@ -28,7 +28,7 @@ var holderCmd = []string{"/bin/sleep", "infinity"}
 // resource metrics find it like a container runner's (config.v2.json).
 func (d *Docker) StartHolder(ctx context.Context, backend string, s runtime.RunnerSpec, dockerDir string) (string, error) {
 	cfg := containerConfig(s)
-	cfg.Labels[LabelRuntime] = backend
+	setLabel(cfg.Labels, LabelRuntime, backend)
 	cfg.Entrypoint, cfg.Cmd, cfg.Env = holderCmd, nil, nil
 	pids := int64(8)
 	hc := &container.HostConfig{
@@ -61,10 +61,10 @@ func (d *Docker) RunnerName(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if insp.Config == nil || insp.Config.Labels[LabelManaged] != "true" {
+	if insp.Config == nil || !managed(insp.Config.Labels) {
 		return "", nil
 	}
-	return insp.Config.Labels[LabelRunner], nil
+	return label(insp.Config.Labels, LabelRunner), nil
 }
 
 // ResolvConf returns the resolv.conf Docker wrote for container id (the
