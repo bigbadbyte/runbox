@@ -4,6 +4,8 @@ Single-use, sandboxed CI runners on one host: GitHub Actions **runner scale
 sets** backed by plain Docker + **Sysbox**. No Kubernetes. Apache-2.0
 ([LICENSE](LICENSE)).
 
+Built by [Big Bad Byte](https://bigbadbyte.com/open-source/runbox?utm_source=github&utm_medium=referral&utm_campaign=runbox-2026q4&utm_content=readme-builtby).
+
 Formerly gha-scaleset; see [Upgrading to 1.0.0](#upgrading-to-100) for the renamed binary, units, paths, env and metrics.
 
 Trusted jobs that Sysbox can't run (e.g. bubblewrap) can use the `runc` or `host`
@@ -1972,9 +1974,9 @@ daemon (install the binary outside `/home`).
 
 ## Security model (what this does and doesn't protect)
 
-Protects against: jobs touching the host filesystem, host Docker daemon (medo/twenty
-containers), host services/ports, other Docker networks, each other's files and images,
-leftover state between jobs, unbounded CPU/RAM/PIDs.
+Protects against: jobs touching the host filesystem, the host Docker daemon (and
+therefore other containers), host services/ports, other Docker networks, each other's
+files and images, leftover state between jobs, unbounded CPU/RAM/PIDs.
 
 Does not protect against: kernel exploits (shared kernel; VMs need KVM which this VPS
 lacks), poisoning via the persistent volumes (see above), exfiltration of the job's own
