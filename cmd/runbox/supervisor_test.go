@@ -216,24 +216,40 @@ func TestSupervisorPreflightsNewImage(t *testing.T) {
 	pr := s.run["a"]
 	s.mu.Unlock()
 
+	images := func() []string { rt.mu.Lock(); defer rt.mu.Unlock(); return append([]string(nil), rt.images...) }
+	settle := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for pr.profile().Run.Image != want {
+			if time.Now().After(deadline) {
+				t.Fatalf("image %s, want %s (preflights %v)", pr.profile().Run.Image, want, images())
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
 	good := supProfile("a", 2)
 	good.Config.Run.Image = "img:2"
 	s.updateLive(pr, good)
-	if pr.p.Run.Image != "img:2" || len(rt.images) != 1 || rt.images[0] != "img:2" {
-		t.Fatalf("new image preflighted and applied: %v %s", rt.images, pr.p.Run.Image)
+	settle("img:2")
+	if got := images(); len(got) != 1 || got[0] != "img:2" {
+		t.Fatalf("new image preflighted: %v", got)
 	}
 	bad := supProfile("a", 2)
 	bad.Config.Run.Image = "img:broken"
 	s.updateLive(pr, bad)
-	if pr.p.Run.Image != "img:2" {
-		t.Fatalf("failed image must keep the previous settings: %s", pr.p.Run.Image)
+	for len(images()) < 2 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if img := pr.profile().Run.Image; img != "img:2" {
+		t.Fatalf("failed image must keep the previous settings: %s", img)
 	}
 	same := supProfile("a", 3)
 	same.Config.Run.Image = "img:2"
-	n := len(rt.images)
+	n := len(images())
 	s.updateLive(pr, same)
-	if len(rt.images) != n {
-		t.Fatal("unchanged image must not be pulled again")
+	if len(images()) != n || pr.profile().MaxRunners != 3 {
+		t.Fatalf("unchanged image must not be pulled again; other changes apply at once (%d)", pr.profile().MaxRunners)
 	}
 }
 
@@ -267,5 +283,74 @@ func TestSupervisorDeletesRemovedScaleSet(t *testing.T) {
 	pool2.mu.Unlock()
 	if deleted {
 		t.Fatal("restarted profile's scale set deleted")
+	}
+}
+
+// slowRT: a backend whose preflight blocks until released (a big image
+// unpacking; rfc RBX-002).
+type slowRT struct {
+	*testutil.Fake
+	release chan struct{}
+	started chan string
+}
+
+func (p *slowRT) Preflight(ctx context.Context, s runtime.PreflightSpec) error {
+	p.started <- s.Image
+	select {
+	case <-p.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// A new runner image is preflighted in the background: the reload returns
+// at once (other changes and later reloads are not held up), the profile
+// keeps its previous runner settings until the preflight passes, and a
+// newer image supersedes a pending one (rfc RBX-002).
+func TestSupervisorPreflightDoesNotBlockReload(t *testing.T) {
+	s, _, _ := newTestSupervisor(t)
+	rt := &slowRT{Fake: testutil.NewFake(), release: make(chan struct{}), started: make(chan string, 4)}
+	s.start = func(_ context.Context, p config.Profile) (readyProfile, error) {
+		return readyProfile{p: p, pool: &idlePool{}, log: discard(), rt: rt}, nil
+	}
+	s.startProfile(supProfile("a", 2))
+	waitScaler(t, s, "a")
+	s.mu.Lock()
+	pr := s.run["a"]
+	s.mu.Unlock()
+
+	next := supProfile("a", 2)
+	next.Config.Run.Image = "img:2"
+	done := make(chan struct{})
+	go func() { s.updateLive(pr, next); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("updateLive blocked on the image preflight")
+	}
+	if got := <-rt.started; got != "img:2" {
+		t.Fatalf("preflight of %s", got)
+	}
+	if img := pr.profile().Run.Image; img == "img:2" {
+		t.Fatal("new image applied before its preflight passed")
+	}
+	newer := supProfile("a", 2)
+	newer.Config.Run.Image = "img:3"
+	s.updateLive(pr, newer) // supersedes img:2 (its preflight is cancelled)
+	if got := <-rt.started; got != "img:3" {
+		t.Fatalf("preflight of %s", got)
+	}
+	close(rt.release)
+	deadline := time.Now().Add(3 * time.Second)
+	for pr.profile().Run.Image != "img:3" {
+		if time.Now().After(deadline) {
+			t.Fatalf("img:3 not applied after its preflight: %s", pr.profile().Run.Image)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if pr.profile().Run.Image != "img:3" {
+		t.Fatal("the superseded img:2 must never be applied")
 	}
 }

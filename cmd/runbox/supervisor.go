@@ -33,13 +33,18 @@ type supervisor struct {
 
 // profileRun is one running profile.
 type profileRun struct {
-	p      config.Profile
-	rt     runtime.Backend // the profile's backend (preflight of a new image)
-	pool   ci.Pool         // its CI pool (deleted when the profile is removed)
-	cancel context.CancelFunc
-	done   chan struct{}
-	sc     *scaler.Scaler // set once running (nil while starting)
-	scMu   sync.Mutex
+	pMu sync.Mutex // p: written by reloads and by the background image preflight
+	p   config.Profile
+	// imagePending cancels the running background preflight of a new
+	// runner image (rfc RBX-002), imageGen numbers it; nil when none runs.
+	imagePending context.CancelFunc
+	imageGen     uint64
+	rt           runtime.Backend // the profile's backend (preflight of a new image)
+	pool         ci.Pool         // its CI pool (deleted when the profile is removed)
+	cancel       context.CancelFunc
+	done         chan struct{}
+	sc           *scaler.Scaler // set once running (nil while starting)
+	scMu         sync.Mutex
 }
 
 func (pr *profileRun) setScaler(sc *scaler.Scaler) {
@@ -114,8 +119,9 @@ func (s *supervisor) retireRemoved(pr *profileRun) {
 	if pr.pool == nil || pr.rt == nil {
 		return
 	}
-	owner := runtime.OwnerKey(pr.p.ID, pr.p.Config.Name)
-	log := s.d.log.With("profile", pr.p.ID)
+	p := pr.profile()
+	owner := runtime.OwnerKey(p.ID, p.Config.Name)
+	log := s.d.log.With("profile", p.ID)
 	go func() {
 		for {
 			cs, err := pr.rt.List(s.ctx, owner)
@@ -204,20 +210,24 @@ func (s *supervisor) startProfile(p config.Profile) {
 	s.launch(r)
 }
 
-// updateLive hands a running profile's scaler the new live values.
+// updateLive hands a running profile's scaler the new live values. A new
+// runner image is preflighted in the background first (imagepreflight.go).
 func (s *supervisor) updateLive(pr *profileRun, p config.Profile) {
-	old := pr.p
-	pr.p = p
+	old := pr.swapProfile(p)
 	sc := pr.scaler()
 	if sc == nil {
 		return // still starting: it was built from the latest config anyway
 	}
-	if err := s.preflightImage(pr, old, p); err != nil {
-		s.d.log.Error("config reload: new runner image not usable; this profile keeps its previous runner settings",
-			"profile", p.ID, "image", p.Run.Image, "err", err)
-		pr.p = old
+	if imageChanged(old, p) && pr.rt != nil {
+		pr.setProfile(withImageOf(p, old)) // runners keep the old image until the new one passed
+		s.preflightInBackground(pr, p)
 		return
 	}
+	s.applyLive(pr, sc, p)
+}
+
+// applyLive: p's live values to the running scaler.
+func (s *supervisor) applyLive(pr *profileRun, sc *scaler.Scaler, p config.Profile) {
 	l, err := s.d.liveOf(p)
 	if err != nil {
 		s.d.log.Error("config reload: runner template", "profile", p.ID, "err", err)
@@ -225,23 +235,6 @@ func (s *supervisor) updateLive(pr *profileRun, p config.Profile) {
 	}
 	sc.Update(l)
 	s.d.rec.Profile(metricsID(p)).Limits(p.MinRunners, p.MaxRunners)
-}
-
-// preflightImage: a changed runner.image (or its credentials) is pulled
-// and contract-checked before new runners use it (rfc GHA-029 §4); runner
-// starts never pull, so without this a new image would only fail at start.
-func (s *supervisor) preflightImage(pr *profileRun, old, p config.Profile) error {
-	if pr.rt == nil || (old.Config != nil && old.Run.Image == p.Run.Image && old.Run.ImageAuth == p.Run.ImageAuth) {
-		return nil
-	}
-	drv, err := ci.Get(p.Driver)
-	if err != nil {
-		return err
-	}
-	auth := runtime.ImageAuth{Username: p.Run.ImageAuth.Username, Password: p.Run.ImageAuth.Password}
-	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Minute)
-	defer cancel()
-	return pr.rt.Preflight(ctx, runtime.PreflightSpec{Network: p.Run.Network, Image: p.Run.Image, Contract: drv.Image().Contract, Auth: auth})
 }
 
 // profilesNeeding: the profile ids with a changed key of class cls.
