@@ -1,8 +1,7 @@
 // Package metrics exports the adapter's Prometheus metrics under
 // gha-scaleset's names and labels (gha_scaleset_*, labels profile,
 // scale_set, driver), so its dashboards and alerts keep working. Only the
-// series the adapter can know are exported (RFC 061: no prep phases, no
-// registry cache).
+// series the adapter can know are exported (RFC 061).
 package metrics
 
 import (
@@ -44,6 +43,8 @@ type Registry struct {
 	v             vecs
 	dnsFirewallOK *prometheus.GaugeVec // no labels, as in gha-scaleset; absent until checked
 	d             daemon
+	h             host
+	opts          Options
 	mu            sync.Mutex
 	recs          []*Recorder
 }
@@ -52,10 +53,12 @@ type Registry struct {
 type vecs struct {
 	started, startFail, admOverdue, removed, removeFail *prometheus.CounterVec
 	jobsStarted, jobsDone                               *prometheus.CounterVec
-	jobDur                                              *prometheus.HistogramVec
 	desired, minR, maxR, listen                         *prometheus.GaugeVec
 	runners, pending, advertised                        *prometheus.GaugeVec
 	vol                                                 volumeVecs
+	jobs                                                jobVecs
+	adm                                                 admVecs
+	state                                               stateVecs
 }
 
 // Recorder implements scaler.Recorder for one scale set: the registry's
@@ -66,26 +69,34 @@ type Recorder struct {
 	removed                        *prometheus.CounterVec
 	removeFail, jobsStarted        prometheus.Counter
 	jobsDone                       *prometheus.CounterVec
-	jobDur                         prometheus.Observer
 	desired, minR, maxR, listen    prometheus.Gauge
 	runners, pending, advertised   *prometheus.GaugeVec
 	vol                            volumes
+	jobs                           jobs
+	adm                            adm
+	state                          state
+	opts                           Options
 	ready                          atomic.Bool
 }
 
 var _ scaler.Recorder = (*Recorder)(nil)
 var _ scaler.OverdueRecorder = (*Recorder)(nil)
 
-// NewRegistry registers the series (no scale set yet).
-func NewRegistry(version string) *Registry {
+// NewRegistry registers the series (no scale set yet). opts: optional;
+// DefaultOptions when omitted.
+func NewRegistry(version string, opts ...Options) *Registry {
+	o := DefaultOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
-	f := factory{reg: reg}
+	f := factory{reg: reg, opts: o}
 	info := prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "build_info", Help: "Build information (always 1)."},
 		[]string{"version"})
 	reg.MustRegister(info)
 	info.WithLabelValues(version).Set(1)
-	r := &Registry{reg: reg, v: vecs{
+	r := &Registry{reg: reg, opts: o, v: vecs{
 		started:     f.counterVec("runners_started_total", "Runner containers started."),
 		startFail:   f.counterVec("runner_start_failures_total", "Runner starts that failed (registration, admission or create)."),
 		removed:     f.counterVec("runners_removed_total", "Runner containers removed, by reason.", "reason"),
@@ -101,16 +112,14 @@ func NewRegistry(version string) *Registry {
 		pending:     f.gaugeVec("runners_pending_removal", "Runners whose removal failed and is retried."),
 		advertised: f.gaugeVec("advertised_capacity", "Jobs this scale set tells GitHub it can take, sent on every poll. "+
 			"With runner.resources.advertise: admittable, its runners plus how many more of its min fit on the host now; otherwise absent (maxRunners is sent)."),
-		vol: newVolumeVecs(f),
+		vol: newVolumeVecs(f), jobs: newJobVecs(f), adm: newAdmVecs(f), state: newStateVecs(f),
 	}}
-	r.v.jobDur = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Subsystem: "job", Name: "duration_seconds",
-		Help: "Job run time (started -> completed).", Buckets: durBuckets}, labelNames(nil))
-	reg.MustRegister(r.v.jobDur)
 	r.dnsFirewallOK = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "dns_firewall_ok",
 		Help: "1 while the runner firewall lets runners reach the DNS forwarder (checked every dns.checkInterval; " +
 			"0: another daemon on the runner network rewrote it, rfc GHA-015). Absent while unchecked."}, nil)
 	reg.MustRegister(r.dnsFirewallOK)
 	r.d = newDaemon(reg)
+	r.h = newHost(reg)
 	return r
 }
 
@@ -121,7 +130,7 @@ func (g *Registry) Profile(id ID) *Recorder {
 	r := &Recorder{r: g,
 		started: v.started.With(l), startFail: v.startFail.With(l), admOverdue: v.admOverdue.With(l),
 		removed: v.removed.MustCurryWith(l), removeFail: v.removeFail.With(l), jobsStarted: v.jobsStarted.With(l),
-		jobsDone: v.jobsDone.MustCurryWith(l), jobDur: v.jobDur.With(l),
+		jobsDone: v.jobsDone.MustCurryWith(l), jobs: v.jobs.curry(l), adm: v.adm.curry(l), state: v.state.curry(l), opts: g.opts,
 		desired: v.desired.With(l), minR: v.minR.With(l), maxR: v.maxR.With(l), listen: v.listen.With(l),
 		runners: v.runners.MustCurryWith(l), pending: v.pending.MustCurryWith(l), advertised: v.advertised.MustCurryWith(l),
 		vol: v.vol.curry(l),
@@ -152,7 +161,10 @@ func New(version string, id ID) *Recorder { return NewRegistry(version).Profile(
 func (r *Recorder) Registry() *Registry { return r.r }
 
 // factory registers series with the scale set's label names.
-type factory struct{ reg *prometheus.Registry }
+type factory struct {
+	reg  *prometheus.Registry
+	opts Options
+}
 
 func (f factory) counterVec(name, help string, extra ...string) *prometheus.CounterVec {
 	v := prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: name, Help: help}, labelNames(extra))
@@ -194,18 +206,6 @@ func (r *Recorder) RunnerRemoveFailed() { r.removeFail.Inc() }
 // JobStarted implements scaler.Recorder.
 func (r *Recorder) JobStarted() { r.jobsStarted.Inc() }
 
-// JobCompleted implements scaler.Recorder. A zero d (adopted runner: start
-// unknown) is not observed.
-func (r *Recorder) JobCompleted(result string, d time.Duration) {
-	if result == "" {
-		result = "unknown"
-	}
-	r.jobsDone.WithLabelValues(result).Inc()
-	if d > 0 {
-		r.jobDur.Observe(d.Seconds())
-	}
-}
-
 // Observe sets the gauges from the scaler's state.
 func (r *Recorder) Observe(st scaler.Stats) {
 	r.desired.Set(float64(st.Desired))
@@ -218,6 +218,7 @@ func (r *Recorder) Observe(st scaler.Stats) {
 	if st.Advertised > 0 {
 		r.advertised.With(nil).Set(float64(st.Advertised))
 	}
+	r.observeState(st)
 }
 
 func b2f(b bool) float64 {
@@ -254,7 +255,9 @@ func (r *Recorder) Serve(ctx context.Context, addr string, log *slog.Logger) (st
 // once every profile is ready).
 func (r *Registry) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/metrics", promhttp.HandlerFor(r.reg, promhttp.HandlerOpts{}))
+	// OpenMetrics (the only format with exemplars) when the scraper asks
+	// for it; protobuf (native histograms) is negotiated by promhttp anyway.
+	mux.Handle("/metrics", promhttp.HandlerFor(r.reg, promhttp.HandlerOpts{EnableOpenMetrics: r.opts.Exemplars}))
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
 		if !r.Ready() {

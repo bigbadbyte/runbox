@@ -218,6 +218,12 @@ type Monitor interface {
 	SetReady()
 }
 
+// Restarter is an optional Monitor part: a CI session that ended with an
+// error and is reconnected (gha-scaleset profile_restarts_total).
+type Restarter interface {
+	Restarted()
+}
+
 type nopMonitor struct{}
 
 func (nopMonitor) Observe(scaler.Stats) {}
@@ -264,6 +270,9 @@ func Run(ctx context.Context, sess Session, sc *scaler.Scaler, log *slog.Logger,
 		mon.Observe(sc.Stats())
 		if ctx.Err() != nil {
 			return nil
+		}
+		if r, ok := mon.(Restarter); ok {
+			r.Restarted()
 		}
 		log.Error("CI session ended, reconnecting", "err", err, "in", backoff)
 		select {

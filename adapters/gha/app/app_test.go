@@ -153,7 +153,7 @@ func TestRunReconnectsAndShutsDown(t *testing.T) {
 	}
 	mon.mu.Lock()
 	defer mon.mu.Unlock()
-	if !mon.ready || mon.observed < 3 || mon.last.Online || mon.last.Idle != 0 || mon.last.Max != c.MaxRunners {
+	if !mon.ready || mon.observed < 3 || mon.restarts < 1 || mon.last.Online || mon.last.Idle != 0 || mon.last.Max != c.MaxRunners {
 		t.Fatalf("monitor %+v", mon)
 	}
 }
@@ -163,8 +163,11 @@ type monitor struct {
 	mu       sync.Mutex
 	ready    bool
 	observed int
+	restarts int
 	last     scaler.Stats
 }
+
+func (m *monitor) Restarted() { m.mu.Lock(); m.restarts++; m.mu.Unlock() }
 
 func (m *monitor) SetReady() { m.mu.Lock(); m.ready = true; m.mu.Unlock() }
 func (m *monitor) Observe(st scaler.Stats) {

@@ -149,11 +149,30 @@ func WarnEscapable(log *slog.Logger, r Runtime) {
 const (
 	LabelContract = "io.bbb.gha-scaleset.contract" // CI contract, e.g. github/v1
 	LabelRuntimes = "io.bbb.gha-scaleset.runtimes" // e.g. "sysbox-runc,runc"; missing = sysbox-runc only
+	// LabelRunnerVersion is the runner image's version; images without it
+	// fall back to LabelOCIVersion (gha-scaleset imageinfo.go).
+	LabelRunnerVersion = "io.bbb.gha-scaleset.runner-version"
+	LabelOCIVersion    = "org.opencontainers.image.version"
 )
 
 // ImageInspector reads a local image's labels (engine.Keeper's ImageInfo).
 type ImageInspector interface {
 	ImageInfo(ctx context.Context, ref string) (id string, labels map[string]string, err error)
+}
+
+// ImageVersion reads an image's version label through ii ("" when the
+// image has none or can't be inspected): scaler.Options.ImageVersion.
+func ImageVersion(ii ImageInspector) func(ctx context.Context, ref string) string {
+	return func(ctx context.Context, ref string) string {
+		_, labels, err := ii.ImageInfo(ctx, ref)
+		if err != nil {
+			return ""
+		}
+		if v := labels[LabelRunnerVersion]; v != "" {
+			return v
+		}
+		return labels[LabelOCIVersion]
+	}
 }
 
 // CheckImage is gha-scaleset's preflight of the runner image: it declares

@@ -29,7 +29,8 @@ func (s *Scaler) Adopt(ctx context.Context) (int, error) {
 			continue
 		}
 		tok := s.adoptCache(ctx, name, i.Resolved.Labels)
-		r := &runner{name: name, handle: i.Handle, backend: i.Resolved.Backend, cacheToken: tok, started: s.o.Now(), busy: true, since: s.o.Now(), booted: true}
+		r := &runner{name: name, handle: i.Handle, backend: i.Resolved.Backend, cacheToken: tok, started: s.o.Now(), busy: true, since: s.o.Now(), booted: true,
+			image: s.imageOf(ctx, i.Resolved.Image)}
 		r.job = s.storedJob(name, r.backend)
 		s.runners[name] = r
 		n++

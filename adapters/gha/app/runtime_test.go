@@ -53,6 +53,20 @@ func TestWarnEscapable(t *testing.T) {
 	}
 }
 
+// The runner version label wins over the OCI one; none, or no image, is "".
+func TestImageVersion(t *testing.T) {
+	e := &sandboxtest.Engine{}
+	e.PutImage("both", sandboxtest.Image{ID: "1", Labels: map[string]string{LabelRunnerVersion: "0.21.1", LabelOCIVersion: "x"}})
+	e.PutImage("oci", sandboxtest.Image{ID: "2", Labels: map[string]string{LabelOCIVersion: "0.20.0"}})
+	e.PutImage("none", sandboxtest.Image{ID: "3"})
+	v := ImageVersion(e)
+	for ref, want := range map[string]string{"both": "0.21.1", "oci": "0.20.0", "none": "", "missing": ""} {
+		if got := v(bg, ref); got != want {
+			t.Errorf("%s: %q, want %q", ref, got, want)
+		}
+	}
+}
+
 func TestCheckImage(t *testing.T) {
 	e := &sandboxtest.Engine{}
 	e.PutImage("plain", sandboxtest.Image{ID: "1"})

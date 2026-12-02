@@ -178,7 +178,7 @@ func TestAdmissionRefusalHasReasonAndRetryAfter(t *testing.T) {
 	if !errors.As(err, &ref) || !errors.Is(err, ErrAdmission) {
 		t.Fatalf("want *Refusal, got %v", err)
 	}
-	if !strings.Contains(ref.Reason, "cpu: need 1, free 0.5 of 1.5") || ref.RetryAfter != 7*time.Second {
+	if !strings.Contains(ref.Reason, "cpu: need 1, free 0.5 of 1.5") || ref.RetryAfter != 7*time.Second || !slices.Equal(ref.Causes, []string{"cpus"}) {
 		t.Fatalf("refusal: %+v", ref)
 	}
 	if got := f.handles("wisp"); len(got) != 1 {
@@ -196,7 +196,8 @@ func TestLedgerMemoryAndDefaults(t *testing.T) {
 		t.Fatal(r)
 	}
 	r := l.Admit(Request{Key: "b", Need: Capacity{MemoryMB: 60}})
-	if r == nil || !strings.Contains(r.Reason, "memory: need 60MB, free 40MB of 100MB") || r.RetryAfter != DefaultRetryAfter {
+	if r == nil || !strings.Contains(r.Reason, "memory: need 60MB, free 40MB of 100MB") || r.RetryAfter != DefaultRetryAfter ||
+		!slices.Equal(r.Causes, []string{"memory"}) {
 		t.Fatalf("refusal: %+v", r)
 	}
 	if !strings.Contains(r.Error(), "retry after 30s") {
@@ -216,7 +217,7 @@ func TestLedgerDisk(t *testing.T) {
 		t.Fatal(r)
 	}
 	r := l.Admit(Request{Key: "b", Need: Capacity{DiskMB: 6000}})
-	if r == nil || !strings.Contains(r.Reason, "disk: need 6000MB, free 4000MB of 10000MB") {
+	if r == nil || !strings.Contains(r.Reason, "disk: need 6000MB, free 4000MB of 10000MB") || !slices.Equal(r.Causes, []string{"disk"}) {
 		t.Fatalf("refusal: %+v", r)
 	}
 	if u := l.Used(); u != (Capacity{DiskMB: 6000}) {

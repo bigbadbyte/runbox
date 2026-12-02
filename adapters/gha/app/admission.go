@@ -153,12 +153,12 @@ func (a *Admission) Demand(profile string) Demand {
 func (a *Admission) Admit(req hub.Request) *hub.Refusal {
 	d := a.Demand(req.Profile)
 	if r := a.Ledger.TryBook(req.Profile, req.Key, d.Need, d.Priority); r != nil {
-		return &hub.Refusal{Reason: r.Error(), RetryAfter: hub.DefaultRetryAfter}
+		return &hub.Refusal{Reason: r.Error(), RetryAfter: hub.DefaultRetryAfter, Causes: r.Causes()}
 	}
 	if !a.Budget.TryAcquire(req.Key) {
 		a.Ledger.Release(req.Key)
 		return &hub.Refusal{Reason: fmt.Sprintf("global runner cap reached (maxRunners %d)", a.Budget.Limit()),
-			RetryAfter: hub.DefaultRetryAfter}
+			RetryAfter: hub.DefaultRetryAfter, Causes: []string{CauseSlots}}
 	}
 	return nil
 }

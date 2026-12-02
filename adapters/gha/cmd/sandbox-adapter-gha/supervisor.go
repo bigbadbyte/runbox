@@ -50,7 +50,7 @@ type profileRun struct {
 }
 
 // removePoll: how often a removed profile's runners are checked;
-// usedEvery: how often the global budget's use is exported (variables so
+// usedEvery: how often the global budget's use and the host capacity are exported (variables so
 // tests can shorten them).
 var (
 	removePoll = 30 * time.Second
@@ -99,12 +99,17 @@ func (s *supervisor) exportUsed() {
 	defer t.Stop()
 	for {
 		s.sh.reg.SetGlobalUsed(s.sh.adm.Budget.Used())
+		s.sh.reg.SetHostCapacity(capacity(s.sh.adm.Ledger.Allocatable()), capacity(s.sh.adm.Ledger.Booked()))
 		select {
 		case <-s.ctx.Done():
 			return
 		case <-t.C:
 		}
 	}
+}
+
+func capacity(c hub.Capacity) metrics.Capacity {
+	return metrics.Capacity{CPUs: c.CPUs, MemoryMB: c.MemoryMB, DiskMB: c.DiskMB}
 }
 
 // cacheTokens are every running profile's runners' registry cache tokens.

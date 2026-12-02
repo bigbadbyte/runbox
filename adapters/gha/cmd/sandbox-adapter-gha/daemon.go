@@ -31,9 +31,13 @@ type runParts struct {
 func serve(ctx context.Context, res *config.Resolved, b built, rp runParts, d deps) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	reg := metrics.NewRegistry(version)
+	reg := metrics.NewRegistry(version, metrics.Options{Exemplars: res.Metrics.Exemplars, NativeHistograms: res.Metrics.NativeHistograms,
+		RunLabels: res.Metrics.RunLabels})
 	reg.SetGlobalMax(res.GlobalMax)
 	sh := shared{adm: rp.adm, svc: rp.svc, hub: b.hub, backends: b.backends, reg: reg, killBusy: *rp.f.killBusy}
+	if ii, ok := b.eng.(app.ImageInspector); ok {
+		sh.images = ii
+	}
 	var err error
 	if sh.clones, err = cloneDoer(ctx, res, d); err != nil {
 		return err

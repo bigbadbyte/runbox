@@ -37,6 +37,9 @@ var (
 type Refusal struct {
 	Reason     string
 	RetryAfter time.Duration
+	// Causes are short machine-readable reasons for metrics (an
+	// admission's own vocabulary, e.g. "cpus", "memory"); may be empty.
+	Causes []string
 }
 
 func (r *Refusal) Error() string {

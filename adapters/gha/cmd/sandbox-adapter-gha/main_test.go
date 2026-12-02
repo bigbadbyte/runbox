@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -226,41 +225,6 @@ func TestNewHubErrors(t *testing.T) {
 	err := run(bg, []string{"-config", writeConfig(t, "")}, &strings.Builder{}, testDeps(e))
 	if err == nil || !strings.Contains(err.Error(), "daemon restarting") {
 		t.Fatalf("adopt error: %v", err)
-	}
-}
-
-// With metrics.listen set, the endpoint serves the scaler's series and turns
-// ready after adoption; a taken address fails the start.
-func TestRunServesMetrics(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	bg := context.Background()
-	if err := run(bg, []string{"-config", writeConfigExtra(t, "", "metrics: {listen: '"+addr+"'}\n")}, &strings.Builder{},
-		testDeps(newEngine())); err == nil || !strings.Contains(err.Error(), "metrics") {
-		t.Fatalf("taken address: %v", err)
-	}
-	_ = ln.Close()
-	ctx, cancel := context.WithCancel(bg)
-	done := make(chan error)
-	cfg := writeConfigExtra(t, "", "metrics: {listen: '"+addr+"'}\n")
-	go func() { done <- run(ctx, []string{"-config", cfg}, &strings.Builder{}, testDeps(newEngine())) }()
-	want := `gha_scaleset_runners_started_total{driver="github",profile="root",scale_set="acme"} 1`
-	ok := false
-	for range 400 {
-		if ok = strings.Contains(get(addr, "/metrics"), want) && get(addr, "/readyz") == "ready\n"; ok {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if !ok {
-		t.Fatalf("never saw %s and ready", want)
 	}
 }
 

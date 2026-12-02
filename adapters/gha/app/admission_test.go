@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -199,7 +200,7 @@ func TestAdmissionAdmit(t *testing.T) {
 		t.Fatalf("no demand: only the budget: %v", r)
 	}
 	r := a.Admit(hub.Request{Profile: "gha", Key: "gha/c"})
-	if r == nil || !strings.Contains(r.Reason, "global runner cap") || a.Ledger.Booked().CPUs != 4 {
+	if r == nil || !strings.Contains(r.Reason, "global runner cap") || a.Ledger.Booked().CPUs != 4 || !slices.Equal(r.Causes, []string{CauseSlots}) {
 		t.Fatalf("cap: %v %+v", r, a.Ledger.Booked())
 	}
 	a.Release("other/x")
@@ -261,7 +262,11 @@ func TestAdmitLedgerRefusal(t *testing.T) {
 	if r := a.Admit(hub.Request{Profile: "gha", Key: "gha/a"}); r != nil {
 		t.Fatal(r)
 	}
-	if r := a.Admit(hub.Request{Profile: "gha", Key: "gha/b"}); r == nil || !strings.Contains(r.Reason, "not enough cpus") {
+	r := a.Admit(hub.Request{Profile: "gha", Key: "gha/b"})
+	if r == nil || !strings.Contains(r.Reason, "not enough cpus") || !slices.Equal(r.Causes, []string{"cpus"}) {
 		t.Fatalf("%v", r)
+	}
+	if c := (&Refusal{Blocked: "big", Short: []string{"cpus"}}).Causes(); !slices.Equal(c, []string{CauseReserved}) {
+		t.Fatalf("blocked: %v", c)
 	}
 }

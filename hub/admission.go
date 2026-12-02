@@ -59,13 +59,13 @@ func (l *Ledger) Admit(req Request) *Refusal {
 	defer l.mu.Unlock()
 	used := l.usedLocked()
 	if l.CPUs > 0 && used.CPUs+req.Need.CPUs > l.CPUs {
-		return l.refuse("cpu: need %g, free %g of %g", req.Need.CPUs, l.CPUs-used.CPUs, l.CPUs)
+		return l.refuse("cpus", "cpu: need %g, free %g of %g", req.Need.CPUs, l.CPUs-used.CPUs, l.CPUs)
 	}
 	if l.MemoryMB > 0 && used.MemoryMB+req.Need.MemoryMB > l.MemoryMB {
-		return l.refuse("memory: need %dMB, free %dMB of %dMB", req.Need.MemoryMB, l.MemoryMB-used.MemoryMB, l.MemoryMB)
+		return l.refuse("memory", "memory: need %dMB, free %dMB of %dMB", req.Need.MemoryMB, l.MemoryMB-used.MemoryMB, l.MemoryMB)
 	}
 	if l.DiskMB > 0 && used.DiskMB+req.Need.DiskMB > l.DiskMB {
-		return l.refuse("disk: need %dMB, free %dMB of %dMB", req.Need.DiskMB, l.DiskMB-used.DiskMB, l.DiskMB)
+		return l.refuse("disk", "disk: need %dMB, free %dMB of %dMB", req.Need.DiskMB, l.DiskMB-used.DiskMB, l.DiskMB)
 	}
 	l.bookLocked(req.Key, req.Need)
 	return nil
@@ -109,8 +109,9 @@ func (l *Ledger) usedLocked() Capacity {
 	return c
 }
 
-func (l *Ledger) refuse(f string, a ...any) *Refusal {
-	return &Refusal{Reason: fmt.Sprintf(f, a...), RetryAfter: retryAfter(l.RetryAfter)}
+// refuse is a refusal for lack of cause ("cpus", "memory", "disk").
+func (l *Ledger) refuse(cause, f string, a ...any) *Refusal {
+	return &Refusal{Reason: fmt.Sprintf(f, a...), RetryAfter: retryAfter(l.RetryAfter), Causes: []string{cause}}
 }
 
 func retryAfter(d time.Duration) time.Duration {

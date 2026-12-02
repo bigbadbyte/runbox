@@ -70,20 +70,20 @@ Status: **done**, **todo** (planned design noted), **service** (belongs to the
 
 Done: `build_info`, `desired_runners`, `runners`, `min_runners`, `max_runners`, `listener_up`,
 `runners_pending_removal`, `advertised_capacity`, `runners_{started,removed}_total`,
-`runner_{start,remove}_failures_total`, `jobs_{started,completed}_total`, `duration_seconds`,
-`dns_firewall_ok`, `admission_overdue_total`, `global_max_runners`, `global_runners`,
-`config_reloads_total`.
+`runner_{start,remove}_failures_total`, `jobs_{started,completed}_total`, `dns_firewall_ok`,
+`admission_overdue_total`, `global_max_runners`, `global_runners`, `config_reloads_total`;
+admission (`admission_deferred_total`, `admission_wait_seconds`, `global_cap_deferrals_total`,
+`queue_length`, `host_{allocatable,booked}`, `profile_restarts_total`); jobs (`jobs_acquired_total`,
+`job_duration_seconds`, `job_queue_seconds`, `runner_startup_seconds`); prep phases
+(`runner_prep_seconds`, `runner_prep_phase_seconds`, from `/run/gha-phases`); `runner_image_info`,
+`runtime_info`; `metrics.exemplars` and `metrics.nativeHistograms` (wired, still listed as unported
+until the rest below lands).
 
 Todo:
-- admission: `admission_deferred_total`, `admission_wait_seconds`, `global_cap_deferrals_total`,
-  `profile_restarts_total`
-- jobs: `jobs_acquired_total`, `job_duration_seconds`, `job_queue_seconds`, `runner_startup_seconds`
 - per-runner resources (`runner_*`): cpu, throttled, memory, peak, limit, oom, io, network,
   pressure, disk used
 - per-job (`job_*`): cpu, container cpu, memory peak, io, network, disk; `runner_job_info`
 - per-run (`run_job_*`, `metrics.perRun`)
-- prep phases: `runner_prep_seconds`, `runner_prep_phase_seconds` (`/run/gha-phases`)
-- `runner_image_info`, `runtime_info`
 - volumes: clone metrics (`volume_attach_{seconds,total}`, `volume_early_attach_total` done)
   (`volume_clone_seconds`, `volume_refresh_total`, sizes, `fs_*`)
 - `registry_cache_*`, `dns_*` other than `dns_firewall_ok`: **service** (exported by the services)

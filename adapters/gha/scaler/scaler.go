@@ -102,6 +102,12 @@ type Options struct {
 	// prepared before the runner's sandbox, released once it is gone; the
 	// hub profile binds them by the runner's name.
 	Volumes []RunnerVolume
+	// PrepReadDelay bounds the wait for the image's job_ready mark before
+	// the prep timeline is reported; 0 = DefaultPrepReadDelay.
+	PrepReadDelay time.Duration
+	// ImageVersion, if set, gives a runner image's version label
+	// (runner_image_info); nil = versions unknown.
+	ImageVersion ImageVersions
 }
 
 // Recorder receives the scaler's counters (package metrics implements it).
@@ -177,7 +183,9 @@ type runner struct {
 	pending    bool         // removal failed; Tick retries
 	early      *earlyAttach // claim seen (early.go); nil = not yet
 	why        string
-	reason     string // Reason* label of the removal
+	reason     string      // Reason* label of the removal
+	phases     Phases      // prep timeline (phases.go)
+	image      RunnerImage // runner_image_info (images.go)
 }
 
 // Scaler keeps a scale set's runners at min(MaxRunners, MinRunners + demand).
@@ -204,7 +212,10 @@ type Scaler struct {
 	quitOnce sync.Once
 	// gated: why the last start was held back by a volume ("" = not).
 	gated string
-	cur   atomic.Pointer[Live] // live.go
+	// queueReason: why the last reconcile left wanted runners unstarted
+	// ("" = it didn't); Stats.QueueReason.
+	queueReason string
+	cur         atomic.Pointer[Live] // live.go
 }
 
 // New returns a scaler; call Adopt, then Watch, before serving events.
@@ -259,43 +270,6 @@ func (s *Scaler) targetLocked() int {
 	return min(l.MaxRunners, l.MinRunners+s.desired)
 }
 
-// Stats is the scaler's state for gauges.
-type Stats struct {
-	Desired, Idle, Busy, Pending, Min, Max int
-	Advertised                             int // capacity told to the CI system; 0 = not advertising
-	Online                                 bool
-}
-
-// Stats returns the current state.
-func (s *Scaler) Stats() Stats {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	l := s.live()
-	st := Stats{Desired: s.targetLocked(), Min: l.MinRunners, Max: l.MaxRunners, Advertised: s.advertised, Online: s.online}
-	for _, r := range s.runners {
-		switch {
-		case r.pending:
-			st.Pending++
-		case r.busy:
-			st.Busy++
-		default:
-			st.Idle++
-		}
-	}
-	return st
-}
-
-// Runners returns the tracked runner names, busy ones flagged.
-func (s *Scaler) Runners() map[string]bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make(map[string]bool, len(s.runners))
-	for n, r := range s.runners {
-		out[n] = r.busy
-	}
-	return out
-}
-
 // HandleEvent implements ci.Handler: accept offers, mark busy runners,
 // retire finished ones, then scale to the new demand.
 func (s *Scaler) HandleEvent(ctx context.Context, ev ci.Event) error {
@@ -309,6 +283,8 @@ func (s *Scaler) HandleEvent(ctx context.Context, ev ci.Event) error {
 		if err := s.pool.Accept(ctx, refs); err != nil {
 			return fmt.Errorf("accept jobs: %w", err)
 		}
+		jr, _ := s.jrec()
+		jr.JobsAcquired(len(refs))
 		s.book.add(s.o.Now(), ev.Available...)
 	}
 	s.book.add(s.o.Now(), ev.Assigned...) // GitHub assigns most jobs directly
@@ -333,6 +309,8 @@ func (s *Scaler) startedLocked(ctx context.Context, j ci.RunnerJob) {
 	if r == nil || r.busy {
 		return
 	}
+	s.jobTimesLocked(r, j)
+	s.notePrepLocked(ctx, r, j)
 	r.busy, r.since = true, s.o.Now()
 	r.job = jobInfo(j.Job, r.backend)
 	s.o.Jobs.put(r.name, r.job)
@@ -356,7 +334,7 @@ func (s *Scaler) completedLocked(ctx context.Context, j ci.RunnerJob) {
 	}
 	r.job.Result = j.Result
 	s.o.Jobs.put(r.name, r.job)
-	s.o.Recorder.JobCompleted(j.Result, d)
+	s.jobCompleted(j, d)
 	s.retireLocked(ctx, j.Runner, "job completed", ReasonJobCompleted)
 }
 
@@ -428,6 +406,7 @@ func (s *Scaler) enforceIdleLocked(ctx context.Context) {
 func (s *Scaler) reconcileLocked(ctx context.Context) {
 	for s.online && len(s.runners) < s.targetLocked() {
 		if s.heldLocked() {
+			s.setQueueLocked(s.gated)
 			return
 		}
 		if err := s.startLocked(ctx); err != nil {
@@ -440,6 +419,10 @@ func (s *Scaler) reconcileLocked(ctx context.Context) {
 			s.log.Log(ctx, level, "runner not started", "err", err)
 			return
 		}
+		s.noteAdmitted()
+	}
+	if len(s.runners) >= s.targetLocked() {
+		s.setQueueLocked("")
 	}
 	s.noteAdmitted()
 	s.withdraw()
@@ -453,10 +436,12 @@ func (s *Scaler) withdraw() {
 
 func (s *Scaler) startLocked(ctx context.Context) error {
 	name := s.o.NamePrefix + randHex()
+	ph := Phases{DaemonMarks: DaemonMarks{Decided: s.o.Now(), WaitedFrom: s.wait.since}}
 	reg, err := s.pool.Register(ctx, name)
 	if err != nil {
 		return fmt.Errorf("register %s: %w", name, err)
 	}
+	ph.Registered = s.o.Now()
 	if err := s.prepareSlots(name); err != nil {
 		s.revokeAfterFailure(ctx, name, reg.ID)
 		return fmt.Errorf("prepare %s: %w", name, err)
@@ -473,6 +458,7 @@ func (s *Scaler) startLocked(ctx context.Context) error {
 		return fmt.Errorf("prepare %s: %w", name, err)
 	}
 	env, tok := s.cacheEnvLocked(ctx, name, reg.Env)
+	ph.Prepared = s.o.Now()
 	h, res, err := s.sb.Create(ctx, s.o.Client, s.job(name, env))
 	if err != nil {
 		s.uncache(ctx, name, tok)
@@ -485,9 +471,14 @@ func (s *Scaler) startLocked(ctx context.Context) error {
 		}
 		return fmt.Errorf("create %s: %w", name, err)
 	}
-	s.runners[name] = &runner{name: name, handle: h, backend: res.Backend, regID: reg.ID, cacheToken: tok, started: s.o.Now()}
+	ph.Started = s.o.Now()
+	img := s.imageOf(ctx, res.Image)
+	s.runners[name] = &runner{name: name, handle: h, backend: res.Backend, regID: reg.ID, cacheToken: tok, started: ph.Started,
+		phases: ph, image: img}
 	s.o.Recorder.RunnerStarted()
-	s.log.Info("runner started", "runner", name, "sandbox", h)
+	s.log.Info("runner started", "runner", name, "sandbox", h, "register", ph.Registered.Sub(ph.Decided).Round(time.Millisecond),
+		"prepare", ph.Prepared.Sub(ph.Registered).Round(time.Millisecond), "container", ph.Started.Sub(ph.Prepared).Round(time.Millisecond),
+		"image", img.Ref, "imageVersion", img.Version)
 	s.changed()
 	return nil
 }

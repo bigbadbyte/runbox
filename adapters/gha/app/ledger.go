@@ -102,6 +102,22 @@ func (r *Refusal) Error() string {
 		capString(r.Free), r.Holders)
 }
 
+// Admission causes besides the Short resources (gha-scaleset's
+// admission_deferred_total resource and queue_length reason labels).
+const (
+	CauseReserved = "reserved" // room held for a waiting profile
+	CauseSlots    = "slots"    // the global runner cap
+)
+
+// Causes are r's metric causes: "reserved" when another profile's claim
+// blocks it, else the short resources.
+func (r *Refusal) Causes() []string {
+	if r.Blocked != "" {
+		return []string{CauseReserved}
+	}
+	return append([]string(nil), r.Short...)
+}
+
 // TryBook books need for runner key of profile; idempotent per key. On
 // refusal the profile's claim is queued (or kept); it is cleared once the
 // profile books or Withdraw is called.

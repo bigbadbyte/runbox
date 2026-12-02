@@ -158,7 +158,8 @@ type shared struct {
 	hub      *hub.Hub
 	backends backends
 	reg      *metrics.Registry
-	clones   clonemgr.Doer // nil: no profile has cloned volumes
+	clones   clonemgr.Doer      // nil: no profile has cloned volumes
+	images   app.ImageInspector // nil: runner image versions unknown
 	killBusy bool
 }
 
@@ -181,6 +182,12 @@ func newScaler(ctx context.Context, p config.Profile, pool ci.Pool, sh shared, d
 	rec := sh.reg.Profile(metrics.ID{Profile: p.MetricsName(), ScaleSet: p.Name, Driver: github.Name})
 	o := app.ScalerOptions(p.ID, p.Config, github.Contract, stateDir(d.env, d.mkdir), log)
 	o.Recorder = rec
+	if sh.images != nil {
+		o.ImageVersion = app.ImageVersion(sh.images)
+	}
+	if rt, err := app.RuntimeFor(p.Config); err == nil {
+		rec.Runtime(rt.Name, app.Confinement(rt.Caps))
+	}
 	o.Fits = sh.adm.Fits(n.Profile, p.Config)
 	o.Withdraw = func() { sh.adm.Withdraw(n.Profile) }
 	o.ResetKept = app.ResetKept(p.ID, p.Config, sh.backends[p.Run.Runtime])
