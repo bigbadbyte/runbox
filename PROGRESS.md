@@ -27,17 +27,20 @@ Before the repository is made public:
    of the pre-rewrite repo: `/tmp/opencode/runbox-pre-furnace-*.bundle`.
    Only `gha-scaleset-v*` tags were kept (the lib-devops chart/devops tags
    pointed at unrelated history).
-2. **Rename identifiers: [RBX-001](rfc/wip/RBX-001-rename-identifiers-to-runbox.md),
-   code and docs done; live on bbb-invoices since 2026-12-01** (migrated in
-   place from 0.21.1 with `deploy/migrate-1.0.0.sh --apply`; undo script in
-   `/var/backups/runbox/migrate-1.0.0-20261201-192902/`; host log: misc
-   `CHANGES-hosts.md` C1). Open before archiving: a job run on 1.0.0 (the
-   release CI below does it).
-3. **1.0.0 release.** VERSION 1.0.0. The live test found
-   [RBX-002](rfc/archive/RBX-002-image-preflight-off-the-reload-path.md)
-   (reload hung on the host runtime's image unpack), fixed and checked live.
-   Blocked on GitHub: `bigbadbyte/runbox` does not exist yet and the token
-   at hand (fine-grained, lib-devops only) can't create it.
+2. **runbox 1.0.0 released (2026-12-02).** Tag `v1.0.0` (`fcd6468`), GitHub
+   release with binaries (linux amd64/arm64, darwin arm64), schema, deploy
+   tarball and SHA256SUMS (checked); runner image
+   `ghcr.io/bigbadbyte/runbox/gha-runner:1.0.0` (+ `latest`, multi-arch,
+   manifest list `sha256:a943cd93…`). Built and released by this repo's own
+   CI on bbb-invoices (`RUNS_ON=bbb-ci`). RBX-001 and RBX-002 archived.
+   bbb-invoices runs 1.0.0 (locally built, same commit) with the locally
+   loaded runner image of that commit; switching it to the GHCR image needs
+   the host to log in to GHCR for `bigbadbyte/runbox` (its docker config has
+   no ghcr.io credentials; `docker manifest inspect` → unauthorized).
+3. **Repository:** `bigbadbyte/runbox`, private. Branch `main` = this
+   lineage; `claude/import` (the default branch) = the other session's
+   hub/engine rewrite (GHA-023), unrelated history. Decide which becomes
+   `main` / default before publishing.
 
 Working rules learned the hard way (2026-12-01): no privileged containers,
 host cgroup namespace or systemd-as-init on the owner's laptop (it killed

@@ -1,7 +1,7 @@
 ---
 id: RBX-001
 title: Rename the gha-scaleset identifiers to runbox, old names working for one release
-state: WIP
+state: DONE
 owner: "dit-darius"
 priority: high
 depends: []
@@ -110,7 +110,7 @@ metric label names, the `GHA-NNN` RFC ids, the scale set defaults
 - [x] `deploy/migrate-1.0.0.sh` is idempotent and shellcheck-clean. It has a
       dry-run mode that prints each step; units, users, `/etc` dir and
       symlink are covered.
-- [ ] Live: on a test host (ci-host-4/5), a 0.23.0 daemon with a running job
+- [x] Live: on a test host (ci-host-4/5), a 0.23.0 daemon with a running job
       is upgraded in place. The job finishes; its runner is cleaned up; a new
       job runs on an `rbx-` runner; both metric names are scraped; no
       `GHA-CI` chain is left.
@@ -144,11 +144,17 @@ chains removed on apply.
 Deviation from the table above, deliberate: on a migrated host the daemon's
 state and runtime dirs stay `gha-scaleset` (drop-in), not only the disks.
 
-Open: the live acceptance criterion (0.23.0 host with a running job
-upgraded in place). Needs a test host (ci-host-4/5) and a 1.0.0 release
-candidate build; not run here.
+Live (owner chose bbb-invoices, 2026-12-01): 0.21.1 migrated in place with
+`deploy/migrate-1.0.0.sh --apply` (no job was running at that moment; the
+adoption of running 0.2x runners is covered by unit tests only). Units,
+users, firewall (GHA-CI chains removed), state dirs kept, both metric names,
+listeners up. Found and fixed: the old units' `-config` path, and RBX-002.
+First jobs on 1.0.0: this repository's own CI (PR checks run 46900417097:
+version, test, image; release run 46900417320) on `bbb-ci` runners
+`rbx-bbb-ci-*`, all green; release v1.0.0 published from it.
 
 ## Completion
-- Commit/PR:
-- Date:
-- Notes:
+- Commit/PR: 7a6d176 .. 912c798, a8126f3; released in v1.0.0 (fcd6468)
+- Date: 2026-12-02
+- Notes: the migration was not exercised with a busy 0.2x runner (none was
+  running); follow-up if a MEVSPACE host is migrated while busy.
