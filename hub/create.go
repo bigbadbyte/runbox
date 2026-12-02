@@ -216,7 +216,7 @@ func (h *Hub) UpdateLive(_ context.Context, client string, hd Handle, j Job) err
 	if err != nil {
 		return err
 	}
-	p := h.cfg.Profiles[e.res.Profile]
+	p, _ := h.profile(e.res.Profile)
 	r := resolver{name: e.res.Profile, p: p, facts: j.Job}
 	vols, labels := r.live(j.Live)
 	if err := r.v.err(); err != nil {

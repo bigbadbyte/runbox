@@ -42,6 +42,7 @@ const DefaultRemoveRetry = 10 * time.Second
 // Hub is the in-process Service.
 type Hub struct {
 	cfg     Config
+	cfgMu   sync.RWMutex // guards cfg.Profiles and cfg.Clients (reconfig.go)
 	adm     Admission
 	now     func() time.Time
 	mu      sync.Mutex
@@ -82,7 +83,7 @@ func New(cfg Config) (*Hub, error) {
 	if err := cfg.check(); err != nil {
 		return nil, err
 	}
-	h := &Hub{cfg: cfg, adm: cfg.Admission, now: cfg.Now, box: map[string]*entry{}, subs: map[string]map[chan Event]struct{}{}}
+	h := &Hub{cfg: cloneConfig(cfg), adm: cfg.Admission, now: cfg.Now, box: map[string]*entry{}, subs: map[string]map[chan Event]struct{}{}}
 	if h.adm == nil {
 		h.adm = &Ledger{}
 	}
@@ -128,7 +129,9 @@ func (cl Client) check(name string, profiles map[string]Profile, owners map[stri
 
 // client returns the configured client.
 func (h *Hub) client(name string) (Client, error) {
+	h.cfgMu.RLock()
 	c, ok := h.cfg.Clients[name]
+	h.cfgMu.RUnlock()
 	if !ok {
 		return Client{}, fmt.Errorf("%w: %q", ErrUnknownClient, name)
 	}
@@ -137,7 +140,7 @@ func (h *Hub) client(name string) (Client, error) {
 
 // profileFor returns the profile if client may use it.
 func (h *Hub) profileFor(c Client, name string) (Profile, error) {
-	p, ok := h.cfg.Profiles[name]
+	p, ok := h.profile(name)
 	if !ok || !contains(c.Profiles, name) {
 		return Profile{}, fmt.Errorf("%w: %q", ErrProfileDenied, name)
 	}
@@ -228,8 +231,8 @@ func (h *Hub) removeRetry() time.Duration {
 
 // stopGrace is profile's StopGrace, else the hub's.
 func (h *Hub) stopGrace(profile string) time.Duration {
-	if g := h.cfg.Profiles[profile].StopGrace; g > 0 {
-		return g
+	if p, _ := h.profile(profile); p.StopGrace > 0 {
+		return p.StopGrace
 	}
 	return h.cfg.StopGrace
 }

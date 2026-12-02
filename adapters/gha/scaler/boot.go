@@ -28,7 +28,7 @@ const readTimeout = 5 * time.Second
 // haven't reported runner_start yet and marks them booted once they have
 // (gha-scaleset checkBooted). The reads happen outside the lock.
 func (s *Scaler) checkBooted(ctx context.Context) {
-	if s.o.StartTimeout <= 0 || s.files == nil {
+	if s.live().StartTimeout <= 0 || s.files == nil {
 		return
 	}
 	s.mu.Lock()
@@ -71,12 +71,13 @@ func runnerStarted(b []byte) bool {
 // hands a waiting job to the replacement. Adopted and busy runners count
 // as booted.
 func (s *Scaler) enforceStartLocked(ctx context.Context) {
-	if s.o.StartTimeout <= 0 {
+	to := s.live().StartTimeout
+	if to <= 0 {
 		return
 	}
 	now := s.o.Now()
 	for name, r := range s.runners {
-		if !r.booted && !r.busy && !r.pending && now.Sub(r.started) > s.o.StartTimeout {
+		if !r.booted && !r.busy && !r.pending && now.Sub(r.started) > to {
 			s.log.Warn("runner timed out", "runner", name, "timeout", "start")
 			s.retireLocked(ctx, name, "start timeout", ReasonStartTimeout)
 		}

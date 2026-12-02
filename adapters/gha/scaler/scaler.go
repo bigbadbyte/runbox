@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bigbadbyte/runbox"
@@ -203,6 +204,7 @@ type Scaler struct {
 	quitOnce sync.Once
 	// gated: why the last start was held back by a volume ("" = not).
 	gated string
+	cur   atomic.Pointer[Live] // live.go
 }
 
 // New returns a scaler; call Adopt, then Watch, before serving events.
@@ -230,8 +232,11 @@ func New(o Options, pool Pool, sb Sandboxes) (*Scaler, error) {
 	if o.JobVolumes.on() && pids == nil {
 		return nil, errors.New("scaler: per-job volumes need sandboxes that report init pids")
 	}
-	return &Scaler{o: o, pool: pool, sb: sb, files: files, pids: pids, log: o.Logger, runners: map[string]*runner{},
-		results: map[string]chan string{}, quit: make(chan struct{})}, nil
+	s := &Scaler{o: o, pool: pool, sb: sb, files: files, pids: pids, log: o.Logger, runners: map[string]*runner{},
+		results: map[string]chan string{}, quit: make(chan struct{})}
+	l := liveOf(o)
+	s.cur.Store(&l)
+	return s, nil
 }
 
 // SetOnline starts (true) or stops (false) creating runners: only while a
@@ -249,7 +254,10 @@ func (s *Scaler) Target() int {
 	return s.targetLocked()
 }
 
-func (s *Scaler) targetLocked() int { return min(s.o.MaxRunners, s.o.MinRunners+s.desired) }
+func (s *Scaler) targetLocked() int {
+	l := s.live()
+	return min(l.MaxRunners, l.MinRunners+s.desired)
+}
 
 // Stats is the scaler's state for gauges.
 type Stats struct {
@@ -262,7 +270,8 @@ type Stats struct {
 func (s *Scaler) Stats() Stats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := Stats{Desired: s.targetLocked(), Min: s.o.MinRunners, Max: s.o.MaxRunners, Advertised: s.advertised, Online: s.online}
+	l := s.live()
+	st := Stats{Desired: s.targetLocked(), Min: l.MinRunners, Max: l.MaxRunners, Advertised: s.advertised, Online: s.online}
 	for _, r := range s.runners {
 		switch {
 		case r.pending:
@@ -375,12 +384,13 @@ func (s *Scaler) maintainLocked(ctx context.Context) {
 
 // enforceJobLocked removes busy runners whose job ran past JobTimeout.
 func (s *Scaler) enforceJobLocked(ctx context.Context) {
-	if s.o.JobTimeout <= 0 {
+	to := s.live().JobTimeout
+	if to <= 0 {
 		return
 	}
 	now := s.o.Now()
 	for name, r := range s.runners {
-		if r.busy && !r.pending && !r.since.IsZero() && now.Sub(r.since) > s.o.JobTimeout {
+		if r.busy && !r.pending && !r.since.IsZero() && now.Sub(r.since) > to {
 			s.log.Warn("runner timed out", "runner", name, "timeout", "job")
 			s.retireLocked(ctx, name, "job timeout", ReasonJobTimeout)
 		}
@@ -390,7 +400,8 @@ func (s *Scaler) enforceJobLocked(ctx context.Context) {
 // enforceIdleLocked removes the oldest idle runners past IdleTimeout while
 // more than MinRunners are idle.
 func (s *Scaler) enforceIdleLocked(ctx context.Context) {
-	if s.o.IdleTimeout <= 0 {
+	l := s.live()
+	if l.IdleTimeout <= 0 {
 		return
 	}
 	idle := 0
@@ -401,10 +412,10 @@ func (s *Scaler) enforceIdleLocked(ctx context.Context) {
 	}
 	now := s.o.Now()
 	for name, r := range s.runners {
-		if idle <= s.o.MinRunners {
+		if idle <= l.MinRunners {
 			return
 		}
-		if !r.busy && !r.pending && now.Sub(r.started) > s.o.IdleTimeout {
+		if !r.busy && !r.pending && now.Sub(r.started) > l.IdleTimeout {
 			s.retireLocked(ctx, name, "idle", ReasonTimeout)
 			idle--
 		}
@@ -524,10 +535,11 @@ func (s *Scaler) retireLocked(ctx context.Context, name, why, reason string) {
 // sticky runner's commit holds events and ticks meanwhile; with sticky's
 // maxRunners: 1 there is nothing else to run.
 func (s *Scaler) delete(ctx context.Context, h hub.Handle) error {
-	if s.o.RemoveTimeout <= 0 {
+	to := s.live().RemoveTimeout
+	if to <= 0 {
 		return s.sb.Delete(ctx, s.o.Client, h)
 	}
-	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.o.RemoveTimeout)
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), to)
 	defer cancel()
 	return s.sb.Delete(rctx, s.o.Client, h)
 }

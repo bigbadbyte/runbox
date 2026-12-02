@@ -62,7 +62,9 @@ func TestAdmissionOverdueOff(t *testing.T) {
 	if f.sc.wait.overdue {
 		t.Fatal("timeout 0 reported")
 	}
-	f.sc.o.AdmissionTimeout = time.Minute
+	if err := f.sc.Update(Live{MaxRunners: 3, AdmissionTimeout: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
 	f.sc.deferAdmission(hub.ErrAdmission) // nopRecorder: logs only
 	if !f.sc.wait.overdue {
 		t.Fatal("not reported")

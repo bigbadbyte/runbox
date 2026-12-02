@@ -33,7 +33,7 @@ func (s *Scaler) deferAdmission(err error) {
 	if s.wait.since.IsZero() {
 		s.wait.since = now
 	}
-	to := s.o.AdmissionTimeout
+	to := s.live().AdmissionTimeout
 	if to <= 0 || s.wait.overdue || now.Sub(s.wait.since) < to {
 		return
 	}

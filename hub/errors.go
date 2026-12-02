@@ -25,6 +25,8 @@ var (
 	ErrWrongMode = errors.New("wrong sandbox mode")
 	// ErrRemoving: the sandbox is being removed right now; retry later.
 	ErrRemoving = errors.New("sandbox removal in progress")
+	// ErrInUse: a profile or client can't be removed while in use.
+	ErrInUse = errors.New("in use")
 	// ErrClosed: the hub was closed.
 	ErrClosed = errors.New("hub closed")
 )

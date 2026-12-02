@@ -16,7 +16,7 @@ func (h *Hub) Profiles(ctx context.Context, client string) ([]ProfileInfo, error
 	}
 	out := make([]ProfileInfo, 0, len(c.Profiles))
 	for _, name := range c.Profiles {
-		p := h.cfg.Profiles[name]
+		p, _ := h.profile(name)
 		info := ProfileInfo{
 			Name: name, Mode: p.mode(), Require: p.Require, Backends: p.Backends,
 			MaxSandboxes: p.MaxSandboxes, ClientMax: c.MaxSandboxes, Available: true,
@@ -61,12 +61,12 @@ func (h *Hub) Start(ctx context.Context) StartReport {
 // left alone; stopped ones run nothing, so they are removed even then.
 func (h *Hub) Adopt(ctx context.Context) StartReport {
 	var rep StartReport
-	for _, client := range sortedClients(h.cfg.Clients) {
-		c := h.cfg.Clients[client]
-		for _, name := range h.cfg.Registry.Names() {
-			b, _ := h.cfg.Registry.Get(name)
-			h.startBackend(ctx, client, c, b, &rep)
-		}
+	for _, client := range h.clientNames() {
+		r := h.AdoptClient(ctx, client)
+		rep.Adopted = append(rep.Adopted, r.Adopted...)
+		rep.Reaped = append(rep.Reaped, r.Reaped...)
+		rep.Held = append(rep.Held, r.Held...)
+		rep.Errors = append(rep.Errors, r.Errors...)
 	}
 	return rep
 }
@@ -146,7 +146,7 @@ func (h *Hub) placeable(c Client, b sandbox.Backend, info sandbox.Info) (Resolve
 	if !ok || !contains(c.Profiles, profile) {
 		return Resolved{}, false
 	}
-	p := h.cfg.Profiles[profile]
+	p, _ := h.profile(profile)
 	if !contains(p.Backends, b.Name()) && !contains(p.Adopts, b.Name()) {
 		return Resolved{}, false
 	}

@@ -20,12 +20,13 @@ func advertised(committed, fits, maxRunners int) int {
 // be given. The CI driver asks after every event, before its next poll.
 // Off (no Fits): MaxRunners, as before.
 func (s *Scaler) Capacity() int {
-	if s.o.Fits == nil {
-		return s.o.MaxRunners
+	l := s.live()
+	if l.Fits == nil {
+		return l.MaxRunners
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	committed := max(len(s.runners), s.o.MinRunners+s.desired)
-	s.advertised = advertised(committed, s.o.Fits(), s.o.MaxRunners)
+	committed := max(len(s.runners), l.MinRunners+s.desired)
+	s.advertised = advertised(committed, l.Fits(), l.MaxRunners)
 	return s.advertised
 }
