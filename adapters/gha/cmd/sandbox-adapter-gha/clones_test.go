@@ -12,6 +12,7 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/gha/clonevol"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
 	"github.com/bigbadbyte/runbox/adapters/gha/diskimg"
+	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
 	"github.com/bigbadbyte/runbox/adapters/gha/privhelper"
 	"github.com/bigbadbyte/runbox/adapters/gha/stage"
 	"github.com/bigbadbyte/runbox/adapters/gha/testutil"
@@ -124,22 +125,22 @@ func TestCloneDoer(t *testing.T) {
 
 func TestRunnerVolumes(t *testing.T) {
 	d := cloneDeps(testDeps(newEngine()), testutil.NewFakeClone())
-	if vs, err := runnerVolumes(defProfile(config.Default()), &fakePool{}, nil, d); vs != nil || err != nil {
+	if vs, err := runnerVolumes(defProfile(config.Default()), &fakePool{}, nil, nil, d); vs != nil || err != nil {
 		t.Fatalf("none: %v %v", vs, err)
 	}
 	c := loadClones(t, t.TempDir())
-	if _, err := runnerVolumes(defProfile(c), &fakePool{}, nil, d); err == nil {
+	if _, err := runnerVolumes(defProfile(c), &fakePool{}, nil, nil, d); err == nil {
 		t.Fatal("no clone manager accepted")
 	}
 	cm, err := cloneServer(oneProfile(c), d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	vs, err := runnerVolumes(defProfile(c), &fakePool{}, cm, d)
+	vs, err := runnerVolumes(defProfile(c), &fakePool{}, cm, nil, d)
 	if err != nil || len(vs) != 1 || vs[0].Name() != "data" {
 		t.Fatalf("root: %v %v", vs, err)
 	}
-	vs, err = runnerVolumes(config.Profile{ID: "big", Config: c}, &fakePool{}, cm, d)
+	vs, err = runnerVolumes(config.Profile{ID: "big", Config: c}, &fakePool{}, cm, nil, d)
 	if err != nil || len(vs) != 1 || vs[0].Name() != "data" {
 		t.Fatalf("aux: %v %v", vs, err)
 	}
@@ -189,13 +190,13 @@ func TestHelperServeClones(t *testing.T) {
 	go func() { done <- serve(p) }()
 	conn := privhelper.NewConn(ch)
 	cl := privhelper.CloneClient{C: conn}
-	if err := cl.Prepare("data", "gha-acme-0123abcd"); err != nil {
+	if _, err := cl.Prepare("data", "gha-acme-0123abcd"); err != nil {
 		t.Fatal(err)
 	}
 	if names, err := cl.Runners("data"); err != nil || len(names) != 1 {
 		t.Fatalf("runners %v %v", names, err)
 	}
-	if err := cl.Prepare("other", "gha-acme-0123abcd"); err == nil {
+	if _, err := cl.Prepare("other", "gha-acme-0123abcd"); err == nil {
 		t.Fatal("unknown volume served")
 	}
 	_ = conn.Close()
@@ -225,4 +226,41 @@ func TestRunDropsWithClones(t *testing.T) {
 	if err := run(context.Background(), []string{"-config", cfg}, &strings.Builder{}, d); err == nil || !strings.Contains(err.Error(), "no btrfs") {
 		t.Fatalf("backend: %v", err)
 	}
+}
+
+// metrics.listen with cloned volumes: segment clonevol reports each pool
+// once (its volumes sorted), through the doer; a failing doer leaves the
+// sizes out.
+func TestCloneMetrics(t *testing.T) {
+	d := cloneDeps(testDeps(newEngine()), testutil.NewFakeClone())
+	c := loadClones(t, t.TempDir())
+	res := oneProfile(c)
+	reg := metrics.NewRegistry("1")
+	cloneMetrics(res, reg, nil)
+	res.MetricsListen = "127.0.0.1:0"
+	cm, err := cloneServer(res, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cm.Prepare("data", "gha-acme-0123abcd"); err != nil {
+		t.Fatal(err)
+	}
+	cloneMetrics(res, reg, cm)
+	out := scrape(t, reg, "?segments=clonevol")
+	for _, want := range []string{`gha_scaleset_volume_clone_bytes{kind="own"`, `gha_scaleset_volume_fs_free_bytes{layer="pool"`, `volume="data"`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("no %s:\n%s", want, out)
+		}
+	}
+	st := poolStats(metrics.CloneStats{URI: "/u"}, &failingStats{cm}, "data")
+	if st.ActiveBytes != -1 || st.LatestBytes != -1 || st.Layers != nil {
+		t.Fatalf("unknown stats reported: %+v", st)
+	}
+}
+
+// failingStats is a doer whose Stats fails.
+type failingStats struct{ clonemgr.Doer }
+
+func (failingStats) Stats(string) (clonemgr.Stats, error) {
+	return clonemgr.Stats{}, errors.New("helper gone")
 }

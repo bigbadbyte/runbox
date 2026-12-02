@@ -35,6 +35,8 @@ func serve(ctx context.Context, res *config.Resolved, b built, rp runParts, d de
 		RunLabels: res.Metrics.RunLabels})
 	reg.SetGlobalMax(res.GlobalMax)
 	sh := shared{adm: rp.adm, svc: rp.svc, hub: b.hub, backends: b.backends, reg: reg, killBusy: *rp.f.killBusy}
+	sh.res = newResMetrics(res, reg, b.eng, resHostFor(d), d)
+	go sh.res.loop(ctx)
 	if ii, ok := b.eng.(app.ImageInspector); ok {
 		sh.images = ii
 	}
@@ -42,6 +44,7 @@ func serve(ctx context.Context, res *config.Resolved, b built, rp runParts, d de
 	if sh.clones, err = cloneDoer(ctx, res, d); err != nil {
 		return err
 	}
+	cloneMetrics(res, reg, sh.clones)
 	runs, err := newScalers(ctx, res, rp.pools, sh, d)
 	if err != nil {
 		return err

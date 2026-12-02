@@ -17,6 +17,7 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
 	"github.com/bigbadbyte/runbox/adapters/gha/privdrop"
 	"github.com/bigbadbyte/runbox/adapters/gha/privhelper"
+	"github.com/bigbadbyte/runbox/adapters/gha/resources"
 	"github.com/bigbadbyte/runbox/adapters/gha/rundisk"
 	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
 )
@@ -155,6 +156,30 @@ func childResult(code int, err error, w *parentWatch, log *slog.Logger) error {
 // runtime host's root side), each routed by runner name prefix, or nil when
 // none.
 func helperServe(res *config.Resolved, state string, d deps, cm *clonemgr.Manager) (func(*os.File) error, error) {
+	pol, vols, disks := storagePolicy(res, state, d)
+	host := usesHostAny(res)
+	if len(vols) == 0 && len(disks) == 0 && cm == nil && !host && res.MetricsListen == "" {
+		return nil, nil
+	}
+	do := privhelper.Doers{Vols: vols, Disk: disks}
+	if res.MetricsListen != "" {
+		pol.Sandboxes, do.Res = sandboxPrefixes(res, d.prefix), resources.NewHost(cgroupReader)
+	}
+	if cm != nil {
+		pol.Clones, do.Clones = clonemgr.Names(cm.Volumes()), cm
+	}
+	if host {
+		l, err := hostLocal(res, d.stages(), d.privs)
+		if err != nil {
+			return nil, fmt.Errorf("runner.runtime host: %w", err)
+		}
+		pol.Host, do.Host = hostPolicy(res, d.prefix), l
+	}
+	return func(f *os.File) error { return privhelper.Serve(privhelper.NewConn(f), pol, do) }, nil
+}
+
+// storagePolicy: every profile's runner names, per-job volumes and disks.
+func storagePolicy(res *config.Resolved, state string, d deps) (privhelper.Policy, jobvol.ByPrefix, rundisk.ByPrefix) {
 	pol := privhelper.Policy{}
 	vols, disks := jobvol.ByPrefix{}, rundisk.ByPrefix{}
 	for _, p := range res.Profiles {
@@ -168,22 +193,7 @@ func helperServe(res *config.Resolved, state string, d deps, cm *clonemgr.Manage
 			disks[pre], pol.Disk = disk, true
 		}
 	}
-	host := usesHostAny(res)
-	if len(vols) == 0 && len(disks) == 0 && cm == nil && !host {
-		return nil, nil
-	}
-	do := privhelper.Doers{Vols: vols, Disk: disks}
-	if cm != nil {
-		pol.Clones, do.Clones = clonemgr.Names(cm.Volumes()), cm
-	}
-	if host {
-		l, err := hostLocal(res, d.stages(), d.privs)
-		if err != nil {
-			return nil, fmt.Errorf("runner.runtime host: %w", err)
-		}
-		pol.Host, do.Host = hostPolicy(res, d.prefix), l
-	}
-	return func(f *os.File) error { return privhelper.Serve(privhelper.NewConn(f), pol, do) }, nil
+	return pol, vols, disks
 }
 
 // mergeStr appends the items of b not in a.

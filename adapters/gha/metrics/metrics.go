@@ -45,8 +45,9 @@ type Registry struct {
 	d             daemon
 	h             host
 	opts          Options
-	mu            sync.Mutex
-	recs          []*Recorder
+	segments
+	mu   sync.Mutex
+	recs []*Recorder
 }
 
 // vecs are the per-scale-set series, uncurried.
@@ -59,6 +60,7 @@ type vecs struct {
 	jobs                                                jobVecs
 	adm                                                 admVecs
 	state                                               stateVecs
+	clone                                               cloneEvents
 }
 
 // Recorder implements scaler.Recorder for one scale set: the registry's
@@ -90,13 +92,14 @@ func NewRegistry(version string, opts ...Options) *Registry {
 		o = opts[0]
 	}
 	reg := prometheus.NewRegistry()
-	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	goReg := prometheus.NewRegistry()
+	goReg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	f := factory{reg: reg, opts: o}
 	info := prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "build_info", Help: "Build information (always 1)."},
 		[]string{"version"})
 	reg.MustRegister(info)
 	info.WithLabelValues(version).Set(1)
-	r := &Registry{reg: reg, opts: o, v: vecs{
+	r := &Registry{reg: reg, opts: o, segments: newSegments(reg, goReg), v: vecs{
 		started:     f.counterVec("runners_started_total", "Runner containers started."),
 		startFail:   f.counterVec("runner_start_failures_total", "Runner starts that failed (registration, admission or create)."),
 		removed:     f.counterVec("runners_removed_total", "Runner containers removed, by reason.", "reason"),
@@ -113,6 +116,7 @@ func NewRegistry(version string, opts ...Options) *Registry {
 		advertised: f.gaugeVec("advertised_capacity", "Jobs this scale set tells GitHub it can take, sent on every poll. "+
 			"With runner.resources.advertise: admittable, its runners plus how many more of its min fit on the host now; otherwise absent (maxRunners is sent)."),
 		vol: newVolumeVecs(f), jobs: newJobVecs(f), adm: newAdmVecs(f), state: newStateVecs(f),
+		clone: newCloneEvents(f),
 	}}
 	r.dnsFirewallOK = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "dns_firewall_ok",
 		Help: "1 while the runner firewall lets runners reach the DNS forwarder (checked every dns.checkInterval; " +
@@ -251,13 +255,20 @@ func (r *Recorder) Serve(ctx context.Context, addr string, log *slog.Logger) (st
 	return r.r.Serve(ctx, addr, log)
 }
 
-// Handler serves /metrics, /healthz (process alive) and /readyz (200
+// Handler serves /metrics[?segments=core,go,...], /healthz (process alive) and /readyz (200
 // once every profile is ready).
 func (r *Registry) Handler() http.Handler {
 	mux := http.NewServeMux()
-	// OpenMetrics (the only format with exemplars) when the scraper asks
-	// for it; protobuf (native histograms) is negotiated by promhttp anyway.
-	mux.Handle("/metrics", promhttp.HandlerFor(r.reg, promhttp.HandlerOpts{EnableOpenMetrics: r.opts.Exemplars}))
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, req *http.Request) {
+		g, err := r.gatherer(req.URL.Query().Get("segments"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		// OpenMetrics (the only format with exemplars) when the scraper asks
+		// for it; protobuf (native histograms) is negotiated by promhttp anyway.
+		promhttp.HandlerFor(g, promhttp.HandlerOpts{EnableOpenMetrics: r.opts.Exemplars}).ServeHTTP(w, req)
+	})
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
 		if !r.Ready() {

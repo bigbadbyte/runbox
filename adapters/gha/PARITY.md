@@ -23,7 +23,7 @@ Status: **done**, **todo** (planned design noted), **service** (belongs to the
 | `user` | done | `privdrop` (ported): started as root, the root phase runs in-process, then the adapter re-runs itself as `user` with **no** capability; the root parent serves per-job volume operations over a socket pair (`privhelper`, validated requests only). Unreachable binary refused; state dir chowned; root-only files handed over. With config reload the root parent owns the document source and its secret: it resolves every change, writes the child a copy (`<state>/config-document.yaml`, created `O_EXCL|O_NOFOLLOW`, chowned by handle) and SIGHUPs it, or SIGTERMs it for a restart-class change (exit 75, systemd restarts) |
 | `config.interval`, `config.timeout`, `config.src.*` | done | gha-scaleset rfc GHA-029: library vendored as `configuration/` (+ `configuration/git`). Document = `-config` or `config.src` (git, mirrored to `-config`, fetched before the config is read; mirror used when the remote is down). Reload on the interval and SIGHUP: effective tree (`config.Resolved.Tree`, secrets hashed) diffed and classed per key. Live: `global.*`, `logLevel`, `runner.image`/`imageAuth` (pulled and contract-checked first), scaler values, clone `image.size` (grown online). Profile class: that profile restarts (runners kept, re-adopted). Added profile: started (hub profile + client, adopted); removed: stopped, scale set deleted once its runners are gone. Restart class or a changed root phase (`rootShape`): graceful exit 75 (`cmd/supervisor.go`, `reload*.go`, `parentwatch.go`) |
 | `metrics.listen` | done | |
-| `metrics.runLabels`, `exemplars`, `nativeHistograms`, `perRun.*` | todo | per-run metrics |
+| `metrics.runLabels`, `exemplars`, `nativeHistograms`, `perRun.*` | done | `metrics` (ported): segments `runners`, `per_run` (persisted to `<state>/per-run-metrics.json`), `clonevol` |
 | `network.allow` | done | `-setup-network` |
 | `host.capacity.{cpus,memoryMB}`, `host.reserve.{cpus,memoryMB}` | done | |
 | `host.capacity.diskMB`, `host.reserve.diskMB` | done | `app.HostCapacity`: free space of the state dir, else `/var/lib/docker`, else `/` (gha-scaleset's order), minus the reserve; hub `Ledger.DiskMB` |
@@ -46,7 +46,7 @@ Status: **done**, **todo** (planned design noted), **service** (belongs to the
 | `runner.sticky.enabled` | done | module `Spec.Keep` (`app.Keep`, KeepPrefix `gha-sticky`): root committed on removal to `gha-sticky/gha.default_<scale set>:latest`, Docker data in volume `gha-sticky-gha.default_<scale set>-docker` (none with the disk cap); stale base resets; scaler `ResetKept` after a failed create, start timeout or job timeout; removal attempt ≥ 10m (`app.RemoveTimeout`); live-checked (`TestLiveKeep`, runc and host sysbox). Names carry the owner `gha.`, so gha-scaleset's kept state isn't reused: the first sticky runner after the switch starts fresh (QUESTIONS Q15) |
 | `volumes.shared`, extra volumes (mode, flags, unsafe) | done | `app.StartMounts`; staging (`stage`) in the root phase, checked by the main process; `RUNNER_SHARED_DIR`; live-checked in sysbox |
 | `volumes.repo`, `volumes.workflow` | partial | `jobvol` (ported): per-runner slots `<hostPath>/.slots/<runner>` as module `Receive` mounts, ID-mapped attach on JobStarted (init pid from `hub.Pider`), release when the runner goes, stale slots cleaned after adoption; through `privhelper` when dropped; early attach on the job's `job_claim` (rfc GHA-038: offer book, confirm on start, kill on mismatch or after 2 min; `scaler/early.go`); metrics `volume_attach_total`, `volume_attach_seconds`, `volume_early_attach_total`. Todo: live attach into a real runner (can't run inside sysbox: open_tree ENOSYS) |
-| `volumes.<n>.source.clone.*` | done | `clonevol` (ported) under root-side `clonemgr` (pools per uri, managed btrfs image, quotas, staging, promote, swap loop, space gate); through `privhelper` `clone.*` when dropped; the unprivileged side decides promotion (rules + run ref from GitHub, `app/clones.go`); scaler `RunnerVolume` hooks (prepare before the sandbox, result wait, stale cleanup, `QueueReason` "space"); live-checked on a real btrfs image (`clonemgr/live_linux_test.go`). Metrics todo (step 3) |
+| `volumes.<n>.source.clone.*` | done | `clonevol` (ported) under root-side `clonemgr` (pools per uri, managed btrfs image, quotas, staging, promote, swap loop, space gate); through `privhelper` `clone.*` when dropped; the unprivileged side decides promotion (rules + run ref from GitHub, `app/clones.go`); scaler `RunnerVolume` hooks (prepare before the sandbox, result wait, stale cleanup, `QueueReason` "space"); live-checked on a real btrfs image (`clonemgr/live_linux_test.go`). Metrics: `volume_refresh_total` (result, reason), `volume_clone_seconds`, segment `clonevol` (sizes, clones, `fs_*`), carried over `clone.prepare`/`clone.promote`/`clone.stats` when dropped |
 | `aux.<name>.*` | done | every profile in one process (`cmd/profiles.go`): own scale set, scaler, hub profile/client/owner (`app.NamesOf`: root `gha`, aux `gha-<id>`), metrics series and runner slice; shared hub, host services, firewall and `app.Admission` (ledger of mins + root `maxRunners` as the global `Budget`). Cloned volumes keyed `<id>.<name>` for aux (pools shared per uri); the root helper routes job volumes/disks by runner name prefix |
 | `dns.{upstreams,timeout,attempts,cache.*}` | service | `gha-dns` config |
 | `dns.{enabled,listen,control,checkInterval}` | done | |
@@ -76,16 +76,21 @@ admission (`admission_deferred_total`, `admission_wait_seconds`, `global_cap_def
 `queue_length`, `host_{allocatable,booked}`, `profile_restarts_total`); jobs (`jobs_acquired_total`,
 `job_duration_seconds`, `job_queue_seconds`, `runner_startup_seconds`); prep phases
 (`runner_prep_seconds`, `runner_prep_phase_seconds`, from `/run/gha-phases`); `runner_image_info`,
-`runtime_info`; `metrics.exemplars` and `metrics.nativeHistograms` (wired, still listed as unported
-until the rest below lands).
+`runtime_info`; `metrics.exemplars`, `metrics.nativeHistograms`, `metrics.runLabels`.
 
-Todo:
-- per-runner resources (`runner_*`): cpu, throttled, memory, peak, limit, oom, io, network,
-  pressure, disk used
-- per-job (`job_*`): cpu, container cpu, memory peak, io, network, disk; `runner_job_info`
-- per-run (`run_job_*`, `metrics.perRun`)
-- volumes: clone metrics (`volume_attach_{seconds,total}`, `volume_early_attach_total` done)
-  (`volume_clone_seconds`, `volume_refresh_total`, sizes, `fs_*`)
+Segments (`/metrics?segments=a,b`; none = all; unknown = 400), as gha-scaleset:
+- `core`: the above; `go`: Go and process metrics.
+- `runners`: per-runner resources (`runner_*`: cpu, throttled, cpu limit, memory, peak, limit,
+  oom, io, network, pressure, disk used every 60s), `runner_job_info`, nested containers, and the
+  per-job summaries taken when a runner is removed (`job_*`: cpu, container cpu/memory peak,
+  memory peak, io, network, disk). Cgroup v2 and `/proc` are read directly; the root-only
+  reads (`/var/lib/docker` disk usage, nested containers under the runner's Docker data) go
+  through the root helper's `res.disk` / `res.nested` when dropped (only containers named
+  engine prefix + owner + `.` + a runner name).
+- `per_run`: `run_job_*` with `metrics.perRun.enabled` (ttl, maxRuns; persisted in the state dir).
+- `clonevol`: cloned volume pools (`volume_base_bytes`, `base_age_seconds`, `clone_bytes`,
+  `fs_{used,free,level}_bytes`, `fs_below`, limits); per profile in `core`:
+  `volume_refresh_total{volume,result,reason}`, `volume_clone_seconds`.
 - `registry_cache_*`, `dns_*` other than `dns_firewall_ok`: **service** (exported by the services)
 
 ## Order
@@ -95,7 +100,7 @@ Todo:
 2. Module abilities (done: floors, tmpfs `/tmp`, shm size, read-only paths, IO limits, cgroup
    parent, so `runner.sandbox.*`, `max.io*`, `limits.*`). Mount propagation (job slots, rslave)
    moves to step 4, where the job slots need it.
-3. Metrics: jobs/admission, prep phases, per-runner and per-job resources, per-run.
+3. Metrics: jobs/admission, prep phases, per-runner and per-job resources, per-run, clones (done).
 4. Volumes: start volumes + staging (done), then job volumes (slots, ID-mapped attach, early attach) (done).
 5. Capped disk (done), cloned volumes (done), sticky runners (done).
 6. Runtimes (`runc`, `host`) (done), multi-profile (done), privilege model (`user`) (done), config reload/source (done).

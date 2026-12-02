@@ -142,6 +142,8 @@ func (p *Pool) path(parts ...string) string {
 // Errors callers act on.
 var (
 	ErrLowSpace = errors.New("clone pool: free space below the reserve")
+	// ErrTooLarge: a prepared clone above MaxBase is not promoted.
+	ErrTooLarge = errors.New("clone pool: above the base limit")
 )
 
 // Open checks the pool directory and creates its layout.
@@ -359,7 +361,7 @@ func (p *Pool) Promote(ctx context.Context, runner string) (string, error) {
 	}
 	if p.o.MaxBase > 0 && sz > p.o.MaxBase {
 		p.o.OnPromotion("skipped", "too_large")
-		return "skipped", fmt.Errorf("prepared clone is %d bytes, above the base limit %d: not promoted", sz, p.o.MaxBase)
+		return "skipped", fmt.Errorf("prepared clone is %d bytes, above the base limit %d: not promoted (%w)", sz, p.o.MaxBase, ErrTooLarge)
 	}
 	if _, copies := p.be.(Freezer); copies && !p.o.Space.Room(sz) {
 		// a full copy of the base (zfs) must not push a layer below its reserve

@@ -108,6 +108,11 @@ type Options struct {
 	// ImageVersion, if set, gives a runner image's version label
 	// (runner_image_info); nil = versions unknown.
 	ImageVersion ImageVersions
+	// BeforeRemove, if set, is called once per runner right before its
+	// sandbox is removed, or when it is found gone (resource metrics: the
+	// last cgroup and disk reading, the per-job summary). It runs under the
+	// scaler's lock: it must not call back.
+	BeforeRemove RunnerHook
 }
 
 // Recorder receives the scaler's counters (package metrics implements it).
@@ -186,6 +191,8 @@ type runner struct {
 	reason     string      // Reason* label of the removal
 	phases     Phases      // prep timeline (phases.go)
 	image      RunnerImage // runner_image_info (images.go)
+	container  string      // backend id (runners.go); "" = not seen yet
+	finished   bool        // BeforeRemove called
 }
 
 // Scaler keeps a scale set's runners at min(MaxRunners, MinRunners + demand).
@@ -475,6 +482,7 @@ func (s *Scaler) startLocked(ctx context.Context) error {
 	img := s.imageOf(ctx, res.Image)
 	s.runners[name] = &runner{name: name, handle: h, backend: res.Backend, regID: reg.ID, cacheToken: tok, started: ph.Started,
 		phases: ph, image: img}
+	s.learnIDs(ctx)
 	s.o.Recorder.RunnerStarted()
 	s.log.Info("runner started", "runner", name, "sandbox", h, "register", ph.Registered.Sub(ph.Decided).Round(time.Millisecond),
 		"prepare", ph.Prepared.Sub(ph.Registered).Round(time.Millisecond), "container", ph.Started.Sub(ph.Prepared).Round(time.Millisecond),
@@ -509,6 +517,7 @@ func (s *Scaler) retireLocked(ctx context.Context, name, why, reason string) {
 	if !r.pending {
 		r.why, r.reason = why, reason
 	}
+	s.beforeRemoveLocked(r)
 	err := s.delete(ctx, r.handle)
 	if err != nil && !errors.Is(err, sandbox.ErrNotFound) {
 		r.pending = true
@@ -550,6 +559,7 @@ func (s *Scaler) resetKept(ctx context.Context, why string) {
 // goneLocked forgets a removed runner and revokes its registration if it
 // never ran a job (GitHub would otherwise keep an offline runner).
 func (s *Scaler) goneLocked(ctx context.Context, r *runner) {
+	s.beforeRemoveLocked(r)
 	delete(s.runners, r.name)
 	s.o.Jobs.drop(r.name)
 	s.o.Recorder.RunnerRemoved(r.reason)

@@ -2,7 +2,9 @@ package clonemgr
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"sync"
@@ -112,6 +114,33 @@ func (p *pool) swap() {
 }
 
 func (p *pool) checkSpace() { p.alarm.observe(p.space.Check()) }
+
+// clone makes runner's clone; secs is how long it took (< 0: it existed).
+func (p *pool) clone(runner string) (float64, string, error) {
+	_, err := os.Lstat(p.pool.ClonePath(runner))
+	made := errors.Is(err, fs.ErrNotExist)
+	start := time.Now()
+	dir, err := p.pool.Clone(context.Background(), runner)
+	if err != nil || !made {
+		return -1, dir, err
+	}
+	return time.Since(start).Seconds(), dir, nil
+}
+
+// stats: the pool's sizes and clones, and every layer's free space
+// (unknown sizes -1).
+func (p *pool) stats() Stats {
+	out := Stats{Stats: p.pool.Stats()}
+	for _, st := range p.space.Check() {
+		l := Layer{Name: st.Layer, Size: st.Size, Free: st.Free, Warn: st.T.Warn, Reserve: st.T.Reserve, Slack: st.T.Slack,
+			BelowWarn: st.Warn, BelowReserve: st.Short}
+		if st.Err != nil && st.Size == 0 {
+			l.Size, l.Free = -1, -1
+		}
+		out.Layers = append(out.Layers, l)
+	}
+	return out
+}
 
 // spaceAlarm logs a layer's transitions (warn, short, recovered) once each.
 type spaceAlarm struct {

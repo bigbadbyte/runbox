@@ -62,8 +62,8 @@ host: {reserve: {cpus: 2, memoryMB: 8192}}
 registryCache: {enabled: true}
 ```
 
-**Fail closed.** A key whose feature isn't ported yet (`config.Unported`: e.g.
-per-run metrics) must stay at its default, in every profile.
+**Fail closed.** A key whose feature isn't ported yet (`config.Unported`, empty today: every
+gha-scaleset 0.23.0 key is ported) must stay at its default, in every profile.
 Otherwise load fails and names the key. The same goes for features the runtime registration
 (`app/runtime.go`) doesn't declare. So a config never runs with a feature quietly missing.
 
@@ -147,9 +147,13 @@ turns 200 once leftover runners are adopted. The series use gha-scaleset's names
 (`gha_scaleset_*`, labels `profile="root"`, `scale_set`, `driver`), so its dashboards keep
 working: runners started/removed (by `reason`)/failed, jobs started/completed (by `result`),
 job duration, desired/min/max runners, runners by state, pending removals, listener up,
-advertised capacity, build info, plus Go and process metrics. The prep-phase and volume series
-are not exported (those features are missing). The registry cache and DNS forwarder export
-their own series, as with gha-scaleset.
+advertised capacity, build info, admission, prep phases, volumes, plus Go and process metrics.
+As in gha-scaleset, `/metrics?segments=core,go,runners,per_run,clonevol` selects parts (default:
+all): `runners` has the per-runner resources and per-job summaries, `per_run` the
+`metrics.perRun` histograms, `clonevol` the cloned volume pools. With `user:` the root-only reads
+(Docker disk usage, nested containers, pool state) go through the root parent, for the
+profiles' own runners only. The registry cache and DNS forwarder export their own series, as
+with gha-scaleset. Full list: [PARITY.md](PARITY.md#metrics-gha_scaleset_).
 
 ## Firewall drift check
 
@@ -207,18 +211,18 @@ kills the runner (gha-scaleset rfc GHA-038).
 
 Like gha-scaleset, the service starts as root: the root phase (firewall, slices, staging mounts)
 runs in-process. With `user:` set, the adapter then re-runs itself as that user with no
-capability at all. The root parent stays only to do per-job volume mounts, runner disks and
-cloned volumes for it, over a private socket; it checks every request (runner name prefix,
+capability at all. The root parent stays only to do per-job volume mounts, runner disks,
+cloned volumes and the root-only metrics reads for it, over a private socket; it checks every request (runner name prefix,
 volume name or kind, key, pid) first, and refuses operations of features the config doesn't use.
 The child only says which runner's clone may become the next base; it can't name paths.
 The user needs the groups `docker`, `gha-dns` and `gha-registry-cache`, and must be able to
 execute the binary (install it in `/usr/local/bin`). See `deploy/sandbox-adapter-gha.service`.
 
-## Not in this first cut
+## Not yet checked live
 
-Many gha-scaleset features are not ported yet, among them
-the per-runner and prep-phase metrics. Production uses all of them, so the adapter replaces gha-scaleset
-only once every row in [PARITY.md](PARITY.md) is done (QUESTIONS Q13).
+Every gha-scaleset 0.23.0 feature is ported. Two still need a live check on a real host (not
+possible inside the development sandbox): per-job volume attach into a running sysbox runner,
+and the `host` runtime under systemd. See [PARITY.md](PARITY.md) (QUESTIONS Q13).
 
 ## Runner network and firewall
 

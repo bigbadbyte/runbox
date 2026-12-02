@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
+
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
 	"github.com/bigbadbyte/runbox/adapters/gha/ci"
@@ -12,6 +15,7 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/gha/clonevol"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
 	"github.com/bigbadbyte/runbox/adapters/gha/diskimg"
+	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
 	"github.com/bigbadbyte/runbox/adapters/gha/privhelper"
 	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
 	"github.com/bigbadbyte/runbox/adapters/gha/stage"
@@ -108,14 +112,65 @@ func cloneDoer(ctx context.Context, res *config.Resolved, d deps) (clonemgr.Doer
 
 // runnerVolumes are profile p's per-runner volumes: its cloned volumes
 // over do, deciding promotion with the pool's ref facts.
-func runnerVolumes(p config.Profile, pool ci.Pool, do clonemgr.Doer, d deps) ([]scaler.RunnerVolume, error) {
+func runnerVolumes(p config.Profile, pool ci.Pool, do clonemgr.Doer, rec app.CloneRecorder, d deps) ([]scaler.RunnerVolume, error) {
 	if len(p.Volumes.Clones()) == 0 {
 		return nil, nil
 	}
 	if do == nil {
 		return nil, errors.New("cloned volumes: no clone manager")
 	}
-	return app.CloneVolumes(p, do, pool, nil, d.log), nil
+	return app.CloneVolumes(p, do, pool, rec, d.log), nil
+}
+
+var _ app.CloneRecorder = (*metrics.Recorder)(nil)
+
+// cloneMetrics registers segment "clonevol" (gha-scaleset): every pool's
+// state on scrape, one per uri, through do (the root parent's pools when
+// dropped). None without metrics.listen or cloned volumes.
+func cloneMetrics(res *config.Resolved, reg *metrics.Registry, do clonemgr.Doer) {
+	if do == nil || res.MetricsListen == "" {
+		return
+	}
+	c := metrics.NewCloneCollector()
+	pools := map[string]*metrics.CloneStats{}
+	keys := map[string]string{}
+	for _, p := range res.Profiles {
+		for _, x := range p.Volumes.Clones() {
+			cs := x.Source.Clone
+			if st, ok := pools[cs.URI]; ok {
+				if !slices.Contains(st.Volumes, x.Name) {
+					st.Volumes = append(st.Volumes, x.Name)
+				}
+				continue
+			}
+			vl, _ := config.ParseSize(x.MaxSize)  // validated at load
+			bl, _ := config.ParseSize(cs.MaxSize) // validated at load
+			pools[cs.URI] = &metrics.CloneStats{Volumes: []string{x.Name}, URI: cs.URI, Backend: cs.Backend, VolumeLimit: vl, BaseLimit: bl}
+			keys[cs.URI] = clonemgr.Key(p.ID, x.Name)
+		}
+	}
+	for uri, st := range pools {
+		slices.Sort(st.Volumes)
+		c.Add(uri, func() metrics.CloneStats { return poolStats(*st, do, keys[uri]) })
+	}
+	g := prometheus.NewRegistry()
+	g.MustRegister(c)
+	reg.AddSegment("clonevol", g)
+}
+
+// poolStats fills base with the pool's state (unknown: sizes left out).
+func poolStats(base metrics.CloneStats, do clonemgr.Doer, key string) metrics.CloneStats {
+	base.ActiveBytes, base.LatestBytes = -1, -1
+	s, err := do.Stats(key)
+	if err != nil {
+		return base
+	}
+	base.ActiveBytes, base.LatestBytes, base.ActiveAgeSeconds, base.Clones = s.ActiveBytes, s.LatestBytes, s.ActiveAge.Seconds(), s.Clones
+	for _, l := range s.Layers {
+		base.Layers = append(base.Layers, metrics.LayerStats{Layer: l.Name, Size: l.Size, Free: l.Free, Warn: l.Warn, Reserve: l.Reserve,
+			Slack: l.Slack, BelowWarn: l.BelowWarn, BelowReserve: l.BelowReserve})
+	}
+	return base
 }
 
 // volumeRollback is -volume-rollback <volume> (root) over the selected

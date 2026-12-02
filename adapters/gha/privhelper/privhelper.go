@@ -24,7 +24,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bigbadbyte/runbox/adapters/gha/clonemgr"
 	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
+	"github.com/bigbadbyte/runbox/adapters/gha/resources"
 )
 
 // Op is a request kind.
@@ -46,6 +48,7 @@ const (
 	OpClonePromote Op = "clone.promote" // stage the finished runner's clone as the next base
 	OpClones       Op = "clone.list"    // runners that have a clone in the volume's pool
 	OpCloneOpen    Op = "clone.open"    // the volume's free-space gate
+	OpCloneStats   Op = "clone.stats"   // the volume's pool state (metrics)
 )
 
 // Request is one command. Only the fields of its Op are used.
@@ -56,21 +59,31 @@ type Request struct {
 	Key    []string `json:"key,omitempty"`    // Attach: the key parts
 	Pid    int      `json:"pid,omitempty"`    // Attach: the runner's init
 	Volume string   `json:"volume,omitempty"` // clone ops: the cloned volume's name
+	// Container: res ops: the runner's engine id (64 hex)
+	Container string `json:"container,omitempty"`
 	HostRequest
 }
 
 // Response is OK, or the error text; Dir for OpAttach, Names for OpSlots,
-// OpDisks and OpClones; Result for OpClonePromote; Open and Dir (the
-// reason) for OpCloneOpen.
+// OpDisks and OpClones; Result and Reason for OpClonePromote; Seconds for
+// OpClonePrepare; Stats for OpCloneStats; Open and Dir (the reason) for
+// OpCloneOpen.
 type Response struct {
 	Err    string   `json:"err,omitempty"`
 	Dir    string   `json:"dir,omitempty"`
 	Names  []string `json:"names,omitempty"`
 	Result string   `json:"result,omitempty"`
-	Open   bool     `json:"open,omitempty"`
-	Active bool     `json:"active,omitempty"` // OpUnitActive
-	Data   []byte   `json:"data,omitempty"`   // OpReadFile
-	Pid    int      `json:"pid,omitempty"`    // OpNetPid
+	Reason string   `json:"reason,omitempty"`
+	// Seconds: OpClonePrepare's clone time (< 0: the clone existed)
+	Seconds float64         `json:"seconds,omitempty"`
+	Stats   *clonemgr.Stats `json:"stats,omitempty"`
+	Open    bool            `json:"open,omitempty"`
+	Active  bool            `json:"active,omitempty"` // OpUnitActive
+	Data    []byte          `json:"data,omitempty"`   // OpReadFile
+	Pid     int             `json:"pid,omitempty"`    // OpNetPid
+	// Sizes: OpResDisk, bytes by mount; Nested: OpResNested
+	Sizes  map[string]int64   `json:"sizes,omitempty"`
+	Nested []resources.Nested `json:"nested,omitempty"`
 }
 
 // Policy is what the root parent knows from its own config.
@@ -80,6 +93,10 @@ type Policy struct {
 	Disk       bool        // runner.resources.max.diskMB is set (else: no disk op)
 	Clones     []string    // the cloned volumes' names (none: no clone op)
 	Host       *HostPolicy // runtime host (nil: no host op)
+	// Sandboxes: every profile's container prefix (engine prefix + owner
+	// + "."): res ops read containers named one + a runner name (none: no
+	// res op).
+	Sandboxes []string
 }
 
 // maxKeyParts bounds a key (the workflow kind has three).
@@ -90,6 +107,9 @@ func (p Policy) Validate(r Request) error {
 	if isHost(r.Op) {
 		return p.validHost(r)
 	}
+	if isRes(r.Op) {
+		return p.validRes(r)
+	}
 	if err := p.enabled(r.Op); err != nil {
 		return err
 	}
@@ -98,7 +118,7 @@ func (p Policy) Validate(r Request) error {
 		return nil
 	case OpPrepare, OpRelease, OpDiskPrepare, OpDiskRelease:
 		return p.validRunner(r.Runner)
-	case OpClones, OpCloneOpen:
+	case OpClones, OpCloneOpen, OpCloneStats:
 		return p.validVolume(r.Volume)
 	case OpClonePrepare, OpCloneRelease, OpClonePromote:
 		if err := p.validVolume(r.Volume); err != nil {
@@ -127,7 +147,7 @@ func (p Policy) enabled(op Op) error {
 		if !p.Disk {
 			return fmt.Errorf("op %q: no runner disk configured", op)
 		}
-	case OpClonePrepare, OpCloneRelease, OpClonePromote, OpClones, OpCloneOpen:
+	case OpClonePrepare, OpCloneRelease, OpClonePromote, OpClones, OpCloneOpen, OpCloneStats:
 		if len(p.Clones) == 0 {
 			return fmt.Errorf("op %q: no cloned volume configured", op)
 		}

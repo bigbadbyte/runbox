@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -22,19 +23,25 @@ import (
 // fakeDoer is a clonemgr.Doer that records calls.
 type fakeDoer struct {
 	calls   []string
-	promote string
+	promote string // result[:reason]
+	secs    float64
 	err     error
 	openErr error
 }
 
 func (d *fakeDoer) rec(s string) { d.calls = append(d.calls, s) }
 
-func (d *fakeDoer) Prepare(v, r string) error { d.rec("prepare " + v + " " + r); return d.err }
-func (d *fakeDoer) Release(v, r string) error { d.rec("release " + v + " " + r); return d.err }
-func (d *fakeDoer) Promote(v, r string) (string, error) {
-	d.rec("promote " + v + " " + r)
-	return d.promote, d.err
+func (d *fakeDoer) Prepare(v, r string) (float64, error) {
+	d.rec("prepare " + v + " " + r)
+	return d.secs, d.err
 }
+func (d *fakeDoer) Release(v, r string) error { d.rec("release " + v + " " + r); return d.err }
+func (d *fakeDoer) Promote(v, r string) (clonemgr.Promotion, error) {
+	d.rec("promote " + v + " " + r)
+	res, why, _ := strings.Cut(d.promote, ":")
+	return clonemgr.Promotion{Result: res, Reason: why}, d.err
+}
+func (d *fakeDoer) Stats(string) (clonemgr.Stats, error) { return clonemgr.Stats{}, d.err }
 func (d *fakeDoer) Runners(v string) ([]string, error) {
 	d.rec("runners " + v)
 	return []string{"r"}, d.err
@@ -55,6 +62,9 @@ func (refs) CheckRefAccess(context.Context, string, string) error               
 type promotions struct{ got []string }
 
 func (p *promotions) ClonePromotion(v, res, why string) { p.got = append(p.got, v+":"+res+":"+why) }
+func (p *promotions) CloneSetup(v string, s float64) {
+	p.got = append(p.got, fmt.Sprintf("%s:setup:%g", v, s))
+}
 
 // cloneCfg has the cloned volume "data": promoted from acme/app's main
 // branch only (rule on refs) or from acme/lib's successful jobs.
@@ -123,8 +133,8 @@ func TestCloneVolumeFinished(t *testing.T) {
 	}{
 		{"no rule", nil, scaler.JobInfo{Repo: "other/x"}, "", nil, 0, nil, "reason=rule"},
 		{"promoted", nil, lib, "promoted", nil, 1, []string{"data:promoted:"}, "next base"},
-		{"skipped", nil, lib, "skipped", nil, 1, []string{"data:skipped:"}, "result=skipped"},
-		{"skipped err", nil, lib, "skipped", errors.New("busy"), 1, []string{"data:skipped:"}, "err=busy"},
+		{"skipped", nil, lib, "skipped:low_space", nil, 1, []string{"data:skipped:low_space"}, "reason=low_space"},
+		{"skipped err", nil, lib, "skipped:too_large", errors.New("big"), 1, []string{"data:skipped:too_large"}, "err=big"},
 		{"failed", nil, lib, "failed", errors.New("io"), 1, []string{"data:failed:"}, "promotion failed"},
 		{"no ref facts", nil, app, "", nil, 0, []string{"data:skipped:ref_lookup"}, "reason=ref_lookup"},
 		{"ref lookup error", refs{err: errors.New("403")}, app, "", nil, 0, []string{"data:skipped:ref_lookup"}, "run ref lookup failed"},
@@ -172,5 +182,25 @@ func TestHubConfigCloneMounts(t *testing.T) {
 	}
 	if !slices.Contains(s.Mounts, sandbox.Mount{Source: "/pa/clones/gha-1", Target: "/a"}) {
 		t.Fatalf("mounts %+v", s.Mounts)
+	}
+}
+
+// A new clone's setup time is recorded; an existing clone's (< 0) or a
+// failed one's is not.
+func TestCloneVolumeSetup(t *testing.T) {
+	d := &fakeDoer{secs: 0.25}
+	rec := &promotions{}
+	v, _ := cloneVol(t, d, nil, rec)
+	_ = v.Prepare("gha-1")
+	d.secs = -1
+	_ = v.Prepare("gha-1")
+	d.secs, d.err = 1, errors.New("x")
+	_ = v.Prepare("gha-1")
+	if !slices.Equal(rec.got, []string{"data:setup:0.25"}) {
+		t.Fatalf("got %q", rec.got)
+	}
+	v, _ = cloneVol(t, &fakeDoer{secs: 1}, nil, nil)
+	if err := v.Prepare("gha-1"); err != nil { // no recorder
+		t.Fatal(err)
 	}
 }

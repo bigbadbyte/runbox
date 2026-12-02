@@ -9,10 +9,9 @@ import (
 // Unported lists the keys (exact, or a prefix ending in ".") whose feature
 // the adapter does not have yet (PARITY.md). Features a runtime declares
 // (runtime.Capabilities: volumes, disk cap, floors, IO limits, sticky) are
-// refused by the runtime check instead.
-var Unported = []string{
-	"metrics.runLabels", "metrics.exemplars", "metrics.nativeHistograms", "metrics.perRun.",
-}
+// refused by the runtime check instead. Empty: every gha-scaleset key is
+// ported; the check stays for keys a future gha-scaleset adds.
+var Unported []string
 
 // CheckPorted refuses a resolved config that needs a feature the adapter
 // has not ported: an Unported key away from its default in any profile.

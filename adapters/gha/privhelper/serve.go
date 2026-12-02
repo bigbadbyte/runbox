@@ -20,6 +20,7 @@ type Doers struct {
 	Disk   rundisk.Manager
 	Clones clonemgr.Doer
 	Host   hostrun.Root
+	Res    ResReader
 }
 
 // Endpoint is one end of the pair (Conn on Linux; fakes in tests). Recv
@@ -64,14 +65,17 @@ func HandleFile(b []byte, f *os.File, pol Policy, m Doers) Response {
 	if err != nil {
 		return Response{Err: "refused: " + err.Error()}
 	}
-	resp, err := do(r, f, m)
+	resp, err := do(r, f, pol, m)
 	if err != nil {
 		resp.Err = err.Error()
 	}
 	return resp
 }
 
-func do(r Request, f *os.File, m Doers) (Response, error) {
+func do(r Request, f *os.File, pol Policy, m Doers) (Response, error) {
+	if isRes(r.Op) {
+		return doRes(r, pol, m.Res)
+	}
 	if strings.HasPrefix(string(r.Op), "clone.") {
 		return doClone(r, m.Clones)
 	}
@@ -102,15 +106,19 @@ func do(r Request, f *os.File, m Doers) (Response, error) {
 func doClone(r Request, c clonemgr.Doer) (Response, error) {
 	switch r.Op {
 	case OpClonePrepare:
-		return Response{}, c.Prepare(r.Volume, r.Runner)
+		secs, err := c.Prepare(r.Volume, r.Runner)
+		return Response{Seconds: secs}, err
 	case OpCloneRelease:
 		return Response{}, c.Release(r.Volume, r.Runner)
 	case OpClonePromote:
 		res, err := c.Promote(r.Volume, r.Runner)
-		return Response{Result: res}, err
+		return Response{Result: res.Result, Reason: res.Reason}, err
 	case OpClones:
 		names, err := c.Runners(r.Volume)
 		return Response{Names: names}, err
+	case OpCloneStats:
+		st, err := c.Stats(r.Volume)
+		return Response{Stats: &st}, err
 	default: // OpCloneOpen
 		open, why, err := c.Open(r.Volume)
 		return Response{Open: open, Dir: why}, err
@@ -180,9 +188,12 @@ type CloneClient struct{ C Caller }
 var _ clonemgr.Doer = CloneClient{}
 
 // Prepare implements clonemgr.Doer.
-func (c CloneClient) Prepare(volume, runner string) error {
-	_, err := c.C.Call(Request{Op: OpClonePrepare, Volume: volume, Runner: runner})
-	return err
+func (c CloneClient) Prepare(volume, runner string) (float64, error) {
+	resp, err := c.C.Call(Request{Op: OpClonePrepare, Volume: volume, Runner: runner})
+	if err != nil {
+		return -1, err
+	}
+	return resp.Seconds, nil
 }
 
 // Release implements clonemgr.Doer.
@@ -192,12 +203,21 @@ func (c CloneClient) Release(volume, runner string) error {
 }
 
 // Promote implements clonemgr.Doer.
-func (c CloneClient) Promote(volume, runner string) (string, error) {
+func (c CloneClient) Promote(volume, runner string) (clonemgr.Promotion, error) {
 	resp, err := c.C.Call(Request{Op: OpClonePromote, Volume: volume, Runner: runner})
 	if resp.Result == "" && err != nil {
 		resp.Result = "failed"
 	}
-	return resp.Result, err
+	return clonemgr.Promotion{Result: resp.Result, Reason: resp.Reason}, err
+}
+
+// Stats implements clonemgr.Doer.
+func (c CloneClient) Stats(volume string) (clonemgr.Stats, error) {
+	resp, err := c.C.Call(Request{Op: OpCloneStats, Volume: volume})
+	if resp.Stats == nil {
+		return clonemgr.Stats{}, err
+	}
+	return *resp.Stats, err
 }
 
 // Runners implements clonemgr.Doer.

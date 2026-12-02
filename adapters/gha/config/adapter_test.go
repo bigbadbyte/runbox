@@ -110,15 +110,25 @@ func TestParseErrors(t *testing.T) {
 		adapterDoc + "user: {}\n":                    "",
 		adapterDoc + "metrics: {exemplars: false}\n": "metrics.exemplars: not ported",
 	} {
+		withUnported(t, "metrics.exemplars")
 		if _, err := Parse([]byte(doc)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v", doc, err)
 		}
 	}
 }
 
+// withUnported stands in keys for Unported (empty: everything is ported).
+func withUnported(t *testing.T, keys ...string) {
+	t.Helper()
+	old := Unported
+	Unported = keys
+	t.Cleanup(func() { Unported = old })
+}
+
 // Defaults pass; an unported key away from its default (in a profile or
 // root-only) is refused naming it; aux profiles and runner.priority pass.
 func TestCheckPorted(t *testing.T) {
+	withUnported(t, "metrics.exemplars", "metrics.perRun.")
 	res := func(doc string) *Resolved {
 		t.Helper()
 		c := Default()

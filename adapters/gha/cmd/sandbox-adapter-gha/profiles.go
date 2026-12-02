@@ -160,6 +160,7 @@ type shared struct {
 	reg      *metrics.Registry
 	clones   clonemgr.Doer      // nil: no profile has cloned volumes
 	images   app.ImageInspector // nil: runner image versions unknown
+	res      *resMetrics        // nil: no per-runner resource metrics
 	killBusy bool
 }
 
@@ -179,9 +180,11 @@ func newScalers(ctx context.Context, res *config.Resolved, pools []ci.Pool, sh s
 func newScaler(ctx context.Context, p config.Profile, pool ci.Pool, sh shared, d deps) (*profileRun, error) {
 	log := d.log.With("profile", p.ID)
 	n := app.NamesOf(p.ID)
-	rec := sh.reg.Profile(metrics.ID{Profile: p.MetricsName(), ScaleSet: p.Name, Driver: github.Name})
+	mid := metrics.ID{Profile: p.MetricsName(), ScaleSet: p.Name, Driver: github.Name}
+	rec := sh.reg.Profile(mid)
 	o := app.ScalerOptions(p.ID, p.Config, github.Contract, stateDir(d.env, d.mkdir), log)
 	o.Recorder = rec
+	o.BeforeRemove = sh.res.beforeRemove(mid)
 	if sh.images != nil {
 		o.ImageVersion = app.ImageVersion(sh.images)
 	}
@@ -200,11 +203,11 @@ func newScaler(ctx context.Context, p config.Profile, pool ci.Pool, sh shared, d
 	if err != nil {
 		return nil, err
 	}
-	return &profileRun{p: p, pool: pool, sc: sc, rec: rec, log: log}, nil
+	return &profileRun{p: p, pool: pool, sc: sc, rec: rec, log: log, untrack: sh.res.track(mid, sc)}, nil
 }
 
 // runnerStorage sets profile p's per-job volumes, runner disks and cloned
-// volumes.
+// volumes (counted by o.Recorder when it records clones).
 func runnerStorage(p config.Profile, pool ci.Pool, o *scaler.Options, clones clonemgr.Doer, d deps) error {
 	var err error
 	if o.JobVolumes, err = jobVolumes(p.Config, d); err != nil {
@@ -213,7 +216,8 @@ func runnerStorage(p config.Profile, pool ci.Pool, o *scaler.Options, clones clo
 	if o.Disk, err = runnerDisk(p.Config, stateDir(d.env, d.mkdir), d); err != nil {
 		return err
 	}
-	o.Volumes, err = runnerVolumes(p, pool, clones, d)
+	rec, _ := o.Recorder.(app.CloneRecorder)
+	o.Volumes, err = runnerVolumes(p, pool, clones, rec, d)
 	return err
 }
 

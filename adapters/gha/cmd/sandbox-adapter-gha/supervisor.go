@@ -47,6 +47,8 @@ type profileRun struct {
 	log    *slog.Logger
 	cancel context.CancelFunc
 	done   chan struct{}
+	// untrack drops the runners from the resource metrics (nil: none).
+	untrack func()
 }
 
 // removePoll: how often a removed profile's runners are checked;
@@ -141,6 +143,9 @@ func (s *supervisor) stop(id string) *profileRun {
 		pr.cancel()
 		<-pr.done
 		s.sh.reg.Forget(pr.rec)
+		if pr.untrack != nil {
+			pr.untrack()
+		}
 	}
 	return pr
 }

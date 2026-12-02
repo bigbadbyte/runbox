@@ -13,6 +13,7 @@ package clonemgr
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -28,19 +29,40 @@ import (
 // one of its runners.
 type Doer interface {
 	// Prepare gives runner a clone of the volume's active base, staged
-	// with its flags at Volume.Source.
-	Prepare(volume, runner string) error
+	// with its flags at Volume.Source; seconds is how long making the
+	// clone took (< 0: it existed already).
+	Prepare(volume, runner string) (seconds float64, err error)
 	// Release removes the runner's staging mount and clone.
 	Release(volume, runner string) error
 	// Promote stages the finished runner's clone as the next base (the
-	// caller decided it is eligible); the result is promoted, skipped or
-	// failed.
-	Promote(volume, runner string) (string, error)
+	// caller decided it is eligible).
+	Promote(volume, runner string) (Promotion, error)
 	// Runners lists the runners with a clone in the volume's pool.
 	Runners(volume string) ([]string, error)
 	// Open is the volume's gate: closed (with a reason) while its storage
 	// is below the free-space reserve.
 	Open(volume string) (bool, string, error)
+	// Stats is the state of the volume's pool (metrics).
+	Stats(volume string) (Stats, error)
+}
+
+// Promotion is a promotion's outcome: Result promoted, skipped or failed;
+// Reason for a skip: too_large (above source.clone.maxSize) or low_space
+// (below the free-space reserve).
+type Promotion struct{ Result, Reason string }
+
+// Stats is a pool's state: its sizes and clones, and its free-space layers.
+type Stats struct {
+	clonevol.Stats
+	Layers []Layer
+}
+
+// Layer is one file system the pool can fill; Size and Free < 0: unknown.
+type Layer struct {
+	Name                    string
+	Size, Free              int64
+	Warn, Reserve, Slack    int64
+	BelowWarn, BelowReserve bool
 }
 
 // Volume is one cloned volume as both sides see it.
@@ -205,23 +227,23 @@ func (m *Manager) vol(name string) (*managed, error) {
 var _ Doer = (*Manager)(nil)
 
 // Prepare implements Doer.
-func (m *Manager) Prepare(volume, runner string) error {
+func (m *Manager) Prepare(volume, runner string) (float64, error) {
 	v, err := m.vol(volume)
 	if err != nil {
-		return err
+		return -1, err
 	}
-	dir, err := v.pool.pool.Clone(context.Background(), runner)
+	secs, dir, err := v.pool.clone(runner)
 	if err != nil {
-		return err
+		return -1, err
 	}
 	if !v.Staged() {
-		return nil
+		return secs, nil
 	}
 	if _, err := m.st.Stage(v.stageKey(runner), dir, v.Flags); err != nil {
 		_ = v.pool.pool.Release(runner)
-		return err
+		return -1, err
 	}
-	return nil
+	return secs, nil
 }
 
 // Release implements Doer.
@@ -239,10 +261,10 @@ func (m *Manager) Release(volume, runner string) error {
 }
 
 // Promote implements Doer.
-func (m *Manager) Promote(volume, runner string) (string, error) {
+func (m *Manager) Promote(volume, runner string) (Promotion, error) {
 	v, err := m.vol(volume)
 	if err != nil {
-		return "failed", err
+		return Promotion{Result: "failed"}, err
 	}
 	start := time.Now()
 	res, err := v.pool.pool.Promote(context.Background(), runner)
@@ -253,7 +275,28 @@ func (m *Manager) Promote(volume, runner string) (string, error) {
 	case res == "promoted":
 		m.log.Info("clone staged as the next base", "volume", volume, "runner", runner, "took", time.Since(start).Round(time.Millisecond))
 	}
-	return res, err
+	return Promotion{Result: res, Reason: skipReason(res, err)}, err
+}
+
+// skipReason: why Pool.Promote skipped (its skips are the base limit and
+// free space).
+func skipReason(res string, err error) string {
+	switch {
+	case res != "skipped":
+		return ""
+	case errors.Is(err, clonevol.ErrTooLarge):
+		return "too_large"
+	}
+	return "low_space"
+}
+
+// Stats implements Doer.
+func (m *Manager) Stats(volume string) (Stats, error) {
+	v, err := m.vol(volume)
+	if err != nil {
+		return Stats{}, err
+	}
+	return v.pool.stats(), nil
 }
 
 // Runners implements Doer.

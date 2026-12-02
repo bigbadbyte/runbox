@@ -143,7 +143,7 @@ func TestAuxProfileKeys(t *testing.T) {
 	if got := Names(m.Volumes()); !slices.Equal(got, []string{"big.data", "big.nedata", "data"}) || len(m.pools) != 1 {
 		t.Fatalf("names %v pools %d", got, len(m.pools))
 	}
-	if err := m.Prepare("big.data", runner); err != nil {
+	if _, err := m.Prepare("big.data", runner); err != nil {
 		t.Fatal(err)
 	}
 	bad := cfgWith(t, uri, "data")
@@ -157,13 +157,13 @@ func TestAuxProfileKeys(t *testing.T) {
 
 func TestPrepareReleaseRunners(t *testing.T) {
 	f := newFixture(t, "data", "nedata")
-	if err := f.m.Prepare("data", runner); err != nil {
+	if _, err := f.m.Prepare("data", runner); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.st.Calls) != 0 {
 		t.Fatalf("unstaged volume staged: %v", f.st.Calls)
 	}
-	if err := f.m.Prepare("nedata", runner); err != nil {
+	if _, err := f.m.Prepare("nedata", runner); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.st.Calls) != 1 || !strings.HasPrefix(f.st.Calls[0], "clone-nedata-"+runner+"=") {
@@ -187,7 +187,7 @@ func TestPrepareReleaseRunners(t *testing.T) {
 func TestPrepareErrors(t *testing.T) {
 	f := newFixture(t, "nedata")
 	for _, call := range []func() error{
-		func() error { return f.m.Prepare("x", runner) },
+		func() error { _, err := f.m.Prepare("x", runner); return err },
 		func() error { return f.m.Release("x", runner) },
 		func() error { _, err := f.m.Runners("x"); return err },
 		func() error { _, err := f.m.Promote("x", runner); return err },
@@ -198,7 +198,7 @@ func TestPrepareErrors(t *testing.T) {
 		}
 	}
 	f.st.Err = errors.New("mount failed")
-	if err := f.m.Prepare("nedata", runner); err == nil {
+	if _, err := f.m.Prepare("nedata", runner); err == nil {
 		t.Fatal("stage failure ignored")
 	}
 	if names, _ := f.m.Runners("nedata"); len(names) != 0 {
@@ -206,7 +206,7 @@ func TestPrepareErrors(t *testing.T) {
 	}
 	f.st.Err = nil
 	f.be.Fail["Snapshot"] = errors.New("snap")
-	if err := f.m.Prepare("nedata", runner); err == nil {
+	if _, err := f.m.Prepare("nedata", runner); err == nil {
 		t.Fatal("snapshot failure ignored")
 	}
 }
@@ -218,7 +218,7 @@ func (failUnstage) Unstage(string) error { return errors.New("busy") }
 func TestReleaseUnstageFailureLogged(t *testing.T) {
 	f := newFixture(t, "nedata")
 	f.m.st = failUnstage{f.st}
-	if err := f.m.Prepare("nedata", runner); err != nil {
+	if _, err := f.m.Prepare("nedata", runner); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.m.Release("nedata", runner); err != nil {
@@ -231,14 +231,14 @@ func TestReleaseUnstageFailureLogged(t *testing.T) {
 
 func TestPromoteAndSwap(t *testing.T) {
 	f := newFixture(t, "data")
-	if err := f.m.Prepare("data", runner); err != nil {
+	if _, err := f.m.Prepare("data", runner); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(f.uri, "clones", runner, "f"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	res, err := f.m.Promote("data", runner)
-	if err != nil || res != "promoted" {
+	if err != nil || res.Result != "promoted" {
 		t.Fatalf("promote = %s %v", res, err)
 	}
 	if !strings.Contains(f.log.String(), "next base") {
@@ -252,7 +252,7 @@ func TestPromoteAndSwap(t *testing.T) {
 	if !strings.Contains(f.log.String(), "new clone base active") {
 		t.Fatalf("log = %s", f.log)
 	}
-	if res, err := f.m.Promote("data", "gha-ffffffff"); err == nil || res != "failed" {
+	if res, err := f.m.Promote("data", "gha-ffffffff"); err == nil || res.Result != "failed" {
 		t.Fatalf("no clone: %s %v", res, err)
 	}
 	if !strings.Contains(f.log.String(), "promotion failed") {
@@ -353,5 +353,44 @@ func TestDefaultBackend(t *testing.T) {
 	}
 	if b, err := (Options{}).backend("btrfs"); err != nil || b.Name() != "btrfs" {
 		t.Fatalf("btrfs: %v %v", b, err)
+	}
+}
+
+// Prepare times a new clone only; Stats reports the pool and its layers;
+// a skip carries its reason.
+func TestCloneMetrics(t *testing.T) {
+	f := newFixture(t, "data")
+	if secs, err := f.m.Prepare("data", runner); err != nil || secs < 0 {
+		t.Fatalf("new clone: %v %v", secs, err)
+	}
+	if secs, err := f.m.Prepare("data", runner); err != nil || secs >= 0 {
+		t.Fatalf("existing clone: %v %v", secs, err)
+	}
+	st, err := f.m.Stats("data")
+	if err != nil || len(st.Layers) != 1 || st.Layers[0].Name != "pool" || st.ActiveBytes != -1 {
+		t.Fatalf("stats %+v %v", st, err)
+	}
+	if _, ok := st.Clones[runner]; !ok {
+		t.Fatalf("clone missing: %+v", st.Clones)
+	}
+	if _, err := f.m.Stats("x"); err == nil {
+		t.Fatal("unknown volume")
+	}
+	f.be.SetFree(1)
+	f.m.pools[f.uri].checkSpace()
+	if res, err := f.m.Promote("data", runner); res != (Promotion{Result: "skipped", Reason: "low_space"}) {
+		t.Fatalf("low space: %+v %v", res, err)
+	}
+	if st, _ := f.m.Stats("data"); !st.Layers[0].BelowReserve {
+		t.Fatalf("not below reserve: %+v", st.Layers)
+	}
+	for _, tc := range []struct {
+		res  string
+		err  error
+		want string
+	}{{"skipped", clonevol.ErrTooLarge, "too_large"}, {"skipped", nil, "low_space"}, {"failed", errors.New("x"), ""}, {"promoted", nil, ""}} {
+		if got := skipReason(tc.res, tc.err); got != tc.want {
+			t.Errorf("%s %v: %q", tc.res, tc.err, got)
+		}
 	}
 }

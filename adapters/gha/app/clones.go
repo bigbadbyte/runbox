@@ -21,10 +21,12 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
 )
 
-// CloneRecorder counts promotion outcomes (gha-scaleset
-// volume_refresh_total{volume,result,reason}); nil = none.
+// CloneRecorder counts promotion outcomes and times clone setup
+// (gha-scaleset volume_refresh_total{volume,result,reason},
+// volume_clone_seconds{volume}); nil = none.
 type CloneRecorder interface {
 	ClonePromotion(volume, result, reason string)
+	CloneSetup(volume string, seconds float64)
 }
 
 // CloneVolume is one cloned volume of the scale set.
@@ -61,7 +63,13 @@ func CloneVolumes(p config.Profile, do clonemgr.Doer, refs any, rec CloneRecorde
 func (c *CloneVolume) Name() string { return c.name }
 
 // Prepare implements scaler.RunnerVolume.
-func (c *CloneVolume) Prepare(runner string) error { return c.do.Prepare(c.key, runner) }
+func (c *CloneVolume) Prepare(runner string) error {
+	secs, err := c.do.Prepare(c.key, runner)
+	if err == nil && secs >= 0 && c.rec != nil {
+		c.rec.CloneSetup(c.name, secs)
+	}
+	return err
+}
 
 // Release implements scaler.RunnerVolume.
 func (c *CloneVolume) Release(runner string) error { return c.do.Release(c.key, runner) }
@@ -93,16 +101,16 @@ func (c *CloneVolume) Finished(ctx context.Context, runner string, j scaler.JobI
 	}
 	res, err := c.do.Promote(c.key, runner)
 	switch {
-	case err != nil && res == "skipped":
+	case err != nil && res.Result == "skipped":
 		c.log.Warn("clone not promoted", "runner", runner, "err", err)
 	case err != nil:
 		c.log.Error("clone promotion failed", "runner", runner, "err", err)
-	case res == "promoted":
+	case res.Result == "promoted":
 		c.log.Info("clone staged as the next base", "runner", runner, "repo", j.Repo, "workflow", j.Workflow)
 	default:
-		c.log.Warn("clone not promoted", "runner", runner, "result", res)
+		c.log.Warn("clone not promoted", "runner", runner, "result", res.Result, "reason", res.Reason)
 	}
-	c.count(res, "")
+	c.count(res.Result, res.Reason)
 }
 
 func (c *CloneVolume) count(result, reason string) {

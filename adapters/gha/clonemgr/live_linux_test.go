@@ -58,13 +58,13 @@ func TestLiveClones(t *testing.T) {
 	}
 	v := m.Volumes()[0]
 	liveRunner(t, m, v, stages, "gha-00000001", "", "base")
-	if res, err := m.Promote("nedata", "gha-00000001"); err != nil || res != "promoted" {
+	if res, err := m.Promote("nedata", "gha-00000001"); err != nil || res.Result != "promoted" {
 		t.Fatalf("promote %s %v", res, err)
 	}
 	m.pools[uri].swap()
 	liveRelease(t, m, v, stages, "gha-00000001")
 	liveRunner(t, m, v, stages, "gha-00000002", "base", "v2")
-	if res, err := m.Promote("nedata", "gha-00000002"); err != nil || res != "promoted" {
+	if res, err := m.Promote("nedata", "gha-00000002"); err != nil || res.Result != "promoted" {
 		t.Fatalf("promote %s %v", res, err)
 	}
 	m.pools[uri].swap()
@@ -81,7 +81,7 @@ func TestLiveClones(t *testing.T) {
 // nosuid, nodev), that it holds want (file "f"; "" = absent) and writes put.
 func liveRunner(t *testing.T, m *Manager, v Volume, stages, runner, want, put string) {
 	t.Helper()
-	if err := m.Prepare("nedata", runner); err != nil {
+	if _, err := m.Prepare("nedata", runner); err != nil {
 		t.Fatal(err)
 	}
 	src := v.Source(stages, runner)

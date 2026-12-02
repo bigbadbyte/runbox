@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/bigbadbyte/runbox/adapters/gha/clonemgr"
 )
 
 var clonePol = Policy{NamePrefix: []string{"gha-"}, Clones: []string{"data"}}
@@ -13,6 +15,7 @@ func TestValidateClones(t *testing.T) {
 	ok := []Request{
 		{Op: OpClones, Volume: "data"},
 		{Op: OpCloneOpen, Volume: "data"},
+		{Op: OpCloneStats, Volume: "data"},
 		{Op: OpClonePrepare, Volume: "data", Runner: runner},
 		{Op: OpCloneRelease, Volume: "data", Runner: runner},
 		{Op: OpClonePromote, Volume: "data", Runner: runner},
@@ -49,13 +52,20 @@ type fakeClones struct {
 
 func (f *fakeClones) rec(s string) error { f.calls = append(f.calls, s); return f.err }
 
-func (f *fakeClones) Prepare(v, r string) error { return f.rec("prepare " + v + " " + r) }
+func (f *fakeClones) Prepare(v, r string) (float64, error) {
+	return 0.5, f.rec("prepare " + v + " " + r)
+}
 func (f *fakeClones) Release(v, r string) error { return f.rec("release " + v + " " + r) }
-func (f *fakeClones) Promote(v, r string) (string, error) {
+func (f *fakeClones) Promote(v, r string) (clonemgr.Promotion, error) {
 	if err := f.rec("promote " + v + " " + r); err != nil {
-		return "", err
+		return clonemgr.Promotion{}, err
 	}
-	return "promoted", nil
+	return clonemgr.Promotion{Result: "skipped", Reason: "too_large"}, nil
+}
+func (f *fakeClones) Stats(v string) (clonemgr.Stats, error) {
+	st := clonemgr.Stats{Layers: []clonemgr.Layer{{Name: "pool", Size: 10, Free: 5}}}
+	st.ActiveBytes = 7
+	return st, f.rec("stats " + v)
 }
 func (f *fakeClones) Runners(v string) ([]string, error) {
 	return []string{runner}, f.rec("runners " + v)
@@ -81,11 +91,14 @@ func direct(m Doers) Caller {
 func TestCloneClient(t *testing.T) {
 	m := &fakeClones{}
 	c := CloneClient{C: direct(Doers{Clones: m})}
-	if err := c.Prepare("data", runner); err != nil {
-		t.Fatal(err)
+	if secs, err := c.Prepare("data", runner); err != nil || secs != 0.5 {
+		t.Fatal(secs, err)
 	}
-	if res, err := c.Promote("data", runner); err != nil || res != "promoted" {
-		t.Fatalf("promote: %q %v", res, err)
+	if res, err := c.Promote("data", runner); err != nil || res != (clonemgr.Promotion{Result: "skipped", Reason: "too_large"}) {
+		t.Fatalf("promote: %+v %v", res, err)
+	}
+	if st, err := c.Stats("data"); err != nil || st.ActiveBytes != 7 || len(st.Layers) != 1 || st.Layers[0].Free != 5 {
+		t.Fatalf("stats: %+v %v", st, err)
 	}
 	if names, err := c.Runners("data"); err != nil || !slices.Equal(names, []string{runner}) {
 		t.Fatalf("runners: %v %v", names, err)
@@ -96,15 +109,18 @@ func TestCloneClient(t *testing.T) {
 	if err := c.Release("data", runner); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"prepare data " + runner, "promote data " + runner, "runners data", "open data", "release data " + runner}
+	want := []string{"prepare data " + runner, "promote data " + runner, "stats data", "runners data", "open data", "release data " + runner}
 	if !slices.Equal(m.calls, want) {
 		t.Fatalf("calls = %q", m.calls)
 	}
 	m.err = errors.New("boom")
-	if res, err := c.Promote("data", runner); err == nil || res != "failed" {
-		t.Fatalf("failed promote: %q %v", res, err)
+	if res, err := c.Promote("data", runner); err == nil || res.Result != "failed" {
+		t.Fatalf("failed promote: %+v %v", res, err)
 	}
-	if err := c.Prepare("other", runner); err == nil || !strings.Contains(err.Error(), "refused") {
+	if secs, err := c.Prepare("other", runner); err == nil || secs >= 0 || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("refusal: %v", err)
+	}
+	if _, err := c.Stats("other"); err == nil {
+		t.Fatal("stats of an unknown volume")
 	}
 }

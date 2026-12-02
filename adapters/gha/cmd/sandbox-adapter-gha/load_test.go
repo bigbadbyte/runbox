@@ -41,6 +41,9 @@ func TestLoadOrder(t *testing.T) {
 // Every load stage's error stops the load; an unported feature, or
 // -profile naming an inactive profile is refused naming it (fail closed).
 func TestLoadErrors(t *testing.T) {
+	old := config.Unported
+	config.Unported = []string{"metrics.exemplars"} // a stand-in: every key is ported
+	t.Cleanup(func() { config.Unported = old })
 	cfg := writeConfig(t, "")
 	for name, tc := range map[string]struct {
 		env  envSource
