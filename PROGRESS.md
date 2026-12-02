@@ -28,11 +28,21 @@ Before the repository is made public:
    Only `gha-scaleset-v*` tags were kept (the lib-devops chart/devops tags
    pointed at unrelated history).
 2. **Rename identifiers: [RBX-001](rfc/wip/RBX-001-rename-identifiers-to-runbox.md),
-   code and docs done** (all phases; old names keep working through 1.x;
-   README "Upgrading to 1.0.0"; `deploy/migrate-1.0.0.sh`). Open: the live
-   in-place upgrade of a 0.23.0 host with a running job (ci-host-4/5) before
-   archiving the ticket and releasing 1.0.0. `VERSION` is still 0.23.0: bump
-   to 1.0.0 in the release PR.
+   code and docs done; live on bbb-invoices since 2026-12-01** (migrated in
+   place from 0.21.1 with `deploy/migrate-1.0.0.sh --apply`; undo script in
+   `/var/backups/runbox/migrate-1.0.0-20261201-192902/`; host log: misc
+   `CHANGES-hosts.md` C1). Open before archiving: a job run on 1.0.0 (the
+   release CI below does it).
+3. **1.0.0 release.** VERSION 1.0.0. The live test found
+   [RBX-002](rfc/archive/RBX-002-image-preflight-off-the-reload-path.md)
+   (reload hung on the host runtime's image unpack), fixed and checked live.
+   Blocked on GitHub: `bigbadbyte/runbox` does not exist yet and the token
+   at hand (fine-grained, lib-devops only) can't create it.
+
+Working rules learned the hard way (2026-12-01): no privileged containers,
+host cgroup namespace or systemd-as-init on the owner's laptop (it killed
+the X session); never send SIGQUIT to a live daemon to get a stack (it
+exits; restarted by systemd).
 3. **GHA-023** (split into a CI-neutral hub + CI adapters) is being done by
    the owner in another session on another server; it comes here for review.
    Do not start it here.
