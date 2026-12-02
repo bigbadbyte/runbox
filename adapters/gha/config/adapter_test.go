@@ -154,7 +154,7 @@ func TestCheckPorted(t *testing.T) {
 	if err := CheckPorted(res("runner: {sandbox: {tmpMB: 64, shmMB: 64, readOnly: [/etc]}}\n")); err != nil {
 		t.Errorf("container sandbox: %v", err)
 	}
-	if !unported("config.interval") || unported("configX") || unported("runner.image") || unported("user") {
+	if !unported("metrics.perRun.enabled") || unported("metrics.perRunX") || unported("config.interval") || unported("runner.image") || unported("user") {
 		t.Fatal("unported matching")
 	}
 }

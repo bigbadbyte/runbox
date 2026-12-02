@@ -30,19 +30,19 @@ func used(res *config.Resolved) []string {
 // newBackends opens the engine and builds every runtime's backend: the
 // ones a profile runs on are checked (preflight, runner image contract and
 // runtime label); the others only adopt their running leftovers.
-func newBackends(ctx context.Context, res *config.Resolved, d deps) (backends, error) {
+func newBackends(ctx context.Context, res *config.Resolved, d deps) (backends, engine.Engine, error) {
 	for _, name := range used(res) {
 		if _, err := app.RuntimeOf(name); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	ho, err := hostOptions(res, d)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	e, err := d.newEngine()
 	if err != nil {
-		return nil, fmt.Errorf("engine: %w", err)
+		return nil, nil, fmt.Errorf("engine: %w", err)
 	}
 	cfg := res.Profiles[0].Config // runner.image and runner.imageAuth are root keys
 	a := cfg.Run.ImageAuth        // the adapter pulls runner.image with it; runners never see it
@@ -54,21 +54,28 @@ func newBackends(ctx context.Context, res *config.Resolved, d deps) (backends, e
 	for _, r := range app.Runtimes {
 		b, err := r.New(bo)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out[r.Name] = b
 	}
 	for _, name := range used(res) {
 		if err := out[name].Preflight(ctx); err != nil {
-			return nil, fmt.Errorf("runner.runtime %s: preflight: %w", name, err)
+			return nil, nil, fmt.Errorf("runner.runtime %s: preflight: %w", name, err)
 		}
-		if ii, ok := e.(app.ImageInspector); ok {
-			if err := app.CheckImage(ctx, ii, cfg.Run.Image, name, github.Contract); err != nil {
-				return nil, err
-			}
+		if err := checkImage(ctx, e, cfg.Run.Image, name); err != nil {
+			return nil, nil, err
 		}
 	}
-	return out, nil
+	return out, e, nil
+}
+
+// checkImage is the runner image's contract and runtime check (engines
+// that can inspect images).
+func checkImage(ctx context.Context, e engine.Engine, img, rt string) error {
+	if ii, ok := e.(app.ImageInspector); ok {
+		return app.CheckImage(ctx, ii, img, rt, github.Contract)
+	}
+	return nil
 }
 
 // ordered are bs as registry backends: the used runtimes first (in
@@ -93,12 +100,20 @@ type hubOpts struct {
 	profiles []app.ProfileHost
 }
 
+// built is the hub with what it was built from.
+type built struct {
+	hub      *hub.Hub
+	backends backends
+	reg      *sandbox.Registry
+	eng      engine.Engine
+}
+
 // newHub builds the backends and starts the hub over them (adopting
 // runners a previous process left running).
-func newHub(ctx context.Context, res *config.Resolved, ho hubOpts, d deps) (*hub.Hub, backends, error) {
-	bs, err := newBackends(ctx, res, d)
+func newHub(ctx context.Context, res *config.Resolved, ho hubOpts, d deps) (built, error) {
+	bs, e, err := newBackends(ctx, res, d)
 	if err != nil {
-		return nil, nil, err
+		return built{}, err
 	}
 	for _, p := range ho.profiles {
 		app.WarnEscapable(d.log.With("profile", p.ID), p.Runtime)
@@ -113,9 +128,9 @@ func newHub(ctx context.Context, res *config.Resolved, ho hubOpts, d deps) (*hub
 		h, err = hub.New(hc)
 	}
 	if err != nil {
-		return nil, nil, err
+		return built{}, err
 	}
 	rep := h.Start(ctx)
 	d.log.Info("hub started", "adopted", len(rep.Adopted), "reaped", len(rep.Reaped), "errors", len(rep.Errors))
-	return h, bs, errors.Join(rep.Errors...)
+	return built{h, bs, reg, e}, errors.Join(rep.Errors...)
 }

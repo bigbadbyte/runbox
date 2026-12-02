@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"sync"
 
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
 	"github.com/bigbadbyte/runbox/adapters/gha/hostsvc"
@@ -49,6 +50,7 @@ func RealControls(c *config.Config) Controls {
 // step. The services' addresses and sockets are root keys; whether a
 // profile's runners use them is the profile's.
 type Services struct {
+	mu  sync.RWMutex // res and profiles (Reload)
 	res *config.Resolved
 	// Endpoints are the services any profile's runners use (announced,
 	// and opened in the firewall).
@@ -61,6 +63,8 @@ type Services struct {
 	// FirewallOK, if set, gets each firewall drift check result (metric).
 	FirewallOK func(bool)
 	log        *slog.Logger
+	gw         netip.Addr   // the runner network's gateway (invalid: no service used)
+	hostDNS    []netip.Addr // the forwarder's fallback servers
 }
 
 // profileSvc is what one profile's runners get.
@@ -103,12 +107,11 @@ func NewServices(ctx context.Context, res *config.Resolved, hst Host, log *slog.
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range res.Profiles {
-		ps, err := profileServices(p, gw, hst.HostDNS)
-		if err != nil {
-			return nil, fmt.Errorf("profile %s: %w", p.ID, err)
-		}
-		s.profiles[p.ID] = ps
+	s.gw, s.hostDNS = gw, hst.HostDNS
+	if s.profiles, err = s.resolve(res); err != nil {
+		return nil, err
+	}
+	for _, ps := range s.profiles {
 		s.Endpoints.Cache = cmp.Or(s.Endpoints.Cache, ps.ep.Cache)
 		s.Endpoints.DNS = cmp.Or(s.Endpoints.DNS, ps.ep.DNS)
 	}
@@ -149,14 +152,55 @@ func profileServices(p config.Profile, gw netip.Addr, hostDNS []netip.Addr) (pro
 		dns: hostsvc.DNSClient{Profile: p.MetricsName(), ScaleSet: p.Name, Driver: "github", AAAA: p.Run.DNS.AAAA}}, nil
 }
 
+// resolve is what every profile of res gets on the gateway.
+func (s *Services) resolve(res *config.Resolved) (map[string]profileSvc, error) {
+	out := map[string]profileSvc{}
+	if !s.gw.IsValid() {
+		return out, nil
+	}
+	for _, p := range res.Profiles {
+		ps, err := profileServices(p, s.gw, s.hostDNS)
+		if err != nil {
+			return nil, fmt.Errorf("profile %s: %w", p.ID, err)
+		}
+		out[p.ID] = ps
+	}
+	return out, nil
+}
+
+// Reload re-resolves the profiles' side from res (a config reload: their
+// resolvers, added and removed profiles). The services' own addresses and
+// whether any runner uses them are root-phase inputs: a change there
+// restarts the daemon instead (gha-scaleset rfc GHA-029 rootShape).
+func (s *Services) Reload(res *config.Resolved) error {
+	ps, err := s.resolve(res)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.res, s.profiles = res, ps
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Services) profile(id string) (profileSvc, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	ps, ok := s.profiles[id]
+	return ps, ok
+}
+
 // RunnerDNS is profile id's runners' resolver list (nil = the engine's
 // default).
-func (s *Services) RunnerDNS(id string) []string { return s.profiles[id].runnerDNS }
+func (s *Services) RunnerDNS(id string) []string {
+	ps, _ := s.profile(id)
+	return ps.runnerDNS
+}
 
 // Apply sets profile id's scaler options: per-runner cache tokens, and a
 // DNS re-sync whenever runners change.
 func (s *Services) Apply(id string, o *scaler.Options) {
-	ps, ok := s.profiles[id]
+	ps, ok := s.profile(id)
 	if !ok {
 		return
 	}
@@ -199,8 +243,11 @@ func (s *Services) Start(ctx context.Context, tokens func() []string, sb Lister)
 // their profile's client.
 func (s *Services) dnsRunners(ctx context.Context, sb Lister) (map[string]hostsvc.DNSClient, error) {
 	out := map[string]hostsvc.DNSClient{}
-	for _, p := range s.res.Profiles {
-		ps := s.profiles[p.ID]
+	s.mu.RLock()
+	res := s.res
+	s.mu.RUnlock()
+	for _, p := range res.Profiles {
+		ps, _ := s.profile(p.ID)
 		if !ps.ep.DNS.IsValid() {
 			continue
 		}

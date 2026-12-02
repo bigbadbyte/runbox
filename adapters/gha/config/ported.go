@@ -11,7 +11,6 @@ import (
 // (runtime.Capabilities: volumes, disk cap, floors, IO limits, sticky) are
 // refused by the runtime check instead.
 var Unported = []string{
-	"config.",
 	"metrics.runLabels", "metrics.exemplars", "metrics.nativeHistograms", "metrics.perRun.",
 }
 

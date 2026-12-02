@@ -43,6 +43,7 @@ type Registry struct {
 	reg           *prometheus.Registry
 	v             vecs
 	dnsFirewallOK *prometheus.GaugeVec // no labels, as in gha-scaleset; absent until checked
+	d             daemon
 	mu            sync.Mutex
 	recs          []*Recorder
 }
@@ -109,6 +110,7 @@ func NewRegistry(version string) *Registry {
 		Help: "1 while the runner firewall lets runners reach the DNS forwarder (checked every dns.checkInterval; " +
 			"0: another daemon on the runner network rewrote it, rfc GHA-015). Absent while unchecked."}, nil)
 	reg.MustRegister(r.dnsFirewallOK)
+	r.d = newDaemon(reg)
 	return r
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,13 +36,14 @@ func (c exitCode) Error() string { return fmt.Sprintf("unprivileged process exit
 
 // privs are the privilege-drop parts of deps.
 type privs struct {
-	geteuid func() int                                                               // nil = os.Geteuid
-	isChild func() bool                                                              // nil = privdrop.IsChild
-	exec    func(user string, serve func(*os.File) error, env []string) (int, error) // nil = privdrop.ExecServe
-	helper  func() (privhelper.Caller, bool)                                         // the child's end; nil = fd 3 (once)
-	mounter jobvol.Mounter                                                           // nil = jobvol.HostMounter
-	chown   func(string, int, int) error                                             // nil = os.Chown
-	self    func() (string, error)                                                   // nil = os.Executable
+	geteuid func() int                                                                                                    // nil = os.Geteuid
+	isChild func() bool                                                                                                   // nil = privdrop.IsChild
+	exec    func(user string, serve func(*os.File) error, onStart func(func(os.Signal) error), env []string) (int, error) // nil = privdrop.ExecWith
+	helper  func() (privhelper.Caller, bool)                                                                              // the child's end; nil = fd 3 (once)
+	mounter jobvol.Mounter                                                                                                // nil = jobvol.HostMounter
+	fchown  func(*os.File, int, int) error                                                                                // reload doc; nil = File.Chown
+	chown   func(string, int, int) error                                                                                  // nil = os.Chown
+	self    func() (string, error)                                                                                        // nil = os.Executable
 }
 
 func (p privs) root() bool {
@@ -84,7 +86,7 @@ func (p privs) reachable(user string) error {
 
 // dropPrivileges runs the unprivileged child and waits for it (done =
 // true: its exit is this process's) when started as root with `user:`.
-func dropPrivileges(res *config.Resolved, cfgPath string, d deps) (bool, error) {
+func dropPrivileges(ctx context.Context, res *config.Resolved, rs reloadSpec, d deps) (bool, error) {
 	if res.User == "" || d.child() || !d.root() {
 		return false, nil
 	}
@@ -94,7 +96,7 @@ func dropPrivileges(res *config.Resolved, cfgPath string, d deps) (bool, error) 
 	if err := setupDirs(res.User, stateDir(d.env, d.mkdir), d.privs); err != nil {
 		return true, fmt.Errorf("state directory for %s: %w", res.User, err)
 	}
-	env, err := privdrop.HandoffEnv(handoffFiles(cfgPath, res))
+	env, err := privdrop.HandoffEnv(handoffFiles(rs.cfgPath, res))
 	if err != nil {
 		return true, fmt.Errorf("read files for the unprivileged process: %w", err)
 	}
@@ -111,21 +113,41 @@ func dropPrivileges(res *config.Resolved, cfgPath string, d deps) (bool, error) 
 	if err != nil {
 		return true, err
 	}
-	d.log.Info("dropping privileges", "user", res.User, "helper", serve != nil)
-	run := d.exec
-	if run == nil {
-		run = func(u string, s func(*os.File) error, env []string) (int, error) {
-			return privdrop.ExecServe(u, nil, s, env...)
-		}
+	wctx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	w, onStart := parentWatcher(wctx, res, rs, d)
+	if w != nil {
+		env = append(env, envDocFile+"="+w.docFile)
 	}
-	code, err := run(res.User, serve, env)
-	if err != nil {
-		return true, fmt.Errorf("privilege drop: %w", err)
+	scrubSourceSecret()
+	d.log.Info("dropping privileges", "user", res.User, "helper", serve != nil, "reload", w != nil)
+	code, err := d.execFunc()(res.User, serve, onStart, env)
+	return true, childResult(code, err, w, d.log)
+}
+
+// execFunc is d.exec, else privdrop.ExecWith.
+func (d deps) execFunc() func(string, func(*os.File) error, func(func(os.Signal) error), []string) (int, error) {
+	if d.exec != nil {
+		return d.exec
 	}
-	if code != 0 {
-		return true, exitCode(code)
+	return func(u string, s func(*os.File) error, on func(func(os.Signal) error), env []string) (int, error) {
+		return privdrop.ExecWith(u, nil, s, on, env...)
 	}
-	return true, nil
+}
+
+// childResult: the parent's exit for the child's: a restart the watcher
+// asked for, else the child's exit code.
+func childResult(code int, err error, w *parentWatch, log *slog.Logger) error {
+	switch {
+	case err != nil:
+		return fmt.Errorf("privilege drop: %w", err)
+	case w.restarting():
+		log.Info("restarting for a config change (busy runners keep running and are adopted)")
+		return exitCode(restartCode)
+	case code != 0:
+		return exitCode(code)
+	}
+	return nil
 }
 
 // helperServe is the root parent's side of the helper: the operations the

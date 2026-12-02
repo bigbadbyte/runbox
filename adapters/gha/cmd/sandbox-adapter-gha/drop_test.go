@@ -60,7 +60,7 @@ func rootDeps(t *testing.T, code int, calls *[]dropCall, chowned *[]string) deps
 	d.geteuid = func() int { return 0 }
 	d.mounter = &testutil.FakeMounter{}
 	d.chown = func(p string, _, _ int) error { *chowned = append(*chowned, filepath.Base(p)); return nil }
-	d.exec = func(u string, serve func(*os.File) error, env []string) (int, error) {
+	d.exec = func(u string, serve func(*os.File) error, _ func(func(os.Signal) error), env []string) (int, error) {
 		*calls = append(*calls, dropCall{u, serve != nil, env})
 		return code, nil
 	}
@@ -82,8 +82,8 @@ func TestRunDropsPrivileges(t *testing.T) {
 	if err := run(bg, []string{"-config", cfg}, &strings.Builder{}, d); err != nil {
 		t.Fatal(err)
 	}
-	if len(calls) != 1 || calls[0].user != me(t) || calls[0].serve || len(calls[0].env) != 1 ||
-		!strings.Contains(calls[0].env[0], cfg+"|") {
+	if len(calls) != 1 || calls[0].user != me(t) || calls[0].serve || len(calls[0].env) != 2 ||
+		!strings.Contains(calls[0].env[0], cfg+"|") || calls[0].env[1] != envDocFile+"="+docFileFor(dir) {
 		t.Fatalf("drop %+v", calls)
 	}
 	if !goslices.Equal(chowned, []string{filepath.Base(dir), "jobs.json"}) {
@@ -113,24 +113,26 @@ func TestDropPrivilegesErrors(t *testing.T) {
 	d := rootDeps(t, 0, &calls, &chowned)
 	c := config.Default()
 	res := oneProfile(c)
-	if done, err := dropPrivileges(res, "", d); done || err != nil {
+	if done, err := dropPrivileges(context.Background(), res, reloadSpec{}, d); done || err != nil {
 		t.Fatal("dropped without user:")
 	}
 	res.User = me(t)
 	d.isChild = func() bool { return true }
-	if done, _ := dropPrivileges(res, "", d); done {
+	if done, _ := dropPrivileges(context.Background(), res, reloadSpec{}, d); done {
 		t.Fatal("child dropped again")
 	}
 	d.isChild = func() bool { return false }
-	if done, err := dropPrivileges(res, "/nonexistent/config.yaml", d); !done || err == nil {
+	if done, err := dropPrivileges(context.Background(), res, reloadSpec{cfgPath: "/nonexistent/config.yaml"}, d); !done || err == nil {
 		t.Fatalf("unreadable handoff: %v", err)
 	}
-	d.exec = func(string, func(*os.File) error, []string) (int, error) { return 0, errors.New("eperm") }
-	if done, err := dropPrivileges(res, "", d); !done || err == nil || !strings.Contains(err.Error(), "eperm") {
+	d.exec = func(string, func(*os.File) error, func(func(os.Signal) error), []string) (int, error) {
+		return 0, errors.New("eperm")
+	}
+	if done, err := dropPrivileges(context.Background(), res, reloadSpec{}, d); !done || err == nil || !strings.Contains(err.Error(), "eperm") {
 		t.Fatalf("exec: %v", err)
 	}
 	d.chown = func(string, int, int) error { return errors.New("ro") }
-	if done, err := dropPrivileges(res, "", d); !done || err == nil || !strings.Contains(err.Error(), "state directory") {
+	if done, err := dropPrivileges(context.Background(), res, reloadSpec{}, d); !done || err == nil || !strings.Contains(err.Error(), "state directory") {
 		t.Fatalf("chown: %v", err)
 	}
 	res.User = "no-such-user-sandbox-adapter"
@@ -339,7 +341,7 @@ func TestUnreachableFor(t *testing.T) {
 	dd.self = func() (string, error) { return bin, nil }
 	res := oneProfile(config.Default())
 	res.User = "nobody"
-	if done, err := dropPrivileges(res, "", dd); !done || err == nil || len(calls) != 0 {
+	if done, err := dropPrivileges(context.Background(), res, reloadSpec{}, dd); !done || err == nil || len(calls) != 0 {
 		t.Fatalf("dropped to an unreachable binary: %v", err)
 	}
 }

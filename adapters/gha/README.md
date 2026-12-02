@@ -63,7 +63,6 @@ registryCache: {enabled: true}
 ```
 
 **Fail closed.** A key whose feature isn't ported yet (`config.Unported`: e.g.
-`config.*`,
 per-run metrics) must stay at its default, in every profile.
 Otherwise load fails and names the key. The same goes for features the runtime registration
 (`app/runtime.go`) doesn't declare. So a config never runs with a feature quietly missing.
@@ -72,6 +71,14 @@ Credentials: `app.*` (the key file is read at load) or `token` (best given as
 `GHA_SCALESET_TOKEN`). The job store lives in `$STATE_DIRECTORY` (systemd's `StateDirectory`),
 else `/var/lib/sandbox-adapter-gha` if it can be created, else memory only (as in gha-scaleset).
 Logs go to stdout per `logLevel` / `logFormat`.
+
+**Config reload** (gha-scaleset rfc GHA-029). The document (`-config`, or `config.src`: a git
+repository mirrored to `-config`) is re-read every `config.interval` and on SIGHUP
+(`systemctl reload`). Live keys apply in place, a changed profile restarts on its own (busy
+runners keep running), added profiles start and removed ones stop. A key the running process
+can't apply (root phase, privilege drop, host services) ends it gracefully with exit code 75;
+systemd starts it again (`Restart=always`). With `user:` only the root parent reads the source
+and its secret; the child gets a resolved copy.
 
 **Floors.** With `runner.resources.min` set, each runner also gets gha-scaleset's floors:
 `cpu.weight` of 1024 per min CPU (0.1 CPU when only a memory min is set), `memory.low` =
@@ -210,8 +217,7 @@ execute the binary (install it in `/usr/local/bin`). See `deploy/sandbox-adapter
 ## Not in this first cut
 
 Many gha-scaleset features are not ported yet, among them
-the per-runner and prep-phase metrics, multiple profiles, other
-runtimes, and config reload. Production uses all of them, so the adapter replaces gha-scaleset
+the per-runner and prep-phase metrics. Production uses all of them, so the adapter replaces gha-scaleset
 only once every row in [PARITY.md](PARITY.md) is done (QUESTIONS Q13).
 
 ## Runner network and firewall

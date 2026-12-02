@@ -47,6 +47,20 @@ func newFlagSet(stderr io.Writer) (*flag.FlagSet, *cliFlags) {
 // then aux profiles resolved, unported features refused and -profile
 // applied.
 func loadConfig(fs *flag.FlagSet, f *cliFlags, args []string, env envSource) (*config.Resolved, error) {
+	return loadWith(fs, f, args, env, nil)
+}
+
+// loadDocConfig is loadConfig with doc as the -config file's content (a
+// config reload, gha-scaleset rfc GHA-029).
+func loadDocConfig(fs *flag.FlagSet, f *cliFlags, args []string, env envSource, doc []byte) (*config.Resolved, error) {
+	if doc == nil {
+		doc = []byte{}
+	}
+	return loadWith(fs, f, args, env, doc)
+}
+
+// loadWith: doc nil = read -config; else doc is its content.
+func loadWith(fs *flag.FlagSet, f *cliFlags, args []string, env envSource, doc []byte) (*config.Resolved, error) {
 	args = config.RenameDeprecatedArgs(args)
 	if err := config.CheckRemovedArgs(args); err != nil {
 		return nil, err
@@ -65,7 +79,7 @@ func loadConfig(fs *flag.FlagSet, f *cliFlags, args []string, env envSource) (*c
 	if *f.showVersion || *f.printSchema {
 		return nil, nil
 	}
-	cfg, err := loadRoot(f, volFlags, env)
+	cfg, err := loadRoot(f, volFlags, env, doc)
 	if err != nil {
 		return nil, err
 	}
@@ -83,12 +97,17 @@ func loadConfig(fs *flag.FlagSet, f *cliFlags, args []string, env envSource) (*c
 	return res, selectProfiles(res, *f.only)
 }
 
-func loadRoot(f *cliFlags, volFlags []config.AuxOverride, env envSource) (*config.Config, error) {
+func loadRoot(f *cliFlags, volFlags []config.AuxOverride, env envSource, doc []byte) (*config.Config, error) {
 	cfg := config.Default()
-	if *f.path != "" {
-		if err := config.LoadFile(cfg, *f.path); err != nil {
-			return nil, err
-		}
+	var err error
+	switch {
+	case doc != nil:
+		err = config.LoadBytes(cfg, doc, cmpOr(*f.path, "config"))
+	case *f.path != "":
+		err = config.LoadFile(cfg, *f.path)
+	}
+	if err != nil {
+		return nil, err
 	}
 	if err := config.ApplyEnv(cfg, env.lookup); err != nil {
 		return nil, err
@@ -107,6 +126,29 @@ func loadRoot(f *cliFlags, volFlags []config.AuxOverride, env envSource) (*confi
 type envSource struct {
 	lookup  func(string) (string, bool)
 	environ func() []string
+}
+
+// sourceArgs: the config source settings from env and the command line
+// only (the file may not exist yet; it can't set them anyway).
+func sourceArgs(fs *flag.FlagSet, f *cliFlags, args []string, env envSource) (config.ConfigSource, string, bool) {
+	args = config.RenameDeprecatedArgs(args)
+	args, _, _ = config.ExtractAuxArgs(args)
+	args, _, _ = config.RootVolumeArgs(args)
+	_ = fs.Parse(args)
+	if *f.showVersion || *f.printSchema {
+		return config.ConfigSource{}, "", true
+	}
+	c := config.Default()
+	_ = config.ApplyEnv(c, env.lookup)
+	_ = f.apply(c)
+	return c.ConfigSource, *f.path, false
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func osEnv() envSource { return envSource{lookup: os.LookupEnv, environ: os.Environ} }
@@ -128,6 +170,12 @@ func stateDir(env envSource, mkdir func(string, os.FileMode) error) string {
 func newLogger(w io.Writer, level, format string) *slog.Logger {
 	lvl := new(slog.LevelVar)
 	_ = lvl.UnmarshalText([]byte(level))
+	return levelLogger(w, lvl, format)
+}
+
+// levelLogger logs at lvl, which a config reload may change (logLevel is
+// live).
+func levelLogger(w io.Writer, lvl *slog.LevelVar, format string) *slog.Logger {
 	opts := &slog.HandlerOptions{Level: lvl}
 	if format == "json" {
 		return slog.New(slog.NewJSONHandler(w, opts))

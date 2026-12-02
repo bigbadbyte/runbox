@@ -25,6 +25,7 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
 	"github.com/bigbadbyte/runbox/adapters/gha/ci"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
+	"github.com/bigbadbyte/runbox/adapters/gha/diskimg"
 	"github.com/bigbadbyte/runbox/adapters/gha/hostnet"
 	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
 	"github.com/bigbadbyte/runbox/adapters/gha/netfw"
@@ -81,17 +82,19 @@ type deps struct {
 	newNets    func() (netsetup.Networks, error)                   // -setup-network
 	iptables   netfw.Runner
 	host       netsetup.Host
-	log        *slog.Logger                      // until the config sets logLevel/logFormat; nil = from the config
-	newLinks   func() (app.Nets, error)          // runner network and container IPs; nil = dockernet
-	hostDNS    func() []netip.Addr               // the host's upstream DNS (forwarder fallback)
-	ioDevice   func(string) (string, error)      // disk of a path, for IO limits; nil = app.IODevice
-	systemctl  func(...string) error             // runner slices (-setup-network); nil = app.Systemctl
-	controls   func(*config.Config) app.Controls // registry cache and DNS forwarder clients
-	stageDir   string                            // volume staging mounts; "" = stage.Dir
-	stager     func(dir string) stage.Stager     // root phase; nil = stage.Host
-	checker    func(dir string) stage.Stager     // main process; nil = stage.Checker
-	privs                                        // user: (drop.go)
-	clonesDeps                                   // cloned volumes (clones.go)
+	log        *slog.Logger                        // until the config sets logLevel/logFormat; nil = from the config
+	level      *slog.LevelVar                      // d.log's level (logLevel reloads live); nil with a given log
+	grow       func(diskimg.Image) (string, error) // cloned volume image growth; nil = diskimg.Grow
+	newLinks   func() (app.Nets, error)            // runner network and container IPs; nil = dockernet
+	hostDNS    func() []netip.Addr                 // the host's upstream DNS (forwarder fallback)
+	ioDevice   func(string) (string, error)        // disk of a path, for IO limits; nil = app.IODevice
+	systemctl  func(...string) error               // runner slices (-setup-network); nil = app.Systemctl
+	controls   func(*config.Config) app.Controls   // registry cache and DNS forwarder clients
+	stageDir   string                              // volume staging mounts; "" = stage.Dir
+	stager     func(dir string) stage.Stager       // root phase; nil = stage.Host
+	checker    func(dir string) stage.Stager       // main process; nil = stage.Checker
+	privs                                          // user: (drop.go)
+	clonesDeps                                     // cloned volumes (clones.go)
 }
 
 func (d deps) stages() string {
@@ -119,6 +122,9 @@ func prepareRun(args []string, stderr io.Writer, d *deps) (*cliFlags, *config.Re
 	if d.child() && config.Handed == nil {
 		config.Handed = privdrop.TakeHandoff() // root-only files, read by the parent
 	}
+	if err := bootstrapFetch(context.Background(), args, *d); err != nil {
+		return nil, nil, err
+	}
 	res, err := loadConfig(fs, f, args, d.env)
 	if err != nil {
 		return nil, nil, fmt.Errorf("config: %w", err)
@@ -126,9 +132,7 @@ func prepareRun(args []string, stderr io.Writer, d *deps) (*cliFlags, *config.Re
 	if oneShot(f, res, d.stdout) {
 		return f, nil, nil
 	}
-	if d.log == nil {
-		d.log = newLogger(d.stdout, res.LogLevel, res.LogFormat)
-	}
+	startLogger(d.stdout, res, d)
 	for _, n := range config.Deprecations() {
 		d.log.Warn("deprecated config", "note", n)
 	}
@@ -143,51 +147,41 @@ func run(ctx context.Context, args []string, stderr io.Writer, d deps) error {
 	if done, err := maintenance(ctx, res, f, stderr, d); done {
 		return err
 	}
-	if done, err := setup(ctx, res, f, d); done || err != nil {
+	if done, err := setup(ctx, res, f, args, d); done || err != nil {
 		return err
 	}
-	adm, err := app.NewAdmission(res)
+	return runDaemon(ctx, res, runParts{f: f, args: args}, stderr, d)
+}
+
+// runDaemon builds admission, host services, hub and pools, then serves
+// (or, with -check, reports the pools).
+func runDaemon(ctx context.Context, res *config.Resolved, rp runParts, stderr io.Writer, d deps) error {
+	var err error
+	if rp.adm, err = app.NewAdmission(res); err != nil {
+		return err
+	}
+	if rp.svc, err = services(ctx, res, d); err != nil {
+		return err
+	}
+	phs, err := profileHosts(res, rp.svc, d)
 	if err != nil {
 		return err
 	}
-	svc, err := services(ctx, res, d)
+	b, err := newHub(ctx, res, hubOpts{adm: rp.adm, profiles: phs}, d)
 	if err != nil {
 		return err
 	}
-	phs, err := profileHosts(res, svc, d)
-	if err != nil {
+	defer b.hub.Close()
+	if rp.pools, err = openPools(ctx, res, d); err != nil {
 		return err
 	}
-	h, bs, err := newHub(ctx, res, hubOpts{adm: adm, profiles: phs}, d)
-	if err != nil {
-		return err
-	}
-	defer h.Close()
-	pools, err := openPools(ctx, res, d)
-	if err != nil {
-		return err
-	}
-	if *f.check {
-		for _, p := range pools {
+	if *rp.f.check {
+		for _, p := range rp.pools {
 			fmt.Fprintln(stderr, "ok:", p.Info().Name)
 		}
 		return nil
 	}
-	reg := metrics.NewRegistry(version)
-	sh := shared{adm: adm, svc: svc, hub: h, backends: bs, reg: reg, killBusy: *f.killBusy}
-	if sh.clones, err = cloneDoer(ctx, res, d); err != nil {
-		return err
-	}
-	runs, err := newScalers(ctx, res, pools, sh, d)
-	if err != nil {
-		return err
-	}
-	svc.FirewallOK = reg.SetDNSFirewallOK
-	svc.Start(ctx, cacheTokens(runs), h)
-	if err := serveMetrics(ctx, res.Profiles[0].Metrics.Listen, reg, d.log); err != nil {
-		return err
-	}
-	return runAll(ctx, runs, d.log)
+	return serve(ctx, res, b, rp, d)
 }
 
 // maintenance runs a mode that does one thing and exits (done = true).
@@ -239,14 +233,14 @@ func services(ctx context.Context, res *config.Resolved, d deps) (*app.Services,
 // setup is gha-scaleset's start as root: the root phase in-process, then
 // with `user:` the unprivileged child (done = it ran; its exit is ours).
 // -check runs the root phase's checks only and never drops.
-func setup(ctx context.Context, res *config.Resolved, f *cliFlags, d deps) (bool, error) {
+func setup(ctx context.Context, res *config.Resolved, f *cliFlags, args []string, d deps) (bool, error) {
 	if !d.root() || d.child() {
 		return false, nil
 	}
 	if err := rootPhase(ctx, res, *f.check, d); err != nil || *f.check {
 		return false, err
 	}
-	return dropPrivileges(res, *f.path, d)
+	return dropPrivileges(ctx, res, reloadSpec{cfgPath: *f.path, args: args}, d)
 }
 
 // rootPhase is gha-scaleset's root phase: the runner network and firewall,

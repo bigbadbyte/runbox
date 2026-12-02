@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
 	"github.com/bigbadbyte/runbox/adapters/gha/ci"
@@ -59,17 +57,26 @@ func selectProfiles(res *config.Resolved, only string) error {
 func profileHosts(res *config.Resolved, svc *app.Services, d deps) ([]app.ProfileHost, error) {
 	out := make([]app.ProfileHost, 0, len(res.Profiles))
 	for _, p := range res.Profiles {
-		rt, err := app.RuntimeFor(p.Config)
+		ph, err := profileHost(res, p, svc, d)
 		if err != nil {
-			return nil, fmt.Errorf("profile %s: %w", p.ID, err)
+			return nil, err
 		}
-		rh, err := runnerHost(res, p, svc.RunnerDNS(p.ID), d)
-		if err != nil {
-			return nil, fmt.Errorf("profile %s: %w", p.ID, err)
-		}
-		out = append(out, app.ProfileHost{Profile: p, Runtime: rt, Host: rh})
+		out = append(out, ph)
 	}
 	return out, nil
+}
+
+// profileHost is profile p with its runtime and runner host facts.
+func profileHost(res *config.Resolved, p config.Profile, svc *app.Services, d deps) (app.ProfileHost, error) {
+	rt, err := app.RuntimeFor(p.Config)
+	if err != nil {
+		return app.ProfileHost{}, fmt.Errorf("profile %s: %w", p.ID, err)
+	}
+	rh, err := runnerHost(res, p, svc.RunnerDNS(p.ID), d)
+	if err != nil {
+		return app.ProfileHost{}, fmt.Errorf("profile %s: %w", p.ID, err)
+	}
+	return app.ProfileHost{Profile: p, Runtime: rt, Host: rh}, nil
 }
 
 // runnerHost resolves the host facts profile p's runner specs need:
@@ -155,18 +162,9 @@ type shared struct {
 	killBusy bool
 }
 
-// profileRun is one profile's running scale set.
-type profileRun struct {
-	id   string
-	pool ci.Pool
-	sc   *scaler.Scaler
-	rec  *metrics.Recorder
-	log  *slog.Logger
-}
-
 // newScalers builds every profile's scaler over its pool.
-func newScalers(ctx context.Context, res *config.Resolved, pools []ci.Pool, sh shared, d deps) ([]profileRun, error) {
-	out := make([]profileRun, 0, len(res.Profiles))
+func newScalers(ctx context.Context, res *config.Resolved, pools []ci.Pool, sh shared, d deps) ([]*profileRun, error) {
+	out := make([]*profileRun, 0, len(res.Profiles))
 	for i, p := range res.Profiles {
 		pr, err := newScaler(ctx, p, pools[i], sh, d)
 		if err != nil {
@@ -177,7 +175,7 @@ func newScalers(ctx context.Context, res *config.Resolved, pools []ci.Pool, sh s
 	return out, nil
 }
 
-func newScaler(ctx context.Context, p config.Profile, pool ci.Pool, sh shared, d deps) (profileRun, error) {
+func newScaler(ctx context.Context, p config.Profile, pool ci.Pool, sh shared, d deps) (*profileRun, error) {
 	log := d.log.With("profile", p.ID)
 	n := app.NamesOf(p.ID)
 	rec := sh.reg.Profile(metrics.ID{Profile: p.MetricsName(), ScaleSet: p.Name, Driver: github.Name})
@@ -189,13 +187,13 @@ func newScaler(ctx context.Context, p config.Profile, pool ci.Pool, sh shared, d
 	o.KillBusyOnExit = sh.killBusy
 	sh.svc.Apply(p.ID, &o)
 	if err := runnerStorage(p, pool, &o, sh.clones, d); err != nil {
-		return profileRun{}, err
+		return nil, err
 	}
 	sc, err := scaler.New(o, pool, sh.hub)
 	if err != nil {
-		return profileRun{}, err
+		return nil, err
 	}
-	return profileRun{id: p.ID, pool: pool, sc: sc, rec: rec, log: log}, nil
+	return &profileRun{p: p, pool: pool, sc: sc, rec: rec, log: log}, nil
 }
 
 // runnerStorage sets profile p's per-job volumes, runner disks and cloned
@@ -212,37 +210,6 @@ func runnerStorage(p config.Profile, pool ci.Pool, o *scaler.Options, clones clo
 	return err
 }
 
-// cacheTokens are every profile's runners' registry cache tokens.
-func cacheTokens(runs []profileRun) func() []string {
-	return func() []string {
-		var out []string
-		for _, r := range runs {
-			out = append(out, r.sc.CacheTokens()...)
-		}
-		return out
-	}
-}
-
-// runAll runs every profile's scale set until ctx ends; a profile that
-// stops with an error doesn't stop the others (gha-scaleset supervisor).
-func runAll(ctx context.Context, runs []profileRun, log *slog.Logger) error {
-	var wg sync.WaitGroup
-	errs := make([]error, len(runs))
-	for i, r := range runs {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := app.Run(ctx, r.pool, r.sc, r.log, r.rec); err != nil {
-				r.log.Error("profile stopped", "err", err)
-				errs[i] = fmt.Errorf("profile %s: %w", r.id, err)
-			}
-		}()
-	}
-	wg.Wait()
-	log.Info("all profiles stopped")
-	return errors.Join(errs...)
-}
-
 // stickyReset drops the kept runner state (runner.sticky) of every
 // selected profile and exits, as gha-scaleset's -sticky-reset. A runner
 // that is up keeps its state until it is removed.
@@ -256,7 +223,7 @@ func stickyReset(ctx context.Context, res *config.Resolved, d deps) error {
 		}
 		var err error
 		if bs == nil {
-			bs, err = newBackends(ctx, res, d)
+			bs, _, err = newBackends(ctx, res, d)
 		}
 		if err == nil {
 			err = app.ResetKept(p.ID, p.Config, bs[p.Run.Runtime])(ctx)

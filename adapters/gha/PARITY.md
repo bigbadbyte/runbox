@@ -20,8 +20,8 @@ Status: **done**, **todo** (planned design noted), **service** (belongs to the
 | `app.privateKey`, `token`; env `GHA_SCALESET_*`, flags `--<key>` | done | |
 | `driver` | done | only `github` is registered |
 | `logLevel`, `logFormat` | done | |
-| `user` | done | `privdrop` (ported): started as root, the root phase runs in-process, then the adapter re-runs itself as `user` with **no** capability; the root parent serves per-job volume operations over a socket pair (`privhelper`, validated requests only). Unreachable binary refused; state dir chowned; root-only files handed over. Config reload (`config.*`) not yet |
-| `config.interval`, `config.timeout`, `config.src.origins` | todo | reload + config from git (lib-devops `libs/go/configuration`) |
+| `user` | done | `privdrop` (ported): started as root, the root phase runs in-process, then the adapter re-runs itself as `user` with **no** capability; the root parent serves per-job volume operations over a socket pair (`privhelper`, validated requests only). Unreachable binary refused; state dir chowned; root-only files handed over. With config reload the root parent owns the document source and its secret: it resolves every change, writes the child a copy (`<state>/config-document.yaml`, created `O_EXCL|O_NOFOLLOW`, chowned by handle) and SIGHUPs it, or SIGTERMs it for a restart-class change (exit 75, systemd restarts) |
+| `config.interval`, `config.timeout`, `config.src.*` | done | gha-scaleset rfc GHA-029: library vendored as `configuration/` (+ `configuration/git`). Document = `-config` or `config.src` (git, mirrored to `-config`, fetched before the config is read; mirror used when the remote is down). Reload on the interval and SIGHUP: effective tree (`config.Resolved.Tree`, secrets hashed) diffed and classed per key. Live: `global.*`, `logLevel`, `runner.image`/`imageAuth` (pulled and contract-checked first), scaler values, clone `image.size` (grown online). Profile class: that profile restarts (runners kept, re-adopted). Added profile: started (hub profile + client, adopted); removed: stopped, scale set deleted once its runners are gone. Restart class or a changed root phase (`rootShape`): graceful exit 75 (`cmd/supervisor.go`, `reload*.go`, `parentwatch.go`) |
 | `metrics.listen` | done | |
 | `metrics.runLabels`, `exemplars`, `nativeHistograms`, `perRun.*` | todo | per-run metrics |
 | `network.allow` | done | `-setup-network` |
@@ -71,11 +71,12 @@ Status: **done**, **todo** (planned design noted), **service** (belongs to the
 Done: `build_info`, `desired_runners`, `runners`, `min_runners`, `max_runners`, `listener_up`,
 `runners_pending_removal`, `advertised_capacity`, `runners_{started,removed}_total`,
 `runner_{start,remove}_failures_total`, `jobs_{started,completed}_total`, `duration_seconds`,
-`dns_firewall_ok`, `admission_overdue_total`.
+`dns_firewall_ok`, `admission_overdue_total`, `global_max_runners`, `global_runners`,
+`config_reloads_total`.
 
 Todo:
-- admission: `admission_deferred_total`, `admission_wait_seconds`, `global_runners`,
-  `global_max_runners`, `global_cap_deferrals_total`, `profile_restarts_total`, `config_reloads_total`
+- admission: `admission_deferred_total`, `admission_wait_seconds`, `global_cap_deferrals_total`,
+  `profile_restarts_total`
 - jobs: `jobs_acquired_total`, `job_duration_seconds`, `job_queue_seconds`, `runner_startup_seconds`
 - per-runner resources (`runner_*`): cpu, throttled, memory, peak, limit, oom, io, network,
   pressure, disk used
@@ -97,7 +98,7 @@ Todo:
 3. Metrics: jobs/admission, prep phases, per-runner and per-job resources, per-run.
 4. Volumes: start volumes + staging (done), then job volumes (slots, ID-mapped attach, early attach) (done).
 5. Capped disk (done), cloned volumes (done), sticky runners (done).
-6. Runtimes (`runc`, `host`) (done), multi-profile (done), privilege model (`user`) (done), config reload/source.
+6. Runtimes (`runc`, `host`) (done), multi-profile (done), privilege model (`user`) (done), config reload/source (done).
 
 ## Target runtimes
 
