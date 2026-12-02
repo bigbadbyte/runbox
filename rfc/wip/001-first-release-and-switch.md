@@ -13,6 +13,8 @@ Roadmap step 1. Continues ai-os RFC 061 (library moved into this repository; ste
 `sandbox-adapter-gha` replaces gha-scaleset). Branch `claude/import`. Every PARITY.md row is
 ported; gate and all root tests (`scripts/test-root.sh`) are green; switch guard, SWITCH.md,
 install script, ExecReload, release build script and the tag scheme are in (`b0b3df2`, 2026-12-02).
+The metric descs, flags, env names and `-print-config` now match the reference byte for byte (RFC 002
+goldens). Two gaps were fixed in `de4f52c`: help texts, and the `dns` / `registry_cache` segments.
 Remaining: supervisor approval of the release and the switch (QUESTIONS Q18), live checks on a
 real host, then tags and the production switch.
 

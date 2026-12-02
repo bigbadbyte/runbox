@@ -1,0 +1,224 @@
+  -app.clientID value
+    	GitHub App Client ID (Iv...) or numeric App ID. App needs Organization > Self-hosted runners: Read & write. {profile: free override} {reload: restarts this profile's session}
+  -app.installationID value
+    	GitHub App installation ID (number in the installation settings URL). {profile: free override} {reload: restarts this profile's session}
+  -app.privateKey value
+    	GitHub App private key inline (PEM text), instead of app.privateKeyFile; set exactly one. Prefer the file or env GHA_SCALESET_APP_PRIVATEKEY: inline keys end up in config backups, and on the CLI in the process list. Never printed by -print-config. {profile: free override} {reload: restarts this profile's session}
+  -app.privateKeyFile value
+    	Path to the GitHub App private key (PEM). Keep it root:root 0600. {profile: free override} {reload: restarts this profile's session}
+  -config.interval value
+    	How often the config is re-read (config.src, or the -config file without it) and applied in-process where possible (see "Config reload" in -h). 0 = only at start and on SIGHUP (systemctl reload). CLI/env only. (default "5m") {global: root only} {reload: graceful daemon restart}
+  -config.src.identity value
+    	HTTPS: user name (GitHub: any, e.g. x-access-token); SSH: user (default git). {global: root only} {reload: graceful daemon restart}
+  -config.src.knownHosts value
+    	SSH: known_hosts file with the git host's key (required for ssh; no trust on first use). {global: root only} {reload: graceful daemon restart}
+  -config.src.origins value
+    	Allowed source URLs as regular expressions, anchored (^...$), matched on the normalized URL (lowercase scheme/host, no default port, git@host:path as ssh://git@host/path). The fetched document may move config.src.url only within these. Empty: exactly config.src.url. CLI/env only, never from a document. {global: root only} {reload: graceful daemon restart}
+  -config.src.path value
+    	File in the repository, e.g. hosts/bbb-invoices/gha-scaleset.yaml. The fetched document may change it (applied only after a fetch with it succeeds). {global: root only} {reload: graceful daemon restart}
+  -config.src.ref value
+    	Branch or tag (default: the remote's default branch). The fetched document may change it (applied only after a fetch with it succeeds). {global: root only} {reload: graceful daemon restart}
+  -config.src.secret value
+    	HTTPS token or SSH private key inline. Use env GHA_SCALESET_CONFIG_SRC_SECRET (on the CLI it is visible in the process list). Never printed. {global: root only} {reload: graceful daemon restart}
+  -config.src.secretFile value
+    	HTTPS token or SSH private key (PEM), as a file (root:root 0600). Or env GHA_SCALESET_CONFIG_SRC_SECRET; set exactly one. Never from a fetched document. {global: root only} {reload: graceful daemon restart}
+  -config.src.type value
+    	Remote config source (rfc GHA-029): git. Empty: the -config file. The fetched document is written to -config (atomically, 0600) and is the start fallback when the source is unreachable. CLI/env only. [|git] {global: root only} {reload: graceful daemon restart}
+  -config.src.url value
+    	Repository: https://host/owner/repo, ssh://git@host/owner/repo or git@host:owner/repo. The fetched document may change it only within config.src.origins. {global: root only} {reload: graceful daemon restart}
+  -config.timeout value
+    	One config fetch attempt. CLI/env only. (default "30s") {global: root only} {reload: graceful daemon restart}
+  -dns.attempts value
+    	Upstream attempts per query, rotating across the servers (SERVFAIL, REFUSED and timeouts move on; never a partial answer). (default "3") {global: root only} {reload: graceful daemon restart}
+  -dns.cache.maxEntries value
+    	Cache size (entries, all runner configs together; LRU). (default "50000") {global: root only} {reload: graceful daemon restart}
+  -dns.cache.maxTTL value
+    	Answers are cached at most this long. (default "1h") {global: root only} {reload: graceful daemon restart}
+  -dns.cache.minTTL value
+    	Answers are cached at least this long (raises short TTLs). (default "0s") {global: root only} {reload: graceful daemon restart}
+  -dns.cache.negativeTTL value
+    	NXDOMAIN/NODATA are cached for the zone's SOA minimum, at most this long. (default "5m") {global: root only} {reload: graceful daemon restart}
+  -dns.cache.serveStale value
+    	While every upstream fails, answer from entries expired less than this long ago (TTL 30s). 0 = never. (default "1h") {global: root only} {reload: graceful daemon restart}
+  -dns.checkInterval value
+    	How often the daemon checks that the firewall still lets runners reach the forwarder (another daemon on the same runner network may rewrite the chain; rfc GHA-015). A missing rule logs a warning and sets gha_scaleset_dns_firewall_ok 0. (default "2m") {global: root only} {reload: graceful daemon restart}
+  -dns.control value
+    	Unix socket between daemon and forwarder (runner registration, stats). Never exposed to runners. (default "/run/gha-dns/control.sock") {global: root only} {reload: graceful daemon restart}
+  -dns.enabled value
+    	Run the runner DNS forwarder (gha-scaleset dns, own service gha-dns): caching, retrying, IPv6-aware resolver on the runner bridge (rfc GHA-018). Runners use it by default (runner.dns.use). (default "true") {global: root only} {reload: graceful daemon restart}
+  -dns.listen value
+    	Address the forwarder listens on (UDP+TCP) and runners use. auto (default; auto:<port> for another port than 53): the runner network's gateway IP, detected by the daemon and announced to the forwarder (rfc GHA-020). An explicit ip:port must be that IP (checked at start). Opened in the runner firewall. (default "auto") {global: root only} {reload: graceful daemon restart}
+  -dns.timeout value
+    	Timeout of one upstream attempt. (default "1s") {global: root only} {reload: graceful daemon restart}
+  -dns.upstreams value
+    	Servers the forwarder asks: "host" (what the host uses: systemd-resolved's uplinks, else /etc/resolv.conf, re-read when it changes) and/or IPv4 addresses[:port]. Same for every runner config. (default "host") {global: root only} {reload: graceful daemon restart}
+  -driver value
+    	CI system this profile connects to. Each driver needs a matching runner image (contract label io.bbb.gha-scaleset.contract). (default "github") [github] {profile: free override} {reload: restarts this profile's session}
+  -host.capacity.cpus value
+    	CPUs the server has for runner mins (cores). 0 = detected (online CPUs). (default "0") {global: root only} {reload: graceful daemon restart}
+  -host.capacity.diskMB value
+    	Disk in MiB for runner disks. 0 = detected (free space of the runner disk's filesystem at start). (default "0") {global: root only} {reload: graceful daemon restart}
+  -host.capacity.memoryMB value
+    	Memory the server has in MiB. 0 = detected (MemTotal). (default "0") {global: root only} {reload: graceful daemon restart}
+  -host.reserve.cpus value
+    	CPUs never booked for runners (OS, other services on the host). (default "0") {global: root only} {reload: graceful daemon restart}
+  -host.reserve.diskMB value
+    	Disk in MiB never booked for runners. (default "0") {global: root only} {reload: graceful daemon restart}
+  -host.reserve.memoryMB value
+    	Memory in MiB never booked for runners. (default "0") {global: root only} {reload: graceful daemon restart}
+  -labels value
+    	Extra labels announced to GitHub besides the name. A job is routed here when ALL its runs-on labels are in this set (case-insensitive). Changing labels recreates the scale set on restart (only when it has no runners). CLI: comma-separated; empty string clears. (default "self-hosted,linux,x64") {profile: free override} {reload: restarts this profile's session}
+  -limits.cpus value
+    	Total CPUs all runners may use together (root: server-wide slice gha-runners.slice; profile: its own sub-slice, may only lower the root's). 0 = no cap. (default "0") {profile: may only lower root value} {reload: graceful daemon restart}
+  -limits.memoryMB value
+    	Total memory in MB all runners may use together (root: server-wide; profile: its own, may only lower). 0 = no cap. (default "0") {profile: may only lower root value} {reload: graceful daemon restart}
+  -logFormat value
+    	Log format. (default "text") [text|json] {global: root only} {reload: graceful daemon restart}
+  -logLevel value
+    	Log level. (default "info") [debug|info|warn|error] {global: root only} {reload: applied live}
+  -maxRunners value
+    	Maximum concurrent runner containers. At the root this is the server-wide cap: all profiles together never run more than this. An aux profile may lower its own maxRunners but not exceed the root's. (default "4") {profile: may only lower root value} {reload: restarts this profile's session}
+  -metrics.exemplars value
+    	Attach an exemplar {workflow_run_id, runner, event} to every observation of the job histograms (gha_scaleset_job_*, job_container_*, job_duration/queue, runner_startup/prep): which run is behind a bucket, no extra series. Served in the OpenMetrics format when the scraper asks for it (Prometheus stores them with --enable-feature=exemplar-storage, others ignore them). false: plain text format only, as before 0.10.0. Note: OpenMetrics writes le="16.0" where text has le="16"; Prometheus stores what it gets, so its _bucket series start anew once (histogram_quantile / sum by (le) unaffected). (default "true") {global: root only} {reload: graceful daemon restart}
+  -metrics.listen value
+    	Address for the Prometheus endpoint (/metrics, plus /healthz and /readyz), e.g. 127.0.0.1:9464. Empty disables. Binding a public address exposes runner/job counts per profile; prefer localhost or a firewalled port. {global: root only} {reload: graceful daemon restart}
+  -metrics.nativeHistograms value
+    	Also expose every histogram as a Prometheus native histogram (sparse buckets, ~9% wide), in the protobuf format only. The classic _bucket/_sum/_count series stay as they are, so text scrapers (vmagent, Vector, curl) see no change. Prometheus 3.8+: scrape_native_histograms: true in the scrape config (2.40-3.7: --enable-feature=native-histograms); keep the classic series with always_scrape_classic_histograms: true. (default "false") {global: root only} {reload: graceful daemon restart}
+  -metrics.perRun.enabled value
+    	Also export the per-job histograms per workflow run: gha_scaleset_run_job_* (and run_job_container_*) with workflow_run_id and event labels, next to the unchanged gha_scaleset_job_* ones. High cardinality: ~85 series per job (~2 KiB daemon memory, ~18 KiB of /metrics); Prometheus keeps scraped series for its own retention regardless of metrics.perRun.ttl. Off by default (rfc GHA-013). (default "false") {global: root only} {reload: graceful daemon restart}
+  -metrics.perRun.maxRuns value
+    	Safety cap on workflow runs kept in the per-run histograms; the oldest (by last finished job) are dropped first, with a log line. (default "2000") {global: root only} {reload: graceful daemon restart}
+  -metrics.perRun.ttl value
+    	How long a job's per-run series stay exported after the job ended (daemon memory and scrape size only). Kept across daemon restarts. (default "24h") {global: root only} {reload: graceful daemon restart}
+  -metrics.runLabels value
+    	Add workflow_run_id, job_id and event to every gha_scaleset_runner_* and runner_container_* series, so no join with gha_scaleset_runner_job_info is needed. No extra series in the daemon (a runner runs one job), but it changes the label set of all runner series (recording rules and dashboards matching exact label sets) and an idle runner's series restart when it picks up its job (rfc GHA-013). (default "false") {global: root only} {reload: graceful daemon restart}
+  -minRunners value
+    	Idle runners kept warm. Target = min(maxRunners, minRunners + assigned jobs). At the root this is the floor for every profile: an aux profile may raise its own minRunners but not go below the root's. The sum of all active profiles' minRunners must fit within the root maxRunners. (default "0") {profile: may only raise root value} {reload: applied live}
+  -name value
+    	Scale set name. Unique within the runner group; always announced as a label. (default "bbb-ci") {profile: free override} {reload: restarts this profile's session}
+  -network.allow value
+    	Private destinations runners may reach despite the firewall: <ip|cidr>[:<port>[/tcp|/udp]] (no port = all ports, default tcp). Hostnames not accepted. Everything else about the network (subnet, bridge IP, bridge, DNS) is detected. {global: root only} {reload: graceful daemon restart}
+  -registryCache.control value
+    	Unix socket between daemon and registry cache (runner registration). Never exposed to runners. (default "/run/gha-registry-cache/control.sock") {global: root only} {reload: graceful daemon restart}
+  -registryCache.dir value
+    	Cache directory (owned by the registry cache user). (default "/srv/gha/registry-cache") {global: root only} {reload: graceful daemon restart}
+  -registryCache.enabled value
+    	Run pulls of runner.registries through the registry cache (gha-scaleset registry-cache, own service). Caches public and private images; a runner gets cached content only after the upstream registry accepted that runner's own credentials (rfc GHA-006). (default "false") {global: root only} {reload: graceful daemon restart}
+  -registryCache.eviction.exclude value
+    	Regexes on <registry>/<repository> never evicted, e.g. ^docker\.io/library/(alpine|busybox)$. {global: root only} {reload: graceful daemon restart}
+  -registryCache.eviction.highWater value
+    	Sweep when the cache exceeds this percent of the limit. (default "90") {global: root only} {reload: graceful daemon restart}
+  -registryCache.eviction.lowWater value
+    	Sweep down to this percent of the limit. (default "80") {global: root only} {reload: graceful daemon restart}
+  -registryCache.eviction.maxAge value
+    	ttl strategy: entries older than this are evicted. Any strategy: layers no cached image refers to are removed after this long unused. (default "720h") {global: root only} {reload: graceful daemon restart}
+  -registryCache.eviction.strategy value
+    	What to evict above highWater: lru (least recently used), oldest (first stored), ttl (only entries older than maxAge). (default "lru") [lru|oldest|ttl] {global: root only} {reload: graceful daemon restart}
+  -registryCache.eviction.sweepInterval value
+    	How often the sweeper runs. (default "5m") {global: root only} {reload: graceful daemon restart}
+  -registryCache.listen value
+    	Address the registry cache listens on and runners reach. auto (default; auto:<port> for another port than 5500): the runner network's gateway IP, detected by the daemon and announced to the cache (rfc GHA-020). An explicit ip:port must be that IP (checked at start). Opened in the runner firewall. (default "auto") {global: root only} {reload: graceful daemon restart}
+  -registryCache.rules value
+    	Per-image rules (rfc GHA-010), first match on <registry>/<repo> wins; each overrides eviction.maxAge or sets eviction.pin, staleOnError, staleMaxAge, upstreamTimeout, or cache: false for matching images. YAML list in the file; on the CLI/env as JSON, e.g. --registryCache.rules='[{"match":"^docker\\.io/","eviction":{"maxAge":"7d"}}]'. {global: root only} {reload: graceful daemon restart}
+  -registryCache.staleMaxAge value
+    	With staleOnError: serve a cached image only if its last successful upstream check is newer than this. (default "168h") {global: root only} {reload: graceful daemon restart}
+  -registryCache.staleOnError value
+    	Keep jobs running while a registry is unreachable: serve cached images (public ones to any runner, private ones only to a runner that pulled them before). Never on 401/403/404. (default "true") {global: root only} {reload: graceful daemon restart}
+  -registryCache.storage.cap value
+    	hard: the cache lives on an ext4 image of exactly the limit (storage.image, default <dir>.img), so it can never use more disk; it also never stores beyond the limit (full = images pass through uncached). soft: plain directory, the sweeper enforces the limit. (default "hard") [hard|soft] {global: root only} {reload: graceful daemon restart}
+  -registryCache.storage.image value
+    	With cap: hard, the ext4 image file holding the cache, loop-mounted at registryCache.dir on the host by gha-registry-cache-storage.service (gha-scaleset registry-cache-storage, root) before the cache starts. Empty: <dir>.img. "none": plain directory (the limit is then only enforced by the cache itself, not by the filesystem). Grows online when the limit grows; shrinking is refused. {global: root only} {reload: graceful daemon restart}
+  -registryCache.storage.limit value
+    	Cache size limit, e.g. 50GiB, 512MiB; required with cap: hard (the disk image is exactly this size). Empty (cap: soft or image: none only): min(50 GiB, 30% of the filesystem, 50% of its free space at first start); the decision is logged. {global: root only} {reload: graceful daemon restart}
+  -registryCache.storage.preallocate value
+    	With the disk image (cap: hard): reserve the whole limit on disk up front (fallocate) instead of a sparse file. (default "false") {global: root only} {reload: graceful daemon restart}
+  -registryCache.upstreamTimeout value
+    	Timeout for manifest requests to upstream registries (blob transfers: 30m). (default "30s") {global: root only} {reload: graceful daemon restart}
+  -runner.allowedRuntimes value
+    	Runtimes any profile may use (runner.runtime). Listing runc or host acknowledges that their runners are not isolated from the host like sysbox-runc runners (a job with root in the runner can deliberately escape); the daemon then logs a WARN per such profile (rfc GHA-017). (default "sysbox-runc") {global: root only} {reload: graceful daemon restart}
+  -runner.dns.aaaa value
+    	IPv6 answers on the IPv4-only runner network: onlyIfNoA (AAAA only for names without an A record; a failed A lookup is SERVFAIL, never IPv6 alone), strip (never AAAA), pass (unchanged). HTTPS/SVCB ipv6hint follows (removed unless pass). (default "onlyIfNoA") [onlyIfNoA|strip|pass] {profile: free override} {reload: restarts this profile's session}
+  -runner.dns.fallback value
+    	With use: forwarder, also list the host's upstream servers after the forwarder: if the forwarder is down, runners resolve directly (as before) instead of not at all. (default "true") {profile: free override} {reload: applied live}
+  -runner.dns.use value
+    	Which DNS this runner config's runners (and every container their jobs start) use: forwarder (needs dns.enabled), host (Docker's default: the host's resolvers, as before 0.14), or auto (forwarder where dns.enabled and the platform supports it, else host). A job can still pick its own (resolv.conf, --dns). (default "auto") [auto|forwarder|host] {profile: free override} {reload: graceful daemon restart}
+  -runner.image value
+    	Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/). (default "ghcr.io/bigbadbyte/lib-devops/gha-runner:latest") {profile: free override} {reload: applied live}
+  -runner.imageAuth.password value
+    	Registry password or token for runner.image (GHCR: a token with read:packages). Prefer env GHA_SCALESET_RUNNER_IMAGEAUTH_PASSWORD (aux: GHA_SCALESET_AUX_<P>_RUNNER_IMAGEAUTH_PASSWORD) or passwordFile; set exactly one. Never printed by -print-config. {profile: free override} {reload: applied live}
+  -runner.imageAuth.passwordFile value
+    	Path to the registry password/token for runner.image (root:root 0600; read by root, handed to the unprivileged daemon with user:). {profile: free override} {reload: applied live}
+  -runner.imageAuth.username value
+    	Registry user for pulling runner.image when it is private (rfc GHA-028; GHCR: any non-empty name). Needs a password (runner.imageAuth.password, passwordFile or env). The daemon pulls the runner image itself; these credentials never reach a runner or a job. Empty: anonymous pull. {profile: free override} {reload: applied live}
+  -runner.namePrefix value
+    	Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override} {reload: restarts this profile's session}
+  -runner.network value
+    	Docker network runners attach to. Adopted if it exists, else created (first free /24 in 10.213.0.0/16); the daemon firewalls it at start (internet + DNS only; exceptions: network.allow). (default "gha-ci") {global: root only} {reload: graceful daemon restart}
+  -runner.priority value
+    	When several profiles wait for room, higher priority gets it first (ties: first come first served). While one waits, other profiles only start runners that leave it its room. (default "0") {profile: free override} {reload: applied live}
+  -runner.registries value
+    	Registries whose pulls go through the registry cache (needs registryCache.enabled), e.g. docker.io,ghcr.io,quay.io. Others go direct. Image names decide the registry (busybox = docker.io). Empty/null: no registry cache for this profile. {profile: free override} {reload: restarts this profile's session}
+  -runner.registryMirror value
+    	Optional registry mirror for the runners' dockerd, e.g. http://10.213.0.1:5000. {profile: free override} {reload: graceful daemon restart}
+  -runner.resources.advertise value
+    	What this scale set tells GitHub it can take on every poll (rfc GHA-041). max: maxRunners, always (GitHub keeps assigning jobs to a full host; they wait for room here). admittable: the runners it has plus how many more of its min fit on the host now (as admission decides, waiting profiles' room excluded), so a full host stops being given jobs and GitHub sends them to other scale sets with the same labels. Needs a min; without one it is the same as max. (default "max") [max|admittable] {profile: free override} {reload: applied live}
+  -runner.resources.max.cpus value
+    	CPU limit per runner (cores, fractional allowed; CFS quota). 0 = unlimited. (default "4") {profile: may only lower root value} {reload: applied live}
+  -runner.resources.max.diskMB value
+    	Hard cap on each runner's own disk (its writable layer and its /var/lib/docker): an ext4 image of exactly this size, created at runner start and removed with it. 0 = no cap (shares the host disk). (default "0") {profile: may only lower root value} {reload: restarts this profile's session}
+  -runner.resources.max.ioReadIOPS value
+    	Per-runner read operations per second limit (cgroup io.max riops). 0 = unlimited. (default "0") {profile: may only lower root value} {reload: applied live}
+  -runner.resources.max.ioReadMBps value
+    	Per-runner read bandwidth limit in MB/s on the disk holding its data (cgroup io.max). 0 = unlimited. (default "0") {profile: may only lower root value} {reload: applied live}
+  -runner.resources.max.ioWriteIOPS value
+    	Per-runner write operations per second limit (cgroup io.max wiops). 0 = unlimited. (default "0") {profile: may only lower root value} {reload: applied live}
+  -runner.resources.max.ioWriteMBps value
+    	Per-runner write bandwidth limit in MB/s (cgroup io.max). 0 = unlimited. (default "0") {profile: may only lower root value} {reload: applied live}
+  -runner.resources.max.memoryMB value
+    	Memory limit per runner in MiB (memory.max, no extra swap). (default "10240") {profile: may only lower root value} {reload: applied live}
+  -runner.resources.max.pids value
+    	Max processes per runner container. (default "16384") {profile: may only lower root value} {reload: applied live}
+  -runner.resources.min.cpus value
+    	Guaranteed CPUs per runner: booked against host.capacity - host.reserve before a runner starts (no room = the job stays queued at GitHub), and the runner's CPU share under contention (cpu.weight; also its io.weight). Idle CPU stays usable by anyone. 0 = no guarantee, not booked. (default "0") {profile: free override} {reload: graceful daemon restart}
+  -runner.resources.min.diskMB value
+    	Guaranteed disk per runner in MiB, booked against the host's free disk. Needs max.diskMB (the cap) >= it. 0 = no guarantee. (default "0") {profile: free override} {reload: graceful daemon restart}
+  -runner.resources.min.memoryMB value
+    	Guaranteed memory per runner in MiB: booked like min.cpus (plus a check of MemAvailable) and protected from reclaim (memory.low; runners then run in gha-runners.slice). <= max.memoryMB. 0 = no guarantee. (default "0") {profile: free override} {reload: graceful daemon restart}
+  -runner.runtime value
+    	Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd and a user namespace. runc: confined container without a user namespace (nested namespaces such as bwrap work; no host devices, read-only /sys). host: process tree on the host in a copy-on-write sandbox, as a systemd service (with user:, the root parent starts and stops them for the daemon). runc and host protect the host from accidents, not from a job escaping on purpose: trusted jobs only. Per profile; must be listed in the root runner.allowedRuntimes. See -h "Runtimes". (default "sysbox-runc") [host|runc|sysbox-runc] {profile: free override} {reload: restarts this profile's session}
+  -runner.sandbox.host.dir value
+    	runtime host: where runner roots and the unpacked runner images live (an image takes ~2 GiB, one dir per runner). Must be an absolute path the daemon owns; not under /tmp, /proc, /sys, /dev, /run. (default "/var/lib/gha-host-runners") {global: root only} {reload: graceful daemon restart}
+  -runner.sandbox.host.runMB value
+    	runtime host: size of the runner's /run (tmpfs) in MiB; 0 = unbounded. (default "0") {global: root only} {reload: graceful daemon restart}
+  -runner.sandbox.host.userns value
+    	runtime host: runners run in a user namespace (rfc GHA-026 §5). Root in the runner is an unprivileged uid on the host, so a deliberate escape is stopped; dockerd, nested and privileged containers, apt and bwrap still work. Needs Linux >= 5.11 and the line gha-host-runners:1879048192:4194304 in /etc/subuid and /etc/subgid (deploy/install.sh adds it; preflight checks it): 64 ranges of 65536 ids, one per running runner, so other tools never hand them out. Give such a profile its own labels: a job asking only for self-hosted may land on any profile. (default "false") {global: root only} {reload: graceful daemon restart}
+  -runner.sandbox.readOnly value
+    	Paths inside the runner made read-only (absolute, e.g. /etc/ssl,/usr/local/share/ca-certificates): jobs can't change them, even as root in the runner. {profile: free override} {reload: applied live}
+  -runner.sandbox.shmMB value
+    	Size of the runner's /dev/shm in MiB. 0 = the runtime's default (Docker: 64 MiB; host: unbounded). (default "0") {profile: free override} {reload: applied live}
+  -runner.sandbox.tmpMB value
+    	Size of the runner's /tmp (a tmpfs) in MiB; it counts against the runner's memory. 0 = the runtime's default (containers: /tmp on their disk; host: unbounded tmpfs). (default "0") {profile: free override} {reload: applied live}
+  -runner.sandbox.tmpNoexec value
+    	Mount /tmp noexec (needs tmpMB > 0 on container runtimes). Some build tools run binaries from /tmp. (default "false") {profile: free override} {reload: applied live}
+  -runner.sticky.enabled value
+    	Keep this profile's runner state from job to job: root filesystem (installed packages), its Docker images/volumes and work dir (rfc GHA-026). Give the profile its own labels so only the repo/workflow it is meant for lands on it, and maxRunners: 1 (one state). Jobs then share state like volumes.shared: trusted workloads only. Reset: gha-scaleset sticky-reset -profile <p>; also automatic when the runner image changes or a runner hit a timeout or failed to start. (default "false") {profile: free override} {reload: applied live}
+  -runner.timeouts.admission value
+    	A runner waiting longer than this for room (its runner.resources.min) logs a warning and counts in gha_scaleset_admission_overdue_total; it keeps waiting (nothing is evicted). 0 = never warn. Was runner.resources.maxWait. (default "0s") {profile: free override} {reload: applied live}
+  -runner.timeouts.idle value
+    	Runners that never get a job are recycled after this long (above minRunners). Was runner.idleTimeout. (default "30m") {profile: may only lower root value} {reload: applied live}
+  -runner.timeouts.job value
+    	A job running longer than this is stopped: its runner is removed (GitHub marks the job failed). 0 = off (GitHub's own job timeout applies). Checked every 30s. (default "0s") {profile: may only lower root value} {reload: applied live}
+  -runner.timeouts.lifetime value
+    	Hard cap on a runner's life from its creation, busy or not. Was runner.maxLifetime. (default "6h") {profile: may only lower root value} {reload: applied live}
+  -runner.timeouts.start value
+    	A runner whose image hasn't started its runner process this long after the runner was created (stuck image pull, registration or its dockerd) is replaced; GitHub then hands a waiting job to the replacement. 0 = off. Checked every 30s. (default "0s") {profile: may only lower root value} {reload: applied live}
+  -runner.timeouts.stop value
+    	How long one removal attempt may take (stop, then kill); a failed attempt is retried and the runner keeps its slot. Sticky runners get at least 10m (their state is saved first). (default "30s") {profile: may only lower root value} {reload: applied live}
+  -runnerGroup value
+    	Runner group the scale set belongs to (controls which repos may use it). (default "default") {profile: free override} {reload: restarts this profile's session}
+  -token value
+    	Personal access token alternative to the GitHub App (not recommended). Prefer env GHA_SCALESET_TOKEN over the CLI. {profile: free override} {reload: restarts this profile's session}
+  -url value
+    	GitHub org (or repo/enterprise) URL the scale set is registered at, e.g. https://github.com/bigbadbyte. {profile: free override} {reload: restarts this profile's session}
+  -user value
+    	After the root setup phase (network, firewall, directories, disk images, slices), run as this user, keeping only the capabilities per-job volumes need (none without them). The user needs Docker access (docker group). "" = stay root. {global: root only} {reload: graceful daemon restart}

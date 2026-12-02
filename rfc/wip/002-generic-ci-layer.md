@@ -1,8 +1,8 @@
 ---
 id: "002"
 title: "runbox: split adapters/gha into a generic CI layer and a GitHub driver"
-state: TODO
-owner: unassigned
+state: WIP
+owner: claude
 depends: ["001"]
 ---
 
@@ -19,6 +19,20 @@ production: "Don't rename anything before production runs on it."
 `31d12c4f194880cbd8658ba946c9cdb7c9313594`** (2026-11-27; tag `gha-scaleset-v0.23.0` + two
 docs-only commits). gha-scaleset changes after that commit are not in the split; port them to
 `claude/import` first, then merge into `claude/ci-split`.
+
+**WIP while 001 is open (2026-12-02):** the supervisor asked for steps 1 and 2 together; this
+work stays on its branch and is not released before RFC 001 is done, which is what `depends`
+guards. Branch now based on `claude/import` @ `f531761`.
+
+**Progress.** Golden tests done (`ci-split`): `adapters/gha/metrics/testdata/{core,segments}_*.golden`
+(every metric desc: name, help, variable labels; default and all-on options; segments
+`runners`, `per_run`, `clonevol`, `dns`, `registry_cache`) and
+`adapters/gha/config/testdata/{flags,env}.golden`, `print-config/*.golden` (all 18 YAML
+examples). Each was checked byte for byte against the same output from lib-devops `31d12c4`.
+The check found two parity bugs, fixed on `claude/import` (`de4f52c`): eleven core help texts
+had been reworded, and the `dns` / `registry_cache` segments were missing. Schema: the existing
+`TestCommittedSchemaUpToDate`. Next: the profile type, then the namespace and env prefix as
+parameters.
 
 ## Problem
 `adapters/gha` (the `sandbox-adapter-gha` binary) is gha-scaleset's successor. Most of it is not
@@ -81,7 +95,7 @@ metrics and `GHA_SCALESET_*` env, or fork the adapter.
    question 1).
 
 ## Acceptance criteria
-- [ ] Golden tests (added **before** the first move, on `claude/import` state): the full list
+- [x] Golden tests (added **before** the first move, on `claude/import` state): the full list
       of metric names + help texts + label sets the GitHub binary registers; the config key
       list with defaults, help texts, env names and flags (`-h` output); the generated
       `config.schema.json`; `-print-config` of the examples. All unchanged after the split.

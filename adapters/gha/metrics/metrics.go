@@ -39,7 +39,7 @@ var durBuckets = []float64{5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200,
 // Registry holds the series of every profile's scale set and serves
 // /metrics, /healthz and /readyz (one listener for all profiles).
 type Registry struct {
-	reg           *prometheus.Registry
+	reg           promRegistry
 	v             vecs
 	dnsFirewallOK *prometheus.GaugeVec // no labels, as in gha-scaleset; absent until checked
 	d             daemon
@@ -91,7 +91,17 @@ func NewRegistry(version string, opts ...Options) *Registry {
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	reg := prometheus.NewRegistry()
+	return newRegistry(version, o, prometheus.NewRegistry())
+}
+
+// promRegistry is where the core series register (a *prometheus.Registry;
+// tests record what is registered).
+type promRegistry interface {
+	prometheus.Registerer
+	prometheus.Gatherer
+}
+
+func newRegistry(version string, o Options, reg promRegistry) *Registry {
 	goReg := prometheus.NewRegistry()
 	goReg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	f := factory{reg: reg, opts: o}
@@ -167,7 +177,7 @@ func (r *Recorder) Registry() *Registry { return r.r }
 
 // factory registers series with the scale set's label names.
 type factory struct {
-	reg  *prometheus.Registry
+	reg  prometheus.Registerer
 	opts Options
 }
 

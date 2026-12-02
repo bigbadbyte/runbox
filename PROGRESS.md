@@ -29,12 +29,15 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 
 ## Now
 
-- **RFC 001 (step 1, WIP):** `claude/import` @ `b0b3df2` pushed. Ready except supervisor
+- **RFC 001 (step 1, WIP):** `claude/import` @ `f531761` pushed. Ready except supervisor
   decisions in **Q18** (tags, live-check host, switch guard, root-test image). Nothing tagged.
-- **RFC 002 (step 2, backlog → starting):** branch `ci-split` from `import` @ `b0b3df2`
-  (lib-devops `31d12c4`). First: golden tests of what the GitHub binary exposes (metric descs,
-  config keys/env/flags/help, schema). In progress, uncommitted (stashed on `ci-split`): metrics
-  `newRegistry(version, o, reg promRegistry)` seam so a test can record every registered
-  collector.
-- Next: commit this move on `import`, merge into `ci-split`, pop the stash, finish the golden
-  tests, then the package moves of RFC 002 in gated steps.
+  `de4f52c` fixed two parity bugs found by the golden comparison: core help texts and the
+  `dns` / `registry_cache` metrics segments.
+- **RFC 002 (step 2, WIP on `ci-split`):** golden tests done and verified against lib-devops
+  `31d12c4`. Metrics: `metrics/testdata/*.golden`. Config: `config/testdata/{flags,env}.golden`
+  and `print-config/`. Regenerate with `UPDATE_GOLDEN=1` only for an intended change.
+- Next (RFC 002 Design, in gated commits): a `Profile` type with the GitHub defaults; metrics
+  namespace as a parameter (incl. `clonevol.go` `"gha_scaleset_volume_"` and perrun); env prefix
+  in config (`EnvName`, `removed.go`, `deprecated.go`, `profiles_args.go`, `jobvol.EnvMounts`,
+  `reloadwire.envDocFile`); driver-owned options; move to `adapters/ci`; a test-only second
+  profile (`ci_test` / `CITEST_`); a deps test.

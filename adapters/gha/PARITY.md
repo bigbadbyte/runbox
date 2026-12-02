@@ -96,7 +96,9 @@ Segments (`/metrics?segments=a,b`; none = all; unknown = 400), as gha-scaleset:
   `dns.enabled` and a profile on the forwarder): done (ported); read from the services' control
   socket `GET /stats` on each scrape, `*_up 0` while a service doesn't answer.
 
-Names, help texts and labels are gha-scaleset's verbatim (checked against the reference's descs).
+Names, help texts and labels are gha-scaleset's verbatim: `metrics/testdata/*.golden` pins them, and
+they were checked against the reference's descs. Flags, env names and `-print-config` are pinned the same
+way (`config/testdata/`).
 
 ## Order
 

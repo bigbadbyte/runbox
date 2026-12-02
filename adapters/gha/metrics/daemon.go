@@ -8,7 +8,7 @@ type daemon struct {
 	globalMax, globalUsed prometheus.Gauge
 }
 
-func newDaemon(reg *prometheus.Registry) daemon {
+func newDaemon(reg prometheus.Registerer) daemon {
 	d := daemon{
 		configReloads: prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "config_reloads_total",
 			Help: "Config reload attempts by result: unchanged, applied, invalid (does not resolve; the current config stays), " +
