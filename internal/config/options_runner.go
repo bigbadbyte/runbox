@@ -67,7 +67,7 @@ func sandboxOptions() []option {
 // runnerOptions: options for the runner container (image, isolation, registries, lifetimes).
 func runnerOptions() []option {
 	return []option{
-		mk("runner.image", kString, DefaultRunnerImage, "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/).",
+		mk("runner.image", kString, DefaultRunnerImage, "Runner container image. Must contain the actions runner, its own dockerd and the runbox-entrypoint (see image/).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Image })
 			}),

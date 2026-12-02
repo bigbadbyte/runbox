@@ -424,7 +424,7 @@
             },
             "image": {
               "default": "ghcr.io/bigbadbyte/runbox/gha-runner:latest",
-              "description": "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/). {profile: free override} {reload: applied live}",
+              "description": "Runner container image. Must contain the actions runner, its own dockerd and the runbox-entrypoint (see image/). {profile: free override} {reload: applied live}",
               "type": [
                 "string",
                 "null"
@@ -1872,7 +1872,7 @@
         },
         "image": {
           "default": "ghcr.io/bigbadbyte/runbox/gha-runner:latest",
-          "description": "Runner container image. Must contain the actions runner, its own dockerd and the gha-entrypoint (see image/). {profile: free override} {reload: applied live}",
+          "description": "Runner container image. Must contain the actions runner, its own dockerd and the runbox-entrypoint (see image/). {profile: free override} {reload: applied live}",
           "type": "string"
         },
         "imageAuth": {

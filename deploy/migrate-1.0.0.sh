@@ -109,7 +109,7 @@ if [[ -d /etc/gha-scaleset && ! -L /etc/gha-scaleset && ! -e /etc/runbox ]]; the
   undo "rm -f /etc/gha-scaleset; mv /etc/runbox /etc/gha-scaleset"
 fi
 # (/etc/gha-scaleset/ is /etc/runbox/ once moved: the symlink)
-for f in /etc/gha-scaleset/*.yaml; do
+for f in /etc/gha-scaleset/*.yaml $(sed -nE 's#^ExecStart=.* -config ([^ ]+).*#\1#p' "$SD/gha-scaleset.service" 2>/dev/null); do
   [[ -f $f ]] && grep -qE '^user:[[:space:]]*gha-scaleset[[:space:]]*$' "$f" || continue
   run sed -i -E 's/^user:[[:space:]]*gha-scaleset[[:space:]]*$/user: runbox/' "$f"
   undo "sed -i -E 's/^user: runbox\$/user: gha-scaleset/' $f"
@@ -132,6 +132,13 @@ for u in "${units[@]}"; do
   had[$u]=1
   n=${new[$u]}
   run install -m 0644 "deploy/$n.service" "$SD/$n.service"
+  # the old unit's -config file (an install may keep it elsewhere than /etc)
+  oldcfg=$(sed -nE 's#^ExecStart=.* -config ([^ ]+).*#\1#p' "$SD/$u.service" | tail -n1)
+  oldcfg=${oldcfg/#\/etc\/gha-scaleset\//\/etc\/runbox\/}
+  newcfg=$(sed -nE 's#^ExecStart=.* -config ([^ ]+).*#\1#p' "deploy/$n.service" | tail -n1)
+  if [[ -n $oldcfg && -n $newcfg && $oldcfg != "$newcfg" ]]; then
+    run sed -i "s# -config $newcfg# -config $oldcfg#" "$SD/$n.service"
+  fi
   if [[ -d $SD/$u.service.d ]]; then
     run cp -a "$SD/$u.service.d" "$SD/$n.service.d"
     run sed -i 's#/etc/gha-scaleset/#/etc/runbox/#g' "$SD/$n.service.d/"*.conf
@@ -175,7 +182,8 @@ done
 if [[ $APPLY == 1 && -n ${was_active[gha-scaleset]:-} ]]; then
   sleep 5
   systemctl is-active --quiet runbox || { journalctl -u runbox -n 40 --no-pager; log "runbox did not start: undo with $UNDO"; exit 1; }
-  /usr/local/bin/runbox -config /etc/runbox/config.yaml -check || log "WARNING: -check failed (see above)"
+  cfg=$(sed -nE 's#^ExecStart=.* -config ([^ ]+).*#\1#p' "$SD/runbox.service" | tail -n1)
+  /usr/local/bin/runbox -config "$cfg" -check || log "WARNING: -check failed (see above)"
 fi
 if [[ $APPLY == 1 ]]; then
   # undo runs its lines in reverse
