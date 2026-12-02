@@ -1,8 +1,8 @@
-# sandbox-adapter-gha config (one scale set). This is gha-scaleset's config:
-# same keys, defaults, env (GHA_SCALESET_*) and flags (--<key>). A key whose
-# feature the adapter hasn't ported yet must stay at its default, or load
-# fails naming it (PARITY.md). Secrets: app.privateKeyFile, or token from
-# the environment (GHA_SCALESET_TOKEN); never in this file.
+# sandbox-adapter-gha config. This is gha-scaleset's config: same keys,
+# defaults, env (GHA_SCALESET_*) and flags (--<key>); an existing
+# /etc/gha-scaleset/config.yaml works unchanged (SWITCH.md). More examples:
+# ../examples/. Secrets: app.privateKeyFile, or token from the environment
+# (GHA_SCALESET_TOKEN); never in this file.
 url: https://github.com/acme            # org or repo URL
 name: bbb-ci                             # scale set name; also a runner label
 labels: [self-hosted, linux, x64]
@@ -16,7 +16,7 @@ app:
 # State (job store) lives in systemd's StateDirectory ($STATE_DIRECTORY).
 runner:
   # image: ghcr.io/bigbadbyte/lib-devops/gha-runner:latest   # default: the release's runner image
-  network: gha-ci                        # made by the operator (deploy/setup-network.sh in gha-scaleset)
+  network: gha-ci                        # adopted or made by the root phase (-setup-network)
   dns:
     use: auto                            # auto (forwarder if dns.enabled) | forwarder | host
     fallback: true                       # also list the host's upstream servers

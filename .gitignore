@@ -1,3 +1,4 @@
 *.test
 *.out
 /adapters/gha/sandbox-adapter-gha
+/bin/

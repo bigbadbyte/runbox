@@ -104,7 +104,7 @@ Generated from the drivers, fully configured (runc with uid slots):
 
 `jail` has neither `userns` nor `syscall_filter`, so it never satisfies `hardened`; `runc` does
 when given uid slots. Regenerate the table with
-`SANDBOX_UPDATE_README=1 go test -run TestBackendTableCurrent .` in `libs/sandbox`.
+`SANDBOX_UPDATE_README=1 go test -run TestBackendTableCurrent .` at the repository root.
 
 **Uid slots** (`uidslots`): with a user namespace, root inside a sandbox is an ordinary uid on
 the host. Uid slots give each owner (tenant) its own range, so one tenant's files are foreign to
@@ -275,31 +275,42 @@ mount) shaped `safefs`:
 
 The test-only fault seams sit in `internal/seams`, out of reach of other modules.
 `sandboxtest.BridgeSeams` connects a caller's own seams, and it refuses to run outside a test
-binary. Root-only tests run only in disposable containers (`scripts/test-in-container.sh`,
-`scripts/test-destructive-in-container.sh` in wisp), never as root on a host.
+binary. Root-only tests run only in disposable containers (`scripts/test-root.sh`), never as
+root on a host.
 
 ## Gate
 
 ```bash
-scripts/gate-sandbox.sh       # from the wisp repo root: both modules; build, vet, gofmt, -race tests, ≥90 % coverage per package
+scripts/gate.sh                     # all three modules: build, vet, gofmt, -race tests, ≥90 % coverage per package, import ban
 scripts/test-docker-live.sh         # runc: contract against a private dockerd inside a throwaway sysbox container
 scripts/test-docker-live.sh sysbox  # sysbox backend on the host daemon (containers sandbox-live-*, removed after)
 scripts/test-docker-live.sh gvisor  # gvisor backend on the host daemon (needs runsc registered)
-scripts/test-command-engine-live.sh # wisp's command server end to end on an engine backend
+scripts/test-root.sh [pkg ...]      # root-only tests, one throwaway container per package
+scripts/test-gha-adapter-live.sh    # GHA adapter: one real runner under sysbox (host daemon, fake CI); `firewall`: iptables in a throwaway netns
 ```
 
 ## Versions
 
-Releases are git tags in this repository, one per module, with the module's directory as prefix
-(Go's rule for modules in subdirectories): `libs/sandbox/vX.Y.Z` and
-`libs/sandbox/engine/docker/vX.Y.Z`. While the module lives here, users import it through a
-`replace` directive (the module path names its future home, so `go get` can't fetch it from this
-repository). The tags mark reviewed API states. Moving the module out is RFC 061.
+Releases are git tags, one per module, prefixed with the module's directory (Go's rule for
+modules in subdirectories):
+
+| Module | Tag | First release (proposed, not tagged yet) |
+|---|---|---|
+| `github.com/bigbadbyte/runbox` | `vX.Y.Z` | `v0.2.0` |
+| `github.com/bigbadbyte/runbox/engine/docker` | `engine/docker/vX.Y.Z` | `engine/docker/v0.2.0` |
+| `github.com/bigbadbyte/runbox/adapters/gha` | `adapters/gha/vX.Y.Z` | `adapters/gha/v0.1.0` |
+
+The core starts at `v0.2.0` because its history already has a `v0.1.0` (tagged
+`libs/sandbox/v0.1.0` in the repository it grew in). Until the first tags exist, the modules
+reach each other through `replace` directives; a release commit drops them and requires the
+tagged versions, in order core → `engine/docker` → `adapters/gha`. The adapter's binaries come
+from `scripts/build-adapter.sh <version>` (version and default runner image baked in, as
+gha-scaleset's release does).
 
 | Version | State |
 |---|---|
-| `v0.1.0` | RFC 057 done: runtime core, `host`, `oci/runc`, `engine` + `engine/docker`, `sysbox`, `gvisor`, `kata`, `hub` with `SandboxJob` v1 |
-| next (untagged) | RFC 061, for the GHA adapter: `Spec.Image` + feature `image` (per-sandbox image on engine backends, pulled if missing); `Network.Named()` + feature `network.named` (an engine network the operator made); `Spec.DNS` + feature `dns`; `hub.Profile.DNS`; `Profile.Image` no longer needs a `Prepare` hook on backends with `image`; `Limits` floors + `limits.floors`; `Limits.IO` + `limits.io`; `Limits.Parent` + `limits.parent`; `Spec.FS` + `fs.tmpfs`/`fs.shm`/`fs.readonly`; `Options.ImageAuth` + `engine.AuthPuller` |
+| `v0.1.0` | as `libs/sandbox/v0.1.0`: runtime core, `host`, `oci/runc`, `engine` + `engine/docker`, `sysbox`, `gvisor`, `kata`, `hub` with `SandboxJob` v1 |
+| `v0.2.0` (next) | for the GHA adapter: `Spec.Image` + feature `image` (per-sandbox image on engine backends, pulled if missing); `Network.Named()` + feature `network.named` (an engine network the operator made); `Spec.DNS` + feature `dns`; `hub.Profile.DNS`; `Profile.Image` no longer needs a `Prepare` hook on backends with `image`; `Limits` floors + `limits.floors`; `Limits.IO` + `limits.io`; `Limits.Parent` + `limits.parent`; `Spec.FS` + `fs.tmpfs`/`fs.shm`/`fs.readonly`; `Options.ImageAuth` + `engine.AuthPuller`; `Spec.Keep`; module path `github.com/bigbadbyte/runbox` |
 
 `v0.x`: the API may still change between minor versions; each change is listed here.
 
@@ -309,7 +320,7 @@ repository). The tags mark reviewed API states. Moving the module out is RFC 061
 - Engine backends: a process started with `Exec` cannot be signalled (the Docker API has no
   call for it); `Process.Signal` returns `ErrUnsupported`. Cancel the `Exec` context instead:
   that cuts the output stream (the process itself may run on until the container stops).
-- Engine backends: image pulls are anonymous; one image per backend (`Spec` has no image yet).
+- Engine backends: image pulls are anonymous unless `Options.ImageAuth` is set.
 - `runc` reports no exit code for the init process of a detached container (`Wait` returns -1).
 - `List`/`Adopt` (the `Inventory` part of `Backend`) read an owner record each driver writes
   into its directory (jail: `.sandbox-owner.json`; runc: `owner.json` in the bundle). Jails

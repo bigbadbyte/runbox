@@ -146,6 +146,17 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// gha-scaleset's running runners stop the start (and -check) before the
+// hub adopts or cleans anything.
+func TestCheckRefusesWhileGHAScalesetRuns(t *testing.T) {
+	e := newEngine()
+	e.Put("gha-acme-1a2b3c4d", map[string]string{app.LabelGHAScalesetManaged: "true"}, true)
+	err := run(context.Background(), []string{"-config", writeConfig(t, ""), "-check"}, &strings.Builder{}, testDeps(e))
+	if err == nil || !strings.Contains(err.Error(), "gha-acme-1a2b3c4d") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 // A full run starts one runner container under sysbox-runc with the image
 // entrypoint; on shutdown the young idle runner is left for the next
 // process (its job may be in flight).

@@ -1,7 +1,7 @@
 // Package testenv holds the guards that keep the module's root-only tests
 // (real mounts, jails, runc) off real hosts. They run only as root inside a
 // disposable container marked WISP_DISPOSABLE_TEST_ENV=1, which only
-// scripts/test-in-container.sh sets.
+// scripts/test-root.sh sets.
 //
 // History (wisp): run as root on a real host, jail tests destroyed host data
 // twice (2026-10-29: /usr/bin; 2026-10-30: / via a mutation test).
@@ -42,10 +42,10 @@ func Disposable() bool { return os.Getenv(DisposableEnv) == "1" && InContainer()
 func RequireDisposableRoot(t testing.TB) {
 	t.Helper()
 	if geteuid() != 0 {
-		t.Skip("needs root (run via scripts/test-in-container.sh)")
+		t.Skip("needs root (run via scripts/test-root.sh)")
 	}
 	if !Disposable() {
-		t.Skip("mount tests only run in a disposable container (scripts/test-in-container.sh)")
+		t.Skip("mount tests only run in a disposable container (scripts/test-root.sh)")
 	}
 }
 

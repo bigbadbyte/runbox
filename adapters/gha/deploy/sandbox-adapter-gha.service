@@ -1,5 +1,5 @@
 [Unit]
-Description=GitHub Actions runners as sysbox sandboxes (sandbox-adapter-gha, one scale set)
+Description=GitHub Actions runner scale sets as sandboxes (sandbox-adapter-gha, runbox)
 After=network-online.target docker.service sysbox.service gha-dns.service gha-registry-cache.service
 Wants=network-online.target
 Requires=docker.service sysbox.service
@@ -19,6 +19,10 @@ Type=simple
 # root-equivalent), gha-dns and gha-registry-cache (their control sockets).
 # Without `user:` everything runs as root.
 ExecStart=/usr/local/bin/sandbox-adapter-gha -config /etc/sandbox-adapter-gha/config.yaml
+# Re-read the config now (also every config.interval; gha-scaleset rfc
+# GHA-029). Live keys apply in place; keys that need root end the process
+# gracefully (exit 75, Restart=always), busy runners are adopted.
+ExecReload=/bin/kill -HUP $MAINPID
 # Busy runners (and idle ones younger than 2m) are left running on stop and
 # adopted on start.
 KillSignal=SIGTERM

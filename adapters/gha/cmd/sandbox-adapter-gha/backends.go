@@ -66,6 +66,9 @@ func newBackends(ctx context.Context, res *config.Resolved, d deps) (backends, e
 			return nil, nil, err
 		}
 	}
+	if err := app.CheckSwitched(ctx, e); err != nil {
+		return nil, nil, err
+	}
 	return out, e, nil
 }
 

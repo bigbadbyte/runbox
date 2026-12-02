@@ -1,13 +1,13 @@
 # sandbox-adapter-gha
 
-GitHub Actions runners as sysbox sandboxes, through the sandbox module's `hub`
-([RFC 061](../../../rfc/backlog/061-sandbox-module-own-repo.md)). This is gha-scaleset's CI
+GitHub Actions runners as sysbox sandboxes, through runbox's `hub`. This is gha-scaleset's CI
 side, ported from gha-scaleset 0.21.3 plus 0.23.0's capacity advertising, running on the shared
 module instead of gha-scaleset's own `internal/runtime`. One process serves every profile's
 scale set (the root profile and each `aux.<name>`), over one hub and one admission.
 
 Status: **in development** on its own branch of `github.com/bigbadbyte/runbox` until tested and
-ready for release. Open gaps: [PARITY.md](PARITY.md).
+ready for release. Parity with gha-scaleset: [PARITY.md](PARITY.md). Moving a host from
+gha-scaleset, and back: [SWITCH.md](SWITCH.md).
 
 ## Layout
 
@@ -42,8 +42,8 @@ sandbox-adapter-gha -version | -print-schema | ... -print-config     # print and
 The config is gha-scaleset's: the same keys, defaults, validation and JSON Schema. Each value
 comes from (later wins) the default, the file, the env `GHA_SCALESET_<KEY>`, then the flag
 `--<key>`. Deprecated keys are renamed with a warning, removed ones are errors, as in
-gha-scaleset. Example with comments: `deploy/config.example.yaml`; a systemd unit is next to it
-and runs `-check` before start.
+gha-scaleset. Example with comments: `deploy/config.example.yaml`; the systemd unit and
+`deploy/install.sh` are next to it.
 
 ```yaml
 url: https://github.com/acme            # org or repo
@@ -61,6 +61,10 @@ runner:
 host: {reserve: {cpus: 2, memoryMB: 8192}}
 registryCache: {enabled: true}
 ```
+
+**gha-scaleset still running.** The adapter refuses to start (and `-check` fails) while any
+container gha-scaleset started is running (label `io.bbb.gha-scaleset.managed=true`): it can't
+adopt them, and they share its name prefix, volume slots and clone pools. See SWITCH.md.
 
 **Fail closed.** A key whose feature isn't ported yet (`config.Unported`, empty today: every
 gha-scaleset 0.23.0 key is ported) must stay at its default, in every profile.
@@ -276,7 +280,7 @@ sizes, storage) stay in gha-scaleset's service config.
 
 ## Gate
 
-`scripts/gate-sandbox.sh` (repo root) builds, vets and formats this module, checks it imports
+`scripts/gate.sh` (repo root) builds, vets and formats this module (and the other two), checks it imports
 neither wisp nor gha-scaleset, and runs `-race` tests with the 90 % per-package coverage floor.
 `scripts/test-gha-adapter-live.sh` runs one real runner (the runner image, sysbox, host daemon,
 network `gha-ci`) through the hub and scaler with a fake CI pool. The runner rejects the fake JIT
