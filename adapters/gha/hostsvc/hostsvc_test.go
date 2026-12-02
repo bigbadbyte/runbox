@@ -29,6 +29,7 @@ type service struct {
 	mu     sync.Mutex
 	calls  []call
 	status int
+	reply  string // body of a 2xx answer (status 200 then)
 }
 
 func (s *service) seen() []call {
@@ -54,14 +55,19 @@ func serve(t *testing.T, s *service) string {
 		b, _ := io.ReadAll(r.Body)
 		s.mu.Lock()
 		s.calls = append(s.calls, call{r.Method, r.URL.Path, string(b)})
-		st := s.status
+		st, reply := s.status, s.reply
 		s.mu.Unlock()
-		if st == 0 {
+		switch {
+		case st == 0 && reply != "":
+			st = http.StatusOK
+		case st == 0:
 			st = http.StatusNoContent
 		}
 		w.WriteHeader(st)
 		if st >= 300 {
 			_, _ = w.Write([]byte("nope\n"))
+		} else if reply != "" {
+			_, _ = w.Write([]byte(reply))
 		}
 	})}
 	go func() { _ = srv.Serve(ln) }()

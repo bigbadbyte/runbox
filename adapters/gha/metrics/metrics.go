@@ -95,26 +95,27 @@ func NewRegistry(version string, opts ...Options) *Registry {
 	goReg := prometheus.NewRegistry()
 	goReg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	f := factory{reg: reg, opts: o}
-	info := prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "build_info", Help: "Build information (always 1)."},
+	info := prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "build_info", Help: "Build info (value is always 1)."},
 		[]string{"version"})
 	reg.MustRegister(info)
 	info.WithLabelValues(version).Set(1)
 	r := &Registry{reg: reg, opts: o, segments: newSegments(reg, goReg), v: vecs{
 		started:     f.counterVec("runners_started_total", "Runner containers started."),
-		startFail:   f.counterVec("runner_start_failures_total", "Runner starts that failed (registration, admission or create)."),
+		startFail:   f.counterVec("runner_start_failures_total", "Failed runner starts (JIT config, volume slot or container start)."),
 		removed:     f.counterVec("runners_removed_total", "Runner containers removed, by reason.", "reason"),
-		removeFail:  f.counterVec("runner_remove_failures_total", "Runner removals that failed (retried)."),
-		admOverdue:  f.counterVec("admission_overdue_total", "Waits for room that exceeded runner.timeouts.admission."),
-		jobsStarted: f.counterVec("jobs_started_total", "Jobs started on runners of this scale set."),
-		jobsDone:    f.counterVec("jobs_completed_total", "Jobs completed, by result.", "result"),
-		desired:     f.gaugeVec("desired_runners", "Runners the scaler aims for: min(max, min + demand)."),
+		removeFail:  f.counterVec("runner_remove_failures_total", "Failed attempts to remove a runner container (retried; the runner keeps its capacity slot)."),
+		admOverdue:  f.counterVec("admission_overdue_total", "Waits for room that exceeded runner.resources.maxWait."),
+		jobsStarted: f.counterVec("jobs_started_total", "Jobs started on this profile's runners."),
+		jobsDone:    f.counterVec("jobs_completed_total", "Jobs completed, by GitHub result.", "result"),
+		desired:     f.gaugeVec("desired_runners", "Target runner count: min(maxRunners, minRunners + assigned jobs)."),
 		minR:        f.gaugeVec("min_runners", "Configured minRunners."),
 		maxR:        f.gaugeVec("max_runners", "Configured maxRunners."),
-		listen:      f.gaugeVec("listener_up", "1 while the CI session is open."),
-		runners:     f.gaugeVec("runners", "Tracked runners by state.", "state"),
-		pending:     f.gaugeVec("runners_pending_removal", "Runners whose removal failed and is retried."),
-		advertised: f.gaugeVec("advertised_capacity", "Jobs this scale set tells GitHub it can take, sent on every poll. "+
-			"With runner.resources.advertise: admittable, its runners plus how many more of its min fit on the host now; otherwise absent (maxRunners is sent)."),
+		listen:      f.gaugeVec("listener_up", "1 while the profile's GitHub message session is active."),
+		runners:     f.gaugeVec("runners", "Runner containers by state.", "state"),
+		pending:     f.gaugeVec("runners_pending_removal", "Runners whose container removal failed and is being retried."),
+		advertised: f.gaugeVec("advertised_capacity", "Jobs this profile tells the CI system it can take, sent on every poll. "+
+			"With runner.resources.advertise: admittable, its runners plus how many more of its min fit on the host now (rfc GHA-041); "+
+			"otherwise absent (maxRunners is sent)."),
 		vol: newVolumeVecs(f), jobs: newJobVecs(f), adm: newAdmVecs(f), state: newStateVecs(f),
 		clone: newCloneEvents(f),
 	}}

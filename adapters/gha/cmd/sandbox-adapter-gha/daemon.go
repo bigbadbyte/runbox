@@ -34,6 +34,7 @@ func serve(ctx context.Context, res *config.Resolved, b built, rp runParts, d de
 	reg := metrics.NewRegistry(version, metrics.Options{Exemplars: res.Metrics.Exemplars, NativeHistograms: res.Metrics.NativeHistograms,
 		RunLabels: res.Metrics.RunLabels})
 	reg.SetGlobalMax(res.GlobalMax)
+	serviceMetrics(res, reg)
 	sh := shared{adm: rp.adm, svc: rp.svc, hub: b.hub, backends: b.backends, reg: reg, killBusy: *rp.f.killBusy}
 	sh.res = newResMetrics(res, reg, b.eng, resHostFor(d), d)
 	go sh.res.loop(ctx)

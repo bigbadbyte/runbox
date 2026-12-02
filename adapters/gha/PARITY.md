@@ -92,7 +92,11 @@ Segments (`/metrics?segments=a,b`; none = all; unknown = 400), as gha-scaleset:
 - `clonevol`: cloned volume pools (`volume_base_bytes`, `base_age_seconds`, `clone_bytes`,
   `fs_{used,free,level}_bytes`, `fs_below`, limits); per profile in `core`:
   `volume_refresh_total{volume,result,reason}`, `volume_clone_seconds`.
-- `registry_cache_*`, `dns_*` other than `dns_firewall_ok`: **service** (exported by the services)
+- `registry_cache` (`registry_cache_*`, with `registryCache.enabled`) and `dns` (`dns_*`, with
+  `dns.enabled` and a profile on the forwarder): done (ported); read from the services' control
+  socket `GET /stats` on each scrape, `*_up 0` while a service doesn't answer.
+
+Names, help texts and labels are gha-scaleset's verbatim (checked against the reference's descs).
 
 ## Order
 
