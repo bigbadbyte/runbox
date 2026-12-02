@@ -242,8 +242,9 @@ func TestWatchClaims(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); f.sc.WatchClaims(ctx) }()
 	deadline := time.Now().Add(5 * time.Second)
+	// No WaitAttach while WatchClaims runs: it may still Add to the wait
+	// group (production waits for WatchClaims to end first, as here).
 	for len(attaches(m, n)) < 2 && time.Now().Before(deadline) {
-		f.sc.WaitAttach()
 		time.Sleep(50 * time.Millisecond)
 	}
 	cancel()
