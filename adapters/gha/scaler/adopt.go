@@ -123,6 +123,7 @@ func (s *Scaler) Shutdown(ctx context.Context, killBusy bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.online = false
+	s.withdraw()
 	now := s.o.Now()
 	for name, r := range s.runners {
 		switch {

@@ -75,7 +75,7 @@ type Response struct {
 
 // Policy is what the root parent knows from its own config.
 type Policy struct {
-	NamePrefix string      // runner.namePrefix: runners are NamePrefix + 8 hex digits
+	NamePrefix []string    // every profile's runner.namePrefix: runners are one + 8 hex digits
 	Kinds      []string    // the configured per-job volume kinds (none: no jobvol op)
 	Disk       bool        // runner.resources.max.diskMB is set (else: no disk op)
 	Clones     []string    // the cloned volumes' names (none: no clone op)
@@ -137,12 +137,15 @@ func (p Policy) enabled(op Op) error {
 	return nil
 }
 
+var hex8 = regexp.MustCompile(`^[0-9a-f]{8}$`)
+
 func (p Policy) validRunner(name string) error {
-	re := regexp.MustCompile(`^` + regexp.QuoteMeta(p.NamePrefix) + `[0-9a-f]{8}$`)
-	if p.NamePrefix == "" || !re.MatchString(name) {
-		return fmt.Errorf("runner %q: not a runner name", name)
+	for _, pre := range p.NamePrefix {
+		if id, ok := strings.CutPrefix(name, pre); ok && pre != "" && hex8.MatchString(id) {
+			return nil
+		}
 	}
-	return nil
+	return fmt.Errorf("runner %q: not a runner name", name)
 }
 
 func (p Policy) validAttach(r Request) error {

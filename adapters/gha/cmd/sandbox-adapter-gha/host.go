@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
@@ -34,12 +35,17 @@ func sandboxHelper(args []string) (int, bool) {
 
 func usesHost(cfg *config.Config) bool { return cfg.Run.Runtime == "host" }
 
+// usesHostAny: some profile runs on runtime host.
+func usesHostAny(res *config.Resolved) bool {
+	return slices.ContainsFunc(res.Profiles, func(p config.Profile) bool { return usesHost(p.Config) })
+}
+
 // hostLocal is the root side of runtime host from this process's own
 // config: binds limited to the configured volumes (gha-scaleset's
-// helperPolicy), user namespace slots with runner.sandbox.host.userns.
+// helperPolicy), user namespace slots with runner.sandbox.host.userns
+// (runner.sandbox.host.* are root keys).
 func hostLocal(res *config.Resolved, stageDir string, p privs) (*hostrun.Local, error) {
-	cfg := res.Profiles[0].Config
-	ho := app.HostOptionsOf(cfg)
+	ho := app.HostOptionsOf(res.Profiles[0].Config)
 	self := p.self
 	if self == nil {
 		self = os.Executable
@@ -96,16 +102,20 @@ func extraVolumes(p config.Profile) []config.Volume {
 	return out
 }
 
-// hostPolicy is what the root parent lets the child ask for host runners.
+// hostPolicy is what the root parent lets the child ask for host runners:
+// every profile's sandboxes, slices and sticky keys.
 func hostPolicy(res *config.Resolved, prefix string) *privhelper.HostPolicy {
-	cfg := res.Profiles[0].Config
 	if prefix == "" {
 		prefix = engine.DefaultPrefix
 	}
-	hp := &privhelper.HostPolicy{Prefix: prefix + app.Owner + ".", UnitPrefix: app.HostUnitPrefix,
-		Slices: map[string]bool{"": true, app.RunnerSlice(res): true}}
-	if k := app.Keep(cfg, ""); k.Key != "" {
-		hp.Sticky = []string{hostrun.StickyKey(app.Owner, k.Key)}
+	hp := &privhelper.HostPolicy{UnitPrefix: app.HostUnitPrefix, Slices: map[string]bool{"": true}}
+	for _, p := range res.Profiles {
+		owner := app.NamesOf(p.ID).Owner
+		hp.Prefix = append(hp.Prefix, prefix+owner+".")
+		hp.Slices[app.RunnerSlice(res, p.ID)] = true
+		if k := app.Keep(p.ID, p.Config, ""); k.Key != "" {
+			hp.Sticky = append(hp.Sticky, hostrun.StickyKey(owner, k.Key))
+		}
 	}
 	return hp
 }
@@ -114,8 +124,7 @@ func hostPolicy(res *config.Resolved, prefix string) *privhelper.HostPolicy {
 // is root (or isn't root and isn't a dropped child: preflight refuses),
 // else the root parent's helper.
 func hostOptions(res *config.Resolved, d deps) (app.HostOptions, error) {
-	cfg := res.Profiles[0].Config
-	ho := app.HostOptionsOf(cfg)
+	ho := app.HostOptionsOf(res.Profiles[0].Config)
 	ho.HostDNS = d.hostDNS
 	if ho.Userns {
 		a, err := hostSlots(ho.Dir)
@@ -124,7 +133,7 @@ func hostOptions(res *config.Resolved, d deps) (app.HostOptions, error) {
 		}
 		ho.Checks = []func(context.Context) error{func(context.Context) error { return a.Check() }}
 	}
-	if d.child() && usesHost(cfg) {
+	if d.child() && usesHostAny(res) {
 		c, ok := d.openHelper()
 		fc, isFile := c.(privhelper.FileCaller)
 		if !ok || !isFile {

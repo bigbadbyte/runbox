@@ -3,10 +3,11 @@
 GitHub Actions runners as sysbox sandboxes, through the sandbox module's `hub`
 ([RFC 061](../../../rfc/backlog/061-sandbox-module-own-repo.md)). This is gha-scaleset's CI
 side, ported from gha-scaleset 0.21.3 plus 0.23.0's capacity advertising, running on the shared
-module instead of gha-scaleset's own `internal/runtime`. One process serves one scale set.
+module instead of gha-scaleset's own `internal/runtime`. One process serves every profile's
+scale set (the root profile and each `aux.<name>`), over one hub and one admission.
 
-Status: **workspace only**. The module lives in wisp for now (`libs/go/sandbox-adapter-gha`,
-uncommitted). Its final home is RFC 061 Open question 1.
+Status: **in development** on its own branch of `github.com/bigbadbyte/runbox` until tested and
+ready for release. Open gaps: [PARITY.md](PARITY.md).
 
 ## Layout
 
@@ -63,7 +64,7 @@ registryCache: {enabled: true}
 
 **Fail closed.** A key whose feature isn't ported yet (`config.Unported`: e.g.
 `config.*`,
-per-run metrics) must stay at its default, and only one profile is allowed (no `aux`).
+per-run metrics) must stay at its default, in every profile.
 Otherwise load fails and names the key. The same goes for features the runtime registration
 (`app/runtime.go`) doesn't declare. So a config never runs with a feature quietly missing.
 

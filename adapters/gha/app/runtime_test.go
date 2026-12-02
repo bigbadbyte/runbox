@@ -87,7 +87,7 @@ func TestHubConfigRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	runc, _ := RuntimeOf("runc")
-	p := HubConfig(testConfig(t), reg, runc, RunnerHost{}).Profiles[Profile]
+	p := hubCfg(testConfig(t), reg, runc, RunnerHost{}).Profiles[Profile]
 	if !slices.Equal(p.Backends, []string{"confined"}) || !slices.Equal(p.Adopts, []string{"sysbox"}) {
 		t.Fatalf("backends %v adopts %v", p.Backends, p.Adopts)
 	}
@@ -95,7 +95,7 @@ func TestHubConfigRuntime(t *testing.T) {
 	if err := p.Prepare(bg, hub.Resolved{}, &s); err != nil || !slices.Contains(s.Env, EnvConfined+"=1") {
 		t.Fatalf("env %v: %v", s.Env, err)
 	}
-	if a := HubConfig(testConfig(t), nil, runc, RunnerHost{}).Profiles[Profile].Adopts; a != nil {
+	if a := hubCfg(testConfig(t), nil, runc, RunnerHost{}).Profiles[Profile].Adopts; a != nil {
 		t.Fatalf("nil registry adopts %v", a)
 	}
 }

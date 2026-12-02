@@ -45,7 +45,7 @@ func newHub(t *testing.T, c *config.Config) (*hub.Hub, *[]sandbox.Spec) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := HubConfig(c, reg, Runtimes[0], RunnerHost{DNS: testDNS})
+	cfg := hubCfg(c, reg, Runtimes[0], RunnerHost{DNS: testDNS})
 	var specs []sandbox.Spec
 	p := cfg.Profiles[Profile]
 	inner := p.Prepare
@@ -68,7 +68,7 @@ func newHub(t *testing.T, c *config.Config) (*hub.Hub, *[]sandbox.Spec) {
 func TestHubConfigRunnerSpec(t *testing.T) {
 	c := testConfig(t)
 	h, specs := newHub(t, c)
-	sc, err := scaler.New(ScalerOptions(c, "github/v1", "", nil), pool{}, h)
+	sc, err := scaler.New(ScalerOptions(config.DefaultProfile, c, "github/v1", "", nil), pool{}, h)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestHubConfigRunnerSpec(t *testing.T) {
 	if s.Limits != (sandbox.Limits{CPUMillis: 4000, MemoryBytes: 10240 << 20, Pids: 16384}) {
 		t.Fatalf("limits %+v", s.Limits)
 	}
-	p := HubConfig(c, nil, Runtimes[0], RunnerHost{}).Profiles[Profile]
+	p := hubCfg(c, nil, Runtimes[0], RunnerHost{}).Profiles[Profile]
 	var bare sandbox.Spec
 	_ = p.Prepare(bg, hub.Resolved{}, &bare)
 	if len(bare.Env) != 0 {
@@ -126,7 +126,7 @@ func TestRunReconnectsAndShutsDown(t *testing.T) {
 	c := testConfig(t)
 	h, _ := newHub(t, c)
 	h.Start(bg)
-	o := ScalerOptions(c, "github/v1", "", nil)
+	o := ScalerOptions(config.DefaultProfile, c, "github/v1", "", nil)
 	o.AssignGrace = time.Nanosecond
 	sc, _ := scaler.New(o, pool{}, h)
 	ctx, cancel := context.WithCancel(bg)
@@ -194,14 +194,14 @@ func TestRunStartErrors(t *testing.T) {
 	c := testConfig(t)
 	h, _ := newHub(t, c)
 	for _, lf := range []listFails{{h, false}, {h, true}} {
-		sc, _ := scaler.New(ScalerOptions(c, "github/v1", "", nil), pool{}, lf)
+		sc, _ := scaler.New(ScalerOptions(config.DefaultProfile, c, "github/v1", "", nil), pool{}, lf)
 		if err := Run(bg, &session{}, sc, slog.New(slog.DiscardHandler), nil); err == nil {
 			t.Fatal("want error")
 		}
 	}
 	ctx, cancel := context.WithCancel(bg)
 	cancel()
-	sc, _ := scaler.New(ScalerOptions(c, "github/v1", "", nil), pool{}, h)
+	sc, _ := scaler.New(ScalerOptions(config.DefaultProfile, c, "github/v1", "", nil), pool{}, h)
 	FirstBackoff = time.Hour
 	if err := Run(ctx, &session{}, sc, slog.New(slog.DiscardHandler), nil); err != nil {
 		t.Fatalf("cancelled during backoff: %v", err)
@@ -211,10 +211,10 @@ func TestRunStartErrors(t *testing.T) {
 // The job store lives in stateDir under gha-scaleset's file name.
 func TestScalerOptionsJobStore(t *testing.T) {
 	c := testConfig(t)
-	if ScalerOptions(c, "github/v1", t.TempDir(), nil).Jobs == nil {
+	if ScalerOptions(config.DefaultProfile, c, "github/v1", t.TempDir(), nil).Jobs == nil {
 		t.Fatal("no job store")
 	}
-	if ScalerOptions(c, "github/v1", "", nil).Jobs != nil {
+	if ScalerOptions(config.DefaultProfile, c, "github/v1", "", nil).Jobs != nil {
 		t.Fatal("store without a dir")
 	}
 }
@@ -224,7 +224,12 @@ func TestScalerOptionsStartTimeout(t *testing.T) {
 	c := testConfig(t)
 	c.Run.Timeouts.Start.Duration = 5 * time.Minute
 	c.Run.Timeouts.Admission.Duration = 10 * time.Minute
-	if o := ScalerOptions(c, "github/v1", "", nil); o.StartTimeout != 5*time.Minute || o.AdmissionTimeout != 10*time.Minute {
+	if o := ScalerOptions(config.DefaultProfile, c, "github/v1", "", nil); o.StartTimeout != 5*time.Minute || o.AdmissionTimeout != 10*time.Minute {
 		t.Fatalf("start timeout %v admission %v", o.StartTimeout, o.AdmissionTimeout)
 	}
+}
+
+// hubCfg is HubConfig for one root profile.
+func hubCfg(c *config.Config, reg *sandbox.Registry, rt Runtime, rh RunnerHost) hub.Config {
+	return HubConfig(reg, []ProfileHost{{Profile: config.Profile{ID: config.DefaultProfile, Config: c}, Runtime: rt, Host: rh}})
 }

@@ -17,7 +17,7 @@ func TestDeleteScaleSet(t *testing.T) {
 	d := testDeps(e)
 	d.stdout = &out
 	d.openPool = func(_ context.Context, s ci.PoolSpec) (ci.Pool, error) { pool.spec = s; return pool, nil }
-	if err := run(context.Background(), []string{"-config", writeConfig(t, ""), "-delete-scaleset"}, &strings.Builder{}, d); err != nil {
+	if err := run(context.Background(), []string{"-config", writeConfig(t, ""), "-delete-scaleset", "-profile", "default"}, &strings.Builder{}, d); err != nil {
 		t.Fatal(err)
 	}
 	if !pool.deleted.Load() || len(e.Runs()) != 0 {
@@ -35,7 +35,7 @@ func TestDeleteScaleSetErrors(t *testing.T) {
 	} {
 		d := testDeps(newEngine())
 		d.openPool = open
-		err := run(context.Background(), []string{"-config", writeConfig(t, ""), "-delete-scaleset"}, &strings.Builder{}, d)
+		err := run(context.Background(), []string{"-config", writeConfig(t, ""), "-delete-scaleset", "-profile", "default"}, &strings.Builder{}, d)
 		if err == nil || !strings.Contains(err.Error(), "delete scale set acme") {
 			t.Fatalf("%s: %v", name, err)
 		}

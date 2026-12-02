@@ -81,6 +81,10 @@ type Options struct {
 	// unlimited). Set, the scaler advertises what fits instead of
 	// MaxRunners (gha-scaleset runner.resources.advertise: admittable).
 	Fits func() int
+	// Withdraw, if set, drops this pool's waiting claim for room once it
+	// wants no more runners (target reached, or shutdown), so other
+	// profiles aren't held back for it (gha-scaleset Ledger.Withdraw).
+	Withdraw func()
 	// Cache gives each runner its own registry cache token (zero = no cache).
 	Cache Cache
 	// OnChange, if set, is called after a runner started or is gone (the
@@ -427,6 +431,13 @@ func (s *Scaler) reconcileLocked(ctx context.Context) {
 		}
 	}
 	s.noteAdmitted()
+	s.withdraw()
+}
+
+func (s *Scaler) withdraw() {
+	if s.o.Withdraw != nil {
+		s.o.Withdraw()
+	}
 }
 
 func (s *Scaler) startLocked(ctx context.Context) error {

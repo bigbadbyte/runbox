@@ -29,7 +29,8 @@ type CloneRecorder interface {
 
 // CloneVolume is one cloned volume of the scale set.
 type CloneVolume struct {
-	name  string
+	name  string // volumes.<name>
+	key   string // the doer's name for it (clonemgr.Key)
 	rules []clonevol.Rule
 	do    clonemgr.Doer
 	refs  ci.RefFacts // nil: rules on refs never match
@@ -44,13 +45,13 @@ var (
 	_ scaler.Lister       = (*CloneVolume)(nil)
 )
 
-// CloneVolumes are the config's cloned volumes over do; refs is the CI
+// CloneVolumes are profile p's cloned volumes over do; refs is the CI
 // pool if it can report run refs (any other value: it can't).
-func CloneVolumes(c *config.Config, do clonemgr.Doer, refs any, rec CloneRecorder, log *slog.Logger) []scaler.RunnerVolume {
+func CloneVolumes(p config.Profile, do clonemgr.Doer, refs any, rec CloneRecorder, log *slog.Logger) []scaler.RunnerVolume {
 	rf, _ := refs.(ci.RefFacts)
 	var out []scaler.RunnerVolume
-	for _, x := range c.Volumes.Clones() {
-		out = append(out, &CloneVolume{name: x.Name, rules: clonemgr.Rules(x.Source.Clone), do: do, refs: rf, rec: rec,
+	for _, x := range p.Volumes.Clones() {
+		out = append(out, &CloneVolume{name: x.Name, key: clonemgr.Key(p.ID, x.Name), rules: clonemgr.Rules(x.Source.Clone), do: do, refs: rf, rec: rec,
 			log: log.With("volume", x.Name)})
 	}
 	return out
@@ -60,18 +61,18 @@ func CloneVolumes(c *config.Config, do clonemgr.Doer, refs any, rec CloneRecorde
 func (c *CloneVolume) Name() string { return c.name }
 
 // Prepare implements scaler.RunnerVolume.
-func (c *CloneVolume) Prepare(runner string) error { return c.do.Prepare(c.name, runner) }
+func (c *CloneVolume) Prepare(runner string) error { return c.do.Prepare(c.key, runner) }
 
 // Release implements scaler.RunnerVolume.
-func (c *CloneVolume) Release(runner string) error { return c.do.Release(c.name, runner) }
+func (c *CloneVolume) Release(runner string) error { return c.do.Release(c.key, runner) }
 
 // Runners implements scaler.Lister.
-func (c *CloneVolume) Runners() ([]string, error) { return c.do.Runners(c.name) }
+func (c *CloneVolume) Runners() ([]string, error) { return c.do.Runners(c.key) }
 
 // Open implements scaler.Gate; an unknown state keeps it open (the root
 // side refuses the clone itself when space is short).
 func (c *CloneVolume) Open() (bool, string) {
-	open, why, err := c.do.Open(c.name)
+	open, why, err := c.do.Open(c.key)
 	if err != nil {
 		c.log.Warn("cloned volume gate", "err", err)
 		return true, ""
@@ -90,7 +91,7 @@ func (c *CloneVolume) Finished(ctx context.Context, runner string, j scaler.JobI
 		}
 		return
 	}
-	res, err := c.do.Promote(c.name, runner)
+	res, err := c.do.Promote(c.key, runner)
 	switch {
 	case err != nil && res == "skipped":
 		c.log.Warn("clone not promoted", "runner", runner, "err", err)

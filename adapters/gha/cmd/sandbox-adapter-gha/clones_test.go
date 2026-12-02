@@ -63,15 +63,15 @@ func TestCloneOptionsAndImageOps(t *testing.T) {
 
 func TestSetupClones(t *testing.T) {
 	d := cloneDeps(testDeps(newEngine()), testutil.NewFakeClone())
-	if err := setupClones(config.Default(), false, d); err != nil {
+	if err := setupClones(oneProfile(config.Default()), false, d); err != nil {
 		t.Fatal(err)
 	}
 	uri := t.TempDir()
 	c := loadClones(t, uri)
-	if err := setupClones(c, true, d); err != nil {
+	if err := setupClones(oneProfile(c), true, d); err != nil {
 		t.Fatal(err)
 	}
-	if err := setupClones(c, false, d); err != nil {
+	if err := setupClones(oneProfile(c), false, d); err != nil {
 		t.Fatal(err)
 	}
 	c.Volumes["data"].Source.Clone.Image.Size = "64MiB"
@@ -80,7 +80,7 @@ func TestSetupClones(t *testing.T) {
 		DirectIO: func(string) (bool, error) { return true, nil },
 		Mounted:  func(string) bool { return false },
 	}
-	if err := setupClones(c, false, d); err == nil || !strings.Contains(err.Error(), "mkfs missing") {
+	if err := setupClones(oneProfile(c), false, d); err == nil || !strings.Contains(err.Error(), "mkfs missing") {
 		t.Fatalf("image: %v", err)
 	}
 }
@@ -89,27 +89,27 @@ func TestCloneDoer(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	d := cloneDeps(testDeps(newEngine()), testutil.NewFakeClone())
-	if do, err := cloneDoer(ctx, config.Default(), d); do != nil || err != nil {
+	if do, err := cloneDoer(ctx, oneProfile(config.Default()), d); do != nil || err != nil {
 		t.Fatalf("no clones: %v %v", do, err)
 	}
 	c := loadClones(t, t.TempDir())
-	if _, err := cloneDoer(ctx, c, d); err == nil || !strings.Contains(err.Error(), "need root") {
+	if _, err := cloneDoer(ctx, oneProfile(c), d); err == nil || !strings.Contains(err.Error(), "need root") {
 		t.Fatalf("non-root: %v", err)
 	}
 	d.isChild = func() bool { return true }
 	d.helper = func() (privhelper.Caller, bool) { return nil, false }
-	if _, err := cloneDoer(ctx, c, d); err == nil || !strings.Contains(err.Error(), "fd 3") {
+	if _, err := cloneDoer(ctx, oneProfile(c), d); err == nil || !strings.Contains(err.Error(), "fd 3") {
 		t.Fatalf("no helper: %v", err)
 	}
 	d.helper = func() (privhelper.Caller, bool) { return privhelper.Client{}.C, true }
-	if do, err := cloneDoer(ctx, c, d); err != nil {
+	if do, err := cloneDoer(ctx, oneProfile(c), d); err != nil {
 		t.Fatal(err)
 	} else if _, ok := do.(privhelper.CloneClient); !ok {
 		t.Fatalf("child doer %T", do)
 	}
 	d.isChild = func() bool { return false }
 	d.geteuid = func() int { return 0 }
-	do, err := cloneDoer(ctx, c, d)
+	do, err := cloneDoer(ctx, oneProfile(c), d)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,25 +117,31 @@ func TestCloneDoer(t *testing.T) {
 		t.Fatalf("root doer %T", do)
 	}
 	d.cloneBackend = func(string) (clonevol.Backend, error) { return nil, errors.New("no btrfs") }
-	if _, err := cloneDoer(ctx, c, d); err == nil {
+	if _, err := cloneDoer(ctx, oneProfile(c), d); err == nil {
 		t.Fatal("backend error ignored")
 	}
 }
 
 func TestRunnerVolumes(t *testing.T) {
-	ctx := context.Background()
 	d := cloneDeps(testDeps(newEngine()), testutil.NewFakeClone())
-	if vs, err := runnerVolumes(ctx, config.Default(), &fakePool{}, d); vs != nil || err != nil {
+	if vs, err := runnerVolumes(defProfile(config.Default()), &fakePool{}, nil, d); vs != nil || err != nil {
 		t.Fatalf("none: %v %v", vs, err)
 	}
 	c := loadClones(t, t.TempDir())
-	if _, err := runnerVolumes(ctx, c, &fakePool{}, d); err == nil {
-		t.Fatal("non-root accepted")
+	if _, err := runnerVolumes(defProfile(c), &fakePool{}, nil, d); err == nil {
+		t.Fatal("no clone manager accepted")
 	}
-	d.geteuid = func() int { return 0 }
-	vs, err := runnerVolumes(ctx, c, &fakePool{}, d)
+	cm, err := cloneServer(oneProfile(c), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vs, err := runnerVolumes(defProfile(c), &fakePool{}, cm, d)
 	if err != nil || len(vs) != 1 || vs[0].Name() != "data" {
 		t.Fatalf("root: %v %v", vs, err)
+	}
+	vs, err = runnerVolumes(config.Profile{ID: "big", Config: c}, &fakePool{}, cm, d)
+	if err != nil || len(vs) != 1 || vs[0].Name() != "data" {
+		t.Fatalf("aux: %v %v", vs, err)
 	}
 }
 
@@ -145,7 +151,7 @@ func TestVolumeRollback(t *testing.T) {
 	uri := t.TempDir()
 	cfg := writeConfigExtra(t, "", cloneYAML(uri))
 	var out strings.Builder
-	if err := run(context.Background(), []string{"-config", cfg, "-volume-rollback", "data"}, &out, d); err == nil ||
+	if err := run(context.Background(), []string{"-config", cfg, "-volume-rollback", "data", "-profile", "default"}, &out, d); err == nil ||
 		!strings.Contains(err.Error(), "needs root") {
 		t.Fatalf("non-root: %v", err)
 	}
@@ -155,7 +161,7 @@ func TestVolumeRollback(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := run(context.Background(), []string{"-config", cfg, "-volume-rollback", "data"}, &out, d); err != nil {
+	if err := run(context.Background(), []string{"-config", cfg, "-volume-rollback", "data", "-profile", "default"}, &out, d); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "active again") {
@@ -167,7 +173,7 @@ func TestVolumeRollback(t *testing.T) {
 func TestHelperServeClones(t *testing.T) {
 	d := cloneDeps(testDeps(newEngine()), testutil.NewFakeClone())
 	c := loadClones(t, t.TempDir())
-	cm, err := cloneServer(c, d)
+	cm, err := cloneServer(oneProfile(c), d)
 	if err != nil || cm == nil {
 		t.Fatalf("server: %v %v", cm, err)
 	}

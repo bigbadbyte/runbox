@@ -461,3 +461,19 @@ func (b noFilesBackend) Create(ctx context.Context, s sandbox.Spec) (sandbox.San
 	sb, err := b.Backend.Create(ctx, s)
 	return struct{ sandbox.Sandbox }{sb}, err
 }
+
+// A profile's StopGrace replaces the hub's.
+func TestProfileStopGrace(t *testing.T) {
+	f := newFixture(t, func(c *Config) {
+		c.StopGrace = time.Second
+		p := c.Profiles["exec"]
+		p.StopGrace = time.Millisecond
+		c.Profiles["exec"] = p
+	})
+	if g := f.hub.stopGrace("exec"); g != time.Millisecond {
+		t.Fatalf("exec grace %v", g)
+	}
+	if g := f.hub.stopGrace("agent"); g != time.Second {
+		t.Fatalf("hub grace %v", g)
+	}
+}

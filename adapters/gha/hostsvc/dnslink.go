@@ -14,13 +14,13 @@ type DNSSyncer interface {
 }
 
 // DNSLink keeps the forwarder's runner set equal to the adapter's runners
-// (gha-scaleset dnsLink, rfc GHA-018): their IPs with this scale set's
+// (gha-scaleset dnsLink, rfc GHA-018): their IPs with their scale set's
 // labels and AAAA policy. It re-syncs on Kick and every SyncEvery.
 type DNSLink struct {
-	C      DNSSyncer
-	Client DNSClient
-	// IDs lists the runner sandboxes' container ids.
-	IDs func(ctx context.Context) ([]string, error)
+	C DNSSyncer
+	// Runners lists the runner sandboxes: container id -> its scale set's
+	// client (labels, AAAA policy).
+	Runners func(ctx context.Context) (map[string]DNSClient, error)
 	// Addr returns a container's address on the runner network.
 	Addr func(ctx context.Context, id string) (netip.Addr, error)
 	Log  *slog.Logger
@@ -53,7 +53,7 @@ func (l *DNSLink) kicks() chan struct{} {
 // SyncOnce pushes the current runner set. A runner whose address can't be
 // read yet is left out until the next round (its queries still get answers).
 func (l *DNSLink) SyncOnce(ctx context.Context) error {
-	ids, err := l.IDs(ctx)
+	ids, err := l.Runners(ctx)
 	if err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func (l *DNSLink) SyncOnce(ctx context.Context) error {
 	l.mu.Unlock()
 	ips := make(map[string]netip.Addr, len(ids))
 	all := make(map[netip.Addr]DNSClient, len(ids))
-	for _, id := range ids {
+	for id, cl := range ids {
 		ip, ok := known[id]
 		if !ok {
 			if ip, err = l.Addr(ctx, id); err != nil {
@@ -71,7 +71,7 @@ func (l *DNSLink) SyncOnce(ctx context.Context) error {
 			}
 		}
 		ips[id] = ip
-		all[ip] = l.Client
+		all[ip] = cl
 	}
 	l.mu.Lock()
 	l.ips = ips

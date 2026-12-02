@@ -61,7 +61,7 @@ func TestBFQAvailable(t *testing.T) {
 // The floors reach the sandbox spec next to the profile's limits.
 func TestPrepareSetsFloors(t *testing.T) {
 	c := admCfg(t, "runner: {resources: {min: {cpus: 1, memoryMB: 256}}}\nhost: {capacity: {cpus: 8, memoryMB: 4096}}\n")
-	p := HubConfig(c, nil, Runtimes[0], RunnerHost{}).Profiles[Profile]
+	p := hubCfg(c, nil, Runtimes[0], RunnerHost{}).Profiles[Profile]
 	s := sandbox.Spec{Limits: sandbox.Limits{CPUMillis: 4000}}
 	if err := p.Prepare(bg, hub.Resolved{}, &s); err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestPrepareSetsFloors(t *testing.T) {
 // (gha-scaleset's env order).
 func TestPrepareMirrorEnv(t *testing.T) {
 	c := admCfg(t, "runner: {registryMirror: 'http://10.213.0.1:5000'}\n")
-	p := HubConfig(c, nil, Runtimes[0], RunnerHost{DNS: []string{"10.213.0.1"}}).Profiles[Profile]
+	p := hubCfg(c, nil, Runtimes[0], RunnerHost{DNS: []string{"10.213.0.1"}}).Profiles[Profile]
 	var s sandbox.Spec
 	if err := p.Prepare(bg, hub.Resolved{}, &s); err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestPrepareMirrorEnv(t *testing.T) {
 // runner.sandbox reaches the runner spec as the module's FS settings.
 func TestPrepareSandboxFS(t *testing.T) {
 	c := admCfg(t, "runner: {sandbox: {tmpMB: 512, tmpNoexec: true, shmMB: 256, readOnly: [/etc/ssl]}}\n")
-	p := HubConfig(c, nil, Runtimes[0], RunnerHost{}).Profiles[Profile]
+	p := hubCfg(c, nil, Runtimes[0], RunnerHost{}).Profiles[Profile]
 	var s sandbox.Spec
 	if err := p.Prepare(bg, hub.Resolved{}, &s); err != nil {
 		t.Fatal(err)

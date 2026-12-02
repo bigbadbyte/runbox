@@ -1,8 +1,8 @@
 // Command sandbox-adapter-gha runs GitHub Actions runners as sandboxes
 // (sysbox, or confined runc: runner.runtime) through the sandbox hub
-// (RFC 061): one scale set per process.
+// (RFC 061): every profile's scale set (root and aux.<name>) in one process.
 //
-//	sandbox-adapter-gha [-config file.yaml] [--<key> value ...] [-check]
+//	sandbox-adapter-gha [-config file.yaml] [--<key> value ...] [--aux.<profile>.<key> value ...] [-profile p,...] [-check]
 //	sandbox-adapter-gha ... -setup-network [-check]   # as root: runner network + firewall, runner slices
 //	sandbox-adapter-gha -version | -print-schema | ... -print-config
 //
@@ -19,29 +19,21 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"syscall"
 
-	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
 	"github.com/bigbadbyte/runbox/adapters/gha/ci"
-	"github.com/bigbadbyte/runbox/adapters/gha/clonemgr"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/driver/github"
 	"github.com/bigbadbyte/runbox/adapters/gha/hostnet"
-	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
 	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
 	"github.com/bigbadbyte/runbox/adapters/gha/netfw"
 	"github.com/bigbadbyte/runbox/adapters/gha/netsetup"
 	"github.com/bigbadbyte/runbox/adapters/gha/netsetup/dockernet"
 	"github.com/bigbadbyte/runbox/adapters/gha/privdrop"
-	"github.com/bigbadbyte/runbox/adapters/gha/rundisk"
-	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
 	"github.com/bigbadbyte/runbox/adapters/gha/stage"
 	"github.com/bigbadbyte/runbox/engine"
 	"github.com/bigbadbyte/runbox/engine/docker"
-	"github.com/bigbadbyte/runbox/hub"
 )
 
 // version is set at build time (-ldflags -X main.version=...).
@@ -148,99 +140,82 @@ func run(ctx context.Context, args []string, stderr io.Writer, d deps) error {
 	if err != nil || res == nil {
 		return err
 	}
-	cfg := res.Profiles[0].Config
 	if done, err := maintenance(ctx, res, f, stderr, d); done {
 		return err
 	}
 	if done, err := setup(ctx, res, f, d); done || err != nil {
 		return err
 	}
-	adm, err := app.NewAdmission(cfg)
+	adm, err := app.NewAdmission(res)
 	if err != nil {
 		return err
 	}
-	svc, err := services(ctx, cfg, d)
+	svc, err := services(ctx, res, d)
 	if err != nil {
 		return err
 	}
-	rh, err := runnerHost(res, svc.RunnerDNS, d)
+	phs, err := profileHosts(res, svc, d)
 	if err != nil {
 		return err
 	}
-	h, b, err := newHub(ctx, res, hubOpts{adm: adm, RunnerHost: rh}, d)
+	h, bs, err := newHub(ctx, res, hubOpts{adm: adm, profiles: phs}, d)
 	if err != nil {
 		return err
 	}
 	defer h.Close()
-	pool, err := openPool(ctx, cfg, d)
-	if err == nil {
-		err = clonemgr.CheckRefRules(ctx, cfg, pool, d.log)
-	}
+	pools, err := openPools(ctx, res, d)
 	if err != nil {
 		return err
 	}
 	if *f.check {
-		fmt.Fprintln(stderr, "ok:", pool.Info().Name)
+		for _, p := range pools {
+			fmt.Fprintln(stderr, "ok:", p.Info().Name)
+		}
 		return nil
 	}
-	rec := metrics.New(version, metrics.ID{Profile: metrics.RootProfile, ScaleSet: cfg.Name, Driver: github.Name})
-	o := app.ScalerOptions(cfg, github.Contract, stateDir(d.env, d.mkdir), d.log)
-	o.Recorder = rec
-	o.Fits = app.Fits(cfg, adm)
-	o.ResetKept = app.ResetKept(cfg, b)
-	o.KillBusyOnExit = *f.killBusy
-	svc.Apply(&o)
-	if err := runnerStorage(ctx, cfg, pool, &o, d); err != nil {
+	reg := metrics.NewRegistry(version)
+	sh := shared{adm: adm, svc: svc, hub: h, backends: bs, reg: reg, killBusy: *f.killBusy}
+	if sh.clones, err = cloneDoer(ctx, res, d); err != nil {
 		return err
 	}
-	svc.FirewallOK = rec.SetDNSFirewallOK
-	sc, err := scaler.New(o, pool, h)
+	runs, err := newScalers(ctx, res, pools, sh, d)
 	if err != nil {
 		return err
 	}
-	svc.Start(ctx, sc, h)
-	if err := serveMetrics(ctx, cfg.Metrics.Listen, rec, d.log); err != nil {
+	svc.FirewallOK = reg.SetDNSFirewallOK
+	svc.Start(ctx, cacheTokens(runs), h)
+	if err := serveMetrics(ctx, res.Profiles[0].Metrics.Listen, reg, d.log); err != nil {
 		return err
 	}
-	return app.Run(ctx, pool, sc, d.log, rec)
+	return runAll(ctx, runs, d.log)
 }
 
 // maintenance runs a mode that does one thing and exits (done = true).
+// The ones acting on scale sets need an explicit -profile list, as in
+// gha-scaleset.
 func maintenance(ctx context.Context, res *config.Resolved, f *cliFlags, stderr io.Writer, d deps) (bool, error) {
-	cfg := res.Profiles[0].Config
+	if (*f.deleteSet || *f.stickyReset || *f.volumeRollback != "") && *f.only == "" {
+		return true, errors.New("-delete-scaleset, -sticky-reset and -volume-rollback need an explicit -profile list")
+	}
 	switch {
 	case *f.volumeRollback != "":
-		return true, volumeRollback(cfg, *f.volumeRollback, stderr, d)
+		return true, volumeRollback(res, *f.volumeRollback, stderr, d)
 	case *f.stickyReset:
 		return true, stickyReset(ctx, res, d)
 	case *f.deleteSet:
-		return true, deleteScaleSet(ctx, cfg, d)
+		return true, deleteScaleSets(ctx, res, d)
 	case *f.setupNet:
 		return true, rootPhase(ctx, res, *f.check, d)
 	}
 	return false, nil
 }
 
-// runnerStorage sets the scaler's per-job volumes, runner disks and
-// cloned volumes.
-func runnerStorage(ctx context.Context, cfg *config.Config, pool ci.Pool, o *scaler.Options, d deps) error {
-	var err error
-	if o.JobVolumes, err = jobVolumes(cfg, d); err != nil {
-		return err
-	}
-	if o.Disk, err = runnerDisk(cfg, stateDir(d.env, d.mkdir), d); err != nil {
-		return err
-	}
-	o.Volumes, err = runnerVolumes(ctx, cfg, pool, d)
-	return err
-}
-
 // serveMetrics serves /metrics, /healthz and /readyz on listen ("" = off).
-func serveMetrics(ctx context.Context, listen string, rec *metrics.Recorder, log *slog.Logger) error {
+func serveMetrics(ctx context.Context, listen string, reg *metrics.Registry, log *slog.Logger) error {
 	if listen == "" {
 		return nil
 	}
-	addr, err := rec.Serve(ctx, listen, log)
+	addr, err := reg.Serve(ctx, listen, log)
 	if err != nil {
 		return fmt.Errorf("metrics: %w", err)
 	}
@@ -249,15 +224,16 @@ func serveMetrics(ctx context.Context, listen string, rec *metrics.Recorder, log
 }
 
 // services resolves gha-scaleset's host services on the runner network.
-func services(ctx context.Context, cfg *config.Config, d deps) (*app.Services, error) {
-	if !cfg.UsesCache() && !cfg.UsesForwarder() {
-		return app.NewServices(ctx, cfg, app.Host{}, d.log)
+func services(ctx context.Context, res *config.Resolved, d deps) (*app.Services, error) {
+	if !app.UsesServices(res) {
+		return app.NewServices(ctx, res, app.Host{}, d.log)
 	}
 	nets, err := d.links()
 	if err != nil {
 		return nil, fmt.Errorf("engine: %w", err)
 	}
-	return app.NewServices(ctx, cfg, app.Host{Nets: nets, HostDNS: d.hostDNS(), Controls: d.controls(cfg), IPT: d.iptables}, d.log)
+	ctl := d.controls(res.Profiles[0].Config) // the services' keys are root keys
+	return app.NewServices(ctx, res, app.Host{Nets: nets, HostDNS: d.hostDNS(), Controls: ctl, IPT: d.iptables}, d.log)
 }
 
 // setup is gha-scaleset's start as root: the root phase in-process, then
@@ -277,14 +253,13 @@ func setup(ctx context.Context, res *config.Resolved, f *cliFlags, d deps) (bool
 // the cloned volumes' images and pool checks, then (not with -check) the
 // runner slices for limits.* and mins and the volumes' staging mounts.
 func rootPhase(ctx context.Context, res *config.Resolved, check bool, d deps) error {
-	cfg := res.Profiles[0].Config
-	if err := setupNetwork(ctx, cfg, check, d); err != nil || check {
+	if err := setupNetwork(ctx, res, check, d); err != nil || check {
 		if err == nil {
-			err = setupClones(cfg, true, d)
+			err = setupClones(res, true, d)
 		}
 		return err
 	}
-	if err := setupClones(cfg, false, d); err != nil {
+	if err := setupClones(res, false, d); err != nil {
 		return err
 	}
 	x := d.systemctl
@@ -302,18 +277,40 @@ func rootPhase(ctx context.Context, res *config.Resolved, check bool, d deps) er
 }
 
 // setupNetwork is gha-scaleset's root phase for the network: the engine
-// network and the GHA-CI / GHA-CI-IN chains, with the host services' ports.
-func setupNetwork(ctx context.Context, cfg *config.Config, check bool, d deps) error {
+// network (runner.network and network.allow are root keys: one for all
+// profiles) and the GHA-CI / GHA-CI-IN chains, with the host services'
+// ports every profile's runners need.
+func setupNetwork(ctx context.Context, res *config.Resolved, check bool, d deps) error {
 	nets, err := d.newNets()
 	if err != nil {
 		return fmt.Errorf("engine: %w", err)
 	}
+	cfg := res.Profiles[0].Config
 	_, err = netsetup.Setup(ctx, netsetup.Options{
 		Network: cfg.Run.Network, Allow: cfg.Network.Allow, Check: check,
-		Ports: func(gw netip.Addr, allow []netfw.Allow) ([]netfw.HostPort, error) { return hostPorts(cfg, gw, allow) },
-		Nets:  nets, Host: d.host, Run: d.iptables, Log: d.log,
+		Ports: func(gw netip.Addr, allow []netfw.Allow) ([]netfw.HostPort, error) {
+			return allHostPorts(res, gw, allow)
+		},
+		Nets: nets, Host: d.host, Run: d.iptables, Log: d.log,
 	})
 	return err
+}
+
+// allHostPorts are every profile's hostPorts, each once.
+func allHostPorts(res *config.Resolved, gw netip.Addr, allow []netfw.Allow) ([]netfw.HostPort, error) {
+	var out []netfw.HostPort
+	for _, p := range res.Profiles {
+		ports, err := hostPorts(p.Config, gw, allow)
+		if err != nil {
+			return nil, fmt.Errorf("profile %s: %w", p.ID, err)
+		}
+		for _, hp := range ports {
+			if !slices.Contains(out, hp) {
+				out = append(out, hp)
+			}
+		}
+	}
+	return out, nil
 }
 
 // hostPorts are the gateway ports runners need (registry cache, DNS
@@ -333,190 +330,4 @@ func hostPorts(cfg *config.Config, gw netip.Addr, allow []netfw.Allow) ([]netfw.
 		ports = append(ports, netfw.HostPort{Port: p, Proto: "tcp"})
 	}
 	return ports, nil
-}
-
-// hubOpts are what the hub takes besides the config.
-type hubOpts struct {
-	adm *app.Admission // nil = the hub's default admission
-	app.RunnerHost
-}
-
-// runnerHost resolves the host facts runner specs need: resolvers, the
-// start volumes (staged by the root phase), the runner disks' root, and
-// the disk IO limits apply to (only with a limit set, as gha-scaleset:
-// the disk images' when capped, else Docker's root).
-func runnerHost(res *config.Resolved, dns []string, d deps) (app.RunnerHost, error) {
-	p := res.Profiles[0]
-	cfg := p.Config
-	rh := app.RunnerHost{DNS: dns, Slice: app.RunnerSlice(res), JobVolumes: jobvol.FromConfig(cfg), StageDir: d.stages()}
-	clones, err := clonemgr.Volumes(cfg)
-	if err != nil {
-		return rh, err
-	}
-	rh.Clones = clones
-	ioAt := app.IOLimitsAt
-	if disk := rundisk.FromConfig(cfg, stateDir(d.env, d.mkdir)); disk.On() {
-		rh.DiskRoot, ioAt = disk.Root, filepath.Dir(disk.Root)
-	}
-	if err := app.CheckVolumeDirs(p, d.log); err != nil {
-		return rh, err
-	}
-	var st stage.Stager = stage.Checker{Dir: d.stages()}
-	if d.checker != nil {
-		st = d.checker(d.stages())
-	}
-	vols, err := app.StartMounts(p, st)
-	if err != nil {
-		return rh, err
-	}
-	rh.Volumes = vols
-	if !app.IOLimited(cfg.Run.Resources.Max) {
-		return rh, nil
-	}
-	find := d.ioDevice
-	if find == nil {
-		find = app.IODevice
-	}
-	dev, err := find(ioAt)
-	if err != nil {
-		return rh, fmt.Errorf("runner I/O limits: %w", err)
-	}
-	rh.IODev = dev
-	return rh, nil
-}
-
-// newBackend builds the backend of runner.runtime over the engine and
-// checks it and the runner image (contract, runtime label).
-func newBackend(ctx context.Context, res *config.Resolved, d deps) (app.Backend, error) {
-	bs, err := newBackends(ctx, res, d)
-	if err != nil {
-		return nil, err
-	}
-	return bs[0], nil
-}
-
-// newBackends opens the engine and builds runner.runtime's backend first,
-// checked (preflight, runner image), then the other runtimes' (their
-// running leftovers are adopted, never started).
-func newBackends(ctx context.Context, res *config.Resolved, d deps) ([]app.Backend, error) {
-	cfg := res.Profiles[0].Config
-	rt, err := app.RuntimeOf(cfg.Run.Runtime)
-	if err != nil {
-		return nil, err
-	}
-	ho, err := hostOptions(res, d)
-	if err != nil {
-		return nil, err
-	}
-	e, err := d.newEngine()
-	if err != nil {
-		return nil, fmt.Errorf("engine: %w", err)
-	}
-	a := cfg.Run.ImageAuth // runner.imageAuth: the adapter pulls runner.image with it; runners never see it
-	o := engine.Options{Engine: e, Image: cfg.Run.Image, Prefix: d.prefix, StateDir: stateDir(d.env, d.mkdir),
-		ImageAuth: engine.ImageAuth{Username: a.Username, Password: a.Password}, KeepPrefix: app.KeepPrefix,
-		PrivilegeGain: true} // jobs use sudo, as under gha-scaleset; the runtime's confinement still holds
-	bo := app.BackendOptions{Engine: o, Host: ho}
-	out := make([]app.Backend, 0, len(app.Runtimes))
-	for _, r := range append([]app.Runtime{rt}, app.Runtimes...) {
-		if len(out) > 0 && r.Name == rt.Name {
-			continue
-		}
-		b, err := r.New(bo)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	if err := out[0].Preflight(ctx); err != nil {
-		return nil, fmt.Errorf("runner.runtime %s: preflight: %w", rt.Name, err)
-	}
-	if ii, ok := e.(app.ImageInspector); ok {
-		if err := app.CheckImage(ctx, ii, cfg.Run.Image, rt.Name, github.Contract); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
-}
-
-func asBackends(bs []app.Backend) []sandbox.Backend {
-	out := make([]sandbox.Backend, len(bs))
-	for i, b := range bs {
-		out[i] = b
-	}
-	return out
-}
-
-// newHub builds the backend and starts the hub over it (adopting runners
-// a previous process left running).
-func newHub(ctx context.Context, res *config.Resolved, ho hubOpts, d deps) (*hub.Hub, app.Backend, error) {
-	cfg := res.Profiles[0].Config
-	bs, err := newBackends(ctx, res, d)
-	if err != nil {
-		return nil, nil, err
-	}
-	b := bs[0]
-	rt, _ := app.RuntimeFor(cfg) // newBackends resolved it
-	app.WarnEscapable(d.log, rt)
-	reg, err := sandbox.NewRegistry(asBackends(bs)...)
-	var h *hub.Hub
-	if err == nil {
-		hc := app.HubConfig(cfg, reg, rt, ho.RunnerHost)
-		if ho.adm != nil {
-			hc.Admission = ho.adm
-		}
-		h, err = hub.New(hc)
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	rep := h.Start(ctx)
-	d.log.Info("hub started", "adopted", len(rep.Adopted), "reaped", len(rep.Reaped), "errors", len(rep.Errors))
-	return h, b, errors.Join(rep.Errors...)
-}
-
-func openPool(ctx context.Context, cfg *config.Config, d deps) (ci.Pool, error) {
-	spec := cfg.PoolSpec(app.Profile, version)
-	if d.openPool != nil {
-		return d.openPool(ctx, spec)
-	}
-	drv, err := ci.Get(github.Name)
-	if err != nil {
-		return nil, err
-	}
-	return drv.Open(ctx, spec)
-}
-
-// stickyReset drops the kept runner state (runner.sticky) and exits, as
-// gha-scaleset's -sticky-reset. A runner that is up keeps its state until
-// it is removed.
-func stickyReset(ctx context.Context, res *config.Resolved, d deps) error {
-	cfg := res.Profiles[0].Config
-	if !cfg.Run.Sticky.Enabled {
-		fmt.Fprintf(d.stdout, "profile %s: runner.sticky is off, nothing to reset\n", config.DefaultProfile)
-		return nil
-	}
-	b, err := newBackend(ctx, res, d)
-	if err == nil {
-		err = app.ResetKept(cfg, b)(ctx)
-	}
-	if err != nil {
-		return fmt.Errorf("profile %s: %w", config.DefaultProfile, err)
-	}
-	fmt.Fprintf(d.stdout, "profile %s: sticky state %s dropped\n", config.DefaultProfile, app.StickyKey(config.DefaultProfile, cfg.Name))
-	return nil
-}
-
-// deleteScaleSet deletes the scale set from GitHub and exits, as
-// gha-scaleset's -delete-scaleset: no root phase, no runners, no metrics.
-func deleteScaleSet(ctx context.Context, cfg *config.Config, d deps) error {
-	pool, err := openPool(ctx, cfg, d)
-	if err == nil {
-		err = pool.Delete(ctx)
-	}
-	if err != nil {
-		return fmt.Errorf("profile %s: delete scale set %s: %w", config.DefaultProfile, cfg.Name, err)
-	}
-	fmt.Fprintf(d.stdout, "profile %s: scale set %s deleted\n", config.DefaultProfile, cfg.Name)
-	return nil
 }

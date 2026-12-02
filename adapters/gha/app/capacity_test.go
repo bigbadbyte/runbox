@@ -58,108 +58,11 @@ func TestHostCapacity(t *testing.T) {
 	}
 }
 
-func admCfg(t *testing.T, extra string) *config.Config {
-	t.Helper()
-	c, err := config.Parse([]byte("url: https://github.com/acme\ntoken: t\nmaxRunners: 10\n" + extra))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
-}
-
 func TestRealFreeDisk(t *testing.T) {
 	if _, ok := FreeDiskMB(t.TempDir()); !ok {
 		t.Fatal("temp dir")
 	}
 	if _, ok := FreeDiskMB("/nonexistent/x"); ok {
 		t.Fatal("missing dir")
-	}
-}
-
-func TestNewAdmissionDisk(t *testing.T) {
-	fakeDisk(t, map[string]int64{"/": 50000})
-	_, err := NewAdmission(admCfg(t, "runner: {resources: {max: {diskMB: 80000}, min: {diskMB: 60000}}}\n"))
-	if err == nil || !strings.Contains(err.Error(), "in disk") || !strings.Contains(err.Error(), "diskMB=60000") {
-		t.Fatalf("min disk over the host: %v", err)
-	}
-	a, err := NewAdmission(admCfg(t, "runner: {resources: {max: {diskMB: 20000}, min: {diskMB: 20000}}}\n"))
-	if err != nil || a.Ledger.DiskMB != 50000 || a.Need.DiskMB != 20000 {
-		t.Fatalf("%+v %v", a, err)
-	}
-	if n := a.FreeSlots(10); n != 2 {
-		t.Fatalf("50 GB / 20 GB: 2, got %d", n)
-	}
-	if ref := a.Admit(hub.Request{Key: "a"}); ref != nil {
-		t.Fatal(ref)
-	}
-	if n := a.FreeSlots(10); n != 1 {
-		t.Fatalf("one booked: 1, got %d", n)
-	}
-	a.Force("b", hub.Capacity{})
-	if ref := a.Admit(hub.Request{Key: "c"}); ref == nil || !strings.Contains(ref.Reason, "disk") {
-		t.Fatalf("disk refusal: %v", ref)
-	}
-}
-
-func TestNewAdmission(t *testing.T) {
-	if a, err := NewAdmission(admCfg(t, "")); a != nil || err != nil {
-		t.Fatalf("no min: no admission, got %v %v", a, err)
-	}
-	if _, err := NewAdmission(admCfg(t, "runner: {resources: {min: {cpus: 4}}}\nhost: {capacity: {cpus: 2}}\n")); err == nil ||
-		!strings.Contains(err.Error(), "exceeds") {
-		t.Fatalf("min over the host: %v", err)
-	}
-	a, err := NewAdmission(admCfg(t, "runner: {resources: {min: {cpus: 2}}}\nhost: {capacity: {cpus: 8, memoryMB: 1000}}\n"))
-	if err != nil || a.Ledger.CPUs != 8 || a.Need.CPUs != 2 || a.MemAvail == nil {
-		t.Fatalf("%+v %v", a, err)
-	}
-}
-
-// The ledger books the min, not the limit; FreeSlots counts the mins that
-// still fit, and MemAvailable caps memory.
-func TestAdmissionBooksMinAndCountsSlots(t *testing.T) {
-	avail, known := int64(1<<20), true
-	a := &Admission{Ledger: &hub.Ledger{CPUs: 8, MemoryMB: 16384}, Need: hub.Capacity{CPUs: 2, MemoryMB: 2048},
-		MemAvail: func() (int64, bool) { return avail, known }}
-	if n := a.FreeSlots(10); n != 4 {
-		t.Fatalf("8 CPUs / 2: 4, got %d", n)
-	}
-	if n := a.FreeSlots(3); n != 3 {
-		t.Fatalf("capped at limit: 3, got %d", n)
-	}
-	for _, k := range []string{"a", "b", "c"} {
-		if ref := a.Admit(hub.Request{Key: k, Need: hub.Capacity{CPUs: 4, MemoryMB: 10240}}); ref != nil {
-			t.Fatalf("admit %s: %v", k, ref)
-		}
-	}
-	if n := a.FreeSlots(10); n != 1 {
-		t.Fatalf("3 mins booked: 1 left, got %d", n)
-	}
-	a.Force("d", hub.Capacity{CPUs: 99})
-	if n := a.FreeSlots(10); n != 0 || a.Admit(hub.Request{Key: "e"}) == nil {
-		t.Fatalf("full: %d", n)
-	}
-	a.Release("d")
-	avail = 1024
-	if n := a.FreeSlots(10); n != 0 {
-		t.Fatalf("MemAvailable 1 GB < 2 GB min: 0, got %d", n)
-	}
-	if ref := a.Admit(hub.Request{Key: "f"}); ref == nil || !strings.Contains(ref.Reason, "memAvailable") {
-		t.Fatalf("memAvailable refusal: %v", ref)
-	}
-	known = false
-	if n := a.FreeSlots(10); n != 1 {
-		t.Fatalf("MemAvailable unknown: ledger only (1), got %d", n)
-	}
-}
-
-func TestFits(t *testing.T) {
-	a := &Admission{Ledger: &hub.Ledger{CPUs: 8}, Need: hub.Capacity{CPUs: 2}}
-	if Fits(admCfg(t, ""), a) != nil || Fits(admCfg(t, "runner: {resources: {advertise: admittable}}\n"), nil) != nil {
-		t.Fatal("advertise max or no min: no Fits")
-	}
-	f := Fits(admCfg(t, "runner: {resources: {advertise: admittable}}\n"), a)
-	if f == nil || f() != 4 {
-		t.Fatal("admittable: free slots")
 	}
 }

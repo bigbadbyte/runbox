@@ -25,13 +25,13 @@ func SlicesUsed(res *config.Resolved) bool {
 	return false
 }
 
-// RunnerSlice is the cgroup parent of the (single) profile's runners, or ""
+// RunnerSlice is the cgroup parent of profile id's runners, or ""
 // when no slices are used (Docker's default cgroup, as gha-scaleset).
-func RunnerSlice(res *config.Resolved) string {
+func RunnerSlice(res *config.Resolved, id string) string {
 	if !SlicesUsed(res) {
 		return ""
 	}
-	return slices.ProfileSlice(res.Profiles[0].ID)
+	return slices.ProfileSlice(id)
 }
 
 // SlicesProtection: the root slice's memory.low = allocatable memory and

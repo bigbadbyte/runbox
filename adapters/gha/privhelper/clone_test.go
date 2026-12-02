@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-var clonePol = Policy{NamePrefix: "gha-", Clones: []string{"data"}}
+var clonePol = Policy{NamePrefix: []string{"gha-"}, Clones: []string{"data"}}
 
 func TestValidateClones(t *testing.T) {
 	ok := []Request{

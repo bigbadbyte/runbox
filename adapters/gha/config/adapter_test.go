@@ -105,10 +105,10 @@ func TestPoolSpec(t *testing.T) {
 
 func TestParseErrors(t *testing.T) {
 	for doc, want := range map[string]string{
-		"url: [":                               "config",
-		adapterDoc + "maxRunners: -1\n":        "maxRunners",
-		adapterDoc + "user: {}\n":              "",
-		adapterDoc + "runner: {priority: 3}\n": "runner.priority: not ported",
+		"url: [":                                     "config",
+		adapterDoc + "maxRunners: -1\n":              "maxRunners",
+		adapterDoc + "user: {}\n":                    "",
+		adapterDoc + "metrics: {exemplars: false}\n": "metrics.exemplars: not ported",
 	} {
 		if _, err := Parse([]byte(doc)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v", doc, err)
@@ -117,7 +117,7 @@ func TestParseErrors(t *testing.T) {
 }
 
 // Defaults pass; an unported key away from its default (in a profile or
-// root-only) is refused naming it; more than one profile is refused.
+// root-only) is refused naming it; aux profiles and runner.priority pass.
 func TestCheckPorted(t *testing.T) {
 	res := func(doc string) *Resolved {
 		t.Helper()
@@ -135,14 +135,15 @@ func TestCheckPorted(t *testing.T) {
 		t.Fatalf("defaults: %v", err)
 	}
 	for doc, want := range map[string]string{
-		"runner: {priority: 3}\n":              "runner.priority",
 		"metrics: {perRun: {enabled: true}}\n": "metrics.perRun.enabled",
 		"metrics: {exemplars: false}\n":        "metrics.exemplars",
-		"aux: {p: {name: p-ci}}\n":             "aux profiles",
 	} {
 		if err := CheckPorted(res(doc)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", want, err)
 		}
+	}
+	if err := CheckPorted(res("runner: {priority: 3}\naux: {p: {name: p-ci, url: https://github.com/acme}}\n")); err != nil {
+		t.Errorf("aux, priority: %v", err)
 	}
 	if err := CheckPorted(res("runner: {sandbox: {host: {runMB: 64}}}\n")); err != nil {
 		t.Errorf("host sandbox (ported): %v", err)

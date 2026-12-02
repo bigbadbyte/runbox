@@ -1,5 +1,6 @@
-// Package app wires one scale set: the hub profile and client for its
-// runners, the scaler, and the CI session loop. cmd/sandbox-adapter-gha
+// Package app wires the scale sets: a hub profile and client per profile
+// for its runners, the shared admission, the scalers, and the CI session
+// loops. cmd/sandbox-adapter-gha
 // adds the real Docker engine, the runtime backends (app.Runtimes) and GitHub.
 package app
 
@@ -21,8 +22,9 @@ import (
 	"github.com/bigbadbyte/runbox/hub"
 )
 
-// Client, Profile and Owner name the adapter on the hub. The owner is what
-// the engine labels runner containers with (sandbox-gha.gha.<runner>).
+// Client, Profile and Owner name the root profile on the hub (NamesOf).
+// The owner is what the engine labels runner containers with
+// (sandbox-gha.gha.<runner>).
 const (
 	Client  = "gha"
 	Profile = "gha"
@@ -52,30 +54,46 @@ type RunnerHost struct {
 	StageDir string
 }
 
-// HubConfig is the hub over reg with one agent-mode profile for runners on
-// the host rh. The hub enforces lifetime.max (runner.timeouts.lifetime);
-// the scaler does the idle timeout, which needs CI state (a busy runner is
-// never idle).
-func HubConfig(c *config.Config, reg *sandbox.Registry, rt Runtime, rh RunnerHost) hub.Config {
+// ProfileHost is one gha profile with its runtime and runner host facts.
+type ProfileHost struct {
+	config.Profile
+	Runtime Runtime
+	Host    RunnerHost
+}
+
+// HubConfig is the hub over reg with one agent-mode hub profile, client and
+// owner per gha profile (NamesOf). The hub enforces lifetime.max
+// (runner.timeouts.lifetime); the scaler does the idle timeout, which needs
+// CI state (a busy runner is never idle).
+func HubConfig(reg *sandbox.Registry, ps []ProfileHost) hub.Config {
+	hc := hub.Config{Registry: reg, Profiles: map[string]hub.Profile{}, Clients: map[string]hub.Client{}}
+	for _, p := range ps {
+		n := NamesOf(p.ID)
+		hc.Profiles[n.Profile] = HubProfile(p, reg)
+		hc.Clients[n.Client] = hub.Client{Owner: n.Owner, Profiles: []string{n.Profile}, MaxSandboxes: p.MaxRunners}
+		hc.StopGrace = max(hc.StopGrace, p.Run.Timeouts.Stop.Duration)
+	}
+	return hc
+}
+
+// HubProfile is p's hub profile.
+func HubProfile(p ProfileHost, reg *sandbox.Registry) hub.Profile {
+	c, rt, rh := p.Config, p.Runtime, p.Host
 	r := c.Run
-	return hub.Config{
-		Registry: reg,
-		Profiles: map[string]hub.Profile{Profile: {
-			Backends:  []string{rt.Backend},
-			Adopts:    adopts(reg, rt),
-			Mode:      hub.ModeAgent,
-			Image:     r.Image,
-			Network:   sandbox.Network(r.Network),
-			DNS:       rh.DNS,
-			Mounts:    rh.Volumes.Mounts,
-			Resources: hub.Resources{CPUs: r.Resources.Max.CPUs, MemoryMB: r.Resources.Max.MemoryMB, Pids: r.Resources.Max.Pids},
-			Max:       r.Timeouts.Lifetime.Duration,
-			Prepare: prepare(runnerSetup{dns: rh.DNS, env: slices.Concat(c.MirrorEnv(), rh.Volumes.Env, rt.Env),
-				limits: runnerLimits(r.Resources, rh), fs: c.SandboxFS(), jobVols: rh.JobVolumes, diskRoot: rh.DiskRoot,
-				clones: rh.Clones, stageDir: rh.StageDir, keep: Keep(c, rh.DiskRoot)}),
-		}},
-		Clients:   map[string]hub.Client{Client: {Owner: Owner, Profiles: []string{Profile}, MaxSandboxes: c.MaxRunners}},
+	return hub.Profile{
+		Backends:  []string{rt.Backend},
+		Adopts:    adopts(reg, rt),
+		Mode:      hub.ModeAgent,
+		Image:     r.Image,
+		Network:   sandbox.Network(r.Network),
+		DNS:       rh.DNS,
+		Mounts:    rh.Volumes.Mounts,
+		Resources: hub.Resources{CPUs: r.Resources.Max.CPUs, MemoryMB: r.Resources.Max.MemoryMB, Pids: r.Resources.Max.Pids},
+		Max:       r.Timeouts.Lifetime.Duration,
 		StopGrace: r.Timeouts.Stop.Duration,
+		Prepare: prepare(runnerSetup{dns: rh.DNS, env: slices.Concat(c.MirrorEnv(), rh.Volumes.Env, rt.Env),
+			limits: runnerLimits(r.Resources, rh), fs: c.SandboxFS(), jobVols: rh.JobVolumes, diskRoot: rh.DiskRoot,
+			clones: rh.Clones, stageDir: rh.StageDir, keep: Keep(p.ID, c, rh.DiskRoot)}),
 	}
 }
 
@@ -153,19 +171,16 @@ func CacheOptions(c *config.Config, url string, client scaler.RegistryCache) sca
 	}
 }
 
-// StoreProfile is the job store's profile part, gha-scaleset's for a
-// single-config deployment.
-const StoreProfile = "root"
-
-// ScalerOptions are the scaler's options from the config; the job store
-// lives in stateDir ("" = memory only, as gha-scaleset).
-func ScalerOptions(c *config.Config, contract, stateDir string, log *slog.Logger) scaler.Options {
+// ScalerOptions are profile id's scaler options from its config c; the job
+// store lives in stateDir ("" = memory only, as gha-scaleset).
+func ScalerOptions(id string, c *config.Config, contract, stateDir string, log *slog.Logger) scaler.Options {
 	t := c.Run.Timeouts
+	n := NamesOf(id)
 	return scaler.Options{
-		Client: Client, Profile: Profile, NamePrefix: c.Run.NamePrefix, Contract: contract,
+		Client: n.Client, Profile: n.Profile, NamePrefix: c.Run.NamePrefix, Contract: contract,
 		MinRunners: c.MinRunners, MaxRunners: c.MaxRunners, IdleTimeout: t.Idle.Duration, JobTimeout: t.Job.Duration, Logger: log,
 		StartTimeout: t.Start.Duration, AdmissionTimeout: t.Admission.Duration,
-		Jobs:          scaler.OpenJobStore(stateDir, StoreProfile, c.Name),
+		Jobs:          scaler.OpenJobStore(stateDir, StoreProfile(id), c.Name),
 		RemoveTimeout: RemoveTimeout(c),
 	}
 }

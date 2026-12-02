@@ -21,7 +21,7 @@ func oneProfile(c *config.Config) *config.Resolved {
 
 // Slices only with limits.* or a min (gha-scaleset limitsUsed).
 func TestSlicesUsed(t *testing.T) {
-	if r := oneProfile(config.Default()); SlicesUsed(r) || RunnerSlice(r) != "" {
+	if r := oneProfile(config.Default()); SlicesUsed(r) || RunnerSlice(r, config.DefaultProfile) != "" {
 		t.Fatal("no limits: no slices")
 	}
 	for name, mut := range map[string]func(r *config.Resolved){
@@ -33,8 +33,8 @@ func TestSlicesUsed(t *testing.T) {
 	} {
 		r := oneProfile(config.Default())
 		mut(r)
-		if RunnerSlice(r) != "gha-runners-default.slice" {
-			t.Errorf("%s: slice %q", name, RunnerSlice(r))
+		if RunnerSlice(r, config.DefaultProfile) != "gha-runners-default.slice" {
+			t.Errorf("%s: slice %q", name, RunnerSlice(r, config.DefaultProfile))
 		}
 	}
 }
@@ -97,7 +97,7 @@ func TestSystemctlError(t *testing.T) {
 func TestPrepareSlice(t *testing.T) {
 	c := admCfg(t, "")
 	var s sandbox.Spec
-	if err := HubConfig(c, nil, Runtimes[0], RunnerHost{Slice: "gha-runners-default.slice"}).Profiles[Profile].Prepare(bg, hub.Resolved{}, &s); err != nil {
+	if err := hubCfg(c, nil, Runtimes[0], RunnerHost{Slice: "gha-runners-default.slice"}).Profiles[Profile].Prepare(bg, hub.Resolved{}, &s); err != nil {
 		t.Fatal(err)
 	}
 	if s.Limits.Parent != "gha-runners-default.slice" {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -44,19 +45,30 @@ func RealControls(c *config.Config) Controls {
 
 // Services links the adapter to gha-scaleset's registry cache and DNS
 // forwarder on the runner network: their addresses (auto = the gateway),
-// what runners get, and the loops that keep the services in step.
+// what each profile's runners get, and the loops that keep the services in
+// step. The services' addresses and sockets are root keys; whether a
+// profile's runners use them is the profile's.
 type Services struct {
-	cfg       *config.Config
+	res *config.Resolved
+	// Endpoints are the services any profile's runners use (announced,
+	// and opened in the firewall).
 	Endpoints config.Endpoints
 	Subnet    netip.Prefix
-	// RunnerDNS is the runners' resolver list (nil = the engine's default).
-	RunnerDNS []string
+	profiles  map[string]profileSvc // by profile id
 	ctl       Controls
 	link      *hostsvc.DNSLink
 	fw        hostsvc.FirewallCheck
 	// FirewallOK, if set, gets each firewall drift check result (metric).
 	FirewallOK func(bool)
 	log        *slog.Logger
+}
+
+// profileSvc is what one profile's runners get.
+type profileSvc struct {
+	cfg       *config.Config
+	ep        config.Endpoints
+	runnerDNS []string
+	dns       hostsvc.DNSClient
 }
 
 // Host is what the services link reads from the host.
@@ -67,55 +79,98 @@ type Host struct {
 	IPT      netfw.Runner // reads the runner firewall for the drift check; nil = no check
 }
 
+// UsesServices: some profile's runners use the registry cache or the DNS
+// forwarder.
+func UsesServices(res *config.Resolved) bool {
+	for _, p := range res.Profiles {
+		if p.UsesCache() || p.UsesForwarder() {
+			return true
+		}
+	}
+	return false
+}
+
 // NewServices reads the runner network (it must exist: -setup-network
 // creates it) when runners use a service, and resolves the endpoints.
-func NewServices(ctx context.Context, c *config.Config, hst Host, log *slog.Logger) (*Services, error) {
-	nets, hostDNS, ctl := hst.Nets, hst.HostDNS, hst.Controls
-	s := &Services{cfg: c, ctl: ctl, log: log.With("component", "host-services")}
-	s.fw = hostsvc.FirewallCheck{IPT: hst.IPT, Every: c.DNS.CheckInterval.Duration, Log: s.log}
-	if !c.UsesCache() && !c.UsesForwarder() {
+func NewServices(ctx context.Context, res *config.Resolved, hst Host, log *slog.Logger) (*Services, error) {
+	root := res.Profiles[0].Config // the services' keys are root keys
+	s := &Services{res: res, ctl: hst.Controls, profiles: map[string]profileSvc{}, log: log.With("component", "host-services")}
+	s.fw = hostsvc.FirewallCheck{IPT: hst.IPT, Every: root.DNS.CheckInterval.Duration, Log: s.log}
+	if !UsesServices(res) {
 		return s, nil
 	}
-	n, found, err := nets.Inspect(ctx, c.Run.Network)
-	if err != nil || !found {
-		return nil, fmt.Errorf("runner network %s: not found (run -setup-network as root first): %v", c.Run.Network, err)
-	}
-	gw, err1 := netip.ParseAddr(n.Gateway)
-	sub, err2 := netip.ParsePrefix(n.Subnet)
-	if err1 != nil || err2 != nil || !gw.Is4() {
-		return nil, fmt.Errorf("runner network %s: no IPv4 gateway (%q, %q)", c.Run.Network, n.Gateway, n.Subnet)
-	}
-	if s.Endpoints, err = c.Endpoints(gw); err != nil {
+	gw, err := s.network(ctx, hst.Nets, root.Run.Network)
+	if err != nil {
 		return nil, err
 	}
-	s.Subnet, s.RunnerDNS = sub.Masked(), c.RunnerDNS(s.Endpoints, hostDNS)
+	for _, p := range res.Profiles {
+		ps, err := profileServices(p, gw, hst.HostDNS)
+		if err != nil {
+			return nil, fmt.Errorf("profile %s: %w", p.ID, err)
+		}
+		s.profiles[p.ID] = ps
+		s.Endpoints.Cache = cmp.Or(s.Endpoints.Cache, ps.ep.Cache)
+		s.Endpoints.DNS = cmp.Or(s.Endpoints.DNS, ps.ep.DNS)
+	}
 	if s.Endpoints.DNS.IsValid() && hst.IPT != nil {
 		s.fw.Want = dnsRules(gw, s.Endpoints.DNS.Port())
 	}
 	if s.Endpoints.DNS.IsValid() {
-		s.link = &hostsvc.DNSLink{C: ctl.DNS, Log: s.log,
-			Client: hostsvc.DNSClient{Profile: "root", ScaleSet: c.Name, Driver: "github", AAAA: c.Run.DNS.AAAA},
+		s.link = &hostsvc.DNSLink{C: s.ctl.DNS, Log: s.log,
 			Addr: func(ctx context.Context, id string) (netip.Addr, error) {
-				return nets.ContainerIP(ctx, id, c.Run.Network)
+				return hst.Nets.ContainerIP(ctx, id, root.Run.Network)
 			},
 		}
 	}
 	return s, nil
 }
 
-// Apply sets the scaler options: per-runner cache tokens, and a DNS
-// re-sync whenever runners change.
-func (s *Services) Apply(o *scaler.Options) {
-	o.Cache = CacheOptions(s.cfg, s.Endpoints.CacheURL(), s.ctl.CacheReg)
-	if s.link != nil {
+// network reads the runner network's gateway and subnet.
+func (s *Services) network(ctx context.Context, nets Nets, name string) (netip.Addr, error) {
+	n, found, err := nets.Inspect(ctx, name)
+	if err != nil || !found {
+		return netip.Addr{}, fmt.Errorf("runner network %s: not found (run -setup-network as root first): %v", name, err)
+	}
+	gw, err1 := netip.ParseAddr(n.Gateway)
+	sub, err2 := netip.ParsePrefix(n.Subnet)
+	if err1 != nil || err2 != nil || !gw.Is4() {
+		return netip.Addr{}, fmt.Errorf("runner network %s: no IPv4 gateway (%q, %q)", name, n.Gateway, n.Subnet)
+	}
+	s.Subnet = sub.Masked()
+	return gw, nil
+}
+
+func profileServices(p config.Profile, gw netip.Addr, hostDNS []netip.Addr) (profileSvc, error) {
+	ep, err := p.Endpoints(gw)
+	if err != nil {
+		return profileSvc{}, err
+	}
+	return profileSvc{cfg: p.Config, ep: ep, runnerDNS: p.RunnerDNS(ep, hostDNS),
+		dns: hostsvc.DNSClient{Profile: p.MetricsName(), ScaleSet: p.Name, Driver: "github", AAAA: p.Run.DNS.AAAA}}, nil
+}
+
+// RunnerDNS is profile id's runners' resolver list (nil = the engine's
+// default).
+func (s *Services) RunnerDNS(id string) []string { return s.profiles[id].runnerDNS }
+
+// Apply sets profile id's scaler options: per-runner cache tokens, and a
+// DNS re-sync whenever runners change.
+func (s *Services) Apply(id string, o *scaler.Options) {
+	ps, ok := s.profiles[id]
+	if !ok {
+		return
+	}
+	o.Cache = CacheOptions(ps.cfg, ps.ep.CacheURL(), s.ctl.CacheReg)
+	if s.link != nil && ps.ep.DNS.IsValid() {
 		o.OnChange = s.link.Kick
 	}
 }
 
 // Start announces the listen addresses (rfc GHA-020) and runs the
-// re-announce, cache token and DNS loops until ctx ends.
-func (s *Services) Start(ctx context.Context, sc *scaler.Scaler, sb Lister) {
-	targets := s.cfg.Announce(s.Endpoints, s.Subnet)
+// re-announce, cache token and DNS loops until ctx ends. tokens are the
+// cache tokens of every profile's runners.
+func (s *Services) Start(ctx context.Context, tokens func() []string, sb Lister) {
+	targets := s.res.Profiles[0].Announce(s.Endpoints, s.Subnet)
 	if len(targets) > 0 {
 		go hostsvc.Loop{Every: hostsvc.SyncEvery,
 			Down: func(err error) {
@@ -130,14 +185,34 @@ func (s *Services) Start(ctx context.Context, sc *scaler.Scaler, sb Lister) {
 				s.log.Warn("registry cache unreachable; runners pull directly until it is back", "err", err)
 			},
 			Up: func() { s.log.Info("registry cache reachable again; runner tokens re-synced") },
-		}.Run(ctx, func(ctx context.Context) error { return s.ctl.Cache.Sync(ctx, sc.CacheTokens()) })
+		}.Run(ctx, func(ctx context.Context) error { return s.ctl.Cache.Sync(ctx, tokens()) })
 	}
 	if s.link != nil {
-		s.link.IDs = func(ctx context.Context) ([]string, error) { return containerIDs(ctx, sb) }
+		s.link.Runners = func(ctx context.Context) (map[string]hostsvc.DNSClient, error) { return s.dnsRunners(ctx, sb) }
 		go s.link.Run(ctx)
 	}
 	s.fw.OK = s.FirewallOK
 	go s.fw.Run(ctx)
+}
+
+// dnsRunners are the runners of the profiles that use the forwarder, with
+// their profile's client.
+func (s *Services) dnsRunners(ctx context.Context, sb Lister) (map[string]hostsvc.DNSClient, error) {
+	out := map[string]hostsvc.DNSClient{}
+	for _, p := range s.res.Profiles {
+		ps := s.profiles[p.ID]
+		if !ps.ep.DNS.IsValid() {
+			continue
+		}
+		ids, err := containerIDs(ctx, sb, NamesOf(p.ID).Client)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			out[id] = ps.dns
+		}
+	}
+	return out, nil
 }
 
 // dnsRules are the host-chain rules that let runners reach the forwarder
@@ -150,8 +225,8 @@ func dnsRules(gw netip.Addr, port uint16) []netfw.Rule {
 	return out
 }
 
-func containerIDs(ctx context.Context, sb Lister) ([]string, error) {
-	infos, err := sb.List(ctx, Client)
+func containerIDs(ctx context.Context, sb Lister, client string) ([]string, error) {
+	infos, err := sb.List(ctx, client)
 	if err != nil {
 		return nil, err
 	}

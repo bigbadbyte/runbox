@@ -15,7 +15,7 @@ import (
 func TestPrepareJobVolumes(t *testing.T) {
 	rh := RunnerHost{JobVolumes: []jobvol.Volume{{Kind: jobvol.KindRepo, Base: "/srv/repo", Mount: "/mnt/repo"}}}
 	var s sandbox.Spec
-	p := HubConfig(config.Default(), nil, Runtimes[0], rh).Profiles[Profile]
+	p := hubCfg(config.Default(), nil, Runtimes[0], rh).Profiles[Profile]
 	if err := p.Prepare(bg, hub.Resolved{Name: "gha-0123abcd"}, &s); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestPrepareJobVolumes(t *testing.T) {
 // With a disk cap each runner binds its own disk's directories.
 func TestPrepareDisk(t *testing.T) {
 	var s sandbox.Spec
-	p := HubConfig(config.Default(), nil, Runtimes[0], RunnerHost{DiskRoot: "/state/disks"}).Profiles[Profile]
+	p := hubCfg(config.Default(), nil, Runtimes[0], RunnerHost{DiskRoot: "/state/disks"}).Profiles[Profile]
 	if err := p.Prepare(bg, hub.Resolved{Name: "gha-0123abcd"}, &s); err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ import (
 // key is a flag as well (config.Flags).
 type cliFlags struct {
 	printCfg, showVersion, printSchema *bool
-	path, volumeRollback               *string
+	path, volumeRollback, only         *string
 	check, setupNet, stickyReset       *bool
 	killBusy, deleteSet                *bool
 	apply                              func(*config.Config) error
@@ -30,9 +30,11 @@ func newFlagSet(stderr io.Writer) (*flag.FlagSet, *cliFlags) {
 			"(limits.*, mins), then exit (with -check: verify the network only)"),
 		volumeRollback: fs.String("volume-rollback", "", "as root: make the previous base of the named cloned volume (volumes.<name> with source.clone) "+
 			"active again and exit (every volume sharing its uri sees it; running runners keep their clones; rfc GHA-032)"),
-		deleteSet:   fs.Bool("delete-scaleset", false, "delete the scale set from GitHub and exit (single profile: no -profile needed until aux is ported)"),
-		killBusy:    fs.Bool("kill-busy-on-exit", false, "on shutdown also remove runners that are running a job"),
-		stickyReset: fs.Bool("sticky-reset", false, "drop the kept runner state (runner.sticky) and exit (a runner that is up keeps its state until removed)"),
+		deleteSet: fs.Bool("delete-scaleset", false, "delete the selected profiles' scale sets from GitHub and exit (needs -profile)"),
+		killBusy:  fs.Bool("kill-busy-on-exit", false, "on shutdown also remove runners that are running a job"),
+		stickyReset: fs.Bool("sticky-reset", false, "drop the selected profiles' kept runner state (runner.sticky) and exit (needs -profile; "+
+			"a runner that is up keeps its state until removed)"),
+		only:        fs.String("profile", "", "comma-separated profiles to act on (default: all active). Profiles: \"default\" (root) and aux.<name>"),
 		printCfg:    fs.Bool("print-config", false, "print the effective config and exit"),
 		printSchema: fs.Bool("print-schema", false, "print the config JSON Schema and exit"),
 		showVersion: fs.Bool("version", false, "print version and exit"),
@@ -42,7 +44,8 @@ func newFlagSet(stderr io.Writer) (*flag.FlagSet, *cliFlags) {
 }
 
 // loadConfig is gha-scaleset's load order: defaults < file < env < flags,
-// then aux profiles resolved and unported features refused.
+// then aux profiles resolved, unported features refused and -profile
+// applied.
 func loadConfig(fs *flag.FlagSet, f *cliFlags, args []string, env envSource) (*config.Resolved, error) {
 	args = config.RenameDeprecatedArgs(args)
 	if err := config.CheckRemovedArgs(args); err != nil {
@@ -74,7 +77,10 @@ func loadConfig(fs *flag.FlagSet, f *cliFlags, args []string, env envSource) (*c
 	if err != nil {
 		return nil, err
 	}
-	return res, config.CheckPorted(res)
+	if err := config.CheckPorted(res); err != nil {
+		return nil, err
+	}
+	return res, selectProfiles(res, *f.only)
 }
 
 func loadRoot(f *cliFlags, volFlags []config.AuxOverride, env envSource) (*config.Config, error) {

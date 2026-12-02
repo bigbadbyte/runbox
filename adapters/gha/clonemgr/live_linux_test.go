@@ -52,7 +52,7 @@ func TestLiveClones(t *testing.T) {
 	if err := Check(c, o); err != nil {
 		t.Fatal(err)
 	}
-	m, err := Open(c, o)
+	m, err := Open([]config.Profile{{ID: config.DefaultProfile, Config: c}}, o)
 	if err != nil {
 		t.Fatal(err)
 	}

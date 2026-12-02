@@ -13,18 +13,17 @@ import (
 var Unported = []string{
 	"config.",
 	"metrics.runLabels", "metrics.exemplars", "metrics.nativeHistograms", "metrics.perRun.",
-	"runner.priority",
 }
 
 // CheckPorted refuses a resolved config that needs a feature the adapter
-// has not ported: an Unported key away from its default, or more than one
-// profile. Fail closed: nothing runs without a feature it was configured for.
+// has not ported: an Unported key away from its default in any profile.
+// Fail closed: nothing runs without a feature it was configured for.
 func CheckPorted(r *Resolved) error {
-	if len(r.Profiles) != 1 {
-		return fmt.Errorf("aux profiles: not ported to sandbox-adapter-gha yet (one profile per process; have %s)", strings.Join(r.Names(), ","))
-	}
 	def := Default()
-	cfgs := []*Config{r.Profiles[0].Config}
+	var cfgs []*Config
+	for _, p := range r.Profiles {
+		cfgs = append(cfgs, p.Config)
+	}
 	if r.rootCfg != nil {
 		cfgs = append(cfgs, r.rootCfg)
 	}

@@ -17,23 +17,32 @@ type volumes struct {
 	attachTime    prometheus.ObserverVec
 }
 
+type volumeVecs struct {
+	attach, early *prometheus.CounterVec
+	attachTime    *prometheus.HistogramVec
+}
+
 var _ scaler.VolumeRecorder = (*Recorder)(nil)
 
-func newVolumes(f factory) volumes {
+func newVolumeVecs(f factory) volumeVecs {
 	h := prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "volume_attach_seconds",
 		Help: "Per-job volume attach latency, by kind and phase: scheduled (job reported started until the attach runs; " +
 			"shows event-loop queueing), mount (the attach's mount syscalls; rfc GHA-035) and claimed (the job-started " +
 			"hook's claim until the repo volume was attached on it; rfc GHA-038).",
 		Buckets: prepBuckets}, labelNames([]string{"kind", "phase"}))
 	f.reg.MustRegister(h)
-	return volumes{
+	return volumeVecs{
 		attach: f.counterVec("volume_attach_total", "Per-job volume attachments, by kind and result.", "kind", "result"),
 		early: f.counterVec("volume_early_attach_total", "Per-job volumes attached on the job's own claim before the CI "+
 			"system's start message (rfc GHA-038), by result: attached, confirmed (the start message agreed), mismatch "+
 			"(it did not: runner killed), expired (no start message in time: runner killed), no_offer (the claim matched "+
 			"no job of this pool: waited for the start message).", "result"),
-		attachTime: h.MustCurryWith(f.id.labels()),
+		attachTime: h,
 	}
+}
+
+func (v volumeVecs) curry(l prometheus.Labels) volumes {
+	return volumes{attach: v.attach.MustCurryWith(l), early: v.early.MustCurryWith(l), attachTime: v.attachTime.MustCurryWith(l)}
 }
 
 // VolumeAttach implements scaler.VolumeRecorder.

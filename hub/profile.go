@@ -51,6 +51,9 @@ type Profile struct {
 	EvictLRU bool
 	// Overridable lists the fields a job may set and their bounds.
 	Overridable Overrides
+	// StopGrace, if set, replaces Config.StopGrace for this profile's
+	// sandboxes.
+	StopGrace time.Duration
 	// Prepare, if set, finishes the Spec for one sandbox (frontend-specific
 	// mounts, image → rootfs). An error fails the Create.
 	Prepare func(ctx context.Context, r Resolved, s *sandbox.Spec) error

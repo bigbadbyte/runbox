@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"golang.org/x/sys/unix"
@@ -93,12 +94,11 @@ func dropPrivileges(res *config.Resolved, cfgPath string, d deps) (bool, error) 
 	if err := setupDirs(res.User, stateDir(d.env, d.mkdir), d.privs); err != nil {
 		return true, fmt.Errorf("state directory for %s: %w", res.User, err)
 	}
-	cfg := res.Profiles[0].Config
-	env, err := privdrop.HandoffEnv(handoffFiles(cfgPath, cfg))
+	env, err := privdrop.HandoffEnv(handoffFiles(cfgPath, res))
 	if err != nil {
 		return true, fmt.Errorf("read files for the unprivileged process: %w", err)
 	}
-	cm, err := cloneServer(cfg, d)
+	cm, err := cloneServer(res, d)
 	if err != nil {
 		return true, err
 	}
@@ -129,21 +129,32 @@ func dropPrivileges(res *config.Resolved, cfgPath string, d deps) (bool, error) 
 }
 
 // helperServe is the root parent's side of the helper: the operations the
-// config needs (per-job volumes, runner disks, cloned volumes over cm,
-// runtime host's root side), or nil when none.
+// profiles need (per-job volumes, runner disks, cloned volumes over cm,
+// runtime host's root side), each routed by runner name prefix, or nil when
+// none.
 func helperServe(res *config.Resolved, state string, d deps, cm *clonemgr.Manager) (func(*os.File) error, error) {
-	cfg := res.Profiles[0].Config
-	set := jobvol.Set{Vols: jobvol.FromConfig(cfg), M: d.hostMounter()}
-	disk := rundisk.FromConfig(cfg, state)
-	if len(set.Vols) == 0 && !disk.On() && cm == nil && !usesHost(cfg) {
+	pol := privhelper.Policy{}
+	vols, disks := jobvol.ByPrefix{}, rundisk.ByPrefix{}
+	for _, p := range res.Profiles {
+		pre := p.Run.NamePrefix
+		pol.NamePrefix = append(pol.NamePrefix, pre)
+		if set := (jobvol.Set{Vols: jobvol.FromConfig(p.Config), M: d.hostMounter()}); len(set.Vols) > 0 {
+			vols[pre] = set
+			pol.Kinds = mergeStr(pol.Kinds, set.Kinds())
+		}
+		if disk := rundisk.FromConfig(p.Config, state); disk.On() {
+			disks[pre], pol.Disk = disk, true
+		}
+	}
+	host := usesHostAny(res)
+	if len(vols) == 0 && len(disks) == 0 && cm == nil && !host {
 		return nil, nil
 	}
-	pol := privhelper.Policy{NamePrefix: cfg.Run.NamePrefix, Kinds: set.Kinds(), Disk: disk.On()}
-	do := privhelper.Doers{Vols: set, Disk: disk}
+	do := privhelper.Doers{Vols: vols, Disk: disks}
 	if cm != nil {
 		pol.Clones, do.Clones = clonemgr.Names(cm.Volumes()), cm
 	}
-	if usesHost(cfg) {
+	if host {
 		l, err := hostLocal(res, d.stages(), d.privs)
 		if err != nil {
 			return nil, fmt.Errorf("runner.runtime host: %w", err)
@@ -153,15 +164,24 @@ func helperServe(res *config.Resolved, state string, d deps, cm *clonemgr.Manage
 	return func(f *os.File) error { return privhelper.Serve(privhelper.NewConn(f), pol, do) }, nil
 }
 
-// handoffFiles are the root-only files the child gets the contents of.
-func handoffFiles(cfgPath string, cfg *config.Config) []string {
-	var out []string
-	for _, p := range []string{cfgPath, cfg.App.PrivateKeyFile, cfg.Run.ImageAuth.PasswordFile} {
-		if p != "" && !containsStr(out, p) {
-			out = append(out, p)
+// mergeStr appends the items of b not in a.
+func mergeStr(a, b []string) []string {
+	for _, x := range b {
+		if !containsStr(a, x) {
+			a = append(a, x)
 		}
 	}
-	return out
+	return a
+}
+
+// handoffFiles are the root-only files the child gets the contents of:
+// the config and every profile's App key and the image pull password.
+func handoffFiles(cfgPath string, res *config.Resolved) []string {
+	out := mergeStr(nil, []string{cfgPath})
+	for _, p := range res.Profiles {
+		out = mergeStr(out, []string{p.App.PrivateKeyFile, p.Run.ImageAuth.PasswordFile})
+	}
+	return slices.DeleteFunc(out, func(s string) bool { return s == "" })
 }
 
 func containsStr(xs []string, s string) bool {

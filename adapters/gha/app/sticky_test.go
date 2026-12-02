@@ -28,7 +28,7 @@ func stickyConfig() *config.Config {
 // data in the "docker" volume, unless the capped disk holds that.
 func TestPrepareKeep(t *testing.T) {
 	var s sandbox.Spec
-	p := HubConfig(stickyConfig(), nil, Runtimes[0], RunnerHost{}).Profiles[Profile]
+	p := hubCfg(stickyConfig(), nil, Runtimes[0], RunnerHost{}).Profiles[Profile]
 	if err := p.Prepare(bg, hub.Resolved{Name: "gha-0123abcd"}, &s); err != nil {
 		t.Fatal(err)
 	}
@@ -36,10 +36,10 @@ func TestPrepareKeep(t *testing.T) {
 	if s.Keep.Key != "default_acme" || !slices.Equal(s.Keep.Volumes, want) {
 		t.Fatalf("keep %+v", s.Keep)
 	}
-	if k := Keep(stickyConfig(), "/state/disks"); k.Key != "default_acme" || len(k.Volumes) != 0 {
+	if k := Keep(config.DefaultProfile, stickyConfig(), "/state/disks"); k.Key != "default_acme" || len(k.Volumes) != 0 {
 		t.Fatalf("with disk cap %+v", k)
 	}
-	if k := Keep(config.Default(), ""); k.Key != "" {
+	if k := Keep(config.DefaultProfile, config.Default(), ""); k.Key != "" {
 		t.Fatalf("not sticky %+v", k)
 	}
 }
@@ -56,12 +56,15 @@ func (f *fakeResetter) Reset(_ context.Context, owner string, k sandbox.Keep) er
 }
 
 func TestResetKept(t *testing.T) {
-	if ResetKept(config.Default(), &fakeResetter{}) != nil {
+	if ResetKept(config.DefaultProfile, config.Default(), &fakeResetter{}) != nil {
 		t.Fatal("reset for a non-sticky config")
 	}
 	r := &fakeResetter{err: errors.New("boom")}
-	if err := ResetKept(stickyConfig(), r)(bg); err == nil || r.owner != Owner || r.k.Key != "default_acme" || len(r.k.Volumes) != 1 {
+	if err := ResetKept(config.DefaultProfile, stickyConfig(), r)(bg); err == nil || r.owner != Owner || r.k.Key != "default_acme" || len(r.k.Volumes) != 1 {
 		t.Fatalf("%v %q %+v", err, r.owner, r.k)
+	}
+	if err := ResetKept("big", stickyConfig(), r)(bg); err == nil || r.owner != "gha-big" || r.k.Key != "big_acme" {
+		t.Fatalf("aux %v %q %+v", err, r.owner, r.k)
 	}
 }
 
@@ -75,7 +78,7 @@ func TestRemoveTimeout(t *testing.T) {
 	if d := RemoveTimeout(c); d != 30*time.Second+StickyRemoveTimeout {
 		t.Fatalf("sticky %v", d)
 	}
-	if o := ScalerOptions(c, "github/v1", "", nil); o.RemoveTimeout != RemoveTimeout(c) {
+	if o := ScalerOptions(config.DefaultProfile, c, "github/v1", "", nil); o.RemoveTimeout != RemoveTimeout(c) {
 		t.Fatalf("options %v", o.RemoveTimeout)
 	}
 }

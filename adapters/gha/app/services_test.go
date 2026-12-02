@@ -134,23 +134,23 @@ func TestServicesEndToEnd(t *testing.T) {
 	hostsvc.SyncEvery = 10 * time.Millisecond
 	c := cacheConfig(t)
 	f := &svcs{}
-	s, err := NewServices(bg, c, Host{goodNets(), []netip.Addr{netip.MustParseAddr("192.0.2.53")}, f.controls(), nil}, discard)
+	s, err := NewServices(bg, oneProfile(c), Host{goodNets(), []netip.Addr{netip.MustParseAddr("192.0.2.53")}, f.controls(), nil}, discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(s.RunnerDNS, []string{"10.213.0.1", "192.0.2.53"}) {
-		t.Fatalf("runner dns %v", s.RunnerDNS)
+	if !slices.Equal(s.RunnerDNS(config.DefaultProfile), []string{"10.213.0.1", "192.0.2.53"}) {
+		t.Fatalf("runner dns %v", s.RunnerDNS(config.DefaultProfile))
 	}
-	h, specs := newHubDNS(t, c, s.RunnerDNS)
-	o := ScalerOptions(c, "github/v1", "", nil)
-	s.Apply(&o)
+	h, specs := newHubDNS(t, c, s.RunnerDNS(config.DefaultProfile))
+	o := ScalerOptions(config.DefaultProfile, c, "github/v1", "", nil)
+	s.Apply(config.DefaultProfile, &o)
 	sc, err := scaler.New(o, pool{}, h)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(bg)
 	defer cancel()
-	s.Start(ctx, sc, h)
+	s.Start(ctx, sc.CacheTokens, h)
 	sc.SetOnline(true)
 	if err := sc.HandleEvent(bg, ci.Event{Demand: 1}); err != nil {
 		t.Fatal(err)
@@ -158,7 +158,7 @@ func TestServicesEndToEnd(t *testing.T) {
 	sp := (*specs)[0]
 	tok := sp.Labels[scaler.LabelCacheToken]
 	if tok == "" || !slices.Contains(sp.Env, "GHA_REGISTRY_CACHE_TOKEN="+tok) ||
-		!slices.Contains(sp.Env, "GHA_REGISTRY_CACHE_URL=http://10.213.0.1:5500") || !slices.Equal(sp.DNS, s.RunnerDNS) {
+		!slices.Contains(sp.Env, "GHA_REGISTRY_CACHE_URL=http://10.213.0.1:5500") || !slices.Equal(sp.DNS, s.RunnerDNS(config.DefaultProfile)) {
 		t.Fatalf("spec %+v", sp)
 	}
 	waitFor(t, func(v seen) bool {
@@ -195,13 +195,13 @@ func waitFor(t *testing.T, ok func(seen) bool, f *svcs) {
 func TestServicesDown(t *testing.T) {
 	hostsvc.SyncEvery = 5 * time.Millisecond
 	f := &svcs{fail: true}
-	s, err := NewServices(bg, cacheConfig(t), Host{goodNets(), nil, f.controls(), nil}, discard)
+	s, err := NewServices(bg, oneProfile(cacheConfig(t)), Host{goodNets(), nil, f.controls(), nil}, discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc, _ := scaler.New(ScalerOptions(cacheConfig(t), "github/v1", "", nil), pool{}, nil)
+	sc, _ := scaler.New(ScalerOptions(config.DefaultProfile, cacheConfig(t), "github/v1", "", nil), pool{}, nil)
 	ctx, cancel := context.WithCancel(bg)
-	s.Start(ctx, sc, lister{err: errors.New("hub")})
+	s.Start(ctx, sc.CacheTokens, lister{err: errors.New("hub")})
 	waitFor(t, func(v seen) bool { return len(v.announce) > 2 && len(v.synced) > 2 }, f)
 	f.mu.Lock()
 	f.fail = false
@@ -221,7 +221,7 @@ type lister struct {
 func (l lister) List(context.Context, string) ([]hub.SandboxInfo, error) { return l.infos, l.err }
 
 func TestContainerIDs(t *testing.T) {
-	ids, err := containerIDs(bg, lister{infos: []hub.SandboxInfo{{ID: "a"}, {}, {ID: "b"}}})
+	ids, err := containerIDs(bg, lister{infos: []hub.SandboxInfo{{ID: "a"}, {}, {ID: "b"}}}, Client)
 	if err != nil || !slices.Equal(ids, []string{"a", "b"}) {
 		t.Fatalf("%v %v", ids, err)
 	}
@@ -234,12 +234,12 @@ func TestNewServicesErrors(t *testing.T) {
 	offc := *c
 	off := &offc
 	off.RegistryCache.Enabled, off.DNS.Enabled = false, false
-	if s, err := NewServices(bg, off, Host{nil, nil, Controls{}, nil}, discard); err != nil || s.RunnerDNS != nil {
+	if s, err := NewServices(bg, oneProfile(off), Host{nil, nil, Controls{}, nil}, discard); err != nil || s.RunnerDNS(config.DefaultProfile) != nil {
 		t.Fatalf("off: %v", err)
 	}
 	var o scaler.Options
-	s, _ := NewServices(bg, off, Host{nil, nil, Controls{}, nil}, discard)
-	s.Apply(&o)
+	s, _ := NewServices(bg, oneProfile(off), Host{nil, nil, Controls{}, nil}, discard)
+	s.Apply(config.DefaultProfile, &o)
 	s.Start(bg, nil, nil)
 	if o.Cache.Client != nil || o.OnChange != nil {
 		t.Fatalf("off options %+v", o)
@@ -257,7 +257,7 @@ func TestNewServicesErrors(t *testing.T) {
 		"no ipv4": {c, fakeNets{found: true, n: netsetup.Network{Gateway: "fd00::1", Subnet: "fd00::/64"}}, "IPv4"},
 		"listen":  {bad, goodNets(), "dns.listen"},
 	} {
-		if _, err := NewServices(bg, tc.c, Host{tc.n, nil, Controls{}, nil}, discard); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := NewServices(bg, oneProfile(tc.c), Host{tc.n, nil, Controls{}, nil}, discard); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -288,7 +288,7 @@ func TestServicesFirewallCheck(t *testing.T) {
 	}
 	ipt := func(...string) (string, error) { return chain.String(), nil }
 	f := &svcs{}
-	s, err := NewServices(bg, c, Host{goodNets(), nil, f.controls(), ipt}, discard)
+	s, err := NewServices(bg, oneProfile(c), Host{goodNets(), nil, f.controls(), ipt}, discard)
 	if err != nil || len(s.fw.Want) != 2 {
 		t.Fatalf("want %v err %v", s.fw.Want, err)
 	}
@@ -299,14 +299,49 @@ func TestServicesFirewallCheck(t *testing.T) {
 		default:
 		}
 	}
-	sc, _ := scaler.New(ScalerOptions(c, "github/v1", "", nil), pool{}, nil)
+	sc, _ := scaler.New(ScalerOptions(config.DefaultProfile, c, "github/v1", "", nil), pool{}, nil)
 	ctx, cancel := context.WithCancel(bg)
 	defer cancel()
-	s.Start(ctx, sc, lister{})
+	s.Start(ctx, sc.CacheTokens, lister{})
 	if !<-got {
 		t.Fatal("installed rules reported missing")
 	}
-	if s, _ := NewServices(bg, c, Host{goodNets(), nil, f.controls(), nil}, discard); len(s.fw.Want) != 0 {
+	if s, _ := NewServices(bg, oneProfile(c), Host{goodNets(), nil, f.controls(), nil}, discard); len(s.fw.Want) != 0 {
 		t.Fatalf("check without a reader: %v", s.fw.Want)
 	}
+}
+
+// Each profile's runners register with its own client; a profile without
+// the forwarder isn't listed.
+func TestDNSRunnersProfiles(t *testing.T) {
+	r := admRes(t, "name: acme\ndns: {enabled: true}\naux: {big: {name: big, url: https://github.com/acme}, "+
+		"off: {name: off, url: https://github.com/acme, runner: {dns: {use: host}}}}\n")
+	s, err := NewServices(bg, r, Host{goodNets(), nil, (&svcs{}).controls(), nil}, discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.dnsRunners(bg, clientLister{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["id-gha"].Profile != "root" || got["id-gha-big"].Profile != "big" || got["id-gha-big"].ScaleSet != "big" {
+		t.Fatalf("%+v", got)
+	}
+	if _, ok := got["id-gha-off"]; ok {
+		t.Fatalf("off listed: %+v", got)
+	}
+	if _, err := s.dnsRunners(bg, lister{err: errors.New("hub")}); err == nil {
+		t.Fatal("list error")
+	}
+	var o scaler.Options
+	s.Apply("nope", &o)
+	if o.OnChange != nil {
+		t.Fatal("unknown profile")
+	}
+}
+
+type clientLister struct{}
+
+func (clientLister) List(_ context.Context, c string) ([]hub.SandboxInfo, error) {
+	return []hub.SandboxInfo{{ID: "id-" + c}}, nil
 }

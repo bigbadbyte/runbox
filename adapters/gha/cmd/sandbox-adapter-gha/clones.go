@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
@@ -44,32 +45,47 @@ func (d deps) imageOps() clonemgr.ImageOps {
 		DirectIO: diskimg.DirectIO, Mounted: stage.IsMountPoint}
 }
 
-// setupClones is the root phase's part: the managed images, then each
-// pool's preflight (btrfs quotas enabled if not yet). -check: the
-// preflight only.
-func setupClones(cfg *config.Config, check bool, d deps) error {
-	if len(cfg.Volumes.Clones()) == 0 {
-		return nil
-	}
-	if !check {
-		if err := clonemgr.SetupImages(cfg, d.imageOps(), d.log); err != nil {
-			return err
+// hasClones: some profile has a cloned volume.
+func hasClones(res *config.Resolved) bool {
+	for _, p := range res.Profiles {
+		if len(p.Volumes.Clones()) > 0 {
+			return true
 		}
 	}
-	return clonemgr.Check(cfg, d.cloneOptions())
+	return false
 }
 
-// cloneServer is the root parent's clone manager for the helper (nil
-// without cloned volumes).
-func cloneServer(cfg *config.Config, d deps) (*clonemgr.Manager, error) {
-	return clonemgr.Open(cfg, d.cloneOptions())
+// setupClones is the root phase's part for every profile: the managed
+// images, then each pool's preflight (btrfs quotas enabled if not yet).
+// -check: the preflight only.
+func setupClones(res *config.Resolved, check bool, d deps) error {
+	for _, p := range res.Profiles {
+		if len(p.Volumes.Clones()) == 0 {
+			continue
+		}
+		if !check {
+			if err := clonemgr.SetupImages(p.Config, d.imageOps(), d.log); err != nil {
+				return fmt.Errorf("profile %s: %w", p.ID, err)
+			}
+		}
+		if err := clonemgr.Check(p.Config, d.cloneOptions()); err != nil {
+			return fmt.Errorf("profile %s: %w", p.ID, err)
+		}
+	}
+	return nil
+}
+
+// cloneServer is the root parent's clone manager for the helper: every
+// profile's cloned volumes (nil without any).
+func cloneServer(res *config.Resolved, d deps) (*clonemgr.Manager, error) {
+	return clonemgr.Open(res.Profiles, d.cloneOptions())
 }
 
 // cloneDoer is how this process does cloned volumes: through the root
 // parent (dropped child), itself (root: the pools' loops run until ctx
 // ends), or not at all (refused); nil without cloned volumes.
-func cloneDoer(ctx context.Context, cfg *config.Config, d deps) (clonemgr.Doer, error) {
-	if len(cfg.Volumes.Clones()) == 0 {
+func cloneDoer(ctx context.Context, res *config.Resolved, d deps) (clonemgr.Doer, error) {
+	if !hasClones(res) {
 		return nil, nil
 	}
 	if d.child() {
@@ -82,7 +98,7 @@ func cloneDoer(ctx context.Context, cfg *config.Config, d deps) (clonemgr.Doer, 
 	if !d.root() {
 		return nil, errors.New("cloned volumes need root (btrfs snapshots, quotas): start as root (with user: to run unprivileged)")
 	}
-	m, err := cloneServer(cfg, d)
+	m, err := cloneServer(res, d)
 	if err != nil {
 		return nil, err
 	}
@@ -90,20 +106,40 @@ func cloneDoer(ctx context.Context, cfg *config.Config, d deps) (clonemgr.Doer, 
 	return m, nil
 }
 
-// runnerVolumes are the scaler's per-runner volumes: the cloned volumes,
-// deciding promotion with the pool's ref facts.
-func runnerVolumes(ctx context.Context, cfg *config.Config, pool ci.Pool, d deps) ([]scaler.RunnerVolume, error) {
-	do, err := cloneDoer(ctx, cfg, d)
-	if err != nil || do == nil {
-		return nil, err
+// runnerVolumes are profile p's per-runner volumes: its cloned volumes
+// over do, deciding promotion with the pool's ref facts.
+func runnerVolumes(p config.Profile, pool ci.Pool, do clonemgr.Doer, d deps) ([]scaler.RunnerVolume, error) {
+	if len(p.Volumes.Clones()) == 0 {
+		return nil, nil
 	}
-	return app.CloneVolumes(cfg, do, pool, nil, d.log), nil
+	if do == nil {
+		return nil, errors.New("cloned volumes: no clone manager")
+	}
+	return app.CloneVolumes(p, do, pool, nil, d.log), nil
 }
 
-// volumeRollback is -volume-rollback <volume> (root).
-func volumeRollback(cfg *config.Config, volume string, out io.Writer, d deps) error {
+// volumeRollback is -volume-rollback <volume> (root) over the selected
+// profiles, each uri once (gha-scaleset volumeRollback).
+func volumeRollback(res *config.Resolved, volume string, out io.Writer, d deps) error {
 	if !d.root() {
 		return errors.New("-volume-rollback needs root (it renames and deletes subvolumes)")
 	}
-	return clonemgr.Rollback(cfg, volume, d.cloneOptions(), out)
+	done := map[string]bool{}
+	var errs []error
+	for _, p := range res.Profiles {
+		x, ok := p.Volumes[volume]
+		if !ok || x.Source.Clone == nil || done[x.Source.Clone.URI] {
+			continue
+		}
+		done[x.Source.Clone.URI] = true
+		fmt.Fprintf(out, "profile %s: ", p.ID)
+		if err := clonemgr.Rollback(p.Config, volume, d.cloneOptions(), out); err != nil {
+			fmt.Fprintln(out, err)
+			errs = append(errs, fmt.Errorf("profile %s: %w", p.ID, err))
+		}
+	}
+	if len(done) == 0 {
+		return fmt.Errorf("volumes.%s is not a cloned volume of the selected profiles", volume)
+	}
+	return errors.Join(errs...)
 }

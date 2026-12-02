@@ -183,7 +183,7 @@ func (h *Hub) remove(ctx context.Context, e *entry, kind EventKind, detail strin
 	e.inFlight = true
 	kind, detail = e.goneKind, e.goneDetail
 	h.mu.Unlock()
-	err := removeSandbox(ctx, e.sb, h.cfg.StopGrace)
+	err := removeSandbox(ctx, e.sb, h.stopGrace(e.res.Profile))
 	h.mu.Lock()
 	e.inFlight = false
 	if err != nil {
@@ -224,6 +224,14 @@ func (h *Hub) removeRetry() time.Duration {
 		return h.cfg.RemoveRetry
 	}
 	return DefaultRemoveRetry
+}
+
+// stopGrace is profile's StopGrace, else the hub's.
+func (h *Hub) stopGrace(profile string) time.Duration {
+	if g := h.cfg.Profiles[profile].StopGrace; g > 0 {
+		return g
+	}
+	return h.cfg.StopGrace
 }
 
 func removeSandbox(ctx context.Context, sb sandbox.Sandbox, grace time.Duration) error {

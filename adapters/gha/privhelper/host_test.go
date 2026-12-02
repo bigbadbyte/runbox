@@ -21,7 +21,7 @@ const (
 	stickyK  = "gha.default_set"
 )
 
-var hostPol = Policy{NamePrefix: "gha-", Host: &HostPolicy{Prefix: "sandbox-gha.", UnitPrefix: "gha-host-runner-",
+var hostPol = Policy{NamePrefix: []string{"gha-"}, Host: &HostPolicy{Prefix: []string{"sandbox-gha."}, UnitPrefix: "gha-host-runner-",
 	Slices: map[string]bool{"": true, "gha-p.slice": true}, Sticky: []string{stickyK}}}
 
 func hostReq(op Op, h HostRequest) Request { return Request{Op: op, HostRequest: h} }
@@ -97,7 +97,7 @@ func badHost(prep HostRequest) []Request {
 }
 
 func TestValidateHostEmptyPrefixes(t *testing.T) {
-	p := Policy{NamePrefix: "gha-", Host: &HostPolicy{}}
+	p := Policy{NamePrefix: []string{"gha-"}, Host: &HostPolicy{}}
 	if p.Validate(hostReq(OpMakeDirs, HostRequest{Sandbox: runner})) == nil || p.Validate(hostReq(OpStopUnit, HostRequest{Unit: "0123456789ab"})) == nil {
 		t.Fatal("empty prefixes accept")
 	}

@@ -57,7 +57,7 @@ func TestLiveRunnerLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool := recPool{revoked: make(chan string, 4)}
-	sc, err := scaler.New(ScalerOptions(c, "github/v1", "", slog.Default()), pool, h)
+	sc, err := scaler.New(ScalerOptions(config.DefaultProfile, c, "github/v1", "", slog.Default()), pool, h)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func liveHub(ctx context.Context, t *testing.T, c *config.Config) *hub.Hub {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := HubConfig(c, reg, Runtimes[0], RunnerHost{})
+	cfg := hubCfg(c, reg, Runtimes[0], RunnerHost{})
 	cl := cfg.Clients[Client]
 	cl.Owner = liveOwner
 	cfg.Clients[Client] = cl

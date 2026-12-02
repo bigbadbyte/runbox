@@ -10,7 +10,7 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
 )
 
-var pol = Policy{NamePrefix: "gha-", Kinds: []string{jobvol.KindRepo, jobvol.KindWorkflow}, Disk: true}
+var pol = Policy{NamePrefix: []string{"gha-"}, Kinds: []string{jobvol.KindRepo, jobvol.KindWorkflow}, Disk: true}
 
 const runner = "gha-0123abcd"
 
@@ -59,13 +59,13 @@ func TestValidate(t *testing.T) {
 
 // An op of a feature the root parent's config doesn't have is refused.
 func TestValidateFeatureOff(t *testing.T) {
-	vols := Policy{NamePrefix: "gha-", Kinds: pol.Kinds}
+	vols := Policy{NamePrefix: []string{"gha-"}, Kinds: pol.Kinds}
 	for _, op := range []Op{OpDisks, OpDiskPrepare, OpDiskRelease} {
 		if err := vols.Validate(Request{Op: op, Runner: runner}); err == nil || !strings.Contains(err.Error(), "no runner disk") {
 			t.Fatalf("%s: %v", op, err)
 		}
 	}
-	disk := Policy{NamePrefix: "gha-", Disk: true}
+	disk := Policy{NamePrefix: []string{"gha-"}, Disk: true}
 	for _, op := range []Op{OpSlots, OpPrepare, OpRelease, OpAttach} {
 		if err := disk.Validate(Request{Op: op, Runner: runner}); err == nil || !strings.Contains(err.Error(), "no per-job volumes") {
 			t.Fatalf("%s: %v", op, err)

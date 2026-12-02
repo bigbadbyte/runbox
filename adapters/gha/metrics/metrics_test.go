@@ -50,7 +50,7 @@ func TestSeries(t *testing.T) {
 	}
 	l := `profile="gha",scale_set="acme"`
 	for _, want := range []string{
-		`gha_scaleset_build_info{driver="github",` + l + `,version="1.2.3"} 1`,
+		`gha_scaleset_build_info{version="1.2.3"} 1`,
 		`gha_scaleset_runners_started_total{driver="github",` + l + `} 1`,
 		`gha_scaleset_runner_start_failures_total{driver="github",` + l + `} 1`,
 		`gha_scaleset_admission_overdue_total{driver="github",` + l + `} 1`,
@@ -94,6 +94,39 @@ func TestHealth(t *testing.T) {
 	r.SetReady()
 	if code, _ := scrape(t, h, "/readyz"); code != 200 {
 		t.Fatalf("readyz %d", code)
+	}
+}
+
+// Profiles share one registry; /readyz waits for all of them.
+func TestRegistryProfiles(t *testing.T) {
+	g := NewRegistry("dev")
+	a := g.Profile(ID{Profile: "root", ScaleSet: "a", Driver: "github"})
+	b := g.Profile(ID{Profile: "x", ScaleSet: "b", Driver: "github"})
+	if a.Registry() != g {
+		t.Fatal("registry")
+	}
+	a.RunnerStarted()
+	b.RunnerStarted()
+	b.RunnerStarted()
+	h := g.Handler()
+	_, body := scrape(t, h, "/metrics")
+	for _, w := range []string{`gha_scaleset_runners_started_total{driver="github",profile="root",scale_set="a"} 1`,
+		`gha_scaleset_runners_started_total{driver="github",profile="x",scale_set="b"} 2`} {
+		if !strings.Contains(body, w) {
+			t.Errorf("missing %s", w)
+		}
+	}
+	a.SetReady()
+	if code, _ := scrape(t, h, "/readyz"); code != 503 {
+		t.Fatalf("readyz with one profile not ready: %d", code)
+	}
+	g.Forget(b)
+	g.Forget(b)
+	if code, _ := scrape(t, h, "/readyz"); code != 200 {
+		t.Fatalf("readyz after forget: %d", code)
+	}
+	if NewRegistry("dev").Ready() {
+		t.Fatal("ready without profiles")
 	}
 }
 

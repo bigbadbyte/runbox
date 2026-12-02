@@ -51,9 +51,9 @@ type HostRequest struct {
 }
 
 // HostPolicy: what the root parent knows of host runners from its own
-// config. Sandboxes are Prefix + a runner name (Policy.NamePrefix + 8 hex).
+// config. Sandboxes are a Prefix + a runner name (a Policy.NamePrefix + 8 hex).
 type HostPolicy struct {
-	Prefix     string          // the engine's container prefix + owner + "."
+	Prefix     []string        // the engine's container prefix + each profile's owner + "."
 	UnitPrefix string          // gha-host-runner-
 	Slices     map[string]bool // slices the root phase made ("" = system.slice)
 	Sticky     []string        // the profiles' sticky keys (none: runner.sticky off)
@@ -88,11 +88,12 @@ func (p Policy) validHost(r Request) error {
 
 // runnerOf: the runner name of a sandbox name, if it is one of ours.
 func (p Policy) runnerOf(sandbox string) (string, error) {
-	name, ok := strings.CutPrefix(sandbox, p.Host.Prefix)
-	if !ok || p.Host.Prefix == "" || p.validRunner(name) != nil {
-		return "", fmt.Errorf("sandbox %q: not a runner", sandbox)
+	for _, pre := range p.Host.Prefix {
+		if name, ok := strings.CutPrefix(sandbox, pre); ok && pre != "" && p.validRunner(name) == nil {
+			return name, nil
+		}
 	}
-	return name, nil
+	return "", fmt.Errorf("sandbox %q: not a runner", sandbox)
 }
 
 func validSandbox(p Policy, r Request) error {

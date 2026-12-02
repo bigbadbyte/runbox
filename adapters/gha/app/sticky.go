@@ -18,14 +18,15 @@ func StickyKey(profile, scaleSet string) string {
 	return strings.ToLower(strings.NewReplacer("/", "_", ":", "_").Replace(profile + "/" + scaleSet))
 }
 
-// Keep is the kept state of c's runners: none unless runner.sticky.enabled.
+// Keep is the kept state of profile id's runners (config c): none unless
+// runner.sticky.enabled.
 // Docker data lives in the named volume "docker" unless the capped disk
 // (diskRoot) holds /var/lib/docker, as in gha-scaleset.
-func Keep(c *config.Config, diskRoot string) sandbox.Keep {
+func Keep(id string, c *config.Config, diskRoot string) sandbox.Keep {
 	if !c.Run.Sticky.Enabled {
 		return sandbox.Keep{}
 	}
-	k := sandbox.Keep{Key: StickyKey(config.DefaultProfile, c.Name)}
+	k := sandbox.Keep{Key: StickyKey(id, c.Name)}
 	if diskRoot == "" {
 		k.Volumes = []sandbox.KeepVolume{{Name: "docker", Target: "/var/lib/docker"}}
 	}
@@ -37,13 +38,13 @@ type Resetter interface {
 	Reset(ctx context.Context, owner string, k sandbox.Keep) error
 }
 
-// ResetKept is the scaler's ResetKept for c: nil unless sticky. It drops
+// ResetKept is the scaler's ResetKept for profile id: nil unless sticky. It drops
 // the kept image and the "docker" volume whether or not the disk cap is on
 // (gha-scaleset resets both ways).
-func ResetKept(c *config.Config, r Resetter) func(context.Context) error {
-	k := Keep(c, "")
+func ResetKept(id string, c *config.Config, r Resetter) func(context.Context) error {
+	k := Keep(id, c, "")
 	if k.Key == "" {
 		return nil
 	}
-	return func(ctx context.Context) error { return r.Reset(ctx, Owner, k) }
+	return func(ctx context.Context) error { return r.Reset(ctx, NamesOf(id).Owner, k) }
 }

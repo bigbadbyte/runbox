@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/bigbadbyte/runbox/adapters/gha/clonevol"
@@ -44,21 +45,31 @@ type Doer interface {
 
 // Volume is one cloned volume as both sides see it.
 type Volume struct {
-	Name      string
+	Name      string // Key(profile, volume name): unique across profiles
 	URI       string // the pool directory
 	MountPath string // where runners see it
 	Flags     stage.Flags
 }
 
-// Volumes are the config's cloned volumes, sorted by name.
-func Volumes(c *config.Config) ([]Volume, error) {
+// Key names profile id's volume across profiles: the plain name for the
+// root profile, "<id>.<name>" for an aux one (volume and profile names
+// have no dots).
+func Key(id, name string) string {
+	if id == config.DefaultProfile {
+		return name
+	}
+	return id + "." + name
+}
+
+// Volumes are profile id's cloned volumes (config c), sorted by name.
+func Volumes(id string, c *config.Config) ([]Volume, error) {
 	var out []Volume
 	for _, x := range c.Volumes.Clones() {
 		mo, err := x.Mount(true)
 		if err != nil {
 			return nil, fmt.Errorf("volumes.%s: %w", x.Name, err)
 		}
-		out = append(out, Volume{Name: x.Name, URI: x.Source.Clone.URI, MountPath: x.MountPath,
+		out = append(out, Volume{Name: Key(id, x.Name), URI: x.Source.Clone.URI, MountPath: x.MountPath,
 			Flags: stage.Flags{ReadOnly: mo.ReadOnly, NoExec: mo.NoExec, NoSuid: mo.NoSuid, NoDev: mo.NoDev}})
 	}
 	return out, nil
@@ -125,28 +136,41 @@ type managed struct {
 	pool *pool
 }
 
-// Open opens every cloned volume's pool (each uri once). Nil without any.
-func Open(c *config.Config, o Options) (*Manager, error) {
-	vs, err := Volumes(c)
-	if err != nil || len(vs) == 0 {
-		return nil, err
-	}
+// Open opens every profile's cloned volumes, each uri's pool once (volumes
+// of any profile naming it share it, as in gha-scaleset). Nil without any.
+func Open(ps []config.Profile, o Options) (*Manager, error) {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
 	m := &Manager{vols: map[string]*managed{}, pools: map[string]*pool{}, st: o.Stager, log: o.Log}
-	for _, v := range vs {
-		x := c.Volumes[v.Name]
-		p, ok := m.pools[v.URI]
-		if !ok {
-			if p, err = openShared(x, o); err != nil {
-				return nil, fmt.Errorf("volumes.%s: %w", v.Name, err)
-			}
-			m.pools[v.URI] = p
+	for _, p := range ps {
+		if err := m.add(p, o); err != nil {
+			return nil, err
 		}
-		m.vols[v.Name] = &managed{Volume: v, pool: p}
+	}
+	if len(m.vols) == 0 {
+		return nil, nil
 	}
 	return m, nil
+}
+
+func (m *Manager) add(p config.Profile, o Options) error {
+	vs, err := Volumes(p.ID, p.Config)
+	if err != nil {
+		return err
+	}
+	for _, v := range vs {
+		x := p.Volumes[strings.TrimPrefix(v.Name, p.ID+".")]
+		pl, ok := m.pools[v.URI]
+		if !ok {
+			if pl, err = openShared(x, o); err != nil {
+				return fmt.Errorf("volumes.%s: %w", v.Name, err)
+			}
+			m.pools[v.URI] = pl
+		}
+		m.vols[v.Name] = &managed{Volume: v, pool: pl}
+	}
+	return nil
 }
 
 // Volumes are the managed volumes, sorted by name.

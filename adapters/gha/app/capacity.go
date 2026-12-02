@@ -56,16 +56,16 @@ func HostCapacity(h config.HostConfig) hub.Capacity {
 }
 
 // short lists the resources where need doesn't fit into free (gha-scaleset
-// needShort).
+// Capacity.short): only what need asks for counts.
 func short(need, free hub.Capacity) []string {
 	var s []string
-	if need.CPUs > free.CPUs+1e-9 {
+	if need.CPUs > 0 && need.CPUs > free.CPUs+1e-9 {
 		s = append(s, "cpus")
 	}
-	if need.MemoryMB > free.MemoryMB {
+	if need.MemoryMB > 0 && need.MemoryMB > free.MemoryMB {
 		s = append(s, "memory")
 	}
-	if need.DiskMB > free.DiskMB {
+	if need.DiskMB > 0 && need.DiskMB > free.DiskMB {
 		s = append(s, "disk")
 	}
 	return s
@@ -92,88 +92,4 @@ func meminfo(key string) (int64, bool) {
 		}
 	}
 	return 0, false
-}
-
-// Admission books each runner's min (runner.resources.min) against the
-// host's allocatable capacity, as gha-scaleset does, instead of the limits
-// the hub would book. A runner also needs its min memory to be available
-// now (MemAvailable), when that is known.
-type Admission struct {
-	Ledger   *hub.Ledger
-	Need     hub.Capacity
-	MemAvail func() (int64, bool) // nil = not checked
-}
-
-var _ hub.Admission = (*Admission)(nil)
-
-// NewAdmission returns the admission for c, or nil when runner.resources.min
-// is unset (no host limit; the hub books nothing that can fail). A min the
-// host could never give is an error, as in gha-scaleset.
-func NewAdmission(c *config.Config) (*Admission, error) {
-	m := c.Run.Resources.Min
-	need := hub.Capacity{CPUs: m.CPUs, MemoryMB: m.MemoryMB, DiskMB: m.DiskMB}
-	if need == (hub.Capacity{}) {
-		return nil, nil
-	}
-	alloc := HostCapacity(c.Host)
-	if s := short(need, alloc); len(s) > 0 {
-		return nil, fmt.Errorf("runner.resources.min (%s) exceeds what the host can give runners (%s) in %s; "+
-			"lower the min, or raise host.capacity / lower host.reserve", capString(need), capString(alloc), strings.Join(s, ","))
-	}
-	l := &hub.Ledger{CPUs: alloc.CPUs, MemoryMB: alloc.MemoryMB, DiskMB: alloc.DiskMB}
-	return &Admission{Ledger: l, Need: need, MemAvail: MemAvailableMB}, nil
-}
-
-// Admit implements hub.Admission.
-func (a *Admission) Admit(req hub.Request) *hub.Refusal {
-	if a.Need.MemoryMB > 0 && a.MemAvail != nil {
-		if avail, ok := a.MemAvail(); ok && avail < a.Need.MemoryMB {
-			return &hub.Refusal{Reason: fmt.Sprintf("memAvailable: need %dMB, available %dMB", a.Need.MemoryMB, avail),
-				RetryAfter: hub.DefaultRetryAfter}
-		}
-	}
-	req.Need = a.Need
-	return a.Ledger.Admit(req)
-}
-
-// Force implements hub.Admission.
-func (a *Admission) Force(key string, _ hub.Capacity) { a.Ledger.Force(key, a.Need) }
-
-// Release implements hub.Admission.
-func (a *Admission) Release(key string) { a.Ledger.Release(key) }
-
-// FreeSlots is how many more runners could be admitted now, one after the
-// other, capped at limit (the scaler's Fits).
-func (a *Admission) FreeSlots(limit int) int {
-	used := a.Ledger.Used()
-	free := hub.Capacity{CPUs: a.Ledger.CPUs - used.CPUs, MemoryMB: a.Ledger.MemoryMB - used.MemoryMB, DiskMB: a.Ledger.DiskMB - used.DiskMB}
-	if a.MemAvail != nil {
-		if avail, ok := a.MemAvail(); ok {
-			free.MemoryMB = min(free.MemoryMB, avail)
-		}
-	}
-	n := limit
-	if a.Need.CPUs > 0 {
-		n = min(n, int(free.CPUs/a.Need.CPUs+1e-9))
-	}
-	if a.Need.MemoryMB > 0 {
-		n = min(n, int(free.MemoryMB/a.Need.MemoryMB))
-	}
-	if a.Need.DiskMB > 0 {
-		n = min(n, int(free.DiskMB/a.Need.DiskMB))
-	}
-	return max(0, n)
-}
-
-// AdvertiseAdmittable is runner.resources.advertise's "advertise what fits".
-const AdvertiseAdmittable = "admittable"
-
-// Fits is the scaler's Fits for c: nil (advertise maxRunners) unless
-// runner.resources.advertise is admittable and a min is set (without one,
-// admittable is the same as max, as in gha-scaleset).
-func Fits(c *config.Config, a *Admission) func() int {
-	if a == nil || c.Run.Resources.Advertise != AdvertiseAdmittable {
-		return nil
-	}
-	return func() int { return a.FreeSlots(c.MaxRunners) }
 }

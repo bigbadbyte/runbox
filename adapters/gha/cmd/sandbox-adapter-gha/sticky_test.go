@@ -22,7 +22,7 @@ func TestStickyReset(t *testing.T) {
 	var out strings.Builder
 	d := testDeps(e)
 	d.stdout = &out
-	if err := run(context.Background(), []string{"-config", writeConfigExtra(t, "", stickyYAML), "-sticky-reset"}, &strings.Builder{}, d); err != nil {
+	if err := run(context.Background(), stickyArgs(t), &strings.Builder{}, d); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := e.Images()[app.KeepPrefix+"/gha.default_acme:latest"]; ok {
@@ -37,7 +37,7 @@ func TestStickyResetOffAndErrors(t *testing.T) {
 	var out strings.Builder
 	d := testDeps(newEngine())
 	d.stdout = &out
-	if err := run(context.Background(), []string{"-config", writeConfig(t, ""), "-sticky-reset"}, &strings.Builder{}, d); err != nil {
+	if err := run(context.Background(), []string{"-config", writeConfig(t, ""), "-sticky-reset", "-profile", "default"}, &strings.Builder{}, d); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "runner.sticky is off") {
@@ -46,13 +46,13 @@ func TestStickyResetOffAndErrors(t *testing.T) {
 	e := newEngine()
 	e.PutImage(app.KeepPrefix+"/gha.default_acme:latest", sandboxtest.Image{ID: "sha256:k"})
 	e.Errs = map[string]error{"rmi": errors.New("in use")}
-	err := run(context.Background(), []string{"-config", writeConfigExtra(t, "", stickyYAML), "-sticky-reset"}, &strings.Builder{}, testDeps(e))
+	err := run(context.Background(), stickyArgs(t), &strings.Builder{}, testDeps(e))
 	if err == nil || !strings.Contains(err.Error(), "profile default") {
 		t.Fatalf("rmi: %v", err)
 	}
 	d = testDeps(newEngine())
 	d.newEngine = func() (engine.Engine, error) { return nil, errors.New("no docker") }
-	if err := run(context.Background(), []string{"-config", writeConfigExtra(t, "", stickyYAML), "-sticky-reset"}, &strings.Builder{}, d); err == nil {
+	if err := run(context.Background(), stickyArgs(t), &strings.Builder{}, d); err == nil {
 		t.Fatal("engine error ignored")
 	}
 }
@@ -110,4 +110,9 @@ func TestRunKillBusyOnExit(t *testing.T) {
 	if left, _ := e.List(context.Background(), map[string]string{}); len(left) != 0 {
 		t.Fatalf("runners left: %+v", left)
 	}
+}
+
+func stickyArgs(t *testing.T) []string {
+	t.Helper()
+	return []string{"-config", writeConfigExtra(t, "", stickyYAML), "-sticky-reset", "-profile", "default"}
 }

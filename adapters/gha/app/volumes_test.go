@@ -123,7 +123,7 @@ func TestStageVolumes(t *testing.T) {
 func TestHubConfigVolumes(t *testing.T) {
 	c := testConfig(t)
 	vol := StartVolumes{Mounts: []sandbox.Mount{{Source: "/stage/x", Target: "/mnt/shared"}}, Env: []string{"RUNNER_SHARED_DIR=/mnt/shared"}}
-	p := HubConfig(c, nil, Runtimes[0], RunnerHost{Volumes: vol}).Profiles[Profile]
+	p := hubCfg(c, nil, Runtimes[0], RunnerHost{Volumes: vol}).Profiles[Profile]
 	if len(p.Mounts) != 1 || p.Mounts[0].Source != "/stage/x" {
 		t.Fatalf("mounts %+v", p.Mounts)
 	}

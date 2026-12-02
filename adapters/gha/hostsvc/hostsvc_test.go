@@ -208,9 +208,9 @@ func (s *syncer) last() (int, map[netip.Addr]DNSClient) {
 func TestDNSLink(t *testing.T) {
 	sy := &syncer{}
 	var lookups atomic.Int64
-	ids := []string{"a", "bad"}
-	l := &DNSLink{C: sy, Client: DNSClient{ScaleSet: "acme"}, Log: slog.New(slog.DiscardHandler),
-		IDs: func(context.Context) ([]string, error) { return ids, nil },
+	ids := map[string]DNSClient{"a": {ScaleSet: "acme"}, "bad": {ScaleSet: "acme"}}
+	l := &DNSLink{C: sy, Log: slog.New(slog.DiscardHandler),
+		Runners: func(context.Context) (map[string]DNSClient, error) { return ids, nil },
 		Addr: func(_ context.Context, id string) (netip.Addr, error) {
 			lookups.Add(1)
 			if id == "bad" {
@@ -227,7 +227,7 @@ func TestDNSLink(t *testing.T) {
 	if _, m := sy.last(); len(m) != 1 || m[netip.MustParseAddr("10.213.0.9")].ScaleSet != "acme" || lookups.Load() != 3 {
 		t.Fatalf("set %v lookups %d", m, lookups.Load())
 	}
-	l.IDs = func(context.Context) ([]string, error) { return nil, errors.New("hub") }
+	l.Runners = func(context.Context) (map[string]DNSClient, error) { return nil, errors.New("hub") }
 	if err := l.SyncOnce(bg); err == nil {
 		t.Fatal("ids error")
 	}
@@ -238,8 +238,8 @@ func TestDNSLink(t *testing.T) {
 func TestDNSLinkRun(t *testing.T) {
 	sy := &syncer{err: errors.New("down")}
 	l := &DNSLink{C: sy, Log: slog.New(slog.DiscardHandler),
-		IDs:  func(context.Context) ([]string, error) { return nil, nil },
-		Addr: func(context.Context, string) (netip.Addr, error) { return netip.Addr{}, nil },
+		Runners: func(context.Context) (map[string]DNSClient, error) { return nil, nil },
+		Addr:    func(context.Context, string) (netip.Addr, error) { return netip.Addr{}, nil },
 	}
 	l.Kick()
 	l.Kick()

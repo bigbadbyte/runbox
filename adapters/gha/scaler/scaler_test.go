@@ -595,3 +595,20 @@ func TestHubRemoveFailedKeepsRunner(t *testing.T) {
 		t.Fatal("not forgotten")
 	}
 }
+
+// The pool withdraws its claim for room once it wants no more runners,
+// and on shutdown.
+func TestWithdraw(t *testing.T) {
+	n := 0
+	f := newFixture(t, func(o *Options, _ *hub.Config) { o.Withdraw = func() { n++ } })
+	f.sc.SetOnline(true)
+	f.event(ci.Event{Demand: 1})
+	if n == 0 {
+		t.Fatal("no withdraw at target")
+	}
+	n = 0
+	f.sc.Shutdown(bg, true)
+	if n != 1 {
+		t.Fatalf("shutdown withdraws %d", n)
+	}
+}

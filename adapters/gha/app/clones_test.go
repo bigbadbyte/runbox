@@ -75,7 +75,8 @@ func cloneCfg(t *testing.T) *config.Config {
 func cloneVol(t *testing.T, d *fakeDoer, r any, rec CloneRecorder) (*CloneVolume, *bytes.Buffer) {
 	t.Helper()
 	var b bytes.Buffer
-	vs := CloneVolumes(cloneCfg(t), d, r, rec, slog.New(slog.NewTextHandler(&b, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	prof := config.Profile{ID: config.DefaultProfile, Config: cloneCfg(t)}
+	vs := CloneVolumes(prof, d, r, rec, slog.New(slog.NewTextHandler(&b, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	if len(vs) != 1 || vs[0].Name() != "data" {
 		t.Fatalf("volumes = %v", vs)
 	}
@@ -164,7 +165,7 @@ func TestCloneMounts(t *testing.T) {
 func TestHubConfigCloneMounts(t *testing.T) {
 	c := testConfig(t)
 	rh := RunnerHost{Clones: []clonemgr.Volume{{Name: "a", URI: "/pa", MountPath: "/a"}}, StageDir: "/st"}
-	p := HubConfig(c, nil, Runtimes[0], rh).Profiles[Profile]
+	p := hubCfg(c, nil, Runtimes[0], rh).Profiles[Profile]
 	var s sandbox.Spec
 	if err := p.Prepare(bg, hub.Resolved{Name: "gha-1"}, &s); err != nil {
 		t.Fatal(err)

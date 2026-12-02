@@ -59,13 +59,20 @@ func TestAllowedBinds(t *testing.T) {
 func TestHostPolicy(t *testing.T) {
 	c := hostConfig(t, false)
 	hp := hostPolicy(oneProfile(c), "")
-	if hp.Prefix != "sandbox-gha." || hp.UnitPrefix != app.HostUnitPrefix || !hp.Slices[""] || len(hp.Sticky) != 0 {
+	if !slices.Equal(hp.Prefix, []string{"sandbox-gha."}) || hp.UnitPrefix != app.HostUnitPrefix || !hp.Slices[""] || len(hp.Sticky) != 0 {
 		t.Fatalf("%+v", hp)
 	}
 	c.Run.Sticky.Enabled = true
 	hp = hostPolicy(oneProfile(c), "x-")
-	if hp.Prefix != "x-gha." || !slices.Equal(hp.Sticky, []string{hostrun.StickyKey(app.Owner, app.Keep(c, "").Key)}) {
+	if hp.Prefix[0] != "x-gha." || !slices.Equal(hp.Sticky, []string{hostrun.StickyKey(app.Owner, app.Keep(config.DefaultProfile, c, "").Key)}) {
 		t.Fatalf("%+v", hp)
+	}
+	r := oneProfile(c)
+	r.Profiles = append(r.Profiles, config.Profile{ID: "big", Config: c})
+	hp = hostPolicy(r, "")
+	if !slices.Equal(hp.Prefix, []string{"sandbox-gha.", "sandbox-gha-big."}) || len(hp.Sticky) != 2 ||
+		hp.Sticky[1] != hostrun.StickyKey("gha-big", "big_"+c.Name) {
+		t.Fatalf("aux %+v", hp)
 	}
 }
 

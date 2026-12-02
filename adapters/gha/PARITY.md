@@ -35,7 +35,7 @@ Status: **done**, **todo** (planned design noted), **service** (belongs to the
 | `runner.resources.min.{cpus,memoryMB}`, `advertise` | done | admission; floors (cpu.weight, memory.low, BFQ io weight) via `sandbox.Limits` |
 | `runner.timeouts.{idle,lifetime,job,start,stop}` | done | |
 | `runner.timeouts.admission` | done | scaler: warn + `admission_overdue_total` once per wait (nothing evicted) |
-| `runner.priority` | todo | multi-profile admission order |
+| `runner.priority` | done | `app.Ledger` (gha-scaleset scaler.Ledger, ported): a profile refused for room queues a claim (priority, then first come); later starts of other profiles that would starve it wait; `scaler.Options.Withdraw` drops the claim at target or shutdown |
 | `runner.registryMirror` | done | `DOCKERD_REGISTRY_MIRROR`; gateway port opened; unreachable private mirror refused by `-setup-network` |
 | `runner.imageAuth.{username,password,passwordFile}` | done | `engine.Options.ImageAuth` (module `engine.AuthPuller`); default image only, never reaches a runner |
 | runners may use sudo (no `no-new-privileges`, as gha-scaleset) | done | module `engine.Options.PrivilegeGain` |
@@ -47,7 +47,7 @@ Status: **done**, **todo** (planned design noted), **service** (belongs to the
 | `volumes.shared`, extra volumes (mode, flags, unsafe) | done | `app.StartMounts`; staging (`stage`) in the root phase, checked by the main process; `RUNNER_SHARED_DIR`; live-checked in sysbox |
 | `volumes.repo`, `volumes.workflow` | partial | `jobvol` (ported): per-runner slots `<hostPath>/.slots/<runner>` as module `Receive` mounts, ID-mapped attach on JobStarted (init pid from `hub.Pider`), release when the runner goes, stale slots cleaned after adoption; through `privhelper` when dropped; early attach on the job's `job_claim` (rfc GHA-038: offer book, confirm on start, kill on mismatch or after 2 min; `scaler/early.go`); metrics `volume_attach_total`, `volume_attach_seconds`, `volume_early_attach_total`. Todo: live attach into a real runner (can't run inside sysbox: open_tree ENOSYS) |
 | `volumes.<n>.source.clone.*` | done | `clonevol` (ported) under root-side `clonemgr` (pools per uri, managed btrfs image, quotas, staging, promote, swap loop, space gate); through `privhelper` `clone.*` when dropped; the unprivileged side decides promotion (rules + run ref from GitHub, `app/clones.go`); scaler `RunnerVolume` hooks (prepare before the sandbox, result wait, stale cleanup, `QueueReason` "space"); live-checked on a real btrfs image (`clonemgr/live_linux_test.go`). Metrics todo (step 3) |
-| `aux.<name>.*` | todo | multi-profile (ceiling/floor/free rules, global max) |
+| `aux.<name>.*` | done | every profile in one process (`cmd/profiles.go`): own scale set, scaler, hub profile/client/owner (`app.NamesOf`: root `gha`, aux `gha-<id>`), metrics series and runner slice; shared hub, host services, firewall and `app.Admission` (ledger of mins + root `maxRunners` as the global `Budget`). Cloned volumes keyed `<id>.<name>` for aux (pools shared per uri); the root helper routes job volumes/disks by runner name prefix |
 | `dns.{upstreams,timeout,attempts,cache.*}` | service | `gha-dns` config |
 | `dns.{enabled,listen,control,checkInterval}` | done | |
 | `registryCache.{enabled,listen,control}` | done | |
@@ -59,11 +59,11 @@ Status: **done**, **todo** (planned design noted), **service** (belongs to the
 |---|---|
 | `-config`, `-check` | done |
 | `-version`, `-print-config`, `-print-schema` | done |
-| `-volume-rollback` | done |
-| `-sticky-reset` | done (single profile: needs no `-profile` until `aux` is ported) |
+| `-volume-rollback` | done (needs `-profile`; each uri once) |
+| `-sticky-reset` | done (needs `-profile`, as gha-scaleset) |
 | `-kill-busy-on-exit` | done (`scaler.Options.KillBusyOnExit`) |
-| `-delete-scaleset` | done (`ci.Pool.Delete`; skips root phase, drop and metrics as gha-scaleset; single profile: needs no `-profile` until `aux` is ported) |
-| `-profile` | todo (with `aux`) |
+| `-delete-scaleset` | done (`ci.Pool.Delete`; skips root phase, drop and metrics as gha-scaleset; needs `-profile`) |
+| `-profile` | done |
 | `-setup-network` | adapter-only (gha-scaleset does this in its root phase) |
 
 ## Metrics (`gha_scaleset_*`)
@@ -97,7 +97,7 @@ Todo:
 3. Metrics: jobs/admission, prep phases, per-runner and per-job resources, per-run.
 4. Volumes: start volumes + staging (done), then job volumes (slots, ID-mapped attach, early attach) (done).
 5. Capped disk (done), cloned volumes (done), sticky runners (done).
-6. Runtimes (`runc`, `host`), multi-profile, privilege model (`user`), config reload/source.
+6. Runtimes (`runc`, `host`) (done), multi-profile (done), privilege model (`user`) (done), config reload/source.
 
 ## Target runtimes
 

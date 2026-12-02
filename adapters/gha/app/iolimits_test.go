@@ -107,14 +107,14 @@ func TestIODeviceNoLink(t *testing.T) {
 func TestPrepareIOLimits(t *testing.T) {
 	c := admCfg(t, "runner: {resources: {max: {ioReadMBps: 10, ioWriteIOPS: 50}}}\n")
 	var s sandbox.Spec
-	if err := HubConfig(c, nil, Runtimes[0], RunnerHost{IODev: "8:0"}).Profiles[Profile].Prepare(bg, hub.Resolved{}, &s); err != nil {
+	if err := hubCfg(c, nil, Runtimes[0], RunnerHost{IODev: "8:0"}).Profiles[Profile].Prepare(bg, hub.Resolved{}, &s); err != nil {
 		t.Fatal(err)
 	}
 	if want := (sandbox.IOLimits{Device: "8:0", ReadBps: 10 << 20, WriteIOPS: 50}); s.Limits.IO != want {
 		t.Fatalf("io %+v", s.Limits.IO)
 	}
 	s = sandbox.Spec{}
-	if err := HubConfig(c, nil, Runtimes[0], RunnerHost{}).Profiles[Profile].Prepare(bg, hub.Resolved{}, &s); err != nil || s.Limits.IO.Set() {
+	if err := hubCfg(c, nil, Runtimes[0], RunnerHost{}).Profiles[Profile].Prepare(bg, hub.Resolved{}, &s); err != nil || s.Limits.IO.Set() {
 		t.Fatalf("no device: %+v %v", s.Limits.IO, err)
 	}
 }

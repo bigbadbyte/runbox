@@ -38,8 +38,8 @@ func TestLoadOrder(t *testing.T) {
 	}
 }
 
-// Every load stage's error stops the load; an unported feature or an aux
-// profile is refused naming it (fail closed).
+// Every load stage's error stops the load; an unported feature, or
+// -profile naming an inactive profile is refused naming it (fail closed).
 func TestLoadErrors(t *testing.T) {
 	cfg := writeConfig(t, "")
 	for name, tc := range map[string]struct {
@@ -57,8 +57,8 @@ func TestLoadErrors(t *testing.T) {
 		"volume env":     {fakeEnv("GHA_SCALESET_VOLUMES_X_NOPE=1"), []string{"-config", cfg}, "NOPE"},
 		"aux env":        {fakeEnv("GHA_SCALESET_AUX_P_RUNNER_ALLOWEDRUNTIMES=runc"), []string{"-config", cfg}, "ALLOWEDRUNTIMES"},
 		"invalid":        {fakeEnv(), []string{"-config", cfg, "--maxRunners", "-1"}, "maxRunners"},
-		"unported":       {fakeEnv(), []string{"-config", cfg, "--runner.priority", "5"}, "runner.priority: not ported"},
-		"aux profile":    {fakeEnv("GHA_SCALESET_AUX_P_NAME=p-ci"), []string{"-config", cfg}, "aux profiles"},
+		"unported":       {fakeEnv(), []string{"-config", cfg, "--metrics.exemplars", "false"}, "metrics.exemplars: not ported"},
+		"bad profile":    {fakeEnv(), []string{"-config", cfg, "-profile", "default,nope"}, "unknown or inactive profile(s) nope (active: default)"},
 	} {
 		if _, err := load(t, tc.env, tc.args...); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: want %q, got %v", name, tc.want, err)

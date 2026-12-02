@@ -436,7 +436,7 @@ func TestRunnerHost(t *testing.T) {
 	d := testDeps(newEngine())
 	d.ioDevice = func(string) (string, error) { t.Fatal("looked up without a limit"); return "", nil }
 	dns := []string{"10.213.0.1"}
-	if rh, err := runnerHost(plain, dns, d); err != nil || rh.IODev != "" || rh.DNS[0] != dns[0] || rh.Slice != "" {
+	if rh, err := runnerHost(plain, plain.Profiles[0], dns, d); err != nil || rh.IODev != "" || rh.DNS[0] != dns[0] || rh.Slice != "" {
 		t.Fatalf("no limit: %+v %v", rh, err)
 	}
 	c := config.Default()
@@ -444,23 +444,23 @@ func TestRunnerHost(t *testing.T) {
 	cfg := oneProfile(c)
 	var at string
 	d.ioDevice = func(p string) (string, error) { at = p; return "8:0", nil }
-	if rh, err := runnerHost(cfg, nil, d); err != nil || rh.IODev != "8:0" || at != app.IOLimitsAt {
+	if rh, err := runnerHost(cfg, cfg.Profiles[0], nil, d); err != nil || rh.IODev != "8:0" || at != app.IOLimitsAt {
 		t.Fatalf("limit: %+v %v at %q", rh, err, at)
 	}
 	c.Run.Resources.Max.DiskMB = 2048
 	d.env = fakeEnv("STATE_DIRECTORY=/state")
-	if rh, err := runnerHost(oneProfile(c), nil, d); err != nil || rh.DiskRoot != "/state/disks" || at != "/state" {
+	if rh, err := runnerHost(oneProfile(c), defProfile(c), nil, d); err != nil || rh.DiskRoot != "/state/disks" || at != "/state" {
 		t.Fatalf("disk cap: limits on the images' disk: %+v %v at %q", rh, err, at)
 	}
 	d.ioDevice = func(string) (string, error) { return "", errors.New("no sysfs") }
-	if _, err := runnerHost(cfg, nil, d); err == nil || !strings.Contains(err.Error(), "runner I/O limits: no sysfs") {
+	if _, err := runnerHost(cfg, cfg.Profiles[0], nil, d); err == nil || !strings.Contains(err.Error(), "runner I/O limits: no sysfs") {
 		t.Fatalf("lookup error: %v", err)
 	}
 	d.ioDevice = nil // the real lookup: either result is fine
-	_, _ = runnerHost(cfg, nil, d)
+	_, _ = runnerHost(cfg, cfg.Profiles[0], nil, d)
 	c = config.Default()
 	c.Run.Resources.Min.MemoryMB = 256
-	if rh, err := runnerHost(oneProfile(c), nil, d); err != nil || rh.Slice != "gha-runners-default.slice" {
+	if rh, err := runnerHost(oneProfile(c), defProfile(c), nil, d); err != nil || rh.Slice != "gha-runners-default.slice" {
 		t.Fatalf("min: slice %q %v", rh.Slice, err)
 	}
 }
@@ -519,10 +519,6 @@ func TestRunVolumes(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "existing directory") {
 		t.Fatalf("missing dir: %v", err)
 	}
-}
-
-func oneProfile(c *config.Config) *config.Resolved {
-	return &config.Resolved{Profiles: []config.Profile{{ID: config.DefaultProfile, Config: c}}}
 }
 
 // A max.io* config loads now, and run resolves the disk before the hub.

@@ -146,11 +146,18 @@ func TestHandoffFiles(t *testing.T) {
 	c := config.Default()
 	c.App.PrivateKeyFile = "/k"
 	c.Run.ImageAuth.PasswordFile = "/k"
-	if got := handoffFiles("/c", c); !goslices.Equal(got, []string{"/c", "/k"}) {
+	if got := handoffFiles("/c", oneProfile(c)); !goslices.Equal(got, []string{"/c", "/k"}) {
 		t.Fatalf("%q", got)
 	}
-	if got := handoffFiles("", config.Default()); len(got) != 0 {
+	if got := handoffFiles("", oneProfile(config.Default())); len(got) != 0 {
 		t.Fatalf("%q", got)
+	}
+	aux := config.Default()
+	aux.App.PrivateKeyFile = "/aux"
+	r := oneProfile(c)
+	r.Profiles = append(r.Profiles, config.Profile{ID: "big", Config: aux})
+	if got := handoffFiles("/c", r); !goslices.Equal(got, []string{"/c", "/k", "/aux"}) {
+		t.Fatalf("aux %q", got)
 	}
 }
 
@@ -275,7 +282,7 @@ func TestOpenHelperFD(t *testing.T) {
 	m := privhelper.Client{C: c3}
 	srv := privhelper.NewConn(p)
 	go func() {
-		_ = privhelper.Serve(srv, privhelper.Policy{NamePrefix: "gha-", Kinds: []string{jobvol.KindRepo}}, privhelper.Doers{Vols: jobvol.Set{}})
+		_ = privhelper.Serve(srv, privhelper.Policy{NamePrefix: []string{"gha-"}, Kinds: []string{jobvol.KindRepo}}, privhelper.Doers{Vols: jobvol.Set{}})
 	}()
 	if names, err := m.Slots(); err != nil || len(names) != 0 {
 		t.Fatalf("%q %v", names, err)

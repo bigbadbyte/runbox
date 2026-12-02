@@ -41,6 +41,11 @@ func cfgWith(t *testing.T, uri string, names ...string) *config.Config {
 	return c
 }
 
+// root is c as the root profile.
+func root(c *config.Config) []config.Profile {
+	return []config.Profile{{ID: config.DefaultProfile, Config: c}}
+}
+
 type fixture struct {
 	be  *testutil.FakeClone
 	st  *stage.Fake
@@ -52,7 +57,7 @@ type fixture struct {
 func newFixture(t *testing.T, names ...string) *fixture {
 	t.Helper()
 	f := &fixture{be: testutil.NewFakeClone(), st: &stage.Fake{}, uri: t.TempDir(), log: &bytes.Buffer{}}
-	m, err := Open(cfgWith(t, f.uri, names...), f.opts())
+	m, err := Open(root(cfgWith(t, f.uri, names...)), f.opts())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +71,7 @@ func (f *fixture) opts() Options {
 }
 
 func TestOpenNone(t *testing.T) {
-	m, err := Open(config.Default(), Options{})
+	m, err := Open(root(config.Default()), Options{})
 	if m != nil || err != nil {
 		t.Fatalf("no clones: %v %v", m, err)
 	}
@@ -75,7 +80,7 @@ func TestOpenNone(t *testing.T) {
 func TestOpenBackendError(t *testing.T) {
 	c := cfgWith(t, t.TempDir(), "data")
 	o := Options{Backend: func(string) (clonevol.Backend, error) { return nil, errors.New("nope") }}
-	if _, err := Open(c, o); err == nil || !strings.Contains(err.Error(), "volumes.data") {
+	if _, err := Open(root(c), o); err == nil || !strings.Contains(err.Error(), "volumes.data") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -85,20 +90,20 @@ func TestOpenBadVolume(t *testing.T) {
 	x := c.Volumes["data"]
 	x.Mode = "q"
 	c.Volumes["data"] = x
-	if _, err := Open(c, Options{}); err == nil {
+	if _, err := Open(root(c), Options{}); err == nil {
 		t.Fatal("bad mode accepted")
 	}
 	x.Mode = "rwx"
 	x.Source.Clone.Space.Warn = "nonsense"
 	c.Volumes["data"] = x
 	o := Options{Backend: func(string) (clonevol.Backend, error) { return testutil.NewFakeClone(), nil }}
-	if _, err := Open(c, o); err == nil || !strings.Contains(err.Error(), "space") {
+	if _, err := Open(root(c), o); err == nil || !strings.Contains(err.Error(), "space") {
 		t.Fatalf("bad space: %v", err)
 	}
 	x.Source.Clone.Space.Warn = ""
 	x.Source.Clone.Refresh.Prepare = []config.PrepareStep{{Type: "nosuch"}}
 	c.Volumes["data"] = x
-	if _, err := Open(c, o); err == nil || !strings.Contains(err.Error(), "prepare[0]") {
+	if _, err := Open(root(c), o); err == nil || !strings.Contains(err.Error(), "prepare[0]") {
 		t.Fatalf("bad step: %v", err)
 	}
 }
@@ -120,6 +125,33 @@ func TestSharedPoolAndVolumes(t *testing.T) {
 	}
 	if got := vs[1].Source("/st", runner); !strings.HasPrefix(got, "/st/clone-nedata-"+runner+"-") {
 		t.Fatalf("staged source = %s", got)
+	}
+}
+
+// An aux profile's volumes are keyed "<id>.<name>"; profiles on one uri
+// share its pool.
+func TestAuxProfileKeys(t *testing.T) {
+	if Key(config.DefaultProfile, "data") != "data" || Key("big", "data") != "big.data" {
+		t.Fatal("keys")
+	}
+	be, uri := testutil.NewFakeClone(), t.TempDir()
+	o := Options{Backend: func(string) (clonevol.Backend, error) { return be, nil }, Stager: &stage.Fake{}}
+	m, err := Open(append(root(cfgWith(t, uri, "data")), config.Profile{ID: "big", Config: cfgWith(t, uri, "data", "nedata")}), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Names(m.Volumes()); !slices.Equal(got, []string{"big.data", "big.nedata", "data"}) || len(m.pools) != 1 {
+		t.Fatalf("names %v pools %d", got, len(m.pools))
+	}
+	if err := m.Prepare("big.data", runner); err != nil {
+		t.Fatal(err)
+	}
+	bad := cfgWith(t, uri, "data")
+	x := bad.Volumes["data"]
+	x.Mode = "q"
+	bad.Volumes["data"] = x
+	if _, err := Open([]config.Profile{{ID: "big", Config: bad}}, o); err == nil {
+		t.Fatal("bad aux volume")
 	}
 }
 
