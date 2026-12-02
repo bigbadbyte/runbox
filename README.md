@@ -2,7 +2,8 @@
 
 `github.com/bigbadbyte/runbox` runs processes in isolated boxes ("sandboxes") on one Linux host
 (Go 1.25). It imports nothing from its users; `deps_test.go` enforces that. It grew inside the
-wisp repository (RFC 057/061 there) and moved here; this branch is not released yet.
+wisp repository (RFC 057/061 there) and moved here; this branch is not released yet. Work is
+tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md](PROGRESS.md).
 
 ## Modules
 

@@ -2,7 +2,8 @@
 
 The adapter replaces gha-scaleset only when every row below is **done** (QUESTIONS Q13:
 production uses all of them; nothing may degrade). Keys, names and defaults are
-gha-scaleset's. Reference: `tools/gha-scaleset` at lib-devops 0.23.0.
+gha-scaleset's. Reference: `tools/gha-scaleset` at lib-devops `main` @
+`31d12c4f194880cbd8658ba946c9cdb7c9313594` (tag `gha-scaleset-v0.23.0` plus two docs-only commits).
 
 The config package is gha-scaleset's, ported verbatim, so every key below already parses,
 validates and has its env/flag form. A **todo** key is refused at load unless it is at its

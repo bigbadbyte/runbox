@@ -1,0 +1,103 @@
+---
+id: "002"
+title: "runbox: split adapters/gha into a generic CI layer and a GitHub driver"
+state: TODO
+owner: unassigned
+depends: ["001"]
+---
+
+# RFC 002 — runbox: generic CI layer + GitHub driver
+
+## Status
+Proposed 2026-12-02 (roadmap step 2, supervisor: "Proceed headlessly with 1 and 2"). It is built
+on branch **`claude/ci-split`** in `bigbadbyte/runbox`, cut from `claude/import`. It is not
+merged into a release until step 1 (the GitHub switch, RFC 001 / QUESTIONS Q18) runs in
+production: "Don't rename anything before production runs on it."
+
+**Branch point.** `claude/ci-split` starts from `claude/import` @ `b0b3df2`, whose
+`adapters/gha` ports gha-scaleset from **lib-devops `main` @
+`31d12c4f194880cbd8658ba946c9cdb7c9313594`** (2026-11-27; tag `gha-scaleset-v0.23.0` + two
+docs-only commits). gha-scaleset changes after that commit are not in the split; port them to
+`claude/import` first, then merge into `claude/ci-split`.
+
+## Problem
+`adapters/gha` (the `sandbox-adapter-gha` binary) is gha-scaleset's successor. Most of it is not
+GitHub-specific: scaler, admission, volumes, clone pools, disks, firewall, metrics, config
+loading, reload, root helper. But GitHub names are hard-wired throughout:
+
+- metric namespace `gha_scaleset` (const `metrics.ns`, ~135 literal uses incl. help texts and
+  `clonevol.go`'s `"gha_scaleset_volume_"`);
+- env prefix `GHA_SCALESET_` (`config.EnvName`, `removed.go`, `deprecated.go`,
+  `profiles_args.go` `GHA_SCALESET_AUX_`/`_VOLUMES_`, `jobvol.EnvMounts`,
+  `reloadwire.envDocFile`);
+- image labels `io.bbb.gha-scaleset.*` (`app/runtime.go`), phases file `/run/gha-phases`
+  (`scaler/boot.go`), name defaults `gha-<name>-`, `gha-sticky`, `gha-host-runner-`;
+- the driver interface already exists (`ci.Driver`, `ci.Pool`, `ci.Register`) and `github` is
+  its only implementation, but the config schema has GitHub keys (`app.*`, `runnerGroup`) at
+  top level.
+
+A GitLab or Bitbucket driver (roadmap step 4) would otherwise either inherit `gha_scaleset_*`
+metrics and `GHA_SCALESET_*` env, or fork the adapter.
+
+## Goal / scope
+- A **generic CI layer** (`adapters/ci`: scaler, app, config core, metrics, host services,
+  root helper, the `ci` driver interface) that knows no CI system.
+- A **GitHub driver** (`adapters/ci/drivers/github`, plus the GitHub config profile) and the
+  `sandbox-adapter-gha` binary as a thin main that picks the GitHub **profile**.
+- A profile sets the **metric namespace**, **env prefix**, image label prefix, phases-file path
+  and name defaults. Defaults for GitHub = today's values, **byte-identical**.
+- Out of scope: new drivers (step 4), custom job spec (step 3), renaming anything that the
+  GitHub binary exposes.
+
+## Design
+1. **Profile type** (`adapters/ci/profile`):
+   ```go
+   type Profile struct {
+       Binary         string // "sandbox-adapter-gha"
+       MetricNS       string // "gha_scaleset"
+       EnvPrefix      string // "GHA_SCALESET_"
+       LabelPrefix    string // "io.bbb.gha-scaleset."  (image contract, runtimes, managed network)
+       PhasesFile     string // "/run/gha-phases"
+       NamePrefix     string // "gha-"  (namePrefix default gha-<name>-, gha-sticky, gha-host-runner-)
+       DefaultDriver  string // "github"
+   }
+   ```
+   One value, passed down at construction (no package globals); `profile.GitHub` is the only
+   built-in. Config options get the env prefix from it; `metrics.NewRegistry` takes the
+   namespace; help texts that quote metric names use a `{ns}` placeholder rendered once.
+2. **Driver-owned config keys.** `ci.Driver` gains `Options() []config.Option` and
+   `Credentials(c) ci.Credentials`. GitHub's `app.*`, `token`, `runnerGroup` move into the
+   driver's option set but keep **their key paths, defaults and help texts**; the generated
+   schema and README tables stay identical for the GitHub profile.
+3. **Neutral facts.** `ci.Job`/`RunnerJob`/`RefFacts` already carry owner/repo/run id; keep
+   them, rename nothing GitHub-visible. GitHub-only fields move behind the driver.
+4. **Phases file / image contract.** The runner image contract (`<LabelPrefix>contract`,
+   `<LabelPrefix>runtimes`, `job_claim` / `runner_start` lines) is per profile; a non-GitHub
+   profile documents its own.
+5. **Package moves** in small steps, each gated: `ci` → `adapters/ci/ci`; then metrics (ns as a
+   parameter); then config (env prefix); then scaler/app/hostsvc/...; finally
+   `adapters/gha` = `cmd/sandbox-adapter-gha` + `drivers/github`. Go module layout: one module
+   `adapters/ci`; `adapters/gha` either stays a module that depends on it or is folded in (open
+   question 1).
+
+## Acceptance criteria
+- [ ] Golden tests (added **before** the first move, on `claude/import` state): the full list
+      of metric names + help texts + label sets the GitHub binary registers; the config key
+      list with defaults, help texts, env names and flags (`-h` output); the generated
+      `config.schema.json`; `-print-config` of the examples. All unchanged after the split.
+- [ ] `sandbox-adapter-gha` behaviour unchanged: existing tests pass without edits to their
+      expectations; gate green (≥ 90 % coverage per package, size caps).
+- [ ] A second, test-only profile (`MetricNS: "ci_test"`, `EnvPrefix: "CITEST_"`) runs the scaler
+      end to end against a fake driver, and its metrics/env carry only its own prefixes (no
+      `gha_scaleset` / `GHA_SCALESET` anywhere in its output).
+- [ ] `adapters/ci` imports nothing GitHub-specific (`deps_test`: no `actions/scaleset`, no
+      `drivers/github`).
+- [ ] README of `adapters/ci` documents the profile, the driver interface and the image contract.
+
+## Open questions
+1. Module layout: `adapters/ci` as a new module with `adapters/gha` depending on it, or one
+   module `adapters/ci` with the GitHub binary under `adapters/ci/cmd/sandbox-adapter-gha`
+   (moves the `adapters/gha/vX` tag line). Default: new module, `adapters/gha` keeps its path
+   and tags.
+2. Name defaults (`gha-` prefixes) for non-GitHub profiles: per profile (default) or one neutral
+   `ci-` default.

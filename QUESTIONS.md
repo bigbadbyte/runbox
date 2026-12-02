@@ -1,0 +1,162 @@
+# QUESTIONS — runbox
+
+Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repository: each has
+its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
+from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
+
+## Q19. Copy AGENTS.md / DEVELOPMENT.md into runbox?
+
+- **Ticket:** [rfc/README.md](rfc/README.md).
+- **Context:** runbox now keeps its own RFCs, questions and handoff. The shared process files
+  live in ai-os and must stay identical across repositories; the agent may not edit them.
+- **Blocking:** no.
+- **Default used:** `rfc/README.md` points to ai-os `AGENTS.md` / `DEVELOPMENT.md`; the same
+  rules (ticket states, gate, size caps, coverage floor) apply.
+- **Alternatives:** copy both files unchanged into runbox (self-contained once open-sourced).
+
+## Q13. Which gha-scaleset host services must the adapter have before it replaces gha-scaleset?
+
+- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3 progress, Open question 3).
+- **Context:** `libs/go/sandbox-adapter-gha` runs runners through the hub (live-tested on sysbox).
+  It now has metrics and the runner **firewall** (`-setup-network`, root, gha-scaleset's `netfw`
+  verbatim; the systemd unit runs it before every start) and, since 2026-11-30, the registry
+  cache and DNS forwarder links (it uses gha-scaleset's running services). It still lacks: job
+  volumes (repovol), staging, sticky runners, capped disk, cloned volumes, start timeout, the
+  job store, and gha-scaleset's periodic firewall drift check (the unit re-installs the rules
+  at every start).
+- **Blocking:** no for building; yes before production replaces gha-scaleset (only if that
+  deployment uses one of the missing services).
+- **Default used:** firewall built as a separate root step (the adapter stays unprivileged);
+  the rest are listed as missing in the adapter README.
+- **Alternatives:** port the others only when a deployment needs them (repovol needs root and
+  id-mapped mounts).
+- **Answered 2026-11-30 (supervisor):** production uses **all** of them; the feature set must
+  not degrade. So the adapter replaces gha-scaleset only once it has every one: job volumes
+  (repovol), staging, sticky runners, capped disk, cloned volumes, start timeout, job store,
+  and the firewall drift check. Order agreed: drift check, job store, start timeout, then the
+  rest. Drift check, job store and start timeout done 2026-11-30. Found while porting the job store: the
+  per-runner resource metrics (rfc GHA-008/013, `metrics.runLabels`, `metrics.perRun`) are also
+  missing and also needed for parity; added to the list.
+  2026-11-30 (sudo granted): a key-by-key check found more gaps than the list above (gha-scaleset
+  has 99 config keys; the adapter covered about 35). The full inventory, with status and plan per
+  key, flag and metric, is in `libs/go/sandbox-adapter-gha/PARITY.md`. One mismatch to fix
+  first: the adapter read `runner.resources.{cpus,memoryMB,pids}`, which gha-scaleset rejects;
+  its keys are `runner.resources.max.*`.
+  **Status 2026-12-02:** every PARITY.md row is ported in `bigbadbyte/runbox` branch
+  `claude/import`; only live host checks remain (see PROGRESS.md).
+
+## Q14. sandbox-adapter-gha: drop privileges with gha-scaleset's `user:`, or systemd's `User=`?
+
+- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3, `libs/go/sandbox-adapter-gha`).
+- **Context:** per-job volumes (`volumes.repo/workflow`) need root for each attach, for the
+  whole run. The adapter's unit used `User=` plus a root `ExecStartPre=+... -setup-network`;
+  that leaves no root process to do attaches.
+- **Blocking:** no.
+- **Default used (agreed design 2026-12-01, root helper):** gha-scaleset's model and key. The
+  service starts as root, runs the root phase in-process, then with `user:` re-runs itself as
+  that user with **no** capability (gha-scaleset kept CAP_SYS_ADMIN etc.). The root parent stays
+  and does only validated per-job volume operations over a socket pair (`privhelper`). The unit
+  (`deploy/sandbox-adapter-gha.service`) now has no `User=` and no mount-namespace sandboxing
+  (attach mounts must be in the host namespace), like gha-scaleset's. `-setup-network` still
+  works as a standalone root step.
+- **Alternatives:** `User=` with ambient capabilities (no helper, but the whole process keeps
+  CAP_SYS_ADMIN); a separate root helper service with its own unit and socket (two units to
+  deploy and keep in step).
+- **Cloned volumes (2026-12-01, same rule):** gha-scaleset's dropped daemon kept CAP_SYS_ADMIN
+  and CAP_FOWNER to snapshot, delete and limit btrfs subvolumes itself. The adapter keeps no
+  capability, so the root parent owns the clone pools (package `clonemgr`: clone, staging mount,
+  release, promote, swap loop, free-space checks) and the unprivileged side asks over the helper
+  (`clone.prepare`, `clone.release`, `clone.promote`, `clone.list`, `clone.open`). The refresh
+  rules (and the GitHub ref lookup) stay in the unprivileged side; root only promotes runners of
+  configured volumes named like ours. One visible difference: with `user:`, gha-scaleset made the
+  first (empty) base owned by the service user; here it is root-owned, as gha-scaleset without
+  `user:`. Alternative: run clone ops in the child with CAP_FOWNER + CAP_SYS_ADMIN (gha-scaleset's
+  way; breaks "no caps").
+
+## Q16. sandbox-adapter-gha `host` runtime: where does it live?
+
+- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md) (was ai-os RFC 061) (table: `runtime/host` → module
+  `host` jail, or a port of gha-scaleset's host runtime as a new module backend).
+- **Context:** the module's `jail` can't run a runner: no image root (overlay of the runner
+  image), no holder container on the runner network, no systemd unit with limits and a closed
+  device policy, no nested dockerd, no user namespace option. gha-scaleset's host runtime has all
+  of that (~2,000 lines).
+- **Blocking:** no.
+- **Default used:** port it into the module as a new backend package `hostrun` (name
+  `hostrun`), frontend-neutral: everything comes from `sandbox.Spec`; the holder goes through the
+  engine port; root work (unpack, overlay, units) behind a `Root` port with an in-process
+  implementation; the adapter plugs its privilege helper in as another `Root`. The `jail` stays
+  as is (wisp uses it).
+- **Alternatives:** keep it inside the adapter (faster, not reusable); or grow `jail` into it
+  (mixes two different threat models in one backend).
+- **Status (2026-12-01):** default implemented: `hostrun` backend plus adapter wiring
+  (`app/host.go`, `cmd/sandbox-adapter-gha/host.go`, `privhelper` host ops). Live root test of
+  a real runner still open.
+
+## Q15. sandbox-adapter-gha sticky runners: start fresh once after the switch?
+
+- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3, `libs/go/sandbox-adapter-gha`).
+- **Context:** gha-scaleset keeps a sticky runner's state as image `gha-sticky/default_<name>`
+  and volume `gha-sticky-default_<name>-docker`. The sandbox module puts the owner in every kept
+  name (one owner never starts from another's state), so the adapter uses
+  `gha-sticky/gha.default_<name>` and `gha-sticky-gha.default_<name>-docker`.
+- **Blocking:** no.
+- **Default used:** new names. The first sticky runner after the switch starts from a clean
+  image (one slow job: packages and Docker images are fetched again). gha-scaleset's old image
+  and volume stay until removed by hand (`docker rmi gha-sticky/default_<name>`,
+  `docker volume rm gha-sticky-default_<name>-docker`); the switch notes will list that.
+- **Alternatives:** retag the old image and copy the old volume to the new names as a one-off
+  switch step (keeps the state, needs a script); or a module option to drop the owner from kept
+  names (weaker separation between owners).
+
+## Q17. runbox adapter: names and privilege-helper choices made while porting
+
+- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3; repo `bigbadbyte/runbox`,
+  branch `claude/import`).
+- **Context:** while porting the last gha-scaleset features, three choices had no exact
+  gha-scaleset counterpart, because the adapter runs the scaler with **no** root rights and asks
+  a small root "helper" process for anything privileged.
+- **Blocking:** no.
+- **Defaults used:**
+  1. **Cloned volume keys** across profiles: `clonemgr.Key(profile, name)`. The root profile
+     keeps the plain name; an aux profile uses `<profile>.<name>`. Metrics still label the plain
+     volume name, as gha-scaleset does.
+  2. **Root-only metric reads** (Docker disk usage under `/var/lib/docker`, nested containers
+     under the runner's Docker data) go through new helper requests `res.disk` / `res.nested`.
+     The helper only answers for a 64-hex container id whose name is one of this config's
+     runners (engine prefix + owner + `.` + runner name), and caps the nested list at 1000.
+     cgroup and `/proc` files are world-readable, so the unprivileged process reads them directly.
+  3. **Clone metrics when dropped:** the pools live in the root parent, so `clone.prepare` now
+     returns the setup time, `clone.promote` the skip reason, and a new `clone.stats` returns a
+     pool's sizes and free space (only for configured volume names).
+- **Alternatives:** (2) give the service user read access to `/var/lib/docker` (weaker); or drop
+  disk/nested series when dropped (degrades metrics, against Q13).
+
+## Q18. runbox: approve the first release and the production switch?
+
+- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3, roadmap step 1); repo
+  `bigbadbyte/runbox`, branch `claude/import`. Switch steps and rollback:
+  `adapters/gha/SWITCH.md`.
+- **Context:** everything in PARITY.md is ported; gate and all root tests (in throwaway
+  containers) are green. Ready for release except for the decisions below.
+- **Blocking:** yes for the release (tags) and the production switch; no for anything else.
+- **Asks:**
+  1. **Tags.** Proposed: core `v0.2.0` (wisp already tagged `libs/sandbox/v0.1.0`),
+     `engine/docker/v0.2.0`, `adapters/gha/v0.1.0`; the release commit drops the `replace`
+     directives. Binaries: `scripts/build-adapter.sh 0.1.0` (linux amd64/arm64; default runner
+     image `ghcr.io/bigbadbyte/lib-devops/gha-runner:0.23.0`, the one gha-scaleset 0.23.0
+     pins). Who tags and pushes, and is `claude/import` merged to `main` first?
+  2. **Live checks on the first host**, which the dev sandbox can't do: per-job volumes on a
+     sysbox runner (`volumes.repo`/`workflow`) and `runner.runtime: host` under systemd
+     (SWITCH.md "Live checks"). Which host, and may the agent run them there?
+  3. **Switch guard.** Default used: the adapter refuses to start (and `-check` fails) while any
+     running container has `io.bbb.gha-scaleset.managed=true`, because it can't adopt those
+     runners and they share its name prefix, volume slots and clone pools (its stale cleanup
+     would detach their volumes mid-job). Alternative: skip such names in the stale cleanup
+     and start anyway (faster switch, more code paths to trust).
+  4. **Root-test image.** `scripts/test-root.sh` builds `runbox-root-test:1` locally from
+     `scripts/root-test.Dockerfile` (ubuntu:noble + btrfs-progs): the runner image has no
+     `mkfs.btrfs`. OK, or publish it?
+- **Default used:** nothing tagged or released; the switch is documented, not done.
+- **Alternatives:** (1) start the adapter at `v1.0.0` as gha-scaleset's successor; (2) a staging
+  host first.
