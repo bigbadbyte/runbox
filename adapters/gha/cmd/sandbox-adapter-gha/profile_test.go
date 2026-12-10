@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/profile"
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
 	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
 	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
 	"github.com/bigbadbyte/runbox/adapters/gha/scaler"

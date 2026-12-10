@@ -35,7 +35,7 @@ gate_module() {
     exit "$rc"
   fi
   low="$(echo "$out" | awk -v floor="$floor" '
-    /coverage:/ { for (i = 1; i <= NF; i++) if ($i == "coverage:") { c = $(i + 1); sub("%", "", c); if (c + 0 < floor) print $2, c "%" } }')"
+    /coverage:/ { for (i = 1; i <= NF; i++) if ($i == "coverage:") { c = $(i + 1); if (c == "[no") next; sub("%", "", c); if (c + 0 < floor) print $2, c "%" } }')"
   if [ -n "$low" ]; then
     echo "coverage below ${floor}% in $1:" >&2
     echo "$low" >&2

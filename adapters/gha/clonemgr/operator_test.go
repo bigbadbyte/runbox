@@ -12,9 +12,9 @@ import (
 
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 	"github.com/bigbadbyte/runbox/adapters/ci/clonevol"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/diskimg"
 	"github.com/bigbadbyte/runbox/adapters/ci/testutil"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
 )
 
 func fakeOpts(be clonevol.Backend) Options {

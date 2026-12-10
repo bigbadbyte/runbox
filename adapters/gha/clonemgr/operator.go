@@ -12,8 +12,8 @@ import (
 
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 	"github.com/bigbadbyte/runbox/adapters/ci/clonevol"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/diskimg"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
 )
 
 // Rollback is -volume-rollback <volume>: the previous base of that

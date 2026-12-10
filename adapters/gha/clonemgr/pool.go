@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/clonevol"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 )
 
 // pool is one uri's pool, its free-space layers and alarm.

@@ -12,7 +12,7 @@ import (
 	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/hub"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 )
 
 func TestIOLimits(t *testing.T) {

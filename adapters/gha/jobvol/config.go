@@ -1,6 +1,6 @@
 package jobvol
 
-import "github.com/bigbadbyte/runbox/adapters/gha/config"
+import "github.com/bigbadbyte/runbox/adapters/ci/config"
 
 // FromConfig is gha-scaleset's jobVolumes: volumes.repo and
 // volumes.workflow when enabled, with their mode (validated at load).

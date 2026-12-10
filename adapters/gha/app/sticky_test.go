@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/hub"
 )
 

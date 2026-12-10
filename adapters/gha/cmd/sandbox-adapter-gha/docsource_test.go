@@ -9,8 +9,8 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/configuration"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
 )
 
 // stubRemote is a source type "stub" serving documents by url:path (the

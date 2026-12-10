@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/bigbadbyte/runbox"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 )
 
 // KeepPrefix names the kept runner state (runner.sticky), as gha-scaleset:

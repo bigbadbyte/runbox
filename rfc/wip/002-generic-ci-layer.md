@@ -27,7 +27,7 @@ guards. Branch now based on `claude/import` @ `f531761`.
 **Progress.** Golden tests done (`ci-split`): `adapters/gha/metrics/testdata/{core,segments}_*.golden`
 (every metric desc: name, help, variable labels; default and all-on options; segments
 `runners`, `per_run`, `clonevol`, `dns`, `registry_cache`) and
-`adapters/gha/config/testdata/{flags,env}.golden`, `print-config/*.golden` (all 18 YAML
+`adapters/gha/configtest/testdata/{flags,env}.golden` (was `config/testdata`), `print-config/*.golden` (all 18 YAML
 examples). Each was checked byte for byte against the same output from lib-devops `31d12c4`.
 The check found two parity bugs, fixed on `claude/import` (`de4f52c`): eleven core help texts
 had been reworded, and the `dns` / `registry_cache` segments were missing. Schema: the existing
@@ -98,7 +98,7 @@ released before 001. Next: the profile type, then the namespace and env prefix a
 - **Moves 1 and 2 done:** every leaf plus `hostnet` and `hostsvc` now live in `adapters/ci`.
   `adapters/ci/go.mod` requires the core (`replace ../..`) at the same `x/crypto`/`x/sys`
   versions gha uses (no bumps). `scripts/test-root.sh` knows `adapters/ci/*` (root tests of
-  `stage`). `adapters/gha/config/deps_test.go` now checks the 11 packages left in gha;
+  `stage`). `adapters/gha/config/deps_test.go` (now `configtest/deps_test.go`) checks the packages left in gha;
   `adapters/ci/ci/deps_test.go` covers the moved ones.
 - **Design 2 done (driver-owned keys):** `ci.Configurable` (`Config() ConfigSpec`, `Finalize`,
   `Validate`, `Credentials`) replaces the planned `Options() []config.Option`, so `ci` never
@@ -111,6 +111,15 @@ released before 001. Next: the profile type, then the namespace and env prefix a
   Test-only change: tests read `c.DriverValue("token")` instead of `c.Token`, with the same
   expectations. Packages that must not link the GitHub driver (`app`, `rundisk`) register
   `testutil.TokenDriver` as `github` in their tests.
+- **Move 3 done (`config`):** `adapters/ci/config`. Its tests stay generic: they register
+  `testutil.AppDriver` (the GitHub driver's keys and checks, without the GitHub code) and
+  `testutil.RegisterGHARuntimes` (was `config/backend_test.go`). The tests of what the GitHub
+  binary ships moved to `adapters/gha/configtest` (tests only, real driver): goldens and
+  `testdata/`, committed schema, examples, deploy example, PARITY.md runtimes table, the
+  module deps guard, and `TestAppDriverMatchesGitHub` (stand-in = real keys and verdicts).
+  New exported read-only API for that: `config.Keys()` (`KeyInfo`) and `config.VolumeFields()`.
+  `adapters/ci` gains the test dependency `jsonschema/v6 v6.0.3` (gha's version). The gate
+  skips coverage for test-only packages (`[no statements]`).
 - `TestReloadProfiles` ("timed out: aux started") sometimes fails under the full gate's load.
   This predates RFC 002: 0 of 12 runs fail alone, before and after these changes.
 

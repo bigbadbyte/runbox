@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/runtime"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
 	"github.com/bigbadbyte/runbox/engine"
 	"github.com/bigbadbyte/runbox/hostrun"
 	"github.com/bigbadbyte/runbox/sandboxtest"

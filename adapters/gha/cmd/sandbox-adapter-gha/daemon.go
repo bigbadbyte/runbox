@@ -8,11 +8,11 @@ import (
 	"log/slog"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/configuration"
 	"github.com/bigbadbyte/runbox/adapters/ci/diskimg"
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
 	"github.com/bigbadbyte/runbox/adapters/gha/clonemgr"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
 	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
 )
 

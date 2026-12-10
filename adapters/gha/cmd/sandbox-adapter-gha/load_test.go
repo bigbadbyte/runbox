@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
 )
 
 func load(t *testing.T, env envSource, args ...string) (*config.Resolved, error) {

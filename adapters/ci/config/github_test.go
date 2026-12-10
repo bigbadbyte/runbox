@@ -4,9 +4,16 @@ import (
 	"strings"
 	"testing"
 
-	// The config tests use the GitHub driver's keys (app.*, token), as gha-scaleset's did.
-	_ "github.com/bigbadbyte/runbox/adapters/gha/driver/github"
+	"github.com/bigbadbyte/runbox/adapters/ci/testutil"
 )
+
+// The config tests use gha-scaleset's documents: the GitHub driver's keys
+// (app.*, token), from a stand-in with the same keys and checks (the real
+// driver: adapters/gha/configtest), and its runtimes.
+func init() {
+	testutil.RegisterAppDriver("github")
+	testutil.RegisterGHARuntimes()
+}
 
 func mustSetDriver(t *testing.T, c *Config, key, v string) {
 	t.Helper()

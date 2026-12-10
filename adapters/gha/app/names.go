@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 )
 
 // Names are one gha profile's names on the hub: its client, hub profile

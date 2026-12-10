@@ -5,8 +5,8 @@ import (
 	"net/netip"
 	"path/filepath"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/runtime"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
 	"github.com/bigbadbyte/runbox/hostrun"
 	"github.com/bigbadbyte/runbox/uidslots"
 )

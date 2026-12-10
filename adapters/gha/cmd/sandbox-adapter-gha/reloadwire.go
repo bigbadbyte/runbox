@@ -10,8 +10,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/configuration"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
 )
 
 // Reload wiring (gha-scaleset rfc GHA-029 §5, §6).

@@ -10,7 +10,7 @@ import (
 
 	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
 	"github.com/bigbadbyte/runbox/backends/sysbox"
 	"github.com/bigbadbyte/runbox/engine"

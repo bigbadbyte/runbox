@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/bigbadbyte/runbox"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 )
 
 // IOLimitsAt is the path whose disk runner IO limits apply to: Docker's

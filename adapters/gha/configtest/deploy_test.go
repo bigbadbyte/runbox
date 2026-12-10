@@ -1,9 +1,11 @@
-package config
+package configtest
 
 import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 )
 
 // The shipped deploy example validates and loads (install.sh copies it to
@@ -18,11 +20,11 @@ func TestDeployExampleLoads(t *testing.T) {
 	if err := compileSchema(t).Validate(yamlToJSONValue(t, p)); err != nil {
 		t.Fatalf("schema: %v", err)
 	}
-	c := Default()
-	if err := LoadFile(c, p); err != nil {
+	c := config.Default()
+	if err := config.LoadFile(c, p); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ResolveFor(HostCapabilities(), c, nil, nil); err != nil {
+	if _, err := config.ResolveFor(config.HostCapabilities(), c, nil, nil); err != nil {
 		t.Fatalf("loader: %v", err)
 	}
 }

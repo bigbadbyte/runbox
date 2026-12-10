@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 )
 
 // cliFlags are the command's own flags (gha-scaleset's names); every config

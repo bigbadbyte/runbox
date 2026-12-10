@@ -16,7 +16,8 @@ gha-scaleset, and back: [SWITCH.md](SWITCH.md).
 | `../ci/ci` (module `adapters/ci`) | CI driver registry and types (ported verbatim; moved by RFC 002). |
 | `driver/github` | GitHub scale-set driver: session, job offers, JIT registrations (ported). |
 | `scaler` | Runner count, idle timeout, revoke, adoption after a restart. |
-| `config` | gha-scaleset 0.23.0's config, ported verbatim (keys, env, flags, aux, schema), plus `adapter.go` (helpers) and `ported.go` (refuses features not ported yet). |
+| `../ci/config` | gha-scaleset 0.23.0's config, ported verbatim (keys, env, flags, aux, schema), plus `adapter.go` (helpers) and `ported.go` (refuses features not ported yet). The CI driver adds its own keys (GitHub: `app.*`, `token`). |
+| `configtest` | Tests only: the config against what this binary ships, with the real GitHub driver (committed schema, examples, deploy example, PARITY.md runtimes table, golden flags/env/`-print-config`), and the deps guard of this module. |
 | `../ci/runtime`, `../ci/clonevol` | Runtime capability registry and cloned volumes (ported from gha-scaleset). |
 | `app` | Hub profile/client for runners, session loop with backoff, tick loop. |
 | `metrics` | Prometheus series under gha-scaleset's names; `/metrics`, `/healthz`, `/readyz`. |
@@ -39,7 +40,7 @@ README](../ci/README.md)). The generic layer knows no CI system. Two things pick
 
 - **Profile** (`profile.Profile`, set once at startup by `applyProfile`). It holds every name the
   binary shows its users. `profile.GitHub` has gha-scaleset's values, byte for byte; golden tests
-  in `config/testdata` and `metrics/testdata` pin them.
+  in `configtest/testdata` and `metrics/testdata` pin them.
 
   | Field | GitHub | Used for |
   |---|---|---|

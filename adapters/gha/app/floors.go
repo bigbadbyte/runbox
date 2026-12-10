@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/bigbadbyte/runbox"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 )
 
 // Floors are gha-scaleset's resource floors (rfc GHA-011, profile.go floors):

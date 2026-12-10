@@ -1,7 +1,6 @@
 package config
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -119,29 +118,6 @@ func TestRuntimesHelp(t *testing.T) {
 		if !strings.Contains(h, w) {
 			t.Errorf("runtimes help lacks %q:\n%s", w, h)
 		}
-	}
-}
-
-func TestReadmeRuntimesTableUpToDate(t *testing.T) {
-	b, err := os.ReadFile("../PARITY.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const begin, end = "<!-- runtimes:begin -->\n", "<!-- runtimes:end -->"
-	s := string(b)
-	i, j := strings.Index(s, begin), strings.Index(s, end)
-	if i < 0 || j < i {
-		t.Fatal("PARITY.md lacks the runtimes markers")
-	}
-	want := RuntimesMarkdown()
-	if got := s[i+len(begin) : j]; got != want {
-		if os.Getenv("UPDATE_README") != "" {
-			if err := os.WriteFile("../PARITY.md", []byte(s[:i+len(begin)]+want+s[j:]), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			return
-		}
-		t.Fatalf("PARITY.md runtimes table is stale (UPDATE_README=1 go test ./config -run Readme):\n%s", want)
 	}
 }
 

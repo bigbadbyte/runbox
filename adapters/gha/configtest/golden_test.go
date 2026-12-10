@@ -1,4 +1,4 @@
-package config
+package configtest
 
 import (
 	"bytes"
@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 )
 
 // The golden files pin what the GitHub binary's config exposes: every key's
@@ -37,7 +39,7 @@ func checkGolden(t *testing.T, name, got string) {
 
 func TestGoldenFlags(t *testing.T) {
 	fs := flag.NewFlagSet("x", flag.ContinueOnError)
-	Flags(fs)
+	config.Flags(fs)
 	var b bytes.Buffer
 	fs.SetOutput(&b)
 	fs.PrintDefaults()
@@ -46,8 +48,8 @@ func TestGoldenFlags(t *testing.T) {
 
 func TestGoldenEnvNames(t *testing.T) {
 	var b strings.Builder
-	for _, o := range options {
-		b.WriteString(o.key + " " + EnvName(o.key) + "\n")
+	for _, o := range config.Keys() {
+		b.WriteString(o.Key + " " + config.EnvName(o.Key) + "\n")
 	}
 	checkGolden(t, "env", b.String())
 }
@@ -57,22 +59,22 @@ func TestGoldenPrintConfig(t *testing.T) {
 	for _, ex := range examples(t) {
 		t.Run(filepath.Base(ex), func(t *testing.T) {
 			p := prepare(t, ex)
-			c := Default()
-			if err := LoadFile(c, p); err != nil {
+			c := config.Default()
+			if err := config.LoadFile(c, p); err != nil {
 				t.Fatal(err)
 			}
 			if strings.Contains(ex, "06-") {
 				mustSetDriver(t, c, "token", "github_pat_test")
 			}
-			caps := CapabilitiesFor("linux")
+			caps := config.CapabilitiesFor("linux")
 			if strings.Contains(ex, "-macos") {
-				caps = CapabilitiesFor("darwin")
+				caps = config.CapabilitiesFor("darwin")
 			}
-			r, err := ResolveFor(caps, c, nil, nil)
+			r, err := config.ResolveFor(caps, c, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkGolden(t, "print-config/"+strings.TrimSuffix(filepath.Base(ex), ".yaml"), scrubTemp(Dump(r)))
+			checkGolden(t, "print-config/"+strings.TrimSuffix(filepath.Base(ex), ".yaml"), scrubTemp(config.Dump(r)))
 		})
 	}
 }

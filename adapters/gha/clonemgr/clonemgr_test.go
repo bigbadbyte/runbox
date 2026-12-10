@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/clonevol"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/stage"
 	"github.com/bigbadbyte/runbox/adapters/ci/testutil"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
 )
 
 const runner = "gha-0123abcd"

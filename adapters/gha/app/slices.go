@@ -6,8 +6,8 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/slices"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
 )
 
 // SlicesUsed: runners need their own slices when limits.* are set, or when

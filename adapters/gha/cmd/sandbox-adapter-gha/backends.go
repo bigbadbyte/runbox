@@ -7,8 +7,8 @@ import (
 
 	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
 	_ "github.com/bigbadbyte/runbox/adapters/gha/driver/github" // driver "github"
 	"github.com/bigbadbyte/runbox/engine"
 	"github.com/bigbadbyte/runbox/hub"

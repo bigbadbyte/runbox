@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/configuration"
-	"github.com/bigbadbyte/runbox/adapters/gha/config"
 )
 
 func discard() *slog.Logger { return slog.New(slog.DiscardHandler) }
