@@ -9,9 +9,8 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 ## Working rules
 
 - Mode: **headless** (owner 2026-12-10: "Go headless"; RFC 002, then 003-005; Q21-Q23 answered).
-- Branches: `claude/import` (release line, roadmap step 1) and `claude/ci-split` (step 2). Never
-  push `main`; no force-push. Local branch `import` → `origin claude/import`, `ci-split` →
-  `origin claude/ci-split`.
+- Branches: current work on `job-spec` → `origin claude/job-spec` (RFC 003–005); earlier
+  `import` → `claude/import`, `ci-split` → `claude/ci-split`. Never push `main`; no force-push.
 - Push: `git bundle create /tmp/opencode/rb.bundle <branch>` → `chmod 644` →
   `sudo -n -u bbb git -C /home/bbb/workspace/runbox fetch /tmp/opencode/rb.bundle +<branch>:<branch>`
   (workdir `/tmp`) → `sudo -n -u bbb env GIT_SSH_COMMAND='ssh -i /home/bbb/.ssh/id_rsa -o BatchMode=yes'
@@ -72,21 +71,10 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   Follow-ups in backlog: RFC 006 (run GitHub actions), RFC 007 (more triggers, environments).
 - **RFC 004 DONE** (`rfc/archive/`, `2027d0e`): `run/*`, `cmd/runbox-agent`, `runbox run`,
   `scripts/ci.yml`; live `TestLiveHubRun` on sysbox. Follow-up RFC 008 (backlog; Q26).
-- **RFC 005 WIP** (control plane), branch `job-spec`. Slices are listed in the RFC's Progress;
-  `control/sched`, `control/store` (Memory, contract, `control/store/sqlite` own module, pure-Go
-  modernc v1.59 pinned for Go 1.25), `control/api` (`/api/v1`, OpenAPI golden, tokens) and `spec/inputs`
-  done; `control/worker` (lease → `run/exec` → events/state, heartbeat, cancel) and the SSE
-  stream `GET /runs/{id}/stream`, `control/server` + `runbox server start|token` done
-  (smoke-tested with sqlite), slice 6 CLI client (`control/client`; `runbox
-  submit|runs|logs|cancel`) done; slice 5a (remote workers: `control/ledger`,
-  `/api/v1/worker/*`, scope `workers:run`, error `code`s, `runbox worker`) done; slice 5b
-  (runs-on labels in queue items, `pools:run` + single-use runner tokens, `/api/v1/pool/*`,
-  `runbox worker -label/-once`, CI driver `runbox`, `ci/citest` contract suite run by both
-  drivers) done; slice 7 (vars and secrets: `control/kv`, sealed file store, `/api/v1/vars`,
-  `/api/v1/secrets`, `/api/v1/worker/values`, `runbox vars|secrets`, `runbox server key`) done.
-  End to end with a local daemon done (`ci.ImageContract.Init`, `driver: runbox` accepted by
-  config, `scripts/test-runbox-live.sh` PASS 2026-12-11). Design items not covered by
-  acceptance moved to [RFC 009](rfc/backlog/009-control-plane-follow-ups.md). Open: Q24–Q29
-  (all non-blocking).
+- **RFC 005 DONE** (`rfc/archive/`, `cb696dd`): control plane (`control/*`, `runbox server|
+  submit|runs|logs|cancel|worker|vars|secrets`), CI driver `runbox`, live
+  `scripts/test-runbox-live.sh`. Follow-up: [RFC 009](rfc/backlog/009-control-plane-follow-ups.md).
+- No ticket in `wip/`. Next unblocked backlog: RFC 006 (GitHub actions steps), 007 (triggers),
+  008 (services/volumes/caches), 009 (control plane follow-ups). Open: Q24–Q29 (non-blocking).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

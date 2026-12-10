@@ -1,7 +1,7 @@
 ---
 id: "005"
 title: "runbox control plane: API server, job registry, scheduler, logs, vars and secrets"
-state: WIP
+state: DONE
 owner: claude
 depends: ["004"]
 ---
@@ -9,7 +9,9 @@ depends: ["004"]
 # RFC 005 — runbox control plane
 
 ## Status
-Proposed 2026-12-10 (owner: "we'll need a webserver, api and a registry for jobs, that's
+DONE 2026-12-11 at commit `cb696dd` (branch `claude/job-spec`); gate green, live end-to-end
+test green (`scripts/test-runbox-live.sh`). Follow-up: RFC 009 (registry, re-runs, retries and
+timeouts, triggers, more ports). Proposed 2026-12-10 (owner: "we'll need a webserver, api and a registry for jobs, that's
 capable to schedule and control them, as well as track their progress, logs, push values
 [var/secret]"). Roadmap step 3c.
 
@@ -192,7 +194,7 @@ secrets centrally, across one or more runbox hosts.
 - [x] Secrets: never in API responses, logs (masked) or stored plaintext — tests.
 - [x] End to end: `runbox server` + a local daemon (isolated names; RFC 002) run a submitted
       workflow; `runbox logs -f` streams it; cancel stops the sandbox.
-- [ ] Gate green; caps; ≥ 90 % coverage.
+- [x] Gate green; caps; ≥ 90 % coverage.
 
 ## Open questions
 - Q22: web UI in scope for v1? Default: API + CLI first; a small read-only UI later.

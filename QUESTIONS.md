@@ -6,7 +6,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q29. Secrets at rest: AES-256-GCM (standard library) instead of age?
 
-- **RFC:** [005](rfc/wip/005-control-plane.md) (design 6, 7).
+- **RFC:** [005](rfc/archive/005-control-plane.md) (design 6, 7).
 - **Blocking:** no.
 - **Context:** the RFC says the default `SecretStore` is an "age-encrypted local file". age is
   a new dependency (`filippo.io/age`); DEVELOPMENT §2.7 asks to avoid new ones when the
@@ -23,7 +23,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q28. `runbox` CI driver: how do runner containers join, and which runs may they take?
 
-- **RFC:** [005](rfc/wip/005-control-plane.md) (design 1, 4, 8).
+- **RFC:** [005](rfc/archive/005-control-plane.md) (design 1, 4, 8).
 - **Blocking:** no.
 - **Context:** the host daemon's scaler starts one sandbox per job and gives it a single-use
   registration (`ci.Pool.Register`). Job code runs in that sandbox, so whatever it gets must not
@@ -43,7 +43,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q27. Control plane: queue whole runs or single jobs?
 
-- **RFC:** [005](rfc/wip/005-control-plane.md) (design 4).
+- **RFC:** [005](rfc/archive/005-control-plane.md) (design 4).
 - **Blocking:** no.
 - **Context:** the design matches jobs to pools by `runs-on` labels. That needs the server to
   walk each run's DAG (`needs`, outputs between jobs, matrix) and hand single jobs to workers.
@@ -105,13 +105,13 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 ## Q22. Web UI in the control plane v1?
 
 - **Answered 2026-12-10 (owner):** yes, API + CLI first.
-- **Ticket:** [RFC 005](rfc/wip/005-control-plane.md). **Blocking:** no.
+- **Ticket:** [RFC 005](rfc/archive/005-control-plane.md). **Blocking:** no.
 - **Default used:** API + CLI first, a small read-only UI later.
 
 ## Q23. Multi-tenant control plane in v1?
 
 - **Answered 2026-12-10 (owner):** yes, one tenant with scoped tokens.
-- **Ticket:** [RFC 005](rfc/wip/005-control-plane.md). **Blocking:** no.
+- **Ticket:** [RFC 005](rfc/archive/005-control-plane.md). **Blocking:** no.
 - **Default used:** one tenant with scoped API tokens; projects/users later.
 
 ## Q20. Two runbox lineages: which one is runbox, and what happens to the other?
