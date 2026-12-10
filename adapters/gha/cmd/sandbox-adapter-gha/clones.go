@@ -9,6 +9,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/app"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 	"github.com/bigbadbyte/runbox/adapters/ci/clonemgr"
 	"github.com/bigbadbyte/runbox/adapters/ci/clonevol"
@@ -18,7 +19,6 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/privhelper"
 	"github.com/bigbadbyte/runbox/adapters/ci/scaler"
 	"github.com/bigbadbyte/runbox/adapters/ci/stage"
-	"github.com/bigbadbyte/runbox/adapters/gha/app"
 )
 
 // Cloned volumes (rfc GHA-032): the root side (clonemgr) owns the pools;

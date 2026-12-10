@@ -22,6 +22,7 @@ import (
 	"slices"
 	"syscall"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/app"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/diskimg"
@@ -32,7 +33,6 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/netsetup/dockernet"
 	"github.com/bigbadbyte/runbox/adapters/ci/privdrop"
 	"github.com/bigbadbyte/runbox/adapters/ci/stage"
-	"github.com/bigbadbyte/runbox/adapters/gha/app"
 	"github.com/bigbadbyte/runbox/engine"
 	"github.com/bigbadbyte/runbox/engine/docker"
 )

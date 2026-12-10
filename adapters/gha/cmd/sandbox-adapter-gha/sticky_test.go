@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/app"
+	"github.com/bigbadbyte/runbox/adapters/ci/app"
 	"github.com/bigbadbyte/runbox/engine"
 	"github.com/bigbadbyte/runbox/sandboxtest"
 )

@@ -19,7 +19,7 @@ gha-scaleset, and back: [SWITCH.md](SWITCH.md).
 | `../ci/config` | gha-scaleset 0.23.0's config, ported verbatim (keys, env, flags, aux, schema), plus `adapter.go` (helpers) and `ported.go` (refuses features not ported yet). The CI driver adds its own keys (GitHub: `app.*`, `token`). |
 | `configtest` | Tests only: the config against what this binary ships, with the real GitHub driver (committed schema, examples, deploy example, PARITY.md runtimes table, golden flags/env/`-print-config`), and the deps guard of this module. |
 | `../ci/runtime`, `../ci/clonevol` | Runtime capability registry and cloned volumes (ported from gha-scaleset). |
-| `app` | Hub profile/client for runners, session loop with backoff, tick loop. |
+| `../ci/app` | Hub profile/client for runners, session loop with backoff, tick loop. |
 | `../ci/metrics` | Prometheus series under gha-scaleset's names; `/metrics`, `/healthz`, `/readyz`. |
 | `../ci/netfw`, `../ci/hostnet` | Firewall rules and host detection (ported verbatim from gha-scaleset). |
 | `../ci/netsetup`, `../ci/netsetup/dockernet` | `-setup-network`: adopt/create the runner network, install the firewall. |
@@ -123,7 +123,7 @@ install uses the same user id block, so only one of them per host may use
 **Fail closed.** A key whose feature isn't ported yet (`config.Unported`, empty today: every
 gha-scaleset 0.23.0 key is ported) must stay at its default, in every profile.
 Otherwise load fails and names the key. The same goes for features the runtime registration
-(`app/runtime.go`) doesn't declare. So a config never runs with a feature quietly missing.
+(`../ci/app/runtime.go`) doesn't declare. So a config never runs with a feature quietly missing.
 
 Credentials: `app.*` (the key file is read at load) or `token` (best given as
 `GHA_SCALESET_TOKEN`). The job store lives in `$STATE_DIRECTORY` (systemd's `StateDirectory`),

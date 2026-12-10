@@ -1,7 +1,7 @@
 ---
 id: "001"
 title: "First release; switch GitHub runners from gha-scaleset to sandbox-adapter-gha"
-state: WIP
+state: ON_HOLD
 owner: claude
 depends: []
 ---

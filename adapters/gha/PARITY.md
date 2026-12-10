@@ -7,7 +7,7 @@ gha-scaleset's. Reference: `tools/gha-scaleset` at lib-devops `main` @
 
 The config package is gha-scaleset's, ported verbatim, so every key below already parses,
 validates and has its env/flag form. A **todo** key is refused at load unless it is at its
-default (`config.CheckPorted`, or the runtime capabilities in `app/runtime.go`): fail closed.
+default (`config.CheckPorted`, or the runtime capabilities in `../ci/app/runtime.go`): fail closed.
 
 Status: **done**, **todo** (planned design noted), **service** (belongs to the
 `gha-dns` / `gha-registry-cache` services, which keep running from gha-scaleset's binary).

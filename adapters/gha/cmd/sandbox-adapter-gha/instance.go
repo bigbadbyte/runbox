@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/app"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/instance"
 	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
@@ -11,7 +12,6 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/resources"
 	"github.com/bigbadbyte/runbox/adapters/ci/slices"
 	"github.com/bigbadbyte/runbox/adapters/ci/stage"
-	"github.com/bigbadbyte/runbox/adapters/gha/app"
 )
 
 // Host-isolation names (RFC 002): -instance <name> or env

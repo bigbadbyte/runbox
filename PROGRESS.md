@@ -64,6 +64,7 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   - `config` moved to `adapters/ci/config` (GitHub-shipped checks in `adapters/gha/configtest`);
   - `jobvol`/`rundisk`/`clonemgr`/`scaler` moved;
   - `metrics`/`netsetup`/`privdrop`/`privhelper` moved;
-  - move `app`; finally `adapters/gha` = cmd + `driver/github`.
+  - `app` moved: `adapters/gha` = cmd + `driver/github` + `configtest` + shipped files;
+  - next: check RFC 002 acceptance, archive it; then RFC 003.
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

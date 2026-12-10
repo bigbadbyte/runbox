@@ -1,12 +1,12 @@
 package main
 
 import (
+	"github.com/bigbadbyte/runbox/adapters/ci/app"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/jobvol"
 	"github.com/bigbadbyte/runbox/adapters/ci/profile"
 	"github.com/bigbadbyte/runbox/adapters/ci/scaler"
-	"github.com/bigbadbyte/runbox/adapters/gha/app"
 )
 
 // prof is this binary's CI profile (RFC 002): the GitHub one.

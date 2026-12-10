@@ -6,10 +6,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/app"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/jobvol"
 	"github.com/bigbadbyte/runbox/adapters/ci/rundisk"
-	"github.com/bigbadbyte/runbox/adapters/gha/app"
 )
 
 // rootShape (gha-scaleset rfc GHA-029 §4): what the root phase, the

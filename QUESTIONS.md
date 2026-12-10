@@ -6,7 +6,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q24. Credentials for a real-GitHub dev runner pool?
 
-- **RFC:** [002](rfc/wip/002-generic-ci-layer.md) (host isolation, local dev deploy).
+- **RFC:** [002](rfc/on_hold/002-generic-ci-layer.md) (host isolation, local dev deploy).
 - **Blocking:** no. Everything up to a live GitHub run is tested with fakes.
 - **Ask:** a GitHub App (or fine-grained token) for a throwaway test repo or org, so a dev
   instance (`-instance <name>`) can register its own scale set next to the live runbox.
@@ -43,7 +43,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
   stay in our branch for now." Work continues on `claude/import` / `claude/ci-split`; merging
   with `main` comes later. Release: mocked locally first, isolated from the host's live runbox.
 
-- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md), RFC 002.
+- **Ticket:** [RFC 001](rfc/on_hold/001-first-release-and-switch.md), RFC 002.
 - **Context:** `origin/main` (gha-scaleset's history, renamed) released **runbox v1.0.0**
   (2026-12-02) and runs on bbb-invoices. `claude/import` (wisp's sandbox library + the
   `sandbox-adapter-gha` port of gha-scaleset 0.23.0 onto the hub) shares no commit with it.
@@ -71,7 +71,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q13. Which gha-scaleset host services must the adapter have before it replaces gha-scaleset?
 
-- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3 progress, Open question 3).
+- **Ticket:** [RFC 001](rfc/on_hold/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3 progress, Open question 3).
 - **Context:** `libs/go/sandbox-adapter-gha` runs runners through the hub (live-tested on sysbox).
   It now has metrics and the runner **firewall** (`-setup-network`, root, gha-scaleset's `netfw`
   verbatim; the systemd unit runs it before every start) and, since 2026-11-30, the registry
@@ -102,7 +102,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q14. sandbox-adapter-gha: drop privileges with gha-scaleset's `user:`, or systemd's `User=`?
 
-- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3, `libs/go/sandbox-adapter-gha`).
+- **Ticket:** [RFC 001](rfc/on_hold/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3, `libs/go/sandbox-adapter-gha`).
 - **Context:** per-job volumes (`volumes.repo/workflow`) need root for each attach, for the
   whole run. The adapter's unit used `User=` plus a root `ExecStartPre=+... -setup-network`;
   that leaves no root process to do attaches.
@@ -130,7 +130,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q16. sandbox-adapter-gha `host` runtime: where does it live?
 
-- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md) (was ai-os RFC 061) (table: `runtime/host` → module
+- **Ticket:** [RFC 001](rfc/on_hold/001-first-release-and-switch.md) (was ai-os RFC 061) (table: `runtime/host` → module
   `host` jail, or a port of gha-scaleset's host runtime as a new module backend).
 - **Context:** the module's `jail` can't run a runner: no image root (overlay of the runner
   image), no holder container on the runner network, no systemd unit with limits and a closed
@@ -150,7 +150,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q15. sandbox-adapter-gha sticky runners: start fresh once after the switch?
 
-- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3, `libs/go/sandbox-adapter-gha`).
+- **Ticket:** [RFC 001](rfc/on_hold/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3, `libs/go/sandbox-adapter-gha`).
 - **Context:** gha-scaleset keeps a sticky runner's state as image `gha-sticky/default_<name>`
   and volume `gha-sticky-default_<name>-docker`. The sandbox module puts the owner in every kept
   name (one owner never starts from another's state), so the adapter uses
@@ -166,7 +166,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q17. runbox adapter: names and privilege-helper choices made while porting
 
-- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3; repo `bigbadbyte/runbox`,
+- **Ticket:** [RFC 001](rfc/on_hold/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3; repo `bigbadbyte/runbox`,
   branch `claude/import`).
 - **Context:** while porting the last gha-scaleset features, three choices had no exact
   gha-scaleset counterpart, because the adapter runs the scaler with **no** root rights and asks
@@ -189,7 +189,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q18. runbox: approve the first release and the production switch?
 
-- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3, roadmap step 1); repo
+- **Ticket:** [RFC 001](rfc/on_hold/001-first-release-and-switch.md) (was ai-os RFC 061) (Step 3, roadmap step 1); repo
   `bigbadbyte/runbox`, branch `claude/import`. Switch steps and rollback:
   `adapters/gha/SWITCH.md`.
 - **Context:** everything in PARITY.md is ported; gate and all root tests (in throwaway

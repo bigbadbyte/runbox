@@ -1,7 +1,7 @@
 ---
 id: "002"
 title: "runbox: split adapters/gha into a generic CI layer and a GitHub driver"
-state: WIP
+state: ON_HOLD
 owner: claude
 depends: ["001"]
 ---
@@ -9,6 +9,10 @@ depends: ["001"]
 # RFC 002 — runbox: generic CI layer + GitHub driver
 
 ## Status
+**On hold (2026-12-10): code complete, every acceptance box ticked, gate green
+(`claude/ci-split`).** It cannot be archived or released before RFC 001 (`depends`), which is on
+hold for Q20 (merge with `origin/main` later). Parked so that RFC 003 can be the one WIP.
+
 Proposed 2026-12-02 (roadmap step 2, supervisor: "Proceed headlessly with 1 and 2"). It is built
 on branch **`claude/ci-split`** in `bigbadbyte/runbox`, cut from `claude/import`. It is not
 merged into a release until step 1 (the GitHub switch, RFC 001 / QUESTIONS Q18) runs in
@@ -127,6 +131,9 @@ released before 001. Next: the profile type, then the namespace and env prefix a
   (`client_golang v1.25.0`, `client_model v0.6.3`); every shared indirect (otel `v1.47.0`, ...)
   is pinned to gha's version (plain `go mod tidy` picks docker `api@v1.57.1`, which fails).
   The gha deps guard now checks that `go list` saw the cmd and the driver, not a package count.
+- **Move 5b done (`app`):** `adapters/ci/app`; `adapters/ci` requires `engine/docker`
+  (`replace ../../engine/docker`), indirects pinned to gha's (`go-ansiterm`, `moby/sys/sequential`).
+  `adapters/gha` is now `cmd/sandbox-adapter-gha` + `driver/github` + `configtest` + shipped files.
 - `TestReloadProfiles` ("timed out: aux started") sometimes fails under the full gate's load.
   This predates RFC 002: 0 of 12 runs fail alone, before and after these changes.
 
@@ -203,8 +210,9 @@ metrics and `GHA_SCALESET_*` env, or fork the adapter.
       of metric names + help texts + label sets the GitHub binary registers; the config key
       list with defaults, help texts, env names and flags (`-h` output); the generated
       `config.schema.json`; `-print-config` of the examples. All unchanged after the split.
-- [ ] `sandbox-adapter-gha` behaviour unchanged: existing tests pass without edits to their
-      expectations; gate green (≥ 90 % coverage per package, size caps).
+- [x] `sandbox-adapter-gha` behaviour unchanged: existing tests pass without edits to their
+      expectations; gate green (≥ 90 % coverage per package, size caps). (Gate green after
+      every move; all goldens and `config.schema.json` byte-identical to `f9a372a`.)
 - [x] Host isolation: `-instance <name>` gives every host-wide name its own value and shares
       none with the default; with no instance, names are unchanged (`instance` and
       `cmd/.../instance_test.go`).
@@ -214,9 +222,10 @@ metrics and `GHA_SCALESET_*` env, or fork the adapter.
       `TestCITestProfileEndToEnd`; the driver is opened through the `ci` registry by
       `driver:`; the image contract and the metric `driver` label come from the driver.
       Only the standard `go_`/`process_` collectors are outside the namespace.)
-- [ ] `adapters/ci` imports nothing GitHub-specific (`deps_test`: no `actions/scaleset`, no
+- [x] `adapters/ci` imports nothing GitHub-specific (`deps_test`: no `actions/scaleset`, no
       `drivers/github`). Already enforced for every package except `driver/github` and the
-      binary (`profile/deps_test.go`); re-point it once the packages move.
+      binary. (`adapters/ci/ci/deps_test.go` over the whole module incl. tests;
+      `adapters/gha/configtest/deps_test.go` for what is left in gha.)
 - [x] README of `adapters/ci` documents the profile, the driver interface and the image contract.
 
 ## Open questions

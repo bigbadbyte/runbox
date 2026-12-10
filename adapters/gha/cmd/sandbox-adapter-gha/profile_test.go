@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/app"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/jobvol"
 	"github.com/bigbadbyte/runbox/adapters/ci/metrics"
 	"github.com/bigbadbyte/runbox/adapters/ci/profile"
 	"github.com/bigbadbyte/runbox/adapters/ci/scaler"
-	"github.com/bigbadbyte/runbox/adapters/gha/app"
 	"github.com/bigbadbyte/runbox/sandboxtest"
 )
 

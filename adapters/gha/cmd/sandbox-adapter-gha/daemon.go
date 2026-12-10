@@ -7,13 +7,13 @@ import (
 	"io"
 	"log/slog"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/app"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 	"github.com/bigbadbyte/runbox/adapters/ci/clonemgr"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/configuration"
 	"github.com/bigbadbyte/runbox/adapters/ci/diskimg"
 	"github.com/bigbadbyte/runbox/adapters/ci/metrics"
-	"github.com/bigbadbyte/runbox/adapters/gha/app"
 )
 
 // runParts are what run built before the profiles start.
