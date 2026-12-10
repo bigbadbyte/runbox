@@ -1,0 +1,189 @@
+package sched
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+)
+
+type fakeClock struct{ t time.Time }
+
+func (c *fakeClock) Now() time.Time      { return c.t }
+func (c *fakeClock) Add(d time.Duration) { c.t = c.t.Add(d) }
+func newQ() (*Queue, *fakeClock) {
+	c := &fakeClock{t: time.Unix(1000, 0)}
+	return New(c, time.Minute), c
+}
+func enq(t *testing.T, q *Queue, it Item) {
+	t.Helper()
+	_, err := q.Enqueue(it)
+	mustOK(t, err)
+}
+
+func mustOK(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaseID(t *testing.T, q *Queue, labels ...string) string {
+	t.Helper()
+	l, ok := q.Lease("w", labels)
+	if !ok {
+		return ""
+	}
+	mustOK(t, q.Complete(l))
+	return l.ID
+}
+
+func TestPriorityAndOrder(t *testing.T) {
+	q, _ := newQ()
+	enq(t, q, Item{ID: "a"})
+	enq(t, q, Item{ID: "b", Priority: 5})
+	enq(t, q, Item{ID: "c"})
+	enq(t, q, Item{ID: "d", Priority: 5})
+	var got []string
+	for id := leaseID(t, q); id != ""; id = leaseID(t, q) {
+		got = append(got, id)
+	}
+	if fmt.Sprint(got) != "[b d a c]" {
+		t.Fatal(got)
+	}
+	if _, err := q.Enqueue(Item{ID: "a"}); !errors.Is(err, ErrDuplicate) {
+		t.Fatal(err)
+	}
+}
+
+func TestLabels(t *testing.T) {
+	q, _ := newQ()
+	enq(t, q, Item{ID: "gpu", Labels: []string{"linux", "gpu"}})
+	if id := leaseID(t, q, "linux"); id != "" {
+		t.Fatal(id)
+	}
+	if id := leaseID(t, q, "gpu", "linux", "x"); id != "gpu" {
+		t.Fatal(id)
+	}
+}
+
+func TestLeaseExpiryAndFencing(t *testing.T) {
+	q, c := newQ()
+	enq(t, q, Item{ID: "a"})
+	l1, _ := q.Lease("w1", nil)
+	c.Add(30 * time.Second)
+	l1, err := q.Heartbeat(l1)
+	mustOK(t, err)
+	c.Add(50 * time.Second) // still inside the renewed lease
+	if got := q.Expire(); len(got) != 0 {
+		t.Fatal(got)
+	}
+	c.Add(20 * time.Second)
+	if got := q.Expire(); fmt.Sprint(got) != "[a]" {
+		t.Fatal(got)
+	}
+	if s, _ := q.State("a"); s != Pending {
+		t.Fatal(s)
+	}
+	l2, ok := q.Lease("w2", nil)
+	if !ok || l2.Attempt != 2 {
+		t.Fatal(l2)
+	}
+	if err := q.Complete(l1); !errors.Is(err, ErrStale) {
+		t.Fatal("old lease completed:", err)
+	}
+	if _, err := q.Heartbeat(l1); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+	mustOK(t, q.Complete(l2))
+	if err := q.Complete(l2); !errors.Is(err, ErrStale) {
+		t.Fatal("double complete:", err)
+	}
+}
+
+func TestUnknownJob(t *testing.T) {
+	q, _ := newQ()
+	enq(t, q, Item{ID: "a"})
+	l, _ := q.Lease("w", nil)
+	mustOK(t, q.Complete(l))
+	if err := q.Complete(Lease{ID: "zz"}); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if s, ok := q.State("a"); s != Done || !ok {
+		t.Fatal(s)
+	}
+	if _, ok := q.State("zz"); ok {
+		t.Fatal("zz")
+	}
+}
+
+// An expired lease is noticed by Lease itself: the job goes to the next
+// worker, and the first can no longer complete it.
+func TestNoDoubleRun(t *testing.T) {
+	q, c := newQ()
+	enq(t, q, Item{ID: "a"})
+	l1, _ := q.Lease("w1", nil)
+	c.Add(2 * time.Minute)
+	l2, ok := q.Lease("w1", nil) // same worker name, new attempt
+	if !ok || l2.Attempt != 2 {
+		t.Fatal(l2)
+	}
+	if err := q.Complete(l1); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+	mustOK(t, q.Complete(l2))
+}
+
+func TestConcurrentLeases(t *testing.T) {
+	q, _ := newQ()
+	for i := range 50 {
+		enq(t, q, Item{ID: fmt.Sprint(i)})
+	}
+	var mu sync.Mutex
+	seen := map[string]int{}
+	var wg sync.WaitGroup
+	for w := range 8 {
+		wg.Go(func() {
+			for {
+				l, ok := q.Lease(fmt.Sprint("w", w), nil)
+				if !ok {
+					return
+				}
+				mu.Lock()
+				seen[l.ID]++
+				mu.Unlock()
+				_ = q.Complete(l)
+			}
+		})
+	}
+	wg.Wait()
+	for id, n := range seen {
+		if n != 1 {
+			t.Fatal(id, n)
+		}
+	}
+	if len(seen) != 50 {
+		t.Fatal(len(seen))
+	}
+}
+
+func TestCancel(t *testing.T) {
+	q, _ := newQ()
+	enq(t, q, Item{ID: "a"})
+	l, _ := q.Lease("w", nil)
+	mustOK(t, q.Cancel("a"))
+	if err := q.Complete(l); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+	if err := q.Cancel("a"); !errors.Is(err, ErrFinished) {
+		t.Fatal(err)
+	}
+	if err := q.Cancel("zz"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if !slices.Equal(q.Expire(), nil) {
+		t.Fatal("nothing to expire")
+	}
+}

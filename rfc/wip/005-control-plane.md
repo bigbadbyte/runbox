@@ -48,6 +48,19 @@ secrets centrally, across one or more runbox hosts.
 
 ## Progress
 - 2026-12-10 WIP on branch `job-spec` (→ `claude/job-spec`), after RFC 004 (`2027d0e`).
+- Slices, in order (each gated and pushed): (1) `control/sched`: the queue (priority,
+  `concurrency` groups with GitHub's one-running-one-pending rule and `cancel-in-progress`,
+  `runs-on` label matching, leases with heartbeat, expiry re-queues, a stale lease can't
+  complete), pure, fake clock; (2) `control/store` port + in-memory default (runs, jobs, steps,
+  events), SQLite after a dependency check; (3) `/api/v1` handlers + OpenAPI golden + token
+  auth; (4) a worker that leases jobs and runs them with `run/exec`; (5) the `runbox` CI driver
+  over `adapters/ci` contract tests; (6) CLI `submit|runs|logs -f|cancel|vars|secrets`.
+- `control/sched` (slice 1) done: `Queue` with `Enqueue`/`Lease`/`Heartbeat`/`Complete`/
+  `Cancel`/`Expire`/`State`; priority then arrival; `runs-on` labels (worker needs all);
+  concurrency groups (one active + one pending, newer pending cancels older,
+  `cancel-in-progress` cancels the active); leases with TTL renewed by heartbeat, expiry
+  re-queues, attempt + worker fencing (an old lease can't heartbeat or complete). Fake clock,
+  `-race` concurrent-lease test. 100 %.
 
 ## Acceptance criteria
 - [ ] OpenAPI golden; every endpoint has handler tests (httptest) and auth tests.
