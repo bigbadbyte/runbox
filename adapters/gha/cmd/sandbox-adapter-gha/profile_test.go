@@ -58,7 +58,7 @@ func TestApplyProfile(t *testing.T) {
 	}
 	c := config.Default()
 	c.URL = "https://github.com/o"
-	c.Token = "t"
+	_ = c.SetDriverValue("token", "t")
 	res, err := config.ResolveFor(config.CapabilitiesFor("linux"), c, nil, nil)
 	if err != nil {
 		t.Fatal(err)

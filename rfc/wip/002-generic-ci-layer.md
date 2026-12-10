@@ -100,6 +100,17 @@ released before 001. Next: the profile type, then the namespace and env prefix a
   versions gha uses (no bumps). `scripts/test-root.sh` knows `adapters/ci/*` (root tests of
   `stage`). `adapters/gha/config/deps_test.go` now checks the 11 packages left in gha;
   `adapters/ci/ci/deps_test.go` covers the moved ones.
+- **Design 2 done (driver-owned keys):** `ci.Configurable` (`Config() ConfigSpec`, `Finalize`,
+  `Validate`, `Credentials`) replaces the planned `Options() []config.Option`, so `ci` never
+  imports `config`. The GitHub driver declares `app.*` and `token` with their old help texts and
+  checks (`driver/github/config.go`); config keeps their values in `Config.DriverValues` and
+  absorbs the top-level YAML keys through an inline `Rest` map (unknown keys still refused).
+  Drivers are picked up through `ci.Watch`. Help, env, schema and `-print-config` goldens
+  are byte-identical; reload class of driver keys = profile; `handoffFiles` uses
+  `Config.SecretFiles()`. `runnerGroup` stays a core key (`PoolSpec.Group` is driver-neutral).
+  Test-only change: tests read `c.DriverValue("token")` instead of `c.Token`, with the same
+  expectations. Packages that must not link the GitHub driver (`app`, `rundisk`) register
+  `testutil.TokenDriver` as `github` in their tests.
 - `TestReloadProfiles` ("timed out: aux started") sometimes fails under the full gate's load.
   This predates RFC 002: 0 of 12 runs fail alone, before and after these changes.
 

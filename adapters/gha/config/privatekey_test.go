@@ -16,15 +16,17 @@ func TestInlinePrivateKeyYAML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(c.App.PrivateKey, "MIIEinline") {
-		t.Fatalf("inline key not loaded: %q", c.App.PrivateKey)
+	if !strings.Contains(c.DriverValue("app.privateKey"), "MIIEinline") {
+		t.Fatalf("inline key not loaded: %q", c.DriverValue("app.privateKey"))
 	}
 }
 
 func TestInlinePrivateKeyEnvAndFlag(t *testing.T) {
 	for _, via := range []string{"env", "flag"} {
 		c := Default()
-		c.URL, c.App.ClientID, c.App.InstallationID = "https://github.com/x", "Iv1", 1
+		c.URL = "https://github.com/x"
+		mustSetDriver(t, c, "app.clientID", "Iv1")
+		mustSetDriver(t, c, "app.installationID", "1")
 		switch via {
 		case "env":
 			env := map[string]string{"GHA_SCALESET_APP_PRIVATEKEY": pem}
@@ -77,8 +79,8 @@ aux:
 		t.Fatal(err)
 	}
 	g := profile(t, r, "gloss")
-	if !strings.Contains(g.App.PrivateKey, "MIIEinline") || g.App.ClientID != "Iv1.root" {
-		t.Fatalf("gloss app: %+v", g.App)
+	if !strings.Contains(g.DriverValue("app.privateKey"), "MIIEinline") || g.DriverValue("app.clientID") != "Iv1.root" {
+		t.Fatalf("gloss app: %+v", g.DriverValues)
 	}
 	// inheriting the root file AND adding inline is a conflict
 	bad := strings.Replace(body, `privateKeyFile: "", `, "", 1)

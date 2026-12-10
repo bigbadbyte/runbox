@@ -35,7 +35,10 @@ func overlayNode(c *Config, n *yaml.Node) error {
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
-	return dec.Decode(c)
+	if err := dec.Decode(c); err != nil {
+		return err
+	}
+	return c.absorbDriverKeys()
 }
 
 // clearNulls zeroes the fields of c addressed by null values in n (recursively
@@ -78,6 +81,9 @@ func zeroPath(c *Config, path []string) error {
 	if len(path) >= 2 && path[0] == "volumes" {
 		return zeroVolume(c, path[1:])
 	}
+	if c.resetDriverKeys(key) { // `app: ~`, `app: {privateKeyFile: ~}`, `token: ~`
+		return nil
+	}
 	o, ok := optionByKey(key)
 	if !ok {
 		return fmt.Errorf("%s: unknown key", key)
@@ -90,7 +96,6 @@ func zeroPath(c *Config, path []string) error {
 
 // sectionResets: `<section>: ~` in a profile resets the whole section.
 var sectionResets = map[string]func(*Config){
-	"app":     func(c *Config) { c.App = AppConfig{} },
 	"runner":  func(c *Config) { c.Run = RunnerConfig{} },
 	"volumes": func(c *Config) { c.Volumes = VolumesConfig{} },
 }

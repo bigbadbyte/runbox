@@ -95,7 +95,7 @@ func TestPrecedenceFileEnvFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Name != "fromflag" || c.MaxRunners != 3 || c.MinRunners != 1 || c.Run.Resources.Max.CPUs != 1.5 ||
-		strings.Join(c.Labels, ",") != "a,b" || c.App.InstallationID != 7 || c.Run.Timeouts.Lifetime.String() != "1h30m0s" {
+		strings.Join(c.Labels, ",") != "a,b" || c.DriverValue("app.installationID") != "7" || c.Run.Timeouts.Lifetime.String() != "1h30m0s" {
 		t.Fatalf("precedence wrong: %+v", c)
 	}
 }
@@ -349,7 +349,7 @@ func TestExamplesValidateAgainstSchemaAndLoader(t *testing.T) {
 				t.Fatal(err)
 			}
 			if strings.Contains(ex, "06-") { // token comes from env
-				c.Token = "github_pat_test"
+				mustSetDriver(t, c, "token", "github_pat_test")
 			}
 			caps := HostCapabilities()
 			if strings.Contains(ex, "-macos") { // must be valid for the darwin binary
@@ -529,8 +529,8 @@ func TestAdvancedExampleHasMinimalProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := profile(t, r, "acme")
-	if a.App != (AppConfig{}) || !strings.HasPrefix(a.Token, "github_pat_") {
-		t.Fatalf("acme should use a token with the root App cleared (app: ~): app=%+v token=%q", a.App, a.Token)
+	if hasApp(a) || !strings.HasPrefix(a.DriverValue("token"), "github_pat_") {
+		t.Fatalf("acme should use a token with the root App cleared (app: ~): app=%+v token=%q", a.DriverValues, a.DriverValue("token"))
 	}
 	if a.Run.Resources.Max.CPUs != 6 || a.Volumes.Repo().HostPath != "/srv/gha/repos" {
 		t.Fatalf("acme should inherit root values: %+v", a.Run)

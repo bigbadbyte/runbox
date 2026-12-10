@@ -63,6 +63,8 @@ type option struct {
 	set     func(c *Config, v string) error
 	get     func(c *Config) string
 	example string
+	pattern string // JSON Schema pattern ("" = none)
+	file    bool   // a root-only secret file path (driver keys)
 }
 
 // attrs: an option's boolean attributes.
@@ -164,7 +166,7 @@ var options = buildOptions()
 // new group is one function here.
 var optionGroups = []func() []option{
 	scalesetOptions,
-	credentialsOptions,
+	driverOptions, // keys of the CI drivers (GitHub: app.*, token), driver.go
 	runnerOptions,
 	timeoutOptions,
 	sandboxOptions,

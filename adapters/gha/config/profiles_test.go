@@ -74,8 +74,8 @@ func TestProfileInheritsAndOverrides(t *testing.T) {
 	}
 	g := profile(t, r, "gloss")
 	d := profile(t, r, "default")
-	if g.App.ClientID != "Iv1.root" || g.App.InstallationID != 2 || g.App.PrivateKey == "" {
-		t.Fatalf("app not inherited/overridden: %+v", g.App)
+	if g.DriverValue("app.clientID") != "Iv1.root" || g.DriverValue("app.installationID") != "2" || g.DriverValue("app.privateKey") == "" {
+		t.Fatalf("app not inherited/overridden: %+v", g.DriverValues)
 	}
 	if g.Run.Resources.Max.CPUs != 2 || g.Run.Resources.Max.MemoryMB != 8192 || g.Run.Timeouts.Lifetime.String() != "6h0m0s" {
 		t.Fatalf("runner not inherited/overridden: %+v", g.Run)
@@ -133,7 +133,7 @@ func TestAuxProfileOnlyFromFlags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if profile(t, r, "acme").App.InstallationID != 5 {
+	if profile(t, r, "acme").DriverValue("app.installationID") != "5" {
 		t.Fatal("flag-defined profile not applied")
 	}
 }
@@ -145,7 +145,7 @@ func TestDashedProfileNamesFromEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if profile(t, r, "acme-corp").App.InstallationID != 9 {
+	if profile(t, r, "acme-corp").DriverValue("app.installationID") != "9" {
 		t.Fatal("env profile with dash not parsed")
 	}
 }
@@ -321,8 +321,8 @@ aux:
 		t.Fatal(err)
 	}
 	a := profile(t, r, "acme")
-	if a.App != (AppConfig{}) || a.Token != "github_pat_acme" {
-		t.Fatalf("app not cleared: %+v token=%q", a.App, a.Token)
+	if hasApp(a) || a.DriverValue("token") != "github_pat_acme" {
+		t.Fatalf("app not cleared: %+v token=%q", a.DriverValues, a.DriverValue("token"))
 	}
 	if strings.Join(a.AllLabels(), ",") != "acme-ci" {
 		t.Fatalf("labels not cleared: %v", a.AllLabels())
@@ -331,7 +331,7 @@ aux:
 		t.Fatalf("volumes: %+v", a.Volumes)
 	}
 	d := profile(t, r, "default")
-	if d.App.ClientID != "Iv1.root" || len(d.Volumes.Extra()) != 1 {
+	if d.DriverValue("app.clientID") != "Iv1.root" || len(d.Volumes.Extra()) != 1 {
 		t.Fatal("root changed by profile null")
 	}
 	// app: ~ without a token is an error (no credentials), not a silent fallback

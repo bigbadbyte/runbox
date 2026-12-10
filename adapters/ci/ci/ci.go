@@ -179,8 +179,9 @@ type Credentials struct {
 }
 
 var (
-	mu      sync.RWMutex
-	drivers = map[string]Driver{}
+	mu       sync.RWMutex
+	drivers  = map[string]Driver{}
+	watchers []func(Driver)
 )
 
 // ErrUnknownDriver is returned by Get for unregistered names.
@@ -189,11 +190,32 @@ var ErrUnknownDriver = errors.New("unknown CI driver")
 // Register makes a driver available by name. Panics on duplicates.
 func Register(d Driver) {
 	mu.Lock()
-	defer mu.Unlock()
 	if _, dup := drivers[d.Name()]; dup {
+		mu.Unlock()
 		panic("ci: duplicate driver " + d.Name())
 	}
 	drivers[d.Name()] = d
+	ws := append([]func(Driver){}, watchers...)
+	mu.Unlock()
+	for _, w := range ws {
+		w(d)
+	}
+}
+
+// Watch calls f for every driver registered so far (in name order) and for
+// each one registered later. Packages that extend themselves per driver
+// (config: driver-owned keys) watch from their init, whatever the init order.
+func Watch(f func(Driver)) {
+	mu.Lock()
+	watchers = append(watchers, f)
+	ds := make([]Driver, 0, len(drivers))
+	for _, n := range namesLocked() {
+		ds = append(ds, drivers[n])
+	}
+	mu.Unlock()
+	for _, d := range ds {
+		f(d)
+	}
 }
 
 // Get returns a registered driver.

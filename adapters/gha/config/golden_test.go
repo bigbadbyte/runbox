@@ -62,7 +62,7 @@ func TestGoldenPrintConfig(t *testing.T) {
 				t.Fatal(err)
 			}
 			if strings.Contains(ex, "06-") {
-				c.Token = "github_pat_test"
+				mustSetDriver(t, c, "token", "github_pat_test")
 			}
 			caps := CapabilitiesFor("linux")
 			if strings.Contains(ex, "-macos") {

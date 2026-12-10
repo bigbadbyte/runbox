@@ -146,7 +146,7 @@ func TestDropPrivilegesErrors(t *testing.T) {
 
 func TestHandoffFiles(t *testing.T) {
 	c := config.Default()
-	c.App.PrivateKeyFile = "/k"
+	_ = c.SetDriverValue("app.privateKeyFile", "/k")
 	c.Run.ImageAuth.PasswordFile = "/k"
 	if got := handoffFiles("/c", oneProfile(c)); !goslices.Equal(got, []string{"/c", "/k"}) {
 		t.Fatalf("%q", got)
@@ -155,7 +155,7 @@ func TestHandoffFiles(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 	aux := config.Default()
-	aux.App.PrivateKeyFile = "/aux"
+	_ = aux.SetDriverValue("app.privateKeyFile", "/aux")
 	r := oneProfile(c)
 	r.Profiles = append(r.Profiles, config.Profile{ID: "big", Config: aux})
 	if got := handoffFiles("/c", r); !goslices.Equal(got, []string{"/c", "/k", "/aux"}) {

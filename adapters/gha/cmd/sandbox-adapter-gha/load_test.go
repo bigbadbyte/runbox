@@ -28,7 +28,7 @@ func TestLoadOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := res.Profiles[0].Config; c.MaxRunners != 5 || c.MinRunners != 0 || c.Token != "tok" {
+	if c := res.Profiles[0].Config; c.MaxRunners != 5 || c.MinRunners != 0 || c.DriverValue("token") != "tok" {
 		t.Fatalf("max %d min %d", c.MaxRunners, c.MinRunners)
 	}
 	// no file at all: every key from env/flags

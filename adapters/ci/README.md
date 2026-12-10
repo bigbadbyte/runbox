@@ -14,7 +14,7 @@ from GitHub or from `adapters/gha`; `ci/deps_test.go` enforces that.
 | `resources`, `slices` | cgroup v2 readings; systemd runner slices. |
 | `stage`, `diskimg`, `clonevol`, `runtime` | Volume staging mounts, disk images, cloned volumes, runtime capabilities. |
 | `configuration`, `configuration/git` | Config document sources (file, git) and reload plumbing. |
-| `testutil` | Shared fakes for tests. |
+| `testutil` | Shared fakes for tests (clone backend, mounter, `TokenDriver`: a stand-in CI driver owning `token`). |
 
 Moving next, in gated steps: config core, jobvol/rundisk/clonemgr/scaler, then metrics and app. When
 that is done, `adapters/gha` holds only `cmd/sandbox-adapter-gha` and the GitHub driver.
@@ -30,6 +30,12 @@ name, and the daemon opens its pool with `Driver.Open(ctx, PoolSpec)`.
 - `Accept` claims offered jobs; drivers without a claim step return nil.
 - Optional: `CapacityAdvertiser` on the handler, and `RefFacts` on the pool for refresh rules
   on git refs.
+- Optional: `Configurable` (`ci/config.go`) for config keys the driver owns (GitHub: `app.*`,
+  `token`). The config package adds them to its key table after the scale-set keys (flags,
+  env, schema, help, `-print-config`; the YAML paths stay top level) and calls `Finalize`
+  (e.g. read a key file; `read` is nil in registry cache mode), `Validate` and `Credentials`
+  for profiles of that driver. A `File` key is a root-only secret file handed to the
+  unprivileged daemon. `ci.Watch` lets config pick up drivers whatever the init order.
 
 ## Profile
 

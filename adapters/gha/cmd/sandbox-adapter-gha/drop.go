@@ -211,7 +211,7 @@ func mergeStr(a, b []string) []string {
 func handoffFiles(cfgPath string, res *config.Resolved) []string {
 	out := mergeStr(nil, []string{cfgPath})
 	for _, p := range res.Profiles {
-		out = mergeStr(out, []string{p.App.PrivateKeyFile, p.Run.ImageAuth.PasswordFile})
+		out = mergeStr(out, append(p.SecretFiles(), p.Run.ImageAuth.PasswordFile))
 	}
 	return slices.DeleteFunc(out, func(s string) bool { return s == "" })
 }

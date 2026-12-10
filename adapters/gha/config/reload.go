@@ -34,7 +34,7 @@ var reloadByPrefix = map[string]string{
 	// the profile's CI session / scale set (maxRunners: also GitHub's
 	// listener cap, set when the session opens)
 	"maxRunners": ReloadProfile, "driver": ReloadProfile, "url": ReloadProfile, "name": ReloadProfile, "labels": ReloadProfile,
-	"runnerGroup": ReloadProfile, "app": ReloadProfile, "token": ReloadProfile,
+	"runnerGroup":    ReloadProfile,
 	"runner.runtime": ReloadProfile, "runner.dns.aaaa": ReloadProfile,
 	// fixed in the scaler at start: name prefix (identifies its runners),
 	// whether runners get a capped disk at all
@@ -77,6 +77,9 @@ func ReloadClass(key string) string {
 				best, class = p, c
 			}
 		}
+	}
+	if class == "" && isDriverKey(key) { // the driver's keys feed the profile's CI session
+		return ReloadProfile
 	}
 	return class
 }

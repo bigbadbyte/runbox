@@ -128,7 +128,7 @@ func (c *Config) PoolSpec(profile, version string) ci.PoolSpec {
 	return ci.PoolSpec{
 		Profile: profile, Name: c.Name, Labels: c.AllLabels(), MaxRunners: c.MaxRunners,
 		Group: c.RunnerGroup, URL: c.URL, Version: version,
-		Credentials: ci.Credentials{AppID: c.App.ClientID, InstallationID: c.App.InstallationID, PrivateKey: c.App.PrivateKey, Token: c.Token},
+		Credentials: c.credentials(),
 	}
 }
 

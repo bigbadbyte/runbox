@@ -55,7 +55,7 @@ func addOptions(node map[string]any, keep func(option) bool) {
 			child, ok := props[p].(map[string]any)
 			if !ok {
 				child = obj()
-				child["description"] = sectionDesc[p]
+				child["description"] = sectionDescription(p)
 				props[p] = child
 			}
 			n = child
@@ -95,7 +95,6 @@ func auxSchema() map[string]any {
 }
 
 var sectionDesc = map[string]string{
-	"app":           "GitHub App credentials (recommended). Set all three, or use token instead.",
 	"runner":        "How each per-job runner container is created.",
 	"registryCache": "Registry cache (rfc GHA-006): caching pull-through for public and private images, one per host (root only). Runs as its own unprivileged service, gha-registry-cache (gha-scaleset registry-cache); with storage.cap: hard on an ext4 image of exactly storage.limit. See examples/12-registry-cache.yaml.",
 	"storage":       "Cache size bound.",
@@ -264,6 +263,9 @@ func (o option) schema() map[string]any {
 	if o.min != nil {
 		s["minimum"] = *o.min
 	}
+	if o.pattern != "" {
+		s["pattern"] = o.pattern
+	}
 	for k, v := range keySchemas[o.key] {
 		s[k] = v
 	}
@@ -289,7 +291,6 @@ var absPathPattern = map[string]any{"pattern": "^(/.*)?$"}
 var keySchemas = map[string]map[string]any{
 	"url":                   {"format": "uri", "pattern": "^https?://", "examples": []string{"https://github.com/bigbadbyte"}},
 	"name":                  {"minLength": 1, "maxLength": 45},
-	"app.privateKeyFile":    absPathPattern,
 	"runner.registryMirror": {"pattern": "^(https?://.+)?$"},
 	"registryCache.storage.limit": {
 		"pattern":  `^([0-9]+(\.[0-9]+)?\s*(B|K|KB|KiB|M|MB|MiB|G|GB|GiB|T|TB|TiB)?)?$`,

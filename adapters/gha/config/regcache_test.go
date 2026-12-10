@@ -127,7 +127,7 @@ func TestResolveWithoutSecretsNeverReadsAppKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("registry cache mode must not need the App key: %v", err)
 	}
-	if k := profile(t, r, "default").App.PrivateKey; strings.Contains(k, "BEGIN RSA") || !strings.Contains(k, "not read") {
+	if k := profile(t, r, "default").DriverValue("app.privateKey"); strings.Contains(k, "BEGIN RSA") || !strings.Contains(k, "not read") {
 		t.Fatalf("registry cache mode got a key: %q", k)
 	}
 }

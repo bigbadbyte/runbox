@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"strconv"
@@ -25,8 +26,6 @@ import (
 type Config struct {
 	ScaleSet `yaml:",inline"`
 
-	App     AppConfig     `yaml:"app"`
-	Token   string        `yaml:"token"`
 	Run     RunnerConfig  `yaml:"runner"`
 	Volumes VolumesConfig `yaml:"volumes"`
 
@@ -38,6 +37,13 @@ type Config struct {
 
 	// Aux profiles: name -> raw overrides of any non-global key (see profiles.go).
 	Aux map[string]yaml.Node `yaml:"aux,omitempty"`
+
+	// DriverValues: the CI driver's own keys (GitHub: app.*, token), dotted
+	// key -> value in flag syntax (RFC 002 Design 2, driver.go).
+	DriverValues map[string]string `yaml:"-"`
+	// Rest: top-level YAML keys no field above has; the decode moves driver
+	// keys into DriverValues and refuses the rest (absorbDriverKeys).
+	Rest map[string]yaml.Node `yaml:",inline"`
 }
 
 // ScaleSet: which CI pool this profile registers and how many runners.
@@ -240,16 +246,6 @@ type CacheEviction struct {
 	Exclude       []string `yaml:"exclude"`
 }
 
-// AppConfig holds GitHub App credentials.
-type AppConfig struct {
-	ClientID       string `yaml:"clientID"`
-	InstallationID int64  `yaml:"installationID"`
-	PrivateKeyFile string `yaml:"privateKeyFile"`
-	// PrivateKey: inline PEM (alternative to PrivateKeyFile; set exactly one).
-	// After Finalize it always holds the effective key.
-	PrivateKey string `yaml:"privateKey"`
-}
-
 // RunnerConfig controls how each per-job runner container is created.
 type RunnerConfig struct {
 	Image string `yaml:"image"`
@@ -368,16 +364,18 @@ func LoadBytes(c *Config, b []byte, path string) error {
 	if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) { // empty file is fine
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
+	if err := c.absorbDriverKeys(); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
 	return nil
 }
-
-const placeholderKey = "-----BEGIN PRIVATE KEY-----\n(not read in registry cache mode)\n-----END PRIVATE KEY-----\n"
 
 // Finalize finalizes c as the root ("default") profile.
 func (c *Config) Finalize() error { return c.finalize(DefaultProfile, false) }
 
-// finalize derives dependent defaults, reads the App key and validates.
-// finalize: skipSecrets (registry cache mode) never reads the GitHub App key file.
+// finalize derives dependent defaults, lets the driver read its secrets
+// (GitHub: the App key) and validates. skipSecrets (registry cache mode):
+// the driver reads no secret file.
 func (c *Config) finalize(profile string, skipSecrets bool) error {
 	if c.Volumes == nil {
 		c.Volumes = VolumesConfig{}
@@ -390,37 +388,13 @@ func (c *Config) finalize(profile string, skipSecrets bool) error {
 			c.Run.NamePrefix = namePrefix + profile + "-"
 		}
 	}
-	if err := c.App.finalize(skipSecrets); err != nil {
+	if err := c.finalizeDriver(skipSecrets); err != nil {
 		return err
 	}
 	if err := c.Run.ImageAuth.finalize(skipSecrets); err != nil {
 		return err
 	}
 	return c.Validate()
-}
-
-// finalize reads the App key file into PrivateKey and checks it is PEM.
-// skipSecrets (registry cache mode): never read the key file.
-func (a *AppConfig) finalize(skipSecrets bool) error {
-	if a.PrivateKeyFile != "" && a.PrivateKey != "" {
-		return errors.New("app: set either privateKeyFile or privateKey (inline), not both " +
-			"(a profile inherits the root's; override the other one with \"\" to switch)")
-	}
-	if a.PrivateKeyFile != "" && skipSecrets {
-		// RegistryCache mode: never read the GitHub App key (the registry cache user can't
-		// and mustn't); validation treats the key as present.
-		a.PrivateKey = placeholderKey
-	} else if a.PrivateKeyFile != "" {
-		k, err := ReadFile(a.PrivateKeyFile)
-		if err != nil {
-			return fmt.Errorf("read app private key: %w", err)
-		}
-		a.PrivateKey = string(k)
-	}
-	if a.PrivateKey != "" && !strings.Contains(a.PrivateKey, "PRIVATE KEY-----") {
-		return errors.New("app: private key is not a PEM block (expected -----BEGIN ... PRIVATE KEY-----)")
-	}
-	return nil
 }
 
 // Load reads defaults + file, resolves profiles and returns the first active
@@ -450,14 +424,15 @@ func (c *Config) clone() *Config {
 		n.DNS.Upstreams = append([]string{}, c.DNS.Upstreams...)
 	}
 	n.Volumes = c.Volumes.clone()
-	n.Aux = nil
+	n.DriverValues = maps.Clone(c.DriverValues)
+	n.Aux, n.Rest = nil, nil
 	return &n
 }
 
 // Validate checks the configuration for errors.
 func (c *Config) Validate() error {
 	var errs []error
-	for _, check := range []func() []error{c.validateIdentity, c.App.validate(c.Token), c.validateRunner, c.Volumes.validate} {
+	for _, check := range []func() []error{c.validateIdentity, c.validateDriver, c.validateRunner, c.Volumes.validate} {
 		errs = append(errs, check()...)
 	}
 	if err := checkCloneDisk(c); err != nil {
@@ -486,22 +461,6 @@ func (c *Config) validateIdentity() []error {
 		errs = append(errs, errors.New("minRunners/maxRunners: need 0 <= min <= max, max >= 1"))
 	}
 	return errs
-}
-
-// validate returns the credentials check: exactly one of a complete App or a token.
-func (a AppConfig) validate(token string) func() []error {
-	return func() []error {
-		hasApp := a.ClientID != "" || a.InstallationID != 0 || a.PrivateKeyFile != "" || a.PrivateKey != ""
-		switch {
-		case hasApp && (a.ClientID == "" || a.InstallationID == 0 || a.PrivateKey == ""):
-			return []error{errors.New("app: clientID, installationID and a private key (privateKeyFile or privateKey) are all required")}
-		case !hasApp && token == "":
-			return []error{errors.New("credentials: configure app (recommended) or token")}
-		case hasApp && token != "":
-			return []error{errors.New("credentials: both app and token are set; use one (a profile switching to a token clears the inherited App with `app: ~`)")}
-		}
-		return nil
-	}
 }
 
 func (c *Config) validateRunner() []error {
