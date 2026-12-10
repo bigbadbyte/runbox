@@ -9,6 +9,10 @@ depends: []
 # RFC 001 — First release and the GitHub switch
 
 ## Status
+**On hold (2026-12-10), QUESTIONS Q20:** `origin/main` already released runbox `v1.0.0`
+(gha-scaleset's own lineage, renamed) and it runs on bbb-invoices. This ticket's tags and
+switch plan wait for the owner's choice of lineage.
+
 Roadmap step 1. Continues ai-os RFC 061 (library moved into this repository; step 3 there:
 `sandbox-adapter-gha` replaces gha-scaleset). Branch `claude/import`. Every PARITY.md row is
 ported; gate and all root tests (`scripts/test-root.sh`) are green; switch guard, SWITCH.md,

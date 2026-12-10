@@ -1,4 +1,4 @@
-FIRST: read /home/claude/workspace/ai-os/AGENTS.md in full and comply with it before anything else (runbox uses its process; see rfc/README.md).
+FIRST: read /home/claude/workspace/runbox/AGENTS.md in full and comply with it before anything else.
 
 # PROGRESS — runbox rolling handoff
 
@@ -29,12 +29,16 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 
 ## Now
 
-- **RFC 001 (step 1, WIP):** `claude/import` @ `b0b3df2` pushed. Ready except supervisor
-  decisions in **Q18** (tags, live-check host, switch guard, root-test image). Nothing tagged.
-- **RFC 002 (step 2, backlog → starting):** branch `ci-split` from `import` @ `b0b3df2`
-  (lib-devops `31d12c4`). First: golden tests of what the GitHub binary exposes (metric descs,
-  config keys/env/flags/help, schema). In progress, uncommitted (stashed on `ci-split`): metrics
-  `newRegistry(version, o, reg promRegistry)` seam so a test can record every registered
-  collector.
-- Next: commit this move on `import`, merge into `ci-split`, pop the stash, finish the golden
-  tests, then the package moves of RFC 002 in gated steps.
+- **`origin/main` is a different lineage (found 2026-12-10).** It is gha-scaleset's own history
+  (lib-devops `tools/gha-scaleset`, filter-repo'd), renamed to runbox and released as **runbox
+  `v1.0.0`** (`fcd6468`, 2026-12-02; tickets RBX-001 rename, RBX-002). It runs on bbb-invoices.
+  It has no common commit with `claude/import`/`claude/ci-split`; its PROGRESS calls
+  `claude/import` "the other session's hub/engine rewrite (GHA-023)" and leaves the choice of
+  `main`/default branch to the owner. Main already did the renames (metrics `runbox_*`, labels
+  `io.github.bigbadbyte.runbox.*`, runner names `rbx-…`) and has its own `rfc/` (RBX/GHA ids),
+  PROJECT.md, LICENSE, CONTRIBUTING.md, SECURITY.md.
+- **Supersedes (pending owner, QUESTIONS Q20):** RFC 001's release plan (Q18 tags) — the GitHub
+  runners already run runbox 1.0.0, not the adapter. RFC 002's goldens pin the pre-1.0
+  `gha_scaleset_*` names and lib-devops `31d12c4`, not `v1.0.0`.
+- **RFC 002 (WIP, `ci-split` @ `f9a372a`):** golden tests in; package moves paused until Q20.
+- AGENTS.md / DEVELOPMENT.md copied here unchanged (Q19 answered by doing it: main has them).

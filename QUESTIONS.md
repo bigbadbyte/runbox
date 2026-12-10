@@ -4,8 +4,26 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q20. Two runbox lineages: which one is runbox, and what happens to the other?
+
+- **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md), RFC 002.
+- **Context:** `origin/main` (gha-scaleset's history, renamed) released **runbox v1.0.0**
+  (2026-12-02) and runs on bbb-invoices. `claude/import` (wisp's sandbox library + the
+  `sandbox-adapter-gha` port of gha-scaleset 0.23.0 onto the hub) shares no commit with it.
+  Main's own PROGRESS: "Decide which becomes `main` / default before publishing"; it treats
+  this line as GHA-023 (CI-neutral hub + CI adapters), done elsewhere and coming for review.
+- **Blocking:** yes for RFC 001 (release/switch) and RFC 002's package moves; no for docs.
+- **Default used:** nothing merged, nothing renamed; both branches stay as they are. RFC 001's
+  release plan (Q18 tags `v0.2.0`/`adapters/gha/v0.1.0`) is on hold: `v1.0.0` already exists.
+- **Alternatives:** (a) main stays runbox; this line becomes GHA-023 work on top of main (the
+  library as packages under main's module, the adapter replacing main's `internal/runtime`,
+  ported to main's 1.0 names and re-synced against `v1.0.0`, not lib-devops `31d12c4`);
+  (b) the library moves to its own repository/module and main imports it; (c) this line
+  becomes `main` (would undo a live release; not recommended).
+
 ## Q19. Copy AGENTS.md / DEVELOPMENT.md into runbox?
 
+- **Answered 2026-12-10:** copied unchanged (identical to ai-os and to `main`'s copies).
 - **Ticket:** [rfc/README.md](rfc/README.md).
 - **Context:** runbox now keeps its own RFCs, questions and handoff. The shared process files
   live in ai-os and must stay identical across repositories; the agent may not edit them.
