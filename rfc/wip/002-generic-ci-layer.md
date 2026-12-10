@@ -158,11 +158,15 @@ metrics and `GHA_SCALESET_*` env, or fork the adapter.
 - [x] Host isolation: `-instance <name>` gives every host-wide name its own value and shares
       none with the default; with no instance, names are unchanged (`instance` and
       `cmd/.../instance_test.go`).
-- [ ] A second, test-only profile (`MetricNS: "ci_test"`, `EnvPrefix: "CITEST_"`) runs the scaler
+- [x] A second, test-only profile (`MetricNS: "ci_test"`, `EnvPrefix: "CITEST_"`) runs the scaler
       end to end against a fake driver, and its metrics/env carry only its own prefixes (no
-      `gha_scaleset` / `GHA_SCALESET` anywhere in its output).
+      `gha_scaleset` / `GHA_SCALESET` anywhere in its output). (`cmd/.../profile_test.go`
+      `TestCITestProfileEndToEnd`; the driver is opened through the `ci` registry by
+      `driver:`; the image contract and the metric `driver` label come from the driver.
+      Only the standard `go_`/`process_` collectors are outside the namespace.)
 - [ ] `adapters/ci` imports nothing GitHub-specific (`deps_test`: no `actions/scaleset`, no
-      `drivers/github`).
+      `drivers/github`). Already enforced for every package except `driver/github` and the
+      binary (`profile/deps_test.go`); re-point it once the packages move.
 - [ ] README of `adapters/ci` documents the profile, the driver interface and the image contract.
 
 ## Open questions

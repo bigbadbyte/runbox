@@ -206,7 +206,9 @@ func SetDefaults(defs map[string]string) error {
 		idx[k] = i
 	}
 	for k, i := range idx {
-		options[i].def = defs[k]
+		if options[i].def != defs[k] { // unchanged: no write (a running reload may read)
+			options[i].def = defs[k]
+		}
 	}
 	return nil
 }

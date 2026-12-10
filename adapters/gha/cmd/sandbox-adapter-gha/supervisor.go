@@ -299,7 +299,7 @@ func (s *supervisor) preflightImage(old, p config.Profile) error {
 	if err := pullImage(ctx, s.b.eng, p.Run.Image, p.Run.ImageAuth); err != nil {
 		return err
 	}
-	return checkImage(ctx, s.b.eng, p.Run.Image, p.Run.Runtime)
+	return checkImage(ctx, s.b.eng, p.Config, p.Run.Runtime)
 }
 
 // pullImage pulls img, with the credentials when set.
@@ -325,7 +325,7 @@ func (s *supervisor) startProfile(res *config.Resolved, p config.Profile) error 
 	if err := b.Preflight(s.ctx); err != nil {
 		return fmt.Errorf("runner.runtime %s: preflight: %w", p.Run.Runtime, err)
 	}
-	if err := checkImage(s.ctx, s.b.eng, p.Run.Image, p.Run.Runtime); err != nil {
+	if err := checkImage(s.ctx, s.b.eng, p.Config, p.Run.Runtime); err != nil {
 		return err
 	}
 	if err := s.setHubProfile(res, p); err != nil {

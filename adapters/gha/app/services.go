@@ -149,7 +149,7 @@ func profileServices(p config.Profile, gw netip.Addr, hostDNS []netip.Addr) (pro
 		return profileSvc{}, err
 	}
 	return profileSvc{cfg: p.Config, ep: ep, runnerDNS: p.RunnerDNS(ep, hostDNS),
-		dns: hostsvc.DNSClient{Profile: p.MetricsName(), ScaleSet: p.Name, Driver: "github", AAAA: p.Run.DNS.AAAA}}, nil
+		dns: hostsvc.DNSClient{Profile: p.MetricsName(), ScaleSet: p.Name, Driver: p.Driver, AAAA: p.Run.DNS.AAAA}}, nil
 }
 
 // resolve is what every profile of res gets on the gateway.

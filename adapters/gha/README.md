@@ -29,6 +29,34 @@ gha-scaleset, and back: [SWITCH.md](SWITCH.md).
 | `privhelper` | The root parent's service for the dropped child: per-job volumes, runner disks, cloned volumes (socket pair, validated requests). |
 | `clonemgr` | Root side of cloned volumes: pools, managed images, staging, promotion, base swaps, rollback. |
 | `cmd/sandbox-adapter-gha` | `main`: Docker engine, runtime backends (sysbox, confined runc), preflight, hub, GitHub. |
+| `profile` | A CI system's user-visible names (RFC 002); `profile.GitHub` is the only built-in. |
+| `instance` | Host-wide names of one install (`-instance <name>`; RFC 002). |
+
+## CI profiles and drivers (RFC 002)
+
+The generic layer knows no CI system. Two things pick one:
+
+- **Profile** (`profile.Profile`, set once at startup by `applyProfile`). It holds every name the
+  binary shows its users. `profile.GitHub` has gha-scaleset's values, byte for byte; golden tests
+  in `config/testdata` and `metrics/testdata` pin them.
+
+  | Field | GitHub | Used for |
+  |---|---|---|
+  | `MetricNS` | `gha_scaleset` | every metric (`metrics.Options.Namespace`) |
+  | `EnvPrefix` | `GHA_SCALESET_` | env names and help (`config.SetEnvPrefix`); also `<prefix>JOB_MOUNTS`, `CONFIG_DOC`, `INSTANCE` |
+  | `LabelPrefix` | `io.bbb.gha-scaleset.` | image labels `contract`, `runtimes`, `runner-version` |
+  | `PhasesFile` | `/run/gha-phases` | the image's phase marks (`job_claim`, `runner_start`) |
+  | `NamePrefix` | `gha-` | runner name default `<prefix><profile>-` |
+  | `DefaultDriver` | `github` | default of `driver:` |
+
+- **Driver** (`ci.Driver`, registered in `init`). The `driver:` key opens a pool through the
+  `ci` registry. The driver's `Image().Contract` is the value the runner image must declare in
+  `<LabelPrefix>contract`, and the driver name is the metric `driver` label.
+  `cmd/.../profile_test.go` runs the daemon end to end with a test-only `ci_test`/`CITEST_`
+  profile and a fake driver, and checks that no `gha_scaleset` name shows up.
+
+`profile/deps_test.go` checks that only `driver/github` and the binary import GitHub code
+(`actions/scaleset`, `driver/github`).
 
 ## Run
 

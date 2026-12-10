@@ -11,7 +11,6 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/gha/ci"
 	"github.com/bigbadbyte/runbox/adapters/gha/clonemgr"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/driver/github"
 	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
 	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
 	"github.com/bigbadbyte/runbox/adapters/gha/rundisk"
@@ -144,7 +143,7 @@ func openPool(ctx context.Context, p config.Profile, d deps) (ci.Pool, error) {
 	if d.openPool != nil {
 		return d.openPool(ctx, spec)
 	}
-	drv, err := ci.Get(github.Name)
+	drv, err := ci.Get(p.Driver)
 	if err != nil {
 		return nil, err
 	}
@@ -180,9 +179,13 @@ func newScalers(ctx context.Context, res *config.Resolved, pools []ci.Pool, sh s
 func newScaler(ctx context.Context, p config.Profile, pool ci.Pool, sh shared, d deps) (*profileRun, error) {
 	log := d.log.With("profile", p.ID)
 	n := app.NamesOf(p.ID)
-	mid := metrics.ID{Profile: p.MetricsName(), ScaleSet: p.Name, Driver: github.Name}
+	contract, err := driverContract(p.Driver)
+	if err != nil {
+		return nil, err
+	}
+	mid := metrics.ID{Profile: p.MetricsName(), ScaleSet: p.Name, Driver: p.Driver}
 	rec := sh.reg.Profile(mid)
-	o := app.ScalerOptions(p.ID, p.Config, github.Contract, stateDir(d.env, d.mkdir), log)
+	o := app.ScalerOptions(p.ID, p.Config, contract, stateDir(d.env, d.mkdir), log)
 	o.Recorder = rec
 	o.BeforeRemove = sh.res.beforeRemove(mid)
 	if sh.images != nil {

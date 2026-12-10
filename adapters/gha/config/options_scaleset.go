@@ -6,7 +6,7 @@ func scalesetOptions() []option {
 		mk("driver", kString, "github", "CI system this profile connects to. Each driver needs a matching runner image (contract label io.bbb.gha-scaleset.contract).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Driver })
-			}).choices(Drivers...),
+			}).choicesFrom(func() []string { return Drivers }),
 		mk("url", kString, "", "GitHub org (or repo/enterprise) URL the scale set is registered at, e.g. https://github.com/bigbadbyte.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.URL })

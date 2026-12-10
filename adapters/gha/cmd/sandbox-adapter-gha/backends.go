@@ -7,8 +7,9 @@ import (
 
 	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
+	"github.com/bigbadbyte/runbox/adapters/gha/ci"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/driver/github"
+	_ "github.com/bigbadbyte/runbox/adapters/gha/driver/github" // driver "github"
 	"github.com/bigbadbyte/runbox/engine"
 	"github.com/bigbadbyte/runbox/hub"
 )
@@ -62,7 +63,7 @@ func newBackends(ctx context.Context, res *config.Resolved, d deps) (backends, e
 		if err := out[name].Preflight(ctx); err != nil {
 			return nil, nil, fmt.Errorf("runner.runtime %s: preflight: %w", name, err)
 		}
-		if err := checkImage(ctx, e, cfg.Run.Image, name); err != nil {
+		if err := checkImage(ctx, e, cfg, name); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -74,13 +75,27 @@ func newBackends(ctx context.Context, res *config.Resolved, d deps) (backends, e
 	return out, e, nil
 }
 
-// checkImage is the runner image's contract and runtime check (engines
-// that can inspect images).
-func checkImage(ctx context.Context, e engine.Engine, img, rt string) error {
-	if ii, ok := e.(app.ImageInspector); ok {
-		return app.CheckImage(ctx, ii, img, rt, github.Contract)
+// checkImage is the runner image's contract (c's driver's) and runtime
+// rt check (engines that can inspect images).
+func checkImage(ctx context.Context, e engine.Engine, c *config.Config, rt string) error {
+	ii, ok := e.(app.ImageInspector)
+	if !ok {
+		return nil
 	}
-	return nil
+	contract, err := driverContract(c.Driver)
+	if err != nil {
+		return err
+	}
+	return app.CheckImage(ctx, ii, c.Run.Image, rt, contract)
+}
+
+// driverContract is driver name's runner-image contract.
+func driverContract(name string) (string, error) {
+	drv, err := ci.Get(name)
+	if err != nil {
+		return "", err
+	}
+	return drv.Image().Contract, nil
 }
 
 // ordered are bs as registry backends: the used runtimes first (in
