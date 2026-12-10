@@ -70,7 +70,8 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 - **RFC 003 DONE** (`rfc/archive/`, commit `6a5709e`, branch `job-spec` → `claude/job-spec`):
   `spec`, `spec/expr`, JSON Schema, `runbox spec validate|schema` (`cli`, `cmd/runbox`).
   Follow-ups in backlog: RFC 006 (run GitHub actions), RFC 007 (more triggers, environments).
-- **RFC 004 WIP** (`runbox run` + in-box agent), on branch `job-spec`: `run/plan` done; next
-  the executor state (outputs, `if:`), then the agent. See the RFC's Progress. Then RFC 005.
+- **RFC 004 WIP** (`runbox run` + in-box agent), on branch `job-spec`: `run/plan`, `spec/expr`
+  `Condition` and `run/exec` (executor over a `Runner` port) done; next `run/agent`, the hub
+  Runner, `cmd/runbox-agent`, the CLI. PROJECT.md created 2026-12-10. See the RFC's Progress. Then RFC 005.
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

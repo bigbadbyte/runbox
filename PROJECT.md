@@ -1,0 +1,66 @@
+# PROJECT — runbox
+
+Durable project context (AGENTS.md §1). Session state lives in [PROGRESS.md](PROGRESS.md),
+tickets in [rfc/](rfc/README.md), open questions in [QUESTIONS.md](QUESTIONS.md).
+
+## Purpose and boundaries
+
+runbox runs processes, and CI jobs, in isolated boxes ("sandboxes") on one Linux host.
+
+- A library (the core module) with no dependency on its users (`deps_test.go`; the gate also
+  rejects any `wisp` or `gha-scaleset` import).
+- A GitHub Actions frontend (`adapters/gha`, gha-scaleset's successor).
+- A workflow runner of its own (RFC 003–005): GitHub Actions syntax plus typed runbox
+  extensions, the `runbox` CLI and, later, a control plane.
+
+Owner decisions that shape the work (QUESTIONS.md):
+
+- Q20: this branch line *is* runbox (a large refactor). `origin/main` is a separate lineage
+  (runbox `v1.0.0`, gha-scaleset history) with no shared commit; a merge comes later. Work stays
+  on `claude/*` branches.
+- Q21: the workflow spec is GitHub Actions syntax plus typed runbox fields.
+- Q22: API and CLI first (no web UI in v1). Q23: single tenant with scoped tokens.
+
+## Invariants
+
+- Isolation is never weakened silently: `Select` picks a backend with every required property or
+  fails with `ErrIsolationUnavailable` (README "Properties and presets"). Unsupported spec
+  fields are rejected, never ignored (features).
+- Teardown never crosses mounts or devices and never removes anything outside its own prefix
+  (README "Safety", `safefs`).
+- Another program's containers are never touched (engine ownership labels, `ErrForeign`).
+- A GitHub workflow key means what it means on GitHub; runbox only adds keys (RFC 003, archived).
+- This host runs the live runbox 1.0. Tests use throwaway names and never touch its units,
+  networks, chains or directories (PROGRESS.md working rules).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `/` (module `github.com/bigbadbyte/runbox`) | runtime core: `Backend`, `Sandbox`, `Spec`, properties, presets, `Registry`, `Select`, `Run` |
+| `host`, `oci/runc`, `backends/*`, `hostrun`, `engine` | backends and the engine port |
+| `engine/docker` (own module) | Docker Engine adapter |
+| `hub` | host layer: profiles, `SandboxJob` v1, admission, lifetimes, adoption, events |
+| `sandboxtest` | test kit: `Fake` backend, contract suites, in-memory engine |
+| `safefs`, `seccomp`, `uidslots`, `internal/seams` | safety helpers |
+| `spec`, `spec/expr` | workflow parser, expressions, JSON Schema (RFC 003) |
+| `run/*` | workflow execution (RFC 004): `run/plan` planner, executor, agent |
+| `cli`, `cmd/runbox` | the `runbox` command tree |
+| `adapters/ci` (own module) | generic CI layer (RFC 002) |
+| `adapters/gha` (own module) | GitHub Actions frontend `sandbox-adapter-gha` |
+| `rfc/` | tickets: `backlog/`, `wip/`, `on_hold/`, `archive/` |
+
+## Commands
+
+- Gate: `scripts/gate.sh` (all four modules: build, vet, gofmt, `-race` tests, ≥ 90 % coverage
+  per package, import ban). Size caps (DEVELOPMENT.md §2.6) are checked in review.
+- Root-only tests: `scripts/test-root.sh [pkg ...]` (throwaway containers only).
+- Live tests: `scripts/test-docker-live.sh [sysbox|gvisor]`, `scripts/test-gha-adapter-live.sh`.
+- Goldens: `go test ./spec -run 'Corpus|SchemaGolden' -update`; `hub` schema; backend table
+  `SANDBOX_UPDATE_README=1 go test -run TestBackendTableCurrent .`.
+- Go: the core module is `go 1.25.0`; run Go commands in each module's directory.
+
+## Releasing
+
+Per-module git tags (README "Versions"). No release has been tagged from this line yet; the
+first release and the switch are RFC 001 (on hold, Q20).

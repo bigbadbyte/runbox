@@ -51,4 +51,14 @@ cleanup, using the existing hub (profiles, admission, lifetimes) and backends.
   expression dimensions; 256-combination limit) and GitHub's `(v1, v2)` names. Matrices are
   expanded when the job is about to start (they may use `needs` outputs). `spec.Matrix.Keys`
   added (dimension order). 100 % coverage.
-- Next: outputs between jobs and the `if:`/status model (`run/exec` state), then the agent.
+- `spec/expr`: `Condition` (GitHub's implicit `success() &&` when an `if:` has no status
+  function), `UsesStatus`. 100 % coverage.
+- `run/exec`: walks the plan through a `Runner` port (one goroutine per job, waiting on its
+  needs). `needs.<id>.{result,outputs}`; job status rules as GitHub (skipped need: neither
+  success nor failure; cancelled run: only `always()`/`cancelled()` jobs run, uncancelled);
+  matrix expanded at job start; `matrix`/`strategy` contexts; fail-fast, `max-parallel` (job and
+  run-wide), `continue-on-error`, `timeout-minutes` (default 360), runbox `retry` (attempts,
+  backoff, exit codes). Job outputs come evaluated from the Runner (in-box `steps` context);
+  instances merge, last non-empty wins. 96.9 % coverage, `-race`.
+- Next: `run/agent` (steps in the box, protocol `agent/v1`), `cmd/runbox-agent`, the hub Runner,
+  then the CLI.
