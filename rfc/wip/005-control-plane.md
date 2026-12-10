@@ -1,8 +1,8 @@
 ---
 id: "005"
 title: "runbox control plane: API server, job registry, scheduler, logs, vars and secrets"
-state: TODO
-owner: unassigned
+state: WIP
+owner: claude
 depends: ["004"]
 ---
 
@@ -45,6 +45,9 @@ secrets centrally, across one or more runbox hosts.
    logs; scopes: global, project, environment. Variables are plain and readable.
 8. **Security.** TLS; worker auth by per-worker token; jobs from untrusted triggers (fork PRs)
    get no secrets and the `untrusted` preset.
+
+## Progress
+- 2026-12-10 WIP on branch `job-spec` (→ `claude/job-spec`), after RFC 004 (`2027d0e`).
 
 ## Acceptance criteria
 - [ ] OpenAPI golden; every endpoint has handler tests (httptest) and auth tests.

@@ -70,11 +70,10 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 - **RFC 003 DONE** (`rfc/archive/`, commit `6a5709e`, branch `job-spec` → `claude/job-spec`):
   `spec`, `spec/expr`, JSON Schema, `runbox spec validate|schema` (`cli`, `cmd/runbox`).
   Follow-ups in backlog: RFC 006 (run GitHub actions), RFC 007 (more triggers, environments).
-- **RFC 004 WIP** (`runbox run` + in-box agent), on branch `job-spec`: `run/plan`, `spec/expr`
-  `Condition`, `run/exec`, `run/internal/eval`, `run/agent`, `cmd/runbox-agent`, `run/hubrun`,
-  `run/local`, `run/internal/refuse`, design-4 ports (`run/logs`, `run/secrets`, `run/store`),
-  `runbox run` and `scripts/ci.yml` (repo CI via `runbox run -runner local`, green) done (see
-  the RFC's Progress). Next: a live sysbox check of hubrun, then archive and RFC 005. Open: Q25
-  (hub runner config for the CLI).
+- **RFC 004 DONE** (`rfc/archive/`, `2027d0e`): `run/*`, `cmd/runbox-agent`, `runbox run`,
+  `scripts/ci.yml`; live `TestLiveHubRun` on sysbox. Follow-up RFC 008 (backlog; Q26).
+- **RFC 005 WIP** (control plane), branch `job-spec`. Next: carve the first slice (API store +
+  runs over `run/exec`, local worker) and record it in the RFC's Progress. Open: Q24, Q25, Q26
+  (all non-blocking).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

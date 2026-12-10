@@ -25,8 +25,8 @@ tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md]
 | Engine port + engine driver; sysbox, gVisor, kata, confined runc | `engine`, `backends/*` | done (Phase 3) |
 | Docker Engine adapter | `engine/docker` (own module) | done (Phase 3); contract passes live |
 | Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr` | done (RFC 003) |
-| Running workflows: planner, executor, in-box agent, runners, ports | `run/plan`, `run/exec`, `run/agent`, `run/hubrun`, `run/local`, `run/logs`, `run/secrets`, `run/store`, `cmd/runbox-agent` | RFC 004 (WIP) |
-| Command line: `runbox spec validate\|schema`, `runbox run` | `cli`, `cmd/runbox` | `spec`: done; `run`: RFC 004 (WIP) |
+| Running workflows: planner, executor, in-box agent, runners, ports | `run/plan`, `run/exec`, `run/agent`, `run/hubrun`, `run/local`, `run/logs`, `run/secrets`, `run/store`, `cmd/runbox-agent` | done (RFC 004) |
+| Command line: `runbox spec validate\|schema`, `runbox run` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
 
 ### Properties and presets (RFC 056)
 

@@ -1,7 +1,7 @@
 ---
 id: "004"
 title: "Run runbox workflows in sandboxes: in-box agent and `runbox run` (no server)"
-state: WIP
+state: DONE
 owner: claude
 depends: ["003"]
 ---
@@ -9,6 +9,9 @@ depends: ["003"]
 # RFC 004 — in-box agent and `runbox run`
 
 ## Status
+DONE 2026-12-10 at commit `2027d0e` (branch `claude/job-spec`); gate green, live sysbox test
+green. Follow-up: RFC 008 (services, volumes, caches, artifacts; QUESTIONS.md Q26).
+
 Proposed 2026-12-10. Roadmap step 3b. Executes RFC 003 workflows on this host with no server:
 the offline "invocator" and the engine RFC 005 reuses.
 
@@ -34,13 +37,13 @@ cleanup, using the existing hub (profiles, admission, lifetimes) and backends.
    → exit code from the workflow result; `-dry-run` prints the plan.
 
 ## Acceptance criteria
-- [ ] Planner: matrix (include/exclude/from), needs, outputs between jobs — table tests.
-- [ ] Agent: file commands, masking (also multi-line and base64 forms of secrets), timeouts,
+- [x] Planner: matrix (include/exclude/from), needs, outputs between jobs — table tests.
+- [x] Agent: file commands, masking (also multi-line and base64 forms of secrets), timeouts,
       retries, `if:` status functions — tests with a fake executor.
-- [ ] End to end against `sandboxtest.Fake`; live on sysbox via `scripts/test-*-live.sh`
+- [x] End to end against `sandboxtest.Fake`; live on sysbox via `scripts/test-*-live.sh`
       (throwaway names, never the live runbox's network or slices).
-- [ ] This repository's own test workflow runs with `runbox run` and passes.
-- [ ] Gate green; caps; ≥ 90 % coverage.
+- [x] This repository's own test workflow runs with `runbox run` and passes.
+- [x] Gate green; caps; ≥ 90 % coverage.
 
 ## Progress
 - 2026-12-10 WIP on branch `job-spec` (→ `claude/job-spec`), after RFC 003 (`6a5709e`).
@@ -90,7 +93,12 @@ cleanup, using the existing hub (profiles, admission, lifetimes) and backends.
     and `run/store.Artifacts` (`Put`/`Get`/`List` per run): `CacheDir`, `ArtifactDir` (opaque
     streams, temp file + hard link, 0600, names checked). Using them from a job (`caches:`,
     upload/download steps) needs packing in the box: follow-up, runners still refuse `caches`.
-- Not done: services, volumes, caches in runners; live sysbox test.
+- Live: `engine/docker` `TestLiveHubRun` (`scripts/test-docker-live.sh sysbox TestLiveHubRun`):
+  a matrix job and a dependent job through `run/hubrun`, a real hub and sysbox boxes, the static
+  agent bind-mounted read-only; secrets masked, outputs across jobs, no sandbox left. Passed
+  2026-12-10.
+- Moved out: services, container extras, volumes, cache and artifact use in runners → RFC 008
+  (QUESTIONS.md Q26). The keys are refused until then.
 - `scripts/ci.yml`: the repository's own CI as a runbox workflow (line cap, then the gate per
   module as a matrix with `max-parallel`, `timeout-minutes`, `retry`); `scripts/gate.sh` takes
   module arguments. Run: `runbox run -runner local scripts/ci.yml`.

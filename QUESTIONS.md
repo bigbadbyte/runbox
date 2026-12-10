@@ -4,9 +4,22 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q26. RFC 004 closed without services, volumes and cache/artifact use: OK as a follow-up?
+
+- **RFC:** [004](rfc/archive/004-job-runner-and-cli.md) (design 2, 4) →
+  [008](rfc/backlog/008-services-volumes-caches.md).
+- **Blocking:** no.
+- **Context:** RFC 004's acceptance criteria are all met (planner, agent, end to end on the fake
+  and live on sysbox, the repo's CI via `runbox run`, gate). Its design text also names
+  services as sibling sandboxes, `volumes`, and `CacheStore` use. Those keys are refused, never
+  ignored; the cache and artifact ports exist with local defaults but no runner uses them yet.
+- **Default used:** RFC 004 archived; the rest is RFC 008 (backlog, depends on 004). RFC 005
+  (control plane) starts next.
+- **Alternatives:** (1) do RFC 008 before RFC 005; (2) reopen RFC 004.
+
 ## Q25. `runbox run`: where does the hub runner get its hub configuration?
 
-- **RFC:** [004](rfc/wip/004-job-runner-and-cli.md) (design 2, 5).
+- **RFC:** [004](rfc/archive/004-job-runner-and-cli.md) (design 2, 5).
 - **Blocking:** no for the CLI and the in-process runners; yes for `runbox run -runner hub` as a
   shipped command.
 - **Context:** `run/hubrun` is done and tested end to end against `hub.New` and the fake
@@ -42,13 +55,13 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 ## Q22. Web UI in the control plane v1?
 
 - **Answered 2026-12-10 (owner):** yes, API + CLI first.
-- **Ticket:** [RFC 005](rfc/backlog/005-control-plane.md). **Blocking:** no.
+- **Ticket:** [RFC 005](rfc/wip/005-control-plane.md). **Blocking:** no.
 - **Default used:** API + CLI first, a small read-only UI later.
 
 ## Q23. Multi-tenant control plane in v1?
 
 - **Answered 2026-12-10 (owner):** yes, one tenant with scoped tokens.
-- **Ticket:** [RFC 005](rfc/backlog/005-control-plane.md). **Blocking:** no.
+- **Ticket:** [RFC 005](rfc/wip/005-control-plane.md). **Blocking:** no.
 - **Default used:** one tenant with scoped API tokens; projects/users later.
 
 ## Q20. Two runbox lineages: which one is runbox, and what happens to the other?
