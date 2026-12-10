@@ -282,7 +282,7 @@ func Flags(fs *flag.FlagSet) func(c *Config) error {
 			usage += " [" + strings.Join(e, "|") + "]"
 		}
 		usage += " " + o.profileRule() + " " + o.reloadRule()
-		fs.Var(flagValue{o: o, raw: &r.raw, hit: &r.hit}, o.key, usage)
+		fs.Var(flagValue{o: o, raw: &r.raw, hit: &r.hit}, o.key, envText(usage))
 	}
 	return func(c *Config) error {
 		for _, r := range regs {
@@ -317,7 +317,7 @@ func ApplyEnv(c *Config, getenv func(string) (string, bool)) error {
 }
 
 // EnvName returns the environment variable for a dotted key.
-func EnvName(key string) string { return "GHA_SCALESET_" + envSuffix(key) }
+func EnvName(key string) string { return envPrefix + envSuffix(key) }
 
 func envSuffix(key string) string { return strings.ToUpper(strings.ReplaceAll(key, ".", "_")) }
 
@@ -357,7 +357,7 @@ func ProfileRulesHelp() string {
 	b.WriteString(floorNoteHelp + freeHelp)
 	b.WriteString(wrapKeys(free))
 	b.WriteString(freeNoteHelp)
-	return b.String()
+	return envText(b.String())
 }
 
 func optionsByRule() (global, ceil, floor, free []string) {

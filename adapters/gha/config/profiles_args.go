@@ -117,7 +117,7 @@ func RootVolumeArgs(args []string) ([]string, []AuxOverride, error) {
 
 // RootVolumeEnv parses GHA_SCALESET_VOLUMES_<NAME>_<FIELD>.
 func RootVolumeEnv(environ []string) ([]AuxOverride, error) {
-	const prefix = "GHA_SCALESET_VOLUMES_"
+	prefix := envPrefix + "VOLUMES_"
 	var out []AuxOverride
 	var errs []error
 	for _, kv := range environ {
@@ -156,7 +156,7 @@ func AuxEnv(environ []string) ([]AuxOverride, error) {
 	var errs []error
 	for _, kv := range environ {
 		k, v, _ := strings.Cut(kv, "=")
-		rest, ok := strings.CutPrefix(k, auxEnvPrefix)
+		rest, ok := strings.CutPrefix(k, auxEnvPrefix())
 		if !ok {
 			continue
 		}
@@ -172,7 +172,8 @@ func AuxEnv(environ []string) ([]AuxOverride, error) {
 	return out, errors.Join(errs...)
 }
 
-const auxEnvPrefix = "GHA_SCALESET_AUX_"
+// auxEnvPrefix is <prefix>AUX_.
+func auxEnvPrefix() string { return envPrefix + "AUX_" }
 
 // auxEnvOverride parses <PROFILE>_<KEY> (rest of k after the prefix): the
 // longest matching option suffix wins, else <PROFILE>_VOLUMES_<NAME>_<FIELD>.
@@ -184,7 +185,7 @@ func auxEnvOverride(k, rest string) (AuxOverride, error) {
 		}
 	}
 	if bestLen == 0 {
-		return AuxOverride{}, fmt.Errorf("%s: no known option suffix (want %s<PROFILE>_<KEY>)", k, auxEnvPrefix)
+		return AuxOverride{}, fmt.Errorf("%s: no known option suffix (want %s<PROFILE>_<KEY>)", k, auxEnvPrefix())
 	}
 	return auxEnvEntry(k, rest[:len(rest)-bestLen], best.key)
 }

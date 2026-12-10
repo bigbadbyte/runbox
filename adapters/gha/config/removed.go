@@ -92,12 +92,12 @@ func CheckRemovedArgs(args []string) error { return checkRemovedArgs(args) }
 func checkRemovedEnv(environ []string) error {
 	for _, kv := range environ {
 		k, _, _ := strings.Cut(kv, "=")
-		if !strings.HasPrefix(k, "GHA_SCALESET_") {
+		if !strings.HasPrefix(k, envPrefix) {
 			continue
 		}
 		for old, repl := range removedRunnerKeys {
 			suffix := "RUNNER_" + strings.ToUpper(old)
-			if k == "GHA_SCALESET_"+suffix || (strings.HasPrefix(k, "GHA_SCALESET_AUX_") && strings.HasSuffix(k, "_"+suffix)) {
+			if k == envPrefix+suffix || (strings.HasPrefix(k, auxEnvPrefix()) && strings.HasSuffix(k, "_"+suffix)) {
 				return fmt.Errorf("env %s: runner.%s was removed in 0.11.0, use %s (env %s)", k, old, repl,
 					strings.Replace(k, suffix, envName(strings.Fields(repl)[0]), 1))
 			}

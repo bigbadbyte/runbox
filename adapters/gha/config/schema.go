@@ -38,7 +38,7 @@ func Schema() []byte {
 	enc.SetEscapeHTML(false) // keep "<" and ">" readable in descriptions
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(root)
-	return buf.Bytes()
+	return []byte(envText(buf.String()))
 }
 
 // addOptions puts every option for which keep is true into node, creating

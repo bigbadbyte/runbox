@@ -445,7 +445,7 @@ func parseEnvVolume(rest string) (name, field string, ok bool) {
 
 // VolumesHelp documents volumes for -h.
 func VolumesHelp() string {
-	return `Volumes (map volumes.<name>; same fields for every volume):
+	return envText(`Volumes (map volumes.<name>; same fields for every volume):
   Predefined, managed (dirs owned by uid 1001; default mode rwx, nosuid,nodev):
     shared    <hostPath>                                every runner      /mnt/shared   RUNNER_SHARED_DIR
     repo      <hostPath>/<owner>/<repo>                 per job (on start) /mnt/repo     RUNNER_REPO_DIR
@@ -502,5 +502,5 @@ func VolumesHelp() string {
   Actions: Read (+ Contents: Read for protectedRef); checked at start. result accepts
   success, failure, cancelled, skipped and aliases (succeeded, failed, canceled, ...).
   Roll back a bad base: -volume-rollback <volume> -profile <p>. Full example: examples/19.
-`
+`)
 }
