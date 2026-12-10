@@ -74,8 +74,9 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 - **RFC 005 DONE** (`rfc/archive/`, `cb696dd`): control plane (`control/*`, `runbox server|
   submit|runs|logs|cancel|worker|vars|secrets`), CI driver `runbox`, live
   `scripts/test-runbox-live.sh`. Follow-up: [RFC 009](rfc/wip/009-control-plane-follow-ups.md).
-- **RFC 009 WIP** ([wip](rfc/wip/009-control-plane-follow-ups.md)), branch `job-spec`: slice 1
-  (timeouts → `timed-out`, `-run-timeout`) done; next slice 2 (re-run), then 3 (retry attempts
-  in events). Other backlog: RFC 006, 007, 008. Open: Q24–Q29 (non-blocking).
+- **RFC 009 WIP** ([wip](rfc/wip/009-control-plane-follow-ups.md)), branch `job-spec`: slices 1
+  (timeouts → `timed-out`, `-run-timeout`) and 2 (`runbox rerun [-failed]`, API `/rerun`) done;
+  next 3 (retry attempts in events), then 4 (registry). Other backlog: RFC 006, 007, 008.
+  Open: Q24–Q30 (non-blocking).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

@@ -30,6 +30,7 @@ var migrations = []string{
 	ALTER TABLE runs ADD COLUMN grp TEXT NOT NULL DEFAULT '';
 	ALTER TABLE runs ADD COLUMN cancel_in_progress INTEGER NOT NULL DEFAULT 0;`,
 	`ALTER TABLE runs ADD COLUMN labels TEXT NOT NULL DEFAULT '[]';`,
+	`ALTER TABLE runs ADD COLUMN rerun_of TEXT NOT NULL DEFAULT '';`,
 }
 
 // Store is a store.Store in a SQLite database. One connection serialises

@@ -214,3 +214,39 @@ func (c cancelCmd) Run(ctx context.Context, args []string, io IO) int {
 	printRun(io.Stdout, run)
 	return ExitOK
 }
+
+// rerunCmd is `runbox rerun`.
+type rerunCmd struct{ remote }
+
+func (rerunCmd) Name() string    { return "rerun" }
+func (rerunCmd) Summary() string { return "re-run a finished run on a runbox server (as a new run)" }
+
+func (c rerunCmd) Run(ctx context.Context, args []string, io IO) int {
+	c.remote = c.withDefaults()
+	fs := flags("runbox rerun", "[flags] <run-id>", io)
+	rf := c.flags(fs)
+	failed := fs.Bool("failed", false, "only the jobs that didn't succeed (and the jobs they need)")
+	asJSON := fs.Bool("json", false, "print JSON")
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return ExitUsage
+	}
+	cl, err := c.client(rf)
+	if err != nil {
+		return failWith(io, "runbox rerun", err)
+	}
+	run, err := cl.Rerun(ctx, fs.Arg(0), *failed)
+	if err != nil {
+		return failWith(io, "runbox rerun", err)
+	}
+	if *asJSON {
+		b, _ := json.MarshalIndent(run, "", "  ")
+		fmt.Fprintf(io.Stdout, "%s\n", b)
+		return ExitOK
+	}
+	printRun(io.Stdout, run)
+	return ExitOK
+}

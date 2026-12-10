@@ -76,7 +76,7 @@ func (f *apiFixture) remote() remote {
 
 func (f *apiFixture) root() Command {
 	r := f.remote()
-	return NewGroup("runbox", "test").Add(submitCmd{r}).Add(runsCmd{r}).Add(logsCmd{r}).Add(cancelCmd{r})
+	return NewGroup("runbox", "test").Add(submitCmd{r}).Add(runsCmd{r}).Add(logsCmd{r}).Add(cancelCmd{r}).Add(rerunCmd{r})
 }
 
 func TestSubmitFollow(t *testing.T) {
@@ -129,10 +129,27 @@ func TestSubmitCancel(t *testing.T) {
 	}
 }
 
+// A failed run re-runs: the new run is queued and names the old one.
+func TestRerunCmd(t *testing.T) {
+	f := newAPI(t, true)
+	r := run(t, f.root(), "", "submit", "-f", "bad.yml")
+	id := strings.TrimSpace(strings.SplitN(r.stdout, "\n", 2)[0])
+	if r.code != ExitFail || id == "" {
+		t.Fatal(r)
+	}
+	r = run(t, f.root(), "", "rerun", "-failed", id)
+	if r.code != ExitOK || !strings.Contains(r.stdout, "  bad  queued") || strings.HasPrefix(r.stdout, id) {
+		t.Fatal(r)
+	}
+	if r := run(t, f.root(), "", "rerun", "-json", id); r.code != ExitOK || !strings.Contains(r.stdout, `"rerunOf": "`+id) {
+		t.Fatal(r)
+	}
+}
+
 func TestRemoteUsage(t *testing.T) {
 	f := newAPI(t, false)
 	for _, args := range [][]string{{"submit"}, {"submit", "-bogus"}, {"logs"}, {"logs", "-bogus"}, {"runs", "a", "b"},
-		{"runs", "-bogus"}, {"cancel"}, {"cancel", "-bogus"}} {
+		{"runs", "-bogus"}, {"cancel"}, {"cancel", "-bogus"}, {"rerun"}, {"rerun", "-bogus"}} {
 		if r := run(t, f.root(), "", args...); r.code != ExitUsage {
 			t.Errorf("%v: %+v", args, r)
 		}
@@ -155,6 +172,7 @@ func TestRemoteErrors(t *testing.T) {
 		{[]string{"logs", "-f", "zz"}, "404"},
 		{[]string{"runs", "zz"}, "404"},
 		{[]string{"cancel", "zz"}, "404"},
+		{[]string{"rerun", "zz"}, "404"},
 	} {
 		if r := run(t, f.root(), "", c.args...); r.code != ExitFail || !strings.Contains(r.stderr, c.want) {
 			t.Errorf("%v: %+v", c.args, r)
@@ -166,7 +184,7 @@ func TestRemoteErrors(t *testing.T) {
 func TestNoToken(t *testing.T) {
 	f := newAPI(t, false)
 	delete(f.env, EnvToken)
-	for _, cmd := range []string{"submit ci.yml", "logs x", "runs", "cancel x"} {
+	for _, cmd := range []string{"submit ci.yml", "logs x", "runs", "cancel x", "rerun x"} {
 		r := run(t, f.root(), "", strings.Fields(cmd)...)
 		if r.code != ExitFail || !strings.Contains(r.stderr, "no API token") {
 			t.Errorf("%s: %+v", cmd, r)

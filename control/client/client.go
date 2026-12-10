@@ -136,6 +136,13 @@ func (c *Client) Cancel(ctx context.Context, id string) (api.RunJSON, error) {
 	return out, c.json(ctx, "POST /api/v1/runs/"+url.PathEscape(id)+"/cancel", nil, &out)
 }
 
+// Rerun queues a finished run again as a new run; failed: only its jobs
+// that didn't succeed (and the jobs they need).
+func (c *Client) Rerun(ctx context.Context, id string, failed bool) (api.RunJSON, error) {
+	var out api.RunJSON
+	return out, c.json(ctx, "POST /api/v1/runs/"+url.PathEscape(id)+"/rerun", api.RerunRequest{Failed: failed}, &out)
+}
+
 // Events reads a page of a run's events after a sequence number.
 func (c *Client) Events(ctx context.Context, id string, after int64) (api.EventList, error) {
 	var out api.EventList

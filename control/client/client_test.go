@@ -65,6 +65,20 @@ func cancelAndFollow(t *testing.T, c *Client, id string) {
 	}
 }
 
+// A finished run re-runs as a new run naming the old one.
+func TestRerun(t *testing.T) {
+	c, _ := setup(t)
+	run, _ := c.Submit(bg, api.SubmitRequest{Workflow: "ci", Source: wf})
+	if _, err := c.Rerun(bg, run.ID, false); err == nil {
+		t.Fatal("re-ran a queued run")
+	}
+	_, _ = c.Cancel(bg, run.ID)
+	got, err := c.Rerun(bg, run.ID, true)
+	if err != nil || got.RerunOf != run.ID || got.State != "queued" || got.ID == run.ID {
+		t.Fatal(got, err)
+	}
+}
+
 func TestErrors(t *testing.T) {
 	c, _ := setup(t)
 	_, err := c.Submit(bg, api.SubmitRequest{Workflow: "ci", Source: "jobs: 1"})

@@ -313,6 +313,14 @@
         ],
         "type": "object"
       },
+      "RerunRequest": {
+        "properties": {
+          "failed": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "RunJSON": {
         "properties": {
           "created": {
@@ -341,6 +349,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "rerunOf": {
+            "type": "string"
           },
           "state": {
             "type": "string"
@@ -824,6 +835,54 @@
         },
         "summary": "Read a run's events after a sequence number",
         "x-scope": "runs:read"
+      }
+    },
+    "/api/v1/runs/{id}/rerun": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RerunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunJSON"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Re-run a finished run as a new run (failed: only its jobs that didn't succeed, and what they need)",
+        "x-scope": "runs:write"
       }
     },
     "/api/v1/runs/{id}/stream": {

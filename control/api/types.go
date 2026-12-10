@@ -36,7 +36,13 @@ type (
 		Created  time.Time      `json:"created"`
 		Finished *time.Time     `json:"finished,omitempty"`
 		Jobs     []JobJSON      `json:"jobs"`
-		Labels   []string       `json:"labels,omitempty"` // runs-on labels a worker needs
+		Labels   []string       `json:"labels,omitempty"`  // runs-on labels a worker needs
+		RerunOf  string         `json:"rerunOf,omitempty"` // the run this one re-runs
+	}
+	// RerunRequest re-runs a finished run; Failed: only its jobs that didn't
+	// succeed (and the jobs they need).
+	RerunRequest struct {
+		Failed bool `json:"failed,omitempty"`
 	}
 	// RunList is a page of runs, newest first.
 	RunList struct {
@@ -59,7 +65,7 @@ type (
 
 func runJSON(r store.Run) RunJSON {
 	out := RunJSON{ID: r.ID, Workflow: r.Workflow, Version: r.Version, Inputs: r.Inputs, State: string(r.State),
-		Created: r.Created, Jobs: []JobJSON{}, Labels: r.Labels}
+		Created: r.Created, Jobs: []JobJSON{}, Labels: r.Labels, RerunOf: r.RerunOf}
 	if !r.Finished.IsZero() {
 		f := r.Finished
 		out.Finished = &f

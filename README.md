@@ -27,7 +27,7 @@ tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md]
 | Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr`, `spec/inputs` | done (RFC 003) |
 | Running workflows: planner, executor, in-box agent, runners, ports | `run/plan`, `run/exec`, `run/agent`, `run/hubrun`, `run/local`, `run/logs`, `run/secrets`, `run/store`, `cmd/runbox-agent` | done (RFC 004) |
 | Control plane: queue (priority, concurrency groups, leases), state store, `/api/v1` (SSE event stream), workers (in process or remote) | `control/sched`, `control/store`, `control/api`, `control/ledger`, `control/worker`, `control/server` | RFC 005 done; follow-ups RFC 009 (WIP) |
-| Command line: `runbox spec validate\|schema`, `runbox run`, `runbox server start\|token\|key`, `runbox submit\|runs\|logs\|cancel`, `runbox vars\|secrets`, `runbox worker` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
+| Command line: `runbox spec validate\|schema`, `runbox run`, `runbox server start\|token\|key`, `runbox submit\|runs\|logs\|cancel\|rerun`, `runbox vars\|secrets`, `runbox worker` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
 
 ### Properties and presets (RFC 056)
 
@@ -295,6 +295,7 @@ runbox submit -f ci.yml                        # submit, follow the log; exit 0 
 runbox runs                                    # newest first (-workflow, -state, -limit, -json)
 runbox logs -f <id>                            # a run's log (-json: raw events)
 runbox cancel <id>
+runbox rerun [-failed] [-json] <id>             # a finished run again, as a new run (-failed: what didn't succeed)
 
 # remote workers: another host runs the server's queued runs over the API
 runbox server token host1 workers:run          # a worker-only token (can't submit or read runs)

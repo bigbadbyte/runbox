@@ -9,7 +9,7 @@ import (
 	"github.com/bigbadbyte/runbox/control/store"
 )
 
-const runCols = "id, workflow, version, source, inputs, state, created, finished, jobs, priority, grp, cancel_in_progress, labels"
+const runCols = "id, workflow, version, source, inputs, state, created, finished, jobs, priority, grp, cancel_in_progress, labels, rerun_of"
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -20,7 +20,7 @@ func scanRun(sc scanner) (store.Run, error) {
 		created, finished int64
 	)
 	if err := sc.Scan(&r.ID, &r.Workflow, &r.Version, &r.Source, &inputs, &r.State, &created, &finished, &jobs, &r.Priority, &r.Group,
-		&r.CancelInProgress, &lbl); err != nil {
+		&r.CancelInProgress, &lbl, &r.RerunOf); err != nil {
 		return store.Run{}, err
 	}
 	r.Created, r.Finished = fromNanos(created), fromNanos(finished)
@@ -41,9 +41,9 @@ func (s *Store) CreateRun(ctx context.Context, r store.Run) error {
 	if err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, "INSERT INTO runs ("+runCols+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
+	res, err := s.db.ExecContext(ctx, "INSERT INTO runs ("+runCols+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
 		r.ID, r.Workflow, r.Version, r.Source, e.inputs, r.State, nanos(r.Created), nanos(r.Finished), e.jobs, r.Priority, r.Group,
-		r.CancelInProgress, e.labels)
+		r.CancelInProgress, e.labels, r.RerunOf)
 	if err != nil {
 		return err
 	}
@@ -116,9 +116,10 @@ func (s *Store) UpdateRun(ctx context.Context, id string, fn func(*store.Run) er
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE runs SET workflow = ?, version = ?, source = ?, inputs = ?, state = ?,
-			created = ?, finished = ?, jobs = ?, priority = ?, grp = ?, cancel_in_progress = ?, labels = ? WHERE id = ?`,
+			created = ?, finished = ?, jobs = ?, priority = ?, grp = ?, cancel_in_progress = ?, labels = ?,
+			rerun_of = ? WHERE id = ?`,
 			r.Workflow, r.Version, r.Source, e.inputs, r.State, nanos(r.Created), nanos(r.Finished), e.jobs, r.Priority, r.Group,
-			r.CancelInProgress, e.labels, id)
+			r.CancelInProgress, e.labels, r.RerunOf, id)
 		out = r
 		return err
 	})

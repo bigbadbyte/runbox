@@ -61,6 +61,11 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
   succeed (a job skipped by its `if:` is decided again and skips again) plus what they need (QUESTIONS.md Q30: succeeded
   `needs` run again, since job outputs aren't stored); none left → 400. The new run records
   `RerunOf` (store field, sqlite column). CLI `runbox rerun [-failed] <id>`.
+- Slice 2 (re-run) done 2026-12-11: `control/api/rerun.go`, `client.Rerun`, `runbox rerun
+  [-failed] [-json]`, `RunJSON.rerunOf`, sqlite migration 4. Deviations from goal 2, pending
+  review: `failed` is a JSON body field, not `?failed=true` (like the other POST routes);
+  succeeded `needs` run again instead of reusing outputs (Q30). Tests: `control/api`
+  `TestRerun*`, `control/client` `TestRerun`, `cli` `TestRerunCmd`.
 - Slice 3 (retries): runbox `retry:` on jobs and steps is already run by `run/exec` and
   `run/agent` (RFC 004); what's left is recording attempts in the events.
 
@@ -73,7 +78,7 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
 ## Acceptance criteria
 - [x] Timeouts: a job over `timeout-minutes` ends `timed-out` and its sandbox stops (unit tests
       with short timeouts; live check in `scripts/test-runbox-live.sh`).
-- [ ] Re-run (all and failed-only) through API and CLI, tests.
+- [x] Re-run (all and failed-only) through API and CLI, tests (output reuse: Q30).
 - [ ] Retries: attempts recorded, final state from the last attempt, tests.
 - [ ] Registry: submit by name and version; versions immutable; tests.
 - [ ] Cron fires at most once per slot across a server restart; webhook signature checked;

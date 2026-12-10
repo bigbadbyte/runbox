@@ -80,6 +80,7 @@ type Run struct {
 	Group            string // concurrency group ("": none)
 	CancelInProgress bool
 	Labels           []string // runs-on labels a worker needs
+	RerunOf          string   // the run this one re-runs ("": a fresh submit)
 }
 
 // Event is one entry of a run's log; Seq is assigned by the store (1, 2, …).

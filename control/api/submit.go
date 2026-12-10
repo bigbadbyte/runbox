@@ -28,7 +28,12 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	ctx := r.Context()
+	return s.enqueue(w, r.Context(), run, item)
+}
+
+// enqueue stores a new run, queues it (cancelling what its concurrency
+// group says) and replies with it.
+func (s *Server) enqueue(w http.ResponseWriter, ctx context.Context, run store.Run, item sched.Item) error {
 	if err := s.Store.CreateRun(ctx, run); err != nil {
 		return err
 	}
@@ -64,17 +69,24 @@ func (s *Server) newRun(req SubmitRequest) (store.Run, sched.Item, error) {
 	if err != nil {
 		return store.Run{}, sched.Item{}, &badRequest{msg: err.Error()}
 	}
-	item, err := queueItem(wf, in)
+	return s.planned(store.Run{Workflow: req.Workflow, Source: []byte(req.Source), Inputs: in, Priority: req.Priority}, p)
+}
+
+// planned is a new queued run of plan p: base's workflow name, source,
+// typed inputs, priority and RerunOf, with its jobs, version, concurrency
+// group and labels filled in.
+func (s *Server) planned(base store.Run, p *plan.Plan) (store.Run, sched.Item, error) {
+	item, err := queueItem(p.Workflow, base.Inputs)
 	if err != nil {
 		return store.Run{}, sched.Item{}, &badRequest{msg: err.Error()}
 	}
-	sum := sha256.Sum256([]byte(req.Source))
-	run := store.Run{ID: s.newID(), Workflow: req.Workflow, Version: hex.EncodeToString(sum[:]), Source: []byte(req.Source),
-		Inputs: in, State: store.Queued, Created: s.now()}
+	sum := sha256.Sum256(base.Source)
+	run := store.Run{ID: s.newID(), Workflow: base.Workflow, Version: hex.EncodeToString(sum[:]), Source: base.Source,
+		Inputs: base.Inputs, State: store.Queued, Created: s.now(), RerunOf: base.RerunOf}
 	for _, n := range p.Nodes {
 		run.Jobs = append(run.Jobs, store.Job{Name: n.ID(), State: store.Queued, Steps: len(n.Job.Steps)})
 	}
-	item.ID, item.Priority, item.Labels = run.ID, req.Priority, labelsOf(p)
+	item.ID, item.Priority, item.Labels = run.ID, base.Priority, labelsOf(p)
 	run.Priority, run.Group, run.CancelInProgress, run.Labels = item.Priority, item.Group, item.CancelInProgress, item.Labels
 	return run, item, nil
 }
