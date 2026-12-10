@@ -73,7 +73,8 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 - **RFC 004 DONE** (`rfc/archive/`, `2027d0e`): `run/*`, `cmd/runbox-agent`, `runbox run`,
   `scripts/ci.yml`; live `TestLiveHubRun` on sysbox. Follow-up RFC 008 (backlog; Q26).
 - **RFC 005 WIP** (control plane), branch `job-spec`. Slices are listed in the RFC's Progress;
-  `control/sched` (queue) done. Next: slice 2, `control/store` port + in-memory default. Open: Q24, Q25, Q26
+  `control/sched` (queue) and `control/store` (port, Memory, contract) done. Next: slice 3,
+  `/api/v1` handlers + OpenAPI golden + token auth. Open: Q24, Q25, Q26
   (all non-blocking).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

@@ -1,0 +1,104 @@
+// Package store is the control plane's state (RFC 005 design 5, 6): runs
+// with their jobs, and an append-only event log per run (step progress,
+// log lines). Store is the port; Memory is the default (SQLite comes with
+// the server). States move only along the Transitions table.
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+var (
+	ErrNotFound   = errors.New("store: not found")
+	ErrExists     = errors.New("store: already exists")
+	ErrTransition = errors.New("store: state change not allowed")
+)
+
+// State of a run or a job.
+type State string
+
+const (
+	Queued    State = "queued"
+	Assigned  State = "assigned"
+	Running   State = "running"
+	Succeeded State = "succeeded"
+	Failed    State = "failed"
+	Cancelled State = "cancelled"
+	TimedOut  State = "timed-out"
+)
+
+// Transitions lists where each state may go (add a state: add its row).
+// Assigned → Queued is a lost worker's job going back to the queue.
+var Transitions = map[State][]State{
+	Queued:   {Assigned, Cancelled},
+	Assigned: {Running, Queued, Cancelled},
+	Running:  {Succeeded, Failed, Cancelled, TimedOut, Queued},
+}
+
+// Final reports whether s ends a run or job.
+func (s State) Final() bool { _, more := Transitions[s]; return !more }
+
+// Move checks a state change.
+func Move(from, to State) error {
+	for _, s := range Transitions[from] {
+		if s == to {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: %s → %s", ErrTransition, from, to)
+}
+
+// Job is one job instance of a run.
+type Job struct {
+	Name     string
+	State    State
+	Worker   string
+	Started  time.Time
+	Finished time.Time
+	Steps    int // total steps
+	Done     int // finished steps (progress = Done/Steps)
+}
+
+// Run is one submitted workflow.
+type Run struct {
+	ID       string
+	Workflow string // registry name or file
+	Version  string // content hash
+	Inputs   map[string]any
+	State    State
+	Created  time.Time
+	Finished time.Time
+	Jobs     []Job
+}
+
+// Event is one entry of a run's log; Seq is assigned by the store (1, 2, …).
+type Event struct {
+	Seq  int64
+	At   time.Time
+	Job  string
+	Type string // agent/v1 event type, or a control event ("state")
+	Data []byte // JSON
+}
+
+// Filter selects runs; zero fields match all. Newest first.
+type Filter struct {
+	Workflow string
+	State    State
+	Limit    int
+}
+
+// Store is the state port.
+type Store interface {
+	CreateRun(ctx context.Context, r Run) error
+	GetRun(ctx context.Context, id string) (Run, error)
+	ListRuns(ctx context.Context, f Filter) ([]Run, error)
+	// UpdateRun applies fn to the stored run atomically; fn's error aborts.
+	UpdateRun(ctx context.Context, id string, fn func(*Run) error) (Run, error)
+	// AppendEvents stores events of a run and returns the last Seq.
+	AppendEvents(ctx context.Context, run string, evs ...Event) (int64, error)
+	// Events returns up to limit events with Seq > after (limit ≤ 0: all).
+	Events(ctx context.Context, run string, after int64, limit int) ([]Event, error)
+}

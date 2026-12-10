@@ -61,6 +61,12 @@ secrets centrally, across one or more runbox hosts.
   `cancel-in-progress` cancels the active); leases with TTL renewed by heartbeat, expiry
   re-queues, attempt + worker fencing (an old lease can't heartbeat or complete). Fake clock,
   `-race` concurrent-lease test. 100 %.
+- `control/store` (slice 2, port + default) done: `Store` (6 methods: `CreateRun`, `GetRun`,
+  `ListRuns`, `UpdateRun` (atomic, fn error aborts), `AppendEvents` (store-assigned `Seq`),
+  `Events(after, limit)`), state machine as a `Transitions` table (`Move`, `Final`),
+  `Memory` default (copies in and out). `control/store/storetest.Contract` is the suite every
+  store passes; each clause is shown to catch faults. 100 % / 99 %. SQLite: next, after a
+  dependency check (pure-Go driver vs cgo).
 
 ## Acceptance criteria
 - [ ] OpenAPI golden; every endpoint has handler tests (httptest) and auth tests.
