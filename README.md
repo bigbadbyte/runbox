@@ -27,7 +27,7 @@ tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md]
 | Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr`, `spec/inputs` | done (RFC 003) |
 | Running workflows: planner, executor, in-box agent, runners, ports | `run/plan`, `run/exec`, `run/agent`, `run/hubrun`, `run/local`, `run/logs`, `run/secrets`, `run/store`, `cmd/runbox-agent` | done (RFC 004) |
 | Control plane: queue (priority, concurrency groups, leases), state store, `/api/v1` (SSE event stream), workers (in process or remote) | `control/sched`, `control/store`, `control/api`, `control/ledger`, `control/worker`, `control/server` | RFC 005 (WIP) |
-| Command line: `runbox spec validate\|schema`, `runbox run`, `runbox server start\|token`, `runbox submit\|runs\|logs\|cancel`, `runbox worker` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
+| Command line: `runbox spec validate\|schema`, `runbox run`, `runbox server start\|token\|key`, `runbox submit\|runs\|logs\|cancel`, `runbox vars\|secrets`, `runbox worker` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
 
 ### Properties and presets (RFC 056)
 
@@ -303,6 +303,14 @@ RUNBOX_TOKEN=… runbox worker -server https://ctl:8740 -runner local -workers 2
 # sandbox pools: the host daemon (driver: runbox) starts one sandbox per queued run
 runbox server token host1-pool pools:run       # the daemon's token: register runners, read demand
 #   each sandbox gets its own single-use token and runs: runbox worker -once -runner local
+
+# vars and secrets (vars.NAME, secrets.NAME in workflows)
+runbox server key > secrets.key && chmod 600 secrets.key
+runbox server start -tokens tokens -vars vars.json -secrets secrets.db -secrets-key secrets.key …
+runbox server token ops vars:read vars:write secrets:write
+runbox vars set REGION eu-north                # runbox vars list | rm
+runbox secrets set DEPLOY_TOKEN < token.txt    # value from stdin or -file, never an argument
+runbox secrets list                            # names only: values never come back
 ```
 
 The API is described by `GET /api/v1/openapi.json` (golden copy `control/api/testdata`).
@@ -316,6 +324,10 @@ A run's queue item carries its jobs' literal `runs-on` labels; a worker needs al
 (`-label`, repeatable; without it a worker serves any run). A pool's runner token can lease
 exactly one run, as its registered name and with its pool's labels, and then act only on
 that run: job code in the sandbox can't reach other runs.
+Secrets are write-only: the API lists their names, and only the worker holding a run's lease
+gets that run's secrets (those its jobs declare with `secrets:`, or all if a job declares
+none); logs show them as `***`. The secrets file is encrypted (AES-256-GCM) with the key file;
+without the key it reveals nothing but its size. Keep the key file readable by the server only.
 
 ### Host layer (`hub`)
 

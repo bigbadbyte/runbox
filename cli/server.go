@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/control/api"
+	"github.com/bigbadbyte/runbox/control/kv"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/server"
 	"github.com/bigbadbyte/runbox/control/store"
@@ -60,6 +62,7 @@ func (serverCmd) Summary() string {
 
 type serverFlags struct {
 	addr, store, tokens, cert, key, runner, workdir string
+	vars, secrets, secretsKey                       string
 	workers                                         int
 }
 
@@ -80,6 +83,9 @@ func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.runner, "runner", "", "where in-process workers run jobs: "+runnerNames()+" (\"\": no workers)")
 	fs.StringVar(&f.workdir, "workdir", "", "where run workspaces go (default: the system temp directory)")
 	fs.IntVar(&f.workers, "workers", 1, "in-process workers (with -runner)")
+	fs.StringVar(&f.vars, "vars", "", "variables file (JSON, kept by the server; \"\": no variables)")
+	fs.StringVar(&f.secrets, "secrets", "", "secrets file, sealed with -secrets-key (\"\": no secrets)")
+	fs.StringVar(&f.secretsKey, "secrets-key", "", "the secrets file's key file (runbox server key makes one)")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
@@ -108,6 +114,10 @@ func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
 		return err
 	}
 	defer closeStore()
+	vars, secrets, err := c.valueStores(f)
+	if err != nil {
+		return err
+	}
 	workers, err := serverWorkers(f)
 	if err != nil {
 		return err
@@ -119,7 +129,29 @@ func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
 	fmt.Fprintf(io.Stderr, "runbox server: serving on %s (store %s, %d workers)\n", ln.Addr(), f.store, len(workers))
 	report := func(err error) { fmt.Fprintf(io.Stderr, "runbox server: %v\n", err) }
 	return server.Serve(ctx, ln, server.Config{Store: st, Queue: sched.New(wallClock{}, time.Minute), Auth: toks,
-		Workers: workers, CertFile: f.cert, KeyFile: f.key, Report: report})
+		Workers: workers, CertFile: f.cert, KeyFile: f.key, Report: report, Vars: vars, Secrets: secrets})
+}
+
+// valueStores are the -vars and -secrets files (QUESTIONS.md Q29).
+func (c serverCmd) valueStores(f serverFlags) (vars, secrets kv.Store, err error) {
+	if f.vars != "" {
+		vars = &kv.File{Path: f.vars}
+	}
+	if (f.secrets == "") != (f.secretsKey == "") {
+		return nil, nil, errors.New("-secrets and -secrets-key go together")
+	}
+	if f.secrets == "" {
+		return vars, nil, nil
+	}
+	raw, err := c.readFile(f.secretsKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	key, err := kv.ParseKey(string(raw))
+	if err != nil {
+		return nil, nil, fmt.Errorf("-secrets-key: %w", err)
+	}
+	return vars, &kv.File{Path: f.secrets, Key: key}, nil
 }
 
 type wallClock struct{}
@@ -160,7 +192,8 @@ func newWorkers(runnerName, workdir, prefix string, n int) ([]*worker.Worker, er
 		return nil, fmt.Errorf("-runner %q: want one of %s", runnerName, runnerNames())
 	}
 	runner := func(j worker.Job) (exec.Runner, error) {
-		return factory(RunContext{File: j.Run.Workflow, Source: j.Run.Source, Workdir: j.Workdir, Env: map[string]string{}, Events: j.Events})
+		return factory(RunContext{File: j.Run.Workflow, Source: j.Run.Source, Workdir: j.Workdir, Env: map[string]string{}, Events: j.Events,
+			Secrets: j.Secrets})
 	}
 	var out []*worker.Worker
 	for i := range n {
@@ -168,6 +201,27 @@ func newWorkers(runnerName, workdir, prefix string, n int) ([]*worker.Worker, er
 			Heartbeat: 10 * time.Second})
 	}
 	return out, nil
+}
+
+// keyCmd is `runbox server key`.
+type keyCmd struct{}
+
+func (keyCmd) Name() string { return "key" }
+func (keyCmd) Summary() string {
+	return "make a key for -secrets-key: prints it (put it in a file only the server reads, mode 0600)"
+}
+
+func (keyCmd) Run(_ context.Context, args []string, io IO) int {
+	fs := flags("runbox server key", "", io)
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() != 0 {
+		fs.Usage()
+		return ExitUsage
+	}
+	fmt.Fprintln(io.Stdout, kv.NewKey())
+	return ExitOK
 }
 
 // tokenCmd is `runbox server token <name> <scope>...`.
@@ -179,7 +233,7 @@ func (tokenCmd) Summary() string {
 }
 
 func (tokenCmd) Run(_ context.Context, args []string, io IO) int {
-	fs := flags("runbox server token", "<name> <scope>... (scopes: runs:read, runs:write, workers:run, pools:run)", io)
+	fs := flags("runbox server token", "<name> <scope>... (scopes: runs:read, runs:write, workers:run, pools:run, vars:read, vars:write, secrets:write)", io)
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}

@@ -29,16 +29,28 @@ func (w *Worker) execute(ctx context.Context, l sched.Lease, run store.Run, dir 
 	if err != nil {
 		return nil, err
 	}
+	vals, err := w.Ledger.Values(ctx, l)
+	if err != nil {
+		return nil, fmt.Errorf("vars and secrets: %w", err)
+	}
 	rec := &recorder{w: w, ctx: context.WithoutCancel(ctx), lease: l} // a cancelled run's last events count too
-	runner, err := w.Runner(Job{Run: run, Workdir: dir, Events: rec.event})
+	runner, err := w.Runner(Job{Run: run, Workdir: dir, Events: rec.event, Secrets: vals.Secrets})
 	if err != nil {
 		return nil, err
 	}
-	ctxs := map[string]any{"inputs": orEmpty(run.Inputs), "vars": map[string]any{}, "runbox": map[string]any{"workflow": run.Workflow,
+	ctxs := map[string]any{"inputs": orEmpty(run.Inputs), "vars": anyMap(vals.Vars), "runbox": map[string]any{"workflow": run.Workflow,
 		"workspace": dir}, "github": map[string]any{"event_name": "workflow_dispatch", "workspace": dir, "run_id": run.ID,
 		"workflow": wf.Name.Value, "event": map[string]any{}}}
 	rep := exec.Run(ctx, p, exec.Config{Runner: runner, Contexts: ctxs})
 	return rep, rec.err()
+}
+
+func anyMap(m map[string]string) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
 }
 
 func orEmpty(m map[string]any) map[string]any {

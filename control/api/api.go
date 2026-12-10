@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/bigbadbyte/runbox/control/kv"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
 )
@@ -22,8 +23,11 @@ type Server struct {
 	// Runners keeps pools' runner registrations (nil: no pool endpoints
 	// work); put it in Auth too (Chain) so runner tokens authenticate.
 	Runners Runners
-	Now     func() time.Time // nil: time.Now
-	NewID   func() string    // run IDs; nil: 16 random hex bytes
+	// Vars and Secrets keep the runs' variables and secrets (nil: none
+	// stored, and their endpoints answer 404 no-store).
+	Vars, Secrets kv.Store
+	Now           func() time.Time // nil: time.Now
+	NewID         func() string    // run IDs; nil: 16 random hex bytes
 	// StreamPoll is how often an event stream checks for news (0: 500ms).
 	StreamPoll time.Duration
 }
@@ -114,6 +118,8 @@ var Codes = []struct {
 	{store.ErrExists, "exists", http.StatusConflict},
 	{ErrRunnerExists, "runner-exists", http.StatusConflict},
 	{ErrNoPools, "no-pools", http.StatusNotFound},
+	{ErrNoStore, "no-store", http.StatusNotFound},
+	{kv.ErrName, "bad-name", http.StatusBadRequest},
 }
 
 func writeErr(w http.ResponseWriter, err error) {

@@ -4,6 +4,23 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q29. Secrets at rest: AES-256-GCM (standard library) instead of age?
+
+- **RFC:** [005](rfc/wip/005-control-plane.md) (design 6, 7).
+- **Blocking:** no.
+- **Context:** the RFC says the default `SecretStore` is an "age-encrypted local file". age is
+  a new dependency (`filippo.io/age`); DEVELOPMENT §2.7 asks to avoid new ones when the
+  standard library does the job.
+- **Default used:** `control/kv.File` with a key: one JSON file sealed with AES-256-GCM
+  (random nonce per write, format label `runbox-kv/v1` as associated data), rewritten
+  atomically with mode 0600. The key is 32 random bytes, 64 hex digits in a key file
+  (`runbox server key`; `runbox server start -secrets-key <file>`, never a flag value).
+  Variables use the same store without a key. A run gets all vars, and the union of its jobs'
+  declared `secrets:` (all if a job declares none, as on GitHub).
+- **Alternatives:** (1) age (recipients/identities, key rotation by re-encrypting); (2) Vault
+  or SOPS; (3) per-scope stores (global/project/environment, RFC design 7) once projects
+  exist (Q23). All fit behind `kv.Store`.
+
 ## Q28. `runbox` CI driver: how do runner containers join, and which runs may they take?
 
 - **RFC:** [005](rfc/wip/005-control-plane.md) (design 1, 4, 8).

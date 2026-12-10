@@ -58,6 +58,12 @@ type (
 	StateJSON struct {
 		State string `json:"state"`
 	}
+	// ValuesJSON is the leased run's vars and the secrets its jobs may see
+	// (only its lease holder gets them).
+	ValuesJSON struct {
+		Vars    map[string]string `json:"vars"`
+		Secrets map[string]string `json:"secrets"`
+	}
 	// Ack is an empty success reply.
 	Ack struct{}
 )
@@ -73,7 +79,7 @@ func LeaseOf(l sched.Lease) LeaseJSON {
 }
 
 func (s *Server) ledger() ledger.Local {
-	return ledger.Local{Store: s.Store, Queue: s.Queue, Now: s.Now}
+	return ledger.Local{Store: s.Store, Queue: s.Queue, Now: s.Now, Vars: s.Vars, Secrets: s.Secrets}
 }
 
 func (s *Server) lease(w http.ResponseWriter, r *http.Request) error {
@@ -129,6 +135,13 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) error {
 	return withLease(w, r, func(l sched.Lease) (any, error) {
 		run, err := s.ledger().Start(r.Context(), l)
 		return WorkJSON{Run: runJSON(run), Source: string(run.Source)}, err
+	})
+}
+
+func (s *Server) values(w http.ResponseWriter, r *http.Request) error {
+	return withLease(w, r, func(l sched.Lease) (any, error) {
+		v, err := s.ledger().Values(r.Context(), l)
+		return ValuesJSON{Vars: v.Vars, Secrets: v.Secrets}, err
 	})
 }
 

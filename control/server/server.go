@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/control/api"
+	"github.com/bigbadbyte/runbox/control/kv"
 	"github.com/bigbadbyte/runbox/control/ledger"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
@@ -28,6 +29,9 @@ type Config struct {
 	// tokens authenticate after Auth's.
 	Runners api.Runners
 	Workers []*worker.Worker // in-process workers (their Queue and Ledger are set here)
+	// Vars and Secrets keep the runs' variables and secrets (nil: none, and
+	// their endpoints answer 404 no-store).
+	Vars, Secrets kv.Store
 	// TLS: both or neither (plain HTTP; keep it on loopback).
 	CertFile, KeyFile string
 	Report            func(error) // worker errors (nil: dropped)
@@ -96,13 +100,13 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 		cfg.Runners = &api.MemRunners{}
 	}
 	srv := &http.Server{Handler: (&api.Server{Store: cfg.Store, Queue: cfg.Queue, Auth: api.Chain{cfg.Auth, cfg.Runners},
-		Runners: cfg.Runners}).Handler(),
+		Runners: cfg.Runners, Vars: cfg.Vars, Secrets: cfg.Secrets}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second}
 	var wg sync.WaitGroup
 	wctx, stopWorkers := context.WithCancel(ctx)
 	defer func() { stopWorkers(); wg.Wait() }()
 	for _, w := range cfg.Workers {
-		loc := ledger.Local{Store: cfg.Store, Queue: cfg.Queue}
+		loc := ledger.Local{Store: cfg.Store, Queue: cfg.Queue, Vars: cfg.Vars, Secrets: cfg.Secrets}
 		w.Queue, w.Ledger = loc, loc
 		wg.Add(1)
 		go func() { defer wg.Done(); w.Serve(wctx, cfg.Report) }()

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/bigbadbyte/runbox/control/client"
 	"github.com/bigbadbyte/runbox/spec"
 )
 
@@ -22,9 +23,12 @@ func Root() *Group {
 		Add(logsCmd{}).
 		Add(cancelCmd{}).
 		Add(workerCmd{}).
+		Add(valueGroup(client.Vars, "Variables on a runbox server: plain, readable (vars.NAME in workflows).")).
+		Add(valueGroup(client.Secrets, "Secrets on a runbox server: write-only, sealed at rest (secrets.NAME in workflows).")).
 		Add(NewGroup("runbox server", "The control plane: API and workers (RFC 005).").
 			Add(serverCmd{}).
-			Add(tokenCmd{}))
+			Add(tokenCmd{}).
+			Add(keyCmd{}))
 }
 
 // validateCmd is `runbox spec validate [-json] [-werror] <file>...`.

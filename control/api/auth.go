@@ -20,6 +20,11 @@ const (
 	// ScopePool lets a runner pool (the host daemon's runbox driver)
 	// register and revoke single-use runners and read its demand.
 	ScopePool Scope = "pools:run"
+	// Vars and secrets (RFC 005 design 7). ScopeSecrets sets, deletes and
+	// lists secrets by name; no scope reads a secret's value back.
+	ScopeVarsRead  Scope = "vars:read"
+	ScopeVarsWrite Scope = "vars:write"
+	ScopeSecrets   Scope = "secrets:write"
 )
 
 var (

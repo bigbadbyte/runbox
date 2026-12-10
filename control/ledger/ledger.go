@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bigbadbyte/runbox/control/kv"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
 )
@@ -46,6 +47,8 @@ type Local struct {
 	Store store.Store
 	Queue *sched.Queue
 	Now   func() time.Time // nil: time.Now
+	// Vars and Secrets are the runs' variables and secrets (nil: none).
+	Vars, Secrets kv.Store
 }
 
 func (s Local) now() time.Time {

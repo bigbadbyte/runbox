@@ -148,15 +148,31 @@ secrets centrally, across one or more runbox hosts.
   contract, run by the runbox driver (`Run`) and the GitHub driver (`RunChecks`: its
   `Register` needs Run's scale set). api 99 %, client 100 %, cli 98.8 %, driver 93.5 %,
   citest 100 %.
-- Next: secrets (`SecretStore`) and vars; then the end-to-end acceptance with a local daemon
-  (driver `runbox`, `sandbox-live-*` names, a `runbox/v1` image).
+- Slice 7 (vars and secrets) done (QUESTIONS.md Q29): one port `control/kv.Store`
+  (Set/Delete/Names/Get; names `^[A-Za-z_][A-Za-z0-9_]*$`, else 400 `bad-name`) with `Memory`
+  and `File` (JSON, atomic 0600 rewrites; with a 32-byte key sealed with AES-256-GCM, standard
+  library only, instead of age). Scopes `vars:read`, `vars:write`, `secrets:write`;
+  `GET|PUT|DELETE /api/v1/vars[/{name}]`, `GET|PUT|DELETE /api/v1/secrets[/{name}]` (GET lists
+  names only; no endpoint returns a secret value; no store: 404 `no-store`). The lease holder
+  alone reads its run's values: `POST /api/v1/worker/values` (`ledger.Local.Values`, fenced like
+  every worker call): all vars, and the union of its jobs' declared `secrets:` (a job without
+  `secrets:` → all; every job `secrets: []` → none, the store isn't read); the agent narrows
+  them per job (`JobSecrets`) and masks them in logs. `worker.Ledger` gained `Values`;
+  `worker.Job.Secrets` reaches the runner (`RunContext.Secrets`); vars fill the `vars` context.
+  `runbox server start -vars <file> -secrets <file> -secrets-key <keyfile>`, `runbox server
+  key`, `runbox vars set|list|rm`, `runbox secrets set|list|rm` (a secret's value from stdin or
+  `-file`, never argv). End-to-end CLI test: a secret echoed by a step shows as `***`, the
+  sealed file doesn't contain it, `secrets list` shows names. kv 97 %, ledger 100 %, api 99 %,
+  client 100 %, worker 98 %, cli 97.7 %.
+- Next: the end-to-end acceptance with a local daemon (driver `runbox`, `sandbox-live-*` names,
+  a `runbox/v1` image).
 
 ## Acceptance criteria
 - [x] OpenAPI golden; every endpoint has handler tests (httptest) and auth tests.
 - [x] Scheduler: priority, concurrency groups, lease expiry → re-queue, no double run (tests with
       a fake clock).
 - [ ] Driver `runbox` passes the same `ci.Pool` contract tests as `github`.
-- [ ] Secrets: never in API responses, logs (masked) or stored plaintext — tests.
+- [x] Secrets: never in API responses, logs (masked) or stored plaintext — tests.
 - [ ] End to end: `runbox server` + a local daemon (isolated names; RFC 002) run a submitted
       workflow; `runbox logs -f` streams it; cancel stops the sandbox.
 - [ ] Gate green; caps; ≥ 90 % coverage.

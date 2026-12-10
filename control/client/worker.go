@@ -63,6 +63,13 @@ func runOf(w api.WorkJSON) store.Run {
 	return run
 }
 
+// Values reads the leased run's vars and the secrets its jobs may see.
+func (c *Client) Values(ctx context.Context, l sched.Lease) (ledger.Values, error) {
+	var out api.ValuesJSON
+	err := c.json(ctx, "POST /api/v1/worker/values", api.LeaseOf(l), &out)
+	return ledger.Values{Vars: out.Vars, Secrets: out.Secrets}, err
+}
+
 // State reads the leased run's state.
 func (c *Client) State(ctx context.Context, l sched.Lease) (store.State, error) {
 	var out api.StateJSON

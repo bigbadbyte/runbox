@@ -38,6 +38,8 @@ type Ledger interface {
 	State(ctx context.Context, l sched.Lease) (store.State, error)
 	Record(ctx context.Context, l sched.Lease, recs ...ledger.Record) error
 	Finish(ctx context.Context, l sched.Lease, e ledger.End) error
+	// Values are the run's vars and the secrets its jobs may see.
+	Values(ctx context.Context, l sched.Lease) (ledger.Values, error)
 }
 
 // Job is what a runner factory gets for one run.
@@ -45,6 +47,8 @@ type Job struct {
 	Run     store.Run
 	Workdir string // a fresh directory for this run, removed afterwards
 	Events  func(instance string, e agent.Event)
+	// Secrets the run's jobs may see (each job only its declared ones).
+	Secrets map[string]string
 }
 
 // RunnerFactory builds the exec.Runner of a run (run/local, hubrun, …).
