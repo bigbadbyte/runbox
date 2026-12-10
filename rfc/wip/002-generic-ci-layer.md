@@ -122,6 +122,11 @@ released before 001. Next: the profile type, then the namespace and env prefix a
   skips coverage for test-only packages (`[no statements]`).
 - **Move 4 done:** `jobvol`, `rundisk`, `clonemgr`, `scaler` in `adapters/ci` (no new
   dependencies; `scripts/test-root.sh` lists them under `adapters/ci/`).
+- **Move 5a done:** `metrics`, `netsetup` (+`dockernet`), `privdrop`, `privhelper` in
+  `adapters/ci`. `adapters/ci` now requires docker `v28.5.2+incompatible` and prometheus
+  (`client_golang v1.25.0`, `client_model v0.6.3`); every shared indirect (otel `v1.47.0`, ...)
+  is pinned to gha's version (plain `go mod tidy` picks docker `api@v1.57.1`, which fails).
+  The gha deps guard now checks that `go list` saw the cmd and the driver, not a package count.
 - `TestReloadProfiles` ("timed out: aux started") sometimes fails under the full gate's load.
   This predates RFC 002: 0 of 12 runs fail alone, before and after these changes.
 

@@ -13,9 +13,9 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/clonemgr"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/configuration"
+	"github.com/bigbadbyte/runbox/adapters/ci/metrics"
 	"github.com/bigbadbyte/runbox/adapters/ci/scaler"
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
-	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
 	"github.com/bigbadbyte/runbox/engine"
 	"github.com/bigbadbyte/runbox/hub"
 )

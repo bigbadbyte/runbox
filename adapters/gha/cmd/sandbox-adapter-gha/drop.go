@@ -15,11 +15,11 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/clonemgr"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/jobvol"
+	"github.com/bigbadbyte/runbox/adapters/ci/privdrop"
+	"github.com/bigbadbyte/runbox/adapters/ci/privhelper"
 	"github.com/bigbadbyte/runbox/adapters/ci/resources"
 	"github.com/bigbadbyte/runbox/adapters/ci/rundisk"
 	"github.com/bigbadbyte/runbox/adapters/ci/scaler"
-	"github.com/bigbadbyte/runbox/adapters/gha/privdrop"
-	"github.com/bigbadbyte/runbox/adapters/gha/privhelper"
 )
 
 // Privilege separation (gha-scaleset `user:`, rfc GHA-009/026): started as

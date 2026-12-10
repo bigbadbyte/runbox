@@ -20,14 +20,14 @@ gha-scaleset, and back: [SWITCH.md](SWITCH.md).
 | `configtest` | Tests only: the config against what this binary ships, with the real GitHub driver (committed schema, examples, deploy example, PARITY.md runtimes table, golden flags/env/`-print-config`), and the deps guard of this module. |
 | `../ci/runtime`, `../ci/clonevol` | Runtime capability registry and cloned volumes (ported from gha-scaleset). |
 | `app` | Hub profile/client for runners, session loop with backoff, tick loop. |
-| `metrics` | Prometheus series under gha-scaleset's names; `/metrics`, `/healthz`, `/readyz`. |
+| `../ci/metrics` | Prometheus series under gha-scaleset's names; `/metrics`, `/healthz`, `/readyz`. |
 | `../ci/netfw`, `../ci/hostnet` | Firewall rules and host detection (ported verbatim from gha-scaleset). |
-| `netsetup`, `netsetup/dockernet` | `-setup-network`: adopt/create the runner network, install the firewall. |
+| `../ci/netsetup`, `../ci/netsetup/dockernet` | `-setup-network`: adopt/create the runner network, install the firewall. |
 | `../ci/slices` | systemd runner slices for `limits.*` and mins (ported verbatim). |
 | `../ci/stage` | Staging mounts for volume flags (gha-scaleset's stager): `Host` mounts (root phase), `Checker` only verifies (main process). |
 | `../ci/jobvol`, `../ci/rundisk` | Per-job volumes: slots, ID-mapped attach, release (ported from gha-scaleset); capped runner disks. |
-| `privdrop` | Privilege drop for `user:` (ported from gha-scaleset). |
-| `privhelper` | The root parent's service for the dropped child: per-job volumes, runner disks, cloned volumes (socket pair, validated requests). |
+| `../ci/privdrop` | Privilege drop for `user:` (ported from gha-scaleset). |
+| `../ci/privhelper` | The root parent's service for the dropped child: per-job volumes, runner disks, cloned volumes (socket pair, validated requests). |
 | `../ci/clonemgr` | Root side of cloned volumes: pools, managed images, staging, promotion, base swaps, rollback. |
 | `cmd/sandbox-adapter-gha` | `main`: Docker engine, runtime backends (sysbox, confined runc), preflight, hub, GitHub. |
 | `../ci/profile` | A CI system's user-visible names (RFC 002); `profile.GitHub` is the only built-in. |
@@ -40,7 +40,7 @@ README](../ci/README.md)). The generic layer knows no CI system. Two things pick
 
 - **Profile** (`profile.Profile`, set once at startup by `applyProfile`). It holds every name the
   binary shows its users. `profile.GitHub` has gha-scaleset's values, byte for byte; golden tests
-  in `configtest/testdata` and `metrics/testdata` pin them.
+  in `configtest/testdata` and `../ci/metrics/testdata` pin them.
 
   | Field | GitHub | Used for |
   |---|---|---|

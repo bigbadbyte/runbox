@@ -9,11 +9,11 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/instance"
 	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
+	"github.com/bigbadbyte/runbox/adapters/ci/netsetup/dockernet"
 	"github.com/bigbadbyte/runbox/adapters/ci/resources"
 	"github.com/bigbadbyte/runbox/adapters/ci/slices"
 	"github.com/bigbadbyte/runbox/adapters/ci/stage"
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
-	"github.com/bigbadbyte/runbox/adapters/gha/netsetup/dockernet"
 )
 
 func TestInstanceName(t *testing.T) {

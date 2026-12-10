@@ -12,10 +12,10 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/clonevol"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/diskimg"
+	"github.com/bigbadbyte/runbox/adapters/ci/metrics"
+	"github.com/bigbadbyte/runbox/adapters/ci/privhelper"
 	"github.com/bigbadbyte/runbox/adapters/ci/stage"
 	"github.com/bigbadbyte/runbox/adapters/ci/testutil"
-	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
-	"github.com/bigbadbyte/runbox/adapters/gha/privhelper"
 )
 
 // cloneYAML is a config with the cloned volume "data" on uri.

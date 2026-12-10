@@ -13,7 +13,7 @@ import (
 	"github.com/docker/docker/errdefs"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
-	"github.com/bigbadbyte/runbox/adapters/gha/netsetup"
+	"github.com/bigbadbyte/runbox/adapters/ci/netsetup"
 )
 
 // LabelManaged marks networks gha-scaleset (and this adapter) created; the

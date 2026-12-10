@@ -11,7 +11,7 @@ import (
 
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/configuration"
-	"github.com/bigbadbyte/runbox/adapters/gha/privdrop"
+	"github.com/bigbadbyte/runbox/adapters/ci/privdrop"
 )
 
 // parentWatch (gha-scaleset rfc GHA-029 §5): with user:, the root parent

@@ -12,8 +12,8 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/configuration"
 	"github.com/bigbadbyte/runbox/adapters/ci/diskimg"
+	"github.com/bigbadbyte/runbox/adapters/ci/metrics"
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
-	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
 )
 
 // runParts are what run built before the profiles start.

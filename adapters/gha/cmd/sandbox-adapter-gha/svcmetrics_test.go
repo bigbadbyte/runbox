@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
+	"github.com/bigbadbyte/runbox/adapters/ci/metrics"
 )
 
 // The services' segments exist only as in gha-scaleset: registry_cache with

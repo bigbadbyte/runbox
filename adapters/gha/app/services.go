@@ -11,8 +11,8 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/hostsvc"
 	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
+	"github.com/bigbadbyte/runbox/adapters/ci/netsetup"
 	"github.com/bigbadbyte/runbox/adapters/ci/scaler"
-	"github.com/bigbadbyte/runbox/adapters/gha/netsetup"
 	"github.com/bigbadbyte/runbox/hub"
 )
 

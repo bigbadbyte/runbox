@@ -26,10 +26,12 @@ func TestGenericLayerDeps(t *testing.T) {
 	seen := 0
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		pkg, deps, _ := strings.Cut(line, ": ")
+		if mayUseGitHub[pkg] {
+			seen++
+		}
 		if !strings.HasPrefix(pkg, "github.com/bigbadbyte/runbox/adapters/gha/") || mayUseGitHub[pkg] {
 			continue
 		}
-		seen++
 		for _, d := range strings.Fields(deps) {
 			for _, g := range githubOnly {
 				if strings.Contains(d, g) {
@@ -38,7 +40,8 @@ func TestGenericLayerDeps(t *testing.T) {
 			}
 		}
 	}
-	if seen < 5 { // sanity: go list saw the module (the moved packages: adapters/ci/ci/deps_test.go)
-		t.Fatalf("only %d packages checked", seen)
+	// sanity: go list saw the module (the moved packages: adapters/ci/ci/deps_test.go)
+	if seen != len(mayUseGitHub) {
+		t.Fatalf("go list saw %d of %d expected packages", seen, len(mayUseGitHub))
 	}
 }

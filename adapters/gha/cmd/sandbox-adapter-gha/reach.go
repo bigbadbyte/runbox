@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/privdrop"
+	"github.com/bigbadbyte/runbox/adapters/ci/privdrop"
 )
 
 // unreachableFor is the first directory on the way to path (or path) the

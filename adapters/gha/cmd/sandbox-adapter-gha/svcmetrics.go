@@ -5,7 +5,7 @@ import (
 
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/hostsvc"
-	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
+	"github.com/bigbadbyte/runbox/adapters/ci/metrics"
 )
 
 // serviceMetrics registers the host services' segments as gha-scaleset does:

@@ -17,9 +17,12 @@ from GitHub or from `adapters/gha`; `ci/deps_test.go` enforces that.
 | `config` | The daemon's config: keys, file/env/flags, aux profiles, schema, help, `-print-config`, reload classes. A driver's own keys come from its `ci.Configurable`. Its tests use gha-scaleset's documents with `testutil.AppDriver`; `adapters/gha/configtest` runs the shipped files against the real GitHub driver. |
 | `scaler` | Runner count from CI demand, idle timeout, revoke, adoption after a restart. |
 | `jobvol`, `rundisk`, `clonemgr` | Per-job volumes, capped runner disks, the root side of cloned volumes (root tests: `scripts/test-root.sh`). |
+| `metrics` | Prometheus series (namespace set by the binary); `/metrics`, `/healthz`, `/readyz`; goldens in `metrics/testdata`. |
+| `netsetup`, `netsetup/dockernet` | `-setup-network`: adopt/create the runner network, install the firewall. |
+| `privdrop`, `privhelper` | Privilege drop for `user:`; the root parent's service for the dropped child (per-job volumes, runner disks, cloned volumes). |
 | `testutil` | Shared fakes for tests: clone backend, mounter, stand-in CI drivers (`TokenDriver` owns `token`; `AppDriver` has the GitHub driver's keys and checks), gha-scaleset's runtimes (`RegisterGHARuntimes`). |
 
-Moving next, in gated steps: metrics, netsetup, privdrop, privhelper, then app. When
+Moving next: app. When
 that is done, `adapters/gha` holds only `cmd/sandbox-adapter-gha` and the GitHub driver.
 
 ## Driver contract
