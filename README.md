@@ -26,7 +26,7 @@ tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md]
 | Docker Engine adapter | `engine/docker` (own module) | done (Phase 3); contract passes live |
 | Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr`, `spec/inputs` | done (RFC 003) |
 | Running workflows: planner, executor, in-box agent, runners, ports | `run/plan`, `run/exec`, `run/agent`, `run/hubrun`, `run/local`, `run/logs`, `run/secrets`, `run/store`, `cmd/runbox-agent` | done (RFC 004) |
-| Control plane: queue (priority, concurrency groups, leases), state store, `/api/v1` (SSE event stream), workers (in process or remote) | `control/sched`, `control/store`, `control/api`, `control/ledger`, `control/worker`, `control/server` | RFC 005 (WIP) |
+| Control plane: queue (priority, concurrency groups, leases), state store, `/api/v1` (SSE event stream), workers (in process or remote) | `control/sched`, `control/store`, `control/api`, `control/ledger`, `control/worker`, `control/server` | RFC 005 done; follow-ups RFC 009 (WIP) |
 | Command line: `runbox spec validate\|schema`, `runbox run`, `runbox server start\|token\|key`, `runbox submit\|runs\|logs\|cancel`, `runbox vars\|secrets`, `runbox worker` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
 
 ### Properties and presets (RFC 056)
@@ -298,7 +298,7 @@ runbox cancel <id>
 
 # remote workers: another host runs the server's queued runs over the API
 runbox server token host1 workers:run          # a worker-only token (can't submit or read runs)
-RUNBOX_TOKEN=… runbox worker -server https://ctl:8740 -runner local -workers 2 [-label linux …]
+RUNBOX_TOKEN=… runbox worker -server https://ctl:8740 -runner local -workers 2 [-label linux …] [-run-timeout 2h]
 
 # sandbox pools: the host daemon (driver: runbox) starts one sandbox per queued run
 runbox server token host1-pool pools:run       # the daemon's token: register runners, read demand
@@ -324,6 +324,9 @@ A run's queue item carries its jobs' literal `runs-on` labels; a worker needs al
 (`-label`, repeatable; without it a worker serves any run). A pool's runner token can lease
 exactly one run, as its registered name and with its pool's labels, and then act only on
 that run: job code in the sandbox can't reach other runs.
+A job that runs past its `timeout-minutes` (default 360) is stopped and ends `timed-out`; the run
+ends `timed-out` when every failed job timed out (else `failed`), and its last event names the
+jobs. `-run-timeout` on `runbox worker` / `runbox server start` caps a whole run the same way.
 Secrets are write-only: the API lists their names, and only the worker holding a run's lease
 gets that run's secrets (those its jobs declare with `secrets:`, or all if a job declares
 none); logs show them as `***`. The secrets file is encrypted (AES-256-GCM) with the key file;

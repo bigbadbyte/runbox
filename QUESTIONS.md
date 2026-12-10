@@ -4,6 +4,21 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q30. Re-run failed jobs: run their succeeded `needs` again?
+
+- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 2).
+- **Blocking:** no.
+- **Context:** GitHub's "re-run failed jobs" keeps the succeeded jobs and reuses their outputs.
+  The run store keeps job states but not job outputs, so a re-run can't feed a failed job the
+  outputs of a `needs` job it doesn't run again.
+- **Default used:** `rerun -failed` plans the jobs that didn't succeed (failed, timed-out,
+  cancelled, skipped because of those) and, through the plan, every job they need: succeeded
+  `needs` run again, so their outputs are fresh. A plain `rerun` runs the whole workflow again.
+  Either way it is a new run (new id) from the same source, inputs, priority and labels.
+- **Alternatives:** (1) store job outputs (`store.Job.Outputs`, worker reports them) and seed the
+  `needs` context, so only failed jobs run (GitHub parity); (2) refuse `-failed` when a failed
+  job needs a succeeded one.
+
 ## Q29. Secrets at rest: AES-256-GCM (standard library) instead of age?
 
 - **RFC:** [005](rfc/archive/005-control-plane.md) (design 6, 7).

@@ -63,7 +63,7 @@ func TestServerStart(t *testing.T) {
 		state = submitAndWait(t, "http://"+addr, tok)
 	}}
 	code := Root().Run(ctx, []string{"server", "start", "-listen", "127.0.0.1:0", "-tokens", tokens, "-runner", "local",
-		"-workdir", t.TempDir()}, IO{Stdout: io.Discard, Stderr: errb})
+		"-workdir", t.TempDir(), "-run-timeout", "1m"}, IO{Stdout: io.Discard, Stderr: errb})
 	if code != ExitOK || state != "succeeded" || !strings.Contains(errb.String(), "1 workers") {
 		t.Fatal(code, state, errb.String())
 	}
@@ -107,6 +107,7 @@ func TestServerStartErrors(t *testing.T) {
 	}{
 		"no tokens":    {nil, ExitUsage, "usage"},
 		"extra":        {[]string{"-tokens", tokens, "x"}, ExitUsage, "usage"},
+		"run timeout":  {[]string{"-tokens", tokens, "-run-timeout", "-1s"}, ExitUsage, "usage"},
 		"bad flag":     {[]string{"-bogus"}, ExitUsage, ""},
 		"help":         {[]string{"-h"}, ExitOK, "-store"},
 		"tokens file":  {[]string{"-tokens", "/nonexistent"}, ExitFail, "nonexistent"},

@@ -36,6 +36,16 @@ type workerFlags struct {
 	workers               int
 	labels                labelList
 	once                  bool
+	runTimeout            time.Duration
+}
+
+// valid: a runner, at least one worker, no negative timeout; -once is one
+// named worker.
+func (f workerFlags) valid() bool {
+	if f.runner == "" || f.workers < 1 || f.runTimeout < 0 {
+		return false
+	}
+	return !f.once || f.name != "" && f.workers == 1
 }
 
 // labelList is a repeatable -label flag.
@@ -63,6 +73,7 @@ func (c workerCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.workdir, "workdir", "", "where run workspaces go (default: the system temp directory)")
 	fs.IntVar(&f.workers, "workers", 1, "runs at a time")
 	fs.Var(&f.labels, "label", "a runs-on label these workers serve (repeat it; default: any run)")
+	fs.DurationVar(&f.runTimeout, "run-timeout", 0, "stop a run that takes longer and end it timed-out (default: only its jobs' timeout-minutes)")
 	fs.BoolVar(&f.once, "once", false, "run one run as exactly -name (default $"+EnvName+"), then exit: a pool's runner")
 	if code, ok := parse(fs, args); !ok {
 		return code
@@ -70,7 +81,7 @@ func (c workerCmd) Run(ctx context.Context, args []string, io IO) int {
 	if f.once && f.name == "" {
 		f.name = c.getenv(EnvName)
 	}
-	if fs.NArg() != 0 || f.runner == "" || f.workers < 1 || (f.once && (f.name == "" || f.workers != 1)) {
+	if fs.NArg() != 0 || !f.valid() {
 		fs.Usage()
 		return ExitUsage
 	}
@@ -98,7 +109,7 @@ func (c workerCmd) serve(ctx context.Context, rf *remoteFlags, f workerFlags, io
 		return err
 	}
 	for _, w := range ws {
-		w.Queue, w.Ledger = cl, cl
+		w.Queue, w.Ledger, w.RunTimeout = cl, cl, f.runTimeout
 		if len(f.labels) > 0 {
 			w.Labels = f.labels
 		}

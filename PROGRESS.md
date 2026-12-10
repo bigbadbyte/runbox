@@ -73,8 +73,9 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   `scripts/ci.yml`; live `TestLiveHubRun` on sysbox. Follow-up RFC 008 (backlog; Q26).
 - **RFC 005 DONE** (`rfc/archive/`, `cb696dd`): control plane (`control/*`, `runbox server|
   submit|runs|logs|cancel|worker|vars|secrets`), CI driver `runbox`, live
-  `scripts/test-runbox-live.sh`. Follow-up: [RFC 009](rfc/backlog/009-control-plane-follow-ups.md).
-- No ticket in `wip/`. Next unblocked backlog: RFC 006 (GitHub actions steps), 007 (triggers),
-  008 (services/volumes/caches), 009 (control plane follow-ups). Open: Q24–Q29 (non-blocking).
+  `scripts/test-runbox-live.sh`. Follow-up: [RFC 009](rfc/wip/009-control-plane-follow-ups.md).
+- **RFC 009 WIP** ([wip](rfc/wip/009-control-plane-follow-ups.md)), branch `job-spec`: slice 1
+  (timeouts → `timed-out`, `-run-timeout`) done; next slice 2 (re-run), then 3 (retry attempts
+  in events). Other backlog: RFC 006, 007, 008. Open: Q24–Q29 (non-blocking).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

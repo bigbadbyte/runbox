@@ -1,8 +1,8 @@
 ---
 id: "009"
 title: "Control plane follow-ups: workflow registry, re-runs, retries and timeouts, triggers, more ports"
-state: TODO
-owner: unassigned
+state: WIP
+owner: claude
 depends: ["005"]
 ---
 
@@ -44,6 +44,26 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
 8. **Management endpoints.** `pools`, `workers` (who is leasing what), `tokens` (issue and
    revoke over the API, scope `admin`).
 
+## Progress
+- Slice 1 (timeouts) done 2026-12-11. Job `timeout-minutes` was already enforced by `run/exec`
+  (a timed-out instance is a `Failure` with `exec.ErrTimeout`; retries apply). New:
+  `control/worker` `end` maps a failed job whose failed instances all timed out to
+  `timed-out`, and the run to `timed-out` when all its failed jobs did (else `failed`); the
+  final state event's error lists them (`timeout-minutes: <jobs>`). `Worker.RunTimeout` caps a
+  whole run (`-run-timeout` on `runbox worker` and `runbox server start`; event
+  `run timeout <d>`). Workflow-level `timeout-minutes` doesn't exist in GitHub's syntax, so the
+  run cap is worker config. Tests: `control/worker/timeout_test.go`, `cli`
+  `TestWorkerCmdRunTimeout`; live: `TestLiveRunboxEndToEnd` `rbTimeout` (the sandbox goes).
+- Slice 2 (re-run) design: `POST /api/v1/runs/{id}/rerun` (`runs:write`, body
+  `{"failed": bool}`) makes a new run from the old one's source, inputs (already typed),
+  priority and workflow name, through the same path as submit (concurrency group, labels).
+  The old run must be final (409 otherwise). `failed`: the plan selects every job that didn't
+  succeed (a job skipped by its `if:` is decided again and skips again) plus what they need (QUESTIONS.md Q30: succeeded
+  `needs` run again, since job outputs aren't stored); none left → 400. The new run records
+  `RerunOf` (store field, sqlite column). CLI `runbox rerun [-failed] <id>`.
+- Slice 3 (retries): runbox `retry:` on jobs and steps is already run by `run/exec` and
+  `run/agent` (RFC 004); what's left is recording attempts in the events.
+
 ## Design
 - Everything stays behind the RFC 005 ports (`store.Store`, `sched.Queue`, `kv.Store`,
   `api.Auth`, `worker.Ledger`); new behaviour is new types and registrations.
@@ -51,8 +71,8 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
   auth tests, stable error `code`s.
 
 ## Acceptance criteria
-- [ ] Timeouts: a job over `timeout-minutes` ends `timed-out` and its sandbox stops (test with
-      a fake clock; live check in `scripts/test-runbox-live.sh`).
+- [x] Timeouts: a job over `timeout-minutes` ends `timed-out` and its sandbox stops (unit tests
+      with short timeouts; live check in `scripts/test-runbox-live.sh`).
 - [ ] Re-run (all and failed-only) through API and CLI, tests.
 - [ ] Retries: attempts recorded, final state from the last attempt, tests.
 - [ ] Registry: submit by name and version; versions immutable; tests.

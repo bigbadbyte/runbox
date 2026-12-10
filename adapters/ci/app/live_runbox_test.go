@@ -52,6 +52,15 @@ jobs:
       - run: echo sleeping && sleep 600
 `
 
+const rbLate = `on: workflow_dispatch
+jobs:
+  late:
+    runs-on: rb-live
+    timeout-minutes: 0.05
+    steps:
+      - run: sleep 600
+`
+
 type wallClock struct{}
 
 func (wallClock) Now() time.Time { return time.Now() }
@@ -90,6 +99,26 @@ func TestLiveRunboxEndToEnd(t *testing.T) {
 	}
 	rbWaitSandboxes(ctx, t, h, 0)
 	rbCancel(ctx, t, h, user)
+	rbTimeout(ctx, t, h, user)
+}
+
+// rbTimeout submits a job that runs past its timeout-minutes (3 s): the
+// run ends timed-out and its sandbox goes.
+func rbTimeout(ctx context.Context, t *testing.T, h *hub.Hub, user *client.Client) {
+	t.Helper()
+	id := rbSubmit(ctx, t, user, rbLate)
+	start := time.Now()
+	for r, _ := user.Run(ctx, id); !store.State(r.State).Final(); r, _ = user.Run(ctx, id) {
+		if ctx.Err() != nil {
+			t.Fatalf("run %s never ended: %s", id, r.State)
+		}
+		time.Sleep(time.Second)
+	}
+	if r, _ := user.Run(ctx, id); r.State != string(store.TimedOut) {
+		t.Fatalf("run %s: %s", id, r.State)
+	}
+	rbWaitSandboxes(ctx, t, h, 0)
+	t.Logf("timed-out run ended and its sandbox gone after %s", time.Since(start).Round(time.Second))
 }
 
 // rbCancel submits a long run, waits until it runs in a sandbox, cancels

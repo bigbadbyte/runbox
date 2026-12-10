@@ -64,6 +64,7 @@ type serverFlags struct {
 	addr, store, tokens, cert, key, runner, workdir string
 	vars, secrets, secretsKey                       string
 	workers                                         int
+	runTimeout                                      time.Duration
 }
 
 func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
@@ -83,13 +84,14 @@ func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.runner, "runner", "", "where in-process workers run jobs: "+runnerNames()+" (\"\": no workers)")
 	fs.StringVar(&f.workdir, "workdir", "", "where run workspaces go (default: the system temp directory)")
 	fs.IntVar(&f.workers, "workers", 1, "in-process workers (with -runner)")
+	fs.DurationVar(&f.runTimeout, "run-timeout", 0, "in-process workers stop a longer run (ends timed-out; default: only timeout-minutes)")
 	fs.StringVar(&f.vars, "vars", "", "variables file (JSON, kept by the server; \"\": no variables)")
 	fs.StringVar(&f.secrets, "secrets", "", "secrets file, sealed with -secrets-key (\"\": no secrets)")
 	fs.StringVar(&f.secretsKey, "secrets-key", "", "the secrets file's key file (runbox server key makes one)")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
-	if fs.NArg() != 0 || f.tokens == "" {
+	if fs.NArg() != 0 || f.tokens == "" || f.runTimeout < 0 {
 		fs.Usage()
 		return ExitUsage
 	}
@@ -179,7 +181,11 @@ func serverWorkers(f serverFlags) ([]*worker.Worker, error) {
 	if f.runner == "" {
 		return nil, nil
 	}
-	return newWorkers(f.runner, f.workdir, "local-", f.workers)
+	ws, err := newWorkers(f.runner, f.workdir, "local-", f.workers)
+	for _, w := range ws {
+		w.RunTimeout = f.runTimeout
+	}
+	return ws, err
 }
 
 // newWorkers makes n workers named prefix1, prefix2, … whose runs get the

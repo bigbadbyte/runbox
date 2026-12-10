@@ -62,6 +62,7 @@ func TestWorkerCmdErrors(t *testing.T) {
 		{[]string{}, ExitUsage, ""},
 		{[]string{"-runner", "local", "x"}, ExitUsage, ""},
 		{[]string{"-runner", "local", "-workers", "0"}, ExitUsage, ""},
+		{[]string{"-runner", "local", "-run-timeout", "-1s"}, ExitUsage, ""},
 		{[]string{"-bogus"}, ExitUsage, ""},
 		{[]string{"-runner", "local"}, ExitFail, "no hostname"},
 		{[]string{"-runner", "nope", "-name", "h"}, ExitFail, "-runner"},
@@ -150,5 +151,31 @@ func TestWorkerCmdOnceStops(t *testing.T) {
 	args := []string{"-once", "-name", "r", "-label", "x", "-label", "y", "-runner", "local"}
 	if code := cmd.Run(ctx, args, IO{Stdout: io.Discard, Stderr: errb}); code != ExitOK {
 		t.Fatal(code, errb.String())
+	}
+}
+
+// -run-timeout stops a run that takes longer; it ends timed-out.
+func TestWorkerCmdRunTimeout(t *testing.T) {
+	oncePoll = time.Millisecond
+	srv := &api.Server{Store: store.NewMemory(), Queue: sched.New(wallClock{}, time.Minute),
+		Auth: api.Tokens{api.HashToken("tok"): {Scopes: []api.Scope{api.ScopeRead, api.ScopeWrite, api.ScopeWork}}}}
+	hs := httptest.NewServer(srv.Handler())
+	t.Cleanup(hs.Close)
+	user := &client.Client{Base: hs.URL, Token: "tok"}
+	slow := "on: workflow_dispatch\njobs:\n  slow: {runs-on: x, steps: [{run: sleep 30}]}\n"
+	run, err := user.Submit(context.Background(), api.SubmitRequest{Workflow: "ci", Source: slow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{EnvServer: hs.URL, EnvToken: "tok"}
+	cmd := workerCmd{remote: remote{getenv: func(k string) string { return env[k] }}}
+	var errb syncBuf
+	start := time.Now()
+	args := []string{"-once", "-name", "w", "-runner", "local", "-workdir", t.TempDir(), "-run-timeout", "300ms"}
+	if code := cmd.Run(context.Background(), args, IO{Stdout: io.Discard, Stderr: &errb}); code != ExitOK || time.Since(start) > 20*time.Second {
+		t.Fatal(code, time.Since(start), errb.String())
+	}
+	if got, _ := user.Run(context.Background(), run.ID); got.State != string(store.TimedOut) {
+		t.Fatal(got.State)
 	}
 }

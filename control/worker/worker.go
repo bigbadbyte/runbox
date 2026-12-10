@@ -65,7 +65,13 @@ type Worker struct {
 	Heartbeat time.Duration    // lease renewal and cancel check (0: 10s)
 	Poll      time.Duration    // Serve's wait when the queue is empty (0: 1s)
 	Now       func() time.Time // nil: time.Now
+	// RunTimeout stops a run that runs longer and ends it timed-out
+	// (0: no limit beyond its jobs' timeout-minutes).
+	RunTimeout time.Duration
 }
+
+// errRunTimeout: the run ran past Worker.RunTimeout.
+var errRunTimeout = errors.New("worker: run timed out")
 
 func (w *Worker) now() time.Time {
 	if w.Now != nil {
@@ -127,11 +133,12 @@ func (w *Worker) handle(ctx context.Context, l sched.Lease) error {
 		return w.fail(ctx, l, err)
 	}
 	defer os.RemoveAll(dir)
-	rctx, stop := context.WithCancel(ctx)
+	rctx, stop := w.runContext(ctx)
 	defer stop()
 	lost := make(chan struct{})
 	go w.watch(rctx, l, stop, lost)
 	rep, err := w.execute(rctx, l, run, dir)
+	late := errors.Is(context.Cause(rctx), errRunTimeout)
 	stop()
 	if ctx.Err() != nil {
 		return nil // shutting down: the lease runs out and another worker runs it
@@ -147,10 +154,23 @@ func (w *Worker) handle(ctx context.Context, l sched.Lease) error {
 	if err != nil {
 		return w.fail(ctx, l, err)
 	}
-	if err := w.Ledger.Finish(ctx, l, end(rep)); err != nil {
+	e := end(rep)
+	if late {
+		e.State, e.Error = store.TimedOut, fmt.Sprintf("run timeout %s", w.RunTimeout)
+	}
+	if err := w.Ledger.Finish(ctx, l, e); err != nil {
 		return fmt.Errorf("worker: run %s: %w", l.ID, err)
 	}
 	return w.done(ctx, l)
+}
+
+// runContext is a run's context: cancelled by stop, and by RunTimeout if
+// set (cause errRunTimeout).
+func (w *Worker) runContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if w.RunTimeout <= 0 {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeoutCause(ctx, w.RunTimeout, errRunTimeout)
 }
 
 // done completes the lease; a run cancelled meanwhile has none to complete.

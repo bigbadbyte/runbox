@@ -3,7 +3,9 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/bigbadbyte/runbox/control/ledger"
@@ -64,13 +66,45 @@ func orEmpty(m map[string]any) map[string]any {
 var results = map[exec.Result]store.State{exec.Success: store.Succeeded, exec.Failure: store.Failed,
 	exec.Cancelled: store.Cancelled, exec.Skipped: store.Skipped}
 
-// end is a run's end from its report.
+// end is a run's end from its report. A failed job whose failures are all
+// timeouts ends timed-out; so does a failed run whose failed jobs all did.
 func end(rep *exec.Report) ledger.End {
 	e := ledger.End{State: results[rep.Result], Jobs: map[string]store.State{}}
+	var late []string
+	failed := 0
 	for _, jr := range rep.Jobs {
 		e.Jobs[jr.ID] = results[jr.Result]
+		if jr.Result != exec.Failure {
+			continue
+		}
+		failed++
+		if timedOut(jr) {
+			e.Jobs[jr.ID] = store.TimedOut
+			late = append(late, jr.ID)
+		}
+	}
+	if len(late) > 0 {
+		e.Error = "timeout-minutes: " + strings.Join(late, ", ")
+		if len(late) == failed {
+			e.State = store.TimedOut
+		}
 	}
 	return e
+}
+
+// timedOut: every failed instance of the job ran past its timeout.
+func timedOut(jr *exec.JobReport) bool {
+	n := 0
+	for _, in := range jr.Instances {
+		if in.Result != exec.Failure {
+			continue
+		}
+		if !errors.Is(in.Err, exec.ErrTimeout) {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }
 
 // recorder records a run's agent events. The first error is kept; the run

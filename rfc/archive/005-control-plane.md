@@ -180,7 +180,7 @@ secrets centrally, across one or more runbox hosts.
   (never `gha-ci`). A submitted workflow succeeds in its sandbox; `runbox logs -f` streams it
   (exit 0); cancelling a running run removes its sandbox (~2 s). Run 2026-12-11: PASS (11 s),
   no leftovers.
-- Not built here, moved to [RFC 009](../backlog/009-control-plane-follow-ups.md): workflow
+- Not built here, moved to [RFC 009](../wip/009-control-plane-follow-ups.md): workflow
   registry, re-run, retries and timeouts, cron and webhook triggers (untrusted events),
   admission, `LogStore`/`Notifier`/artifact endpoints, secret scopes, OIDC, management
   endpoints.
