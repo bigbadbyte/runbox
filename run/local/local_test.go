@@ -63,11 +63,24 @@ func TestLocal(t *testing.T) {
 		return r.RunJob(ctx, in)
 	})})
 	a, b, c := rep.Job("a"), rep.Job("b"), rep.Job("c")
-	if a.Result != exec.Success || a.Outputs["o"] != "" || b.Result != exec.Failure || b.Instances[0].Result != exec.Failure || c.Result != exec.Cancelled {
+	ok := a.Result == exec.Success && a.Outputs["o"] == "" && b.Result == exec.Failure && b.Instances[0].Result == exec.Failure
+	if !ok || c.Result != exec.Cancelled {
 		t.Fatalf("%+v %+v %+v", a, b, c)
 	}
 	if strings.Join(logs, "|") != "a:***" {
 		t.Fatal(logs)
+	}
+}
+
+func TestLocalRefusesAndNeedsPath(t *testing.T) {
+	w, ds := spec.Parse("w.yml", []byte(src))
+	if ds.HasErrors() {
+		t.Fatalf("%s", ds)
+	}
+	ctx := context.Background()
+	boxed := &spec.Job{ID: "x", Container: &spec.Container{}}
+	if o := New(Config{}).RunJob(ctx, exec.Instance{Workflow: w, Job: boxed}); o.Result != exec.Failure || o.Err == nil {
+		t.Fatal("container: want refused")
 	}
 	if New(Config{}).RunJob(ctx, exec.Instance{Workflow: w, Job: w.Jobs[0]}).Result != exec.Failure {
 		t.Fatal("no PATH: want failure")

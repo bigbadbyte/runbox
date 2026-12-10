@@ -175,10 +175,6 @@ func TestJobForErrors(t *testing.T) {
 			}
 		})
 	}
-	j := &spec.Job{ID: "a", Uses: spec.String{Value: "./w.yml"}}
-	if err := supported(j); !errors.Is(err, ErrUnsupported) {
-		t.Fatal(err)
-	}
 }
 
 func TestInputError(t *testing.T) {

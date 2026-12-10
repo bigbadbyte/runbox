@@ -1,7 +1,9 @@
 // Package local is the exec.Runner that runs a job's steps on this host,
 // in-process, with no sandbox: the agent's code with agent.OSHost. It is
 // for trusted workflows and development (`runbox run -runner local`); it
-// isolates nothing, so it is never picked unless asked for by name.
+// isolates nothing, so it is never picked unless asked for by name, and it
+// refuses jobs that ask for isolation or limits (container, sandbox,
+// resources, services, volumes, caches): it would silently drop them.
 package local
 
 import (
@@ -9,7 +11,12 @@ import (
 
 	"github.com/bigbadbyte/runbox/run/agent"
 	"github.com/bigbadbyte/runbox/run/exec"
+	"github.com/bigbadbyte/runbox/run/internal/refuse"
 )
+
+// refused are the keys the local runner can't honour.
+var refused = []refuse.Rule{refuse.Container, refuse.Services, refuse.Sandbox, refuse.Resources, refuse.Volumes,
+	refuse.Caches, refuse.Uses}
 
 // Config configures a Runner.
 type Config struct {
@@ -29,6 +36,9 @@ func New(cfg Config) *Runner { return &Runner{cfg: cfg} }
 
 // RunJob implements exec.Runner.
 func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
+	if err := refuse.Check("local", in.Job, refused...); err != nil {
+		return exec.Outcome{Result: exec.Failure, Err: err}
+	}
 	sink := agent.SinkFunc(func(e agent.Event) error {
 		if r.cfg.Events != nil {
 			r.cfg.Events(in.Name, e)

@@ -268,7 +268,9 @@ The repository's own CI is a runbox workflow, `scripts/ci.yml`:
 `go run ./cmd/runbox run -runner local scripts/ci.yml` (the gate per module, in parallel).
 
 Runners are a registry (`cli.RegisterRunner`): `local` runs steps on this host **with no
-sandbox** (trusted workflows and development only; never a default). `run/hubrun` runs each job
+sandbox** (trusted workflows and development only; never a default); it refuses jobs that ask for
+isolation or limits (`container`, `services`, `sandbox`, `resources`, `volumes`, `caches`, `uses`)
+rather than run them unboxed. Each runner picks its refusals from `run/internal/refuse`. `run/hubrun` runs each job
 instance in its own exec-mode hub sandbox, the agent bind-mounted by the profile; it refuses keys
 it can't honour yet (`services`, container keys other than `image`, `volumes`, `caches`,
 `sandbox.preset`, reusable workflows) instead of ignoring them. Step kinds other than `run:`

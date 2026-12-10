@@ -74,7 +74,10 @@ cleanup, using the existing hub (profiles, admission, lifetimes) and backends.
   `sandbox.backend`, `resources`; refuses services, container extras, volumes, caches,
   `sandbox.preset`, reusable workflows (`ErrUnsupported`). End to end on `hub.New` +
   `sandboxtest.Backend`. 99 %.
-- `run/local`: in-process Runner, no isolation, only by name. 100 %.
+- `run/local`: in-process Runner, no isolation, only by name; refuses container, services,
+  sandbox, resources, volumes, caches and `uses` (it would drop them silently). 100 %.
+- `run/internal/refuse`: the shared refusal rules (`Rule`, `Check`, `ErrUnsupported`); each
+  runner lists the rules that apply to it. 100 %.
 - CLI `runbox run` (`-job -input -var -secret-file -runner -workdir -dry-run -q`), runner
   registry `cli.RegisterRunner` (built in: `local`); typed inputs. 98.6 %. Hub runner config:
   QUESTIONS.md Q25.

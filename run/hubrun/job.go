@@ -6,19 +6,20 @@ import (
 	"github.com/bigbadbyte/runbox/hub"
 	"github.com/bigbadbyte/runbox/run/exec"
 	"github.com/bigbadbyte/runbox/run/internal/eval"
+	"github.com/bigbadbyte/runbox/run/internal/refuse"
 	"github.com/bigbadbyte/runbox/spec"
 	"github.com/bigbadbyte/runbox/spec/expr"
 )
 
-// ErrUnsupported: the job uses a key this runner can't honour yet. Keys
-// are refused, never ignored (PROJECT.md invariants).
-var ErrUnsupported = fmt.Errorf("hubrun: not supported yet")
+// ErrUnsupported: the job uses a key this runner can't honour yet (it is
+// refused, never ignored).
+var ErrUnsupported = refuse.ErrUnsupported
 
 // jobFor builds the hub job of one instance: container.image and the
 // runbox resources: and sandbox: keys.
 func jobFor(in exec.Instance, profile, name string) (hub.Job, error) {
 	j := in.Job
-	if err := supported(j); err != nil {
+	if err := refuse.Check("hub", j, unsupported...); err != nil {
 		return hub.Job{}, err
 	}
 	env := &expr.Env{Contexts: in.Contexts}
@@ -43,31 +44,7 @@ func jobFor(in exec.Instance, profile, name string) (hub.Job, error) {
 
 // unsupported lists the job keys the hub runner does not run yet (add
 // support: drop the entry).
-var unsupported = []struct {
-	what string
-	has  func(*spec.Job) bool
-}{
-	{"services", func(j *spec.Job) bool { return len(j.Services) > 0 }},
-	{"container keys other than image", func(j *spec.Job) bool { return j.Container != nil && containerExtras(j.Container) }},
-	{"volumes", func(j *spec.Job) bool { return len(j.Ext.Volumes) > 0 }},
-	{"caches", func(j *spec.Job) bool { return len(j.Ext.Caches) > 0 }},
-	{"sandbox.preset (the hub profile sets the isolation)", func(j *spec.Job) bool { return j.Ext.Sandbox != nil && j.Ext.Sandbox.Preset.Value != "" }},
-	{"reusable workflows (uses)", func(j *spec.Job) bool { return j.Uses.Value != "" }},
-}
-
-func containerExtras(c *spec.Container) bool {
-	return len(c.Env) > 0 || len(c.Ports) > 0 || len(c.Volumes) > 0 || c.Options.Value != "" || len(c.Credentials) > 0
-}
-
-// supported refuses the keys the hub runner does not run yet.
-func supported(j *spec.Job) error {
-	for _, u := range unsupported {
-		if u.has(j) {
-			return fmt.Errorf("%w: job %s: %s", ErrUnsupported, j.ID, u.what)
-		}
-	}
-	return nil
-}
+var unsupported = []refuse.Rule{refuse.Services, refuse.ContainerExtras, refuse.Volumes, refuse.Caches, refuse.Preset, refuse.Uses}
 
 func resources(r *spec.Resources, env *expr.Env) (*hub.Resources, error) {
 	if r == nil {
