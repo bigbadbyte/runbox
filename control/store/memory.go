@@ -21,6 +21,7 @@ func NewMemory() *Memory {
 
 func clone(r Run) Run {
 	r.Jobs = append([]Job(nil), r.Jobs...)
+	r.Source = append([]byte(nil), r.Source...)
 	if r.Inputs != nil {
 		in := make(map[string]any, len(r.Inputs))
 		for k, v := range r.Inputs {

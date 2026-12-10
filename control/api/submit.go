@@ -1,0 +1,149 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+
+	"github.com/bigbadbyte/runbox/control/sched"
+	"github.com/bigbadbyte/runbox/control/store"
+	"github.com/bigbadbyte/runbox/run/plan"
+	"github.com/bigbadbyte/runbox/spec"
+	"github.com/bigbadbyte/runbox/spec/expr"
+	"github.com/bigbadbyte/runbox/spec/inputs"
+)
+
+// submit checks the workflow (parse, plan, inputs), stores the run and
+// queues it. A run is one queue item: a worker leases it and runs every job
+// (QUESTIONS.md Q27). Runs its concurrency group cancels are cancelled.
+func (s *Server) submit(w http.ResponseWriter, r *http.Request) error {
+	var req SubmitRequest
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	run, item, err := s.newRun(req)
+	if err != nil {
+		return err
+	}
+	ctx := r.Context()
+	if err := s.Store.CreateRun(ctx, run); err != nil {
+		return err
+	}
+	cancelled, err := s.Queue.Enqueue(item)
+	if err != nil {
+		return err
+	}
+	for _, id := range cancelled {
+		if _, err := s.cancelRun(ctx, id); err != nil && !errors.Is(err, store.ErrTransition) {
+			return err
+		}
+	}
+	if err := s.stateEvent(ctx, run.ID, store.Queued); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusCreated, runJSON(run))
+	return nil
+}
+
+func (s *Server) newRun(req SubmitRequest) (store.Run, sched.Item, error) {
+	if req.Workflow == "" || req.Source == "" {
+		return store.Run{}, sched.Item{}, &badRequest{msg: "workflow and source are required"}
+	}
+	wf, ds := spec.Parse(req.Workflow, []byte(req.Source))
+	if ds.HasErrors() {
+		return store.Run{}, sched.Item{}, &badRequest{msg: "workflow has errors", details: lines(ds.Errors())}
+	}
+	p, err := plan.New(wf, req.Jobs...)
+	if err != nil {
+		return store.Run{}, sched.Item{}, &badRequest{msg: err.Error()}
+	}
+	in, err := inputs.Resolve(wf, req.Inputs)
+	if err != nil {
+		return store.Run{}, sched.Item{}, &badRequest{msg: err.Error()}
+	}
+	item, err := queueItem(wf, in)
+	if err != nil {
+		return store.Run{}, sched.Item{}, &badRequest{msg: err.Error()}
+	}
+	sum := sha256.Sum256([]byte(req.Source))
+	run := store.Run{ID: s.newID(), Workflow: req.Workflow, Version: hex.EncodeToString(sum[:]), Source: []byte(req.Source),
+		Inputs: in, State: store.Queued, Created: s.now()}
+	for _, n := range p.Nodes {
+		run.Jobs = append(run.Jobs, store.Job{Name: n.ID(), State: store.Queued, Steps: len(n.Job.Steps)})
+	}
+	item.ID, item.Priority = run.ID, req.Priority
+	return run, item, nil
+}
+
+// queueItem fills the workflow's concurrency group (it may use inputs).
+func queueItem(wf *spec.Workflow, in map[string]any) (sched.Item, error) {
+	if wf.Concurrency == nil {
+		return sched.Item{}, nil
+	}
+	env := &expr.Env{Contexts: map[string]any{"inputs": in, "github": map[string]any{"workflow": wf.Name.Value}}}
+	group, err := evalText(wf.Concurrency.Group, env)
+	if err != nil {
+		return sched.Item{}, err
+	}
+	cancel := wf.Concurrency.CancelInProgress.Value
+	if t := wf.Concurrency.CancelInProgress.Expr; t != nil {
+		v, err := expr.EvalTemplate(t, env)
+		if err != nil {
+			return sched.Item{}, err
+		}
+		cancel = expr.Truthy(v)
+	}
+	return sched.Item{Group: group, CancelInProgress: cancel}, nil
+}
+
+func evalText(s spec.String, env *expr.Env) (string, error) {
+	if s.Expr == nil {
+		return s.Value, nil
+	}
+	v, err := expr.EvalTemplate(s.Expr, env)
+	if err != nil {
+		return "", err
+	}
+	return expr.ToString(v), nil
+}
+
+func lines(ds spec.Diagnostics) []string {
+	out := make([]string, len(ds))
+	for i, d := range ds {
+		out[i] = d.String()
+	}
+	return out
+}
+
+// cancelRun ends a run that isn't final (store.ErrTransition otherwise) and
+// drops it from the queue; its unfinished jobs are cancelled too.
+func (s *Server) cancelRun(ctx context.Context, id string) (store.Run, error) {
+	now := s.now()
+	run, err := s.Store.UpdateRun(ctx, id, func(r *store.Run) error {
+		if err := store.Move(r.State, store.Cancelled); err != nil {
+			return err
+		}
+		r.State, r.Finished = store.Cancelled, now
+		for i := range r.Jobs {
+			if !r.Jobs[i].State.Final() {
+				r.Jobs[i].State, r.Jobs[i].Finished = store.Cancelled, now
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return store.Run{}, err
+	}
+	if err := s.Queue.Cancel(id); err != nil && !errors.Is(err, sched.ErrFinished) {
+		return store.Run{}, err
+	}
+	return run, s.stateEvent(ctx, id, store.Cancelled)
+}
+
+// stateEvent logs a run's state change.
+func (s *Server) stateEvent(ctx context.Context, id string, st store.State) error {
+	_, err := s.Store.AppendEvents(ctx, id, store.Event{At: s.now(), Type: "state", Data: []byte(`{"state":"` + string(st) + `"}`)})
+	return err
+}

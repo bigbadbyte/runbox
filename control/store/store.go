@@ -67,6 +67,7 @@ type Run struct {
 	ID       string
 	Workflow string // registry name or file
 	Version  string // content hash
+	Source   []byte // the workflow text the worker runs
 	Inputs   map[string]any
 	State    State
 	Created  time.Time

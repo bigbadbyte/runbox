@@ -1,0 +1,107 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/bigbadbyte/runbox/control/store"
+)
+
+// maxBody caps a request body (a workflow file is far smaller).
+const maxBody = 1 << 20
+
+// routes are the API's endpoints (add one: add an entry).
+var routes = []route{
+	{Method: "POST", Path: "/api/v1/runs", Scope: ScopeWrite, Summary: "Submit a workflow run",
+		Request: SubmitRequest{}, Response: RunJSON{}, Status: http.StatusCreated, handle: (*Server).submit},
+	{Method: "GET", Path: "/api/v1/runs", Scope: ScopeRead, Summary: "List runs, newest first",
+		Query: []string{"workflow", "state", "limit"}, Response: RunList{}, Status: http.StatusOK, handle: (*Server).listRuns},
+	{Method: "GET", Path: "/api/v1/runs/{id}", Scope: ScopeRead, Summary: "Get a run",
+		Response: RunJSON{}, Status: http.StatusOK, handle: (*Server).getRun},
+	{Method: "POST", Path: "/api/v1/runs/{id}/cancel", Scope: ScopeWrite, Summary: "Cancel a run",
+		Response: RunJSON{}, Status: http.StatusOK, handle: (*Server).cancel},
+	{Method: "GET", Path: "/api/v1/runs/{id}/events", Scope: ScopeRead, Summary: "Read a run's events after a sequence number",
+		Query: []string{"after", "limit"}, Response: EventList{}, Status: http.StatusOK, handle: (*Server).events},
+}
+
+func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) error {
+	limit, err := intParam(r, "limit")
+	if err != nil {
+		return err
+	}
+	q := r.URL.Query()
+	runs, err := s.Store.ListRuns(r.Context(), store.Filter{Workflow: q.Get("workflow"), State: store.State(q.Get("state")), Limit: int(limit)})
+	if err != nil {
+		return err
+	}
+	out := RunList{Runs: []RunJSON{}}
+	for _, run := range runs {
+		out.Runs = append(out.Runs, runJSON(run))
+	}
+	writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (s *Server) getRun(w http.ResponseWriter, r *http.Request) error {
+	run, err := s.Store.GetRun(r.Context(), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, runJSON(run))
+	return nil
+}
+
+func (s *Server) cancel(w http.ResponseWriter, r *http.Request) error {
+	run, err := s.cancelRun(r.Context(), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, runJSON(run))
+	return nil
+}
+
+func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
+	after, err := intParam(r, "after")
+	if err != nil {
+		return err
+	}
+	limit, err := intParam(r, "limit")
+	if err != nil {
+		return err
+	}
+	evs, err := s.Store.Events(r.Context(), r.PathValue("id"), after, int(limit))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, eventList(evs, after))
+	return nil
+}
+
+// intParam reads an optional non-negative integer query parameter.
+func intParam(r *http.Request, name string) (int64, error) {
+	v := r.URL.Query().Get(name)
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 0 {
+		return 0, &badRequest{msg: name + ": want a non-negative integer"}
+	}
+	return n, nil
+}
+
+// decode reads a JSON body (unknown fields refused, size capped).
+func decode(w http.ResponseWriter, r *http.Request, into any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(into); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return &badRequest{msg: "body too large"}
+		}
+		return &badRequest{msg: "body: " + err.Error()}
+	}
+	return nil
+}

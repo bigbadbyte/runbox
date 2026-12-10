@@ -1,0 +1,65 @@
+package api
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"strings"
+)
+
+// Scope is a permission a token carries.
+type Scope string
+
+const (
+	ScopeRead  Scope = "runs:read"  // list and read runs and their events
+	ScopeWrite Scope = "runs:write" // submit and cancel runs
+)
+
+var (
+	ErrUnauthenticated = errors.New("api: no valid token")
+	ErrForbidden       = errors.New("api: token lacks the scope")
+)
+
+// Principal is who made a request.
+type Principal struct {
+	Name   string
+	Scopes []Scope
+}
+
+// Has reports whether p carries s.
+func (p Principal) Has(s Scope) bool {
+	for _, x := range p.Scopes {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// Auth is the authentication port (API tokens by default; OIDC later).
+type Auth interface {
+	Authenticate(r *http.Request) (Principal, error)
+}
+
+// Tokens authenticates "Authorization: Bearer <token>" against tokens kept
+// as SHA-256 hashes (the plain token is never stored).
+type Tokens map[string]Principal // hex sha256 of the token → principal
+
+// HashToken is the key a token is kept under in Tokens.
+func HashToken(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:])
+}
+
+func (t Tokens) Authenticate(r *http.Request) (Principal, error) {
+	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || tok == "" {
+		return Principal{}, ErrUnauthenticated
+	}
+	p, ok := t[HashToken(tok)]
+	if !ok {
+		return Principal{}, ErrUnauthenticated
+	}
+	return p, nil
+}

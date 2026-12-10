@@ -24,9 +24,9 @@ tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md]
 | Host: profiles, `SandboxJob` v1, admission, quotas, lifetimes, adoption, events | `hub` | done (Phase 2) |
 | Engine port + engine driver; sysbox, gVisor, kata, confined runc | `engine`, `backends/*` | done (Phase 3) |
 | Docker Engine adapter | `engine/docker` (own module) | done (Phase 3); contract passes live |
-| Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr` | done (RFC 003) |
+| Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr`, `spec/inputs` | done (RFC 003) |
 | Running workflows: planner, executor, in-box agent, runners, ports | `run/plan`, `run/exec`, `run/agent`, `run/hubrun`, `run/local`, `run/logs`, `run/secrets`, `run/store`, `cmd/runbox-agent` | done (RFC 004) |
-| Control plane: queue (priority, concurrency groups, leases), state store | `control/sched`, `control/store` | RFC 005 (WIP) |
+| Control plane: queue (priority, concurrency groups, leases), state store, `/api/v1` | `control/sched`, `control/store`, `control/api` | RFC 005 (WIP) |
 | Command line: `runbox spec validate\|schema`, `runbox run` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
 
 ### Properties and presets (RFC 056)

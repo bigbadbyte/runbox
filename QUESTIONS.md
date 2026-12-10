@@ -4,6 +4,19 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q27. Control plane: queue whole runs or single jobs?
+
+- **RFC:** [005](rfc/wip/005-control-plane.md) (design 4).
+- **Blocking:** no.
+- **Context:** the design matches jobs to pools by `runs-on` labels. That needs the server to
+  walk each run's DAG (`needs`, outputs between jobs, matrix) and hand single jobs to workers.
+  `run/exec` already does that walk inside one process.
+- **Default used:** one queue item per run (priority and the workflow `concurrency` group); the
+  worker that leases it runs every job with `run/exec` and reports per-job state and events.
+  Per-job dispatch stays possible behind the same `sched.Queue` (items carry labels already).
+- **Alternatives:** (1) per-job items now, the server driving the DAG; (2) per-run items with
+  the run's union of `runs-on` labels as the worker requirement.
+
 ## Q26. RFC 004 closed without services, volumes and cache/artifact use: OK as a follow-up?
 
 - **RFC:** [004](rfc/archive/004-job-runner-and-cli.md) (design 2, 4) →

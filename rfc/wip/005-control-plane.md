@@ -66,11 +66,19 @@ secrets centrally, across one or more runbox hosts.
   `Events(after, limit)`), state machine as a `Transitions` table (`Move`, `Final`),
   `Memory` default (copies in and out). `control/store/storetest.Contract` is the suite every
   store passes; each clause is shown to catch faults. 100 % / 99 %. SQLite: next, after a
-  dependency check (pure-Go driver vs cgo).
+  dependency check (pure-Go driver vs cgo). `store.Run.Source` keeps the workflow text.
+- `control/api` (slice 3) done: `/api/v1` `POST /runs` (parse, plan, typed inputs via the new
+  `spec/inputs`, concurrency group from the workflow, store + enqueue; a cancelled group member
+  is cancelled), `GET /runs` (workflow/state/limit), `GET /runs/{id}`, `POST /runs/{id}/cancel`,
+  `GET /runs/{id}/events?after&limit` (`next` cursor); routes are a table that also builds
+  the OpenAPI 3.1 document (`GET /api/v1/openapi.json`, golden `testdata/openapi.json`, update
+  with `-args -update`). `Auth` port, default `Tokens` (Bearer, SHA-256 hashes, scopes
+  `runs:read`/`runs:write`); 401/403/400/404/409, 500 without details. One queue item per run
+  (Q27). 99 %. Live log streaming (SSE) comes with the worker (slice 4).
 
 ## Acceptance criteria
-- [ ] OpenAPI golden; every endpoint has handler tests (httptest) and auth tests.
-- [ ] Scheduler: priority, concurrency groups, lease expiry → re-queue, no double run (tests with
+- [x] OpenAPI golden; every endpoint has handler tests (httptest) and auth tests.
+- [x] Scheduler: priority, concurrency groups, lease expiry → re-queue, no double run (tests with
       a fake clock).
 - [ ] Driver `runbox` passes the same `ci.Pool` contract tests as `github`.
 - [ ] Secrets: never in API responses, logs (masked) or stored plaintext — tests.
