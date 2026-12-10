@@ -6,6 +6,10 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q20. Two runbox lineages: which one is runbox, and what happens to the other?
 
+- **Answered 2026-12-10 (owner):** "We ARE doing runbox. Same project, massive refactoring. Lets
+  stay in our branch for now." Work continues on `claude/import` / `claude/ci-split`; merging
+  with `main` comes later. Release: mocked locally first, isolated from the host's live runbox.
+
 - **Ticket:** [RFC 001](rfc/wip/001-first-release-and-switch.md), RFC 002.
 - **Context:** `origin/main` (gha-scaleset's history, renamed) released **runbox v1.0.0**
   (2026-12-02) and runs on bbb-invoices. `claude/import` (wisp's sandbox library + the
