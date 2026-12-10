@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Gate for runbox's modules (the core, engine/docker, adapters/ci and adapters/gha;
-# `go test ./...` at the root does not descend into nested modules): build,
+# Gate for runbox's modules (the core, engine/docker, adapters/ci, adapters/gha,
+# control/store/sqlite; `go test ./...` at the root does not descend into nested modules): build,
 # vet, gofmt, tests under -race, the 90 % per-package coverage floor, and no
 # import of wisp or gha-scaleset. Needs no root; root-only cases self-skip.
 set -euo pipefail
@@ -54,4 +54,5 @@ gate_module .
 gate_module engine/docker
 gate_module adapters/ci
 gate_module adapters/gha
+gate_module control/store/sqlite
 echo "runbox gate: OK"

@@ -1,0 +1,124 @@
+// Package sqlite is the SQLite store.Store (RFC 005 design 6), the server's
+// default: one file, pure Go (modernc.org/sqlite, no cgo). It passes
+// storetest.Contract like store.Memory.
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/bigbadbyte/runbox/control/store"
+	_ "modernc.org/sqlite" // registers the "sqlite" driver
+)
+
+// migrations bring the schema up to date in order (PRAGMA user_version
+// counts the applied ones); add a change: append an entry, never edit one.
+var migrations = []string{
+	`CREATE TABLE runs (
+		id TEXT PRIMARY KEY, workflow TEXT NOT NULL, version TEXT NOT NULL, source BLOB,
+		inputs TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, finished INTEGER NOT NULL,
+		jobs TEXT NOT NULL);
+	CREATE INDEX runs_created ON runs (created DESC, id DESC);
+	CREATE TABLE events (
+		run TEXT NOT NULL REFERENCES runs (id), seq INTEGER NOT NULL, at INTEGER NOT NULL,
+		job TEXT NOT NULL, type TEXT NOT NULL, data BLOB, PRIMARY KEY (run, seq));`,
+}
+
+// Store is a store.Store in a SQLite database. One connection serialises
+// all access, which makes UpdateRun's read-modify-write atomic.
+type Store struct{ db *sql.DB }
+
+// Open opens (creating if needed) the database at path (":memory:" for a
+// throwaway one) and migrates it.
+func Open(ctx context.Context, path string) (*Store, error) {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	if err := s.migrate(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) migrate(ctx context.Context) error {
+	for _, p := range []string{"PRAGMA journal_mode = WAL", "PRAGMA busy_timeout = 5000", "PRAGMA foreign_keys = ON"} {
+		if _, err := s.db.ExecContext(ctx, p); err != nil {
+			return fmt.Errorf("sqlite: %s: %w", p, err)
+		}
+	}
+	var have int
+	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&have); err != nil {
+		return err
+	}
+	if have > len(migrations) {
+		return fmt.Errorf("sqlite: schema version %d is newer than this runbox (%d)", have, len(migrations))
+	}
+	for i := have; i < len(migrations); i++ {
+		err := s.tx(ctx, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, migrations[i]); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", i+1))
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("sqlite: migration %d: %w", i+1, err)
+		}
+	}
+	return nil
+}
+
+// tx runs fn in a transaction, committing when it returns nil.
+func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// nanos stores a time; the zero time is 0.
+func nanos(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixNano()
+}
+
+func fromNanos(n int64) time.Time {
+	if n == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, n).UTC()
+}
+
+// errNoRun maps a missing row to store.ErrNotFound.
+func errNoRun(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.ErrNotFound
+	}
+	return err
+}
+
+func encode(r store.Run) (inputs, jobs []byte, err error) {
+	if inputs, err = json.Marshal(r.Inputs); err != nil {
+		return nil, nil, fmt.Errorf("sqlite: inputs: %w", err)
+	}
+	jobs, err = json.Marshal(r.Jobs)
+	return inputs, jobs, err
+}

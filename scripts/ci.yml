@@ -10,7 +10,7 @@ on:
       modules:
         description: JSON list of modules to gate
         type: string
-        default: '[".", "engine/docker", "adapters/ci", "adapters/gha"]'
+        default: '[".", "engine/docker", "adapters/ci", "adapters/gha", "control/store/sqlite"]'
 env:
   GOFLAGS: -buildvcs=false
 jobs:

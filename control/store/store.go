@@ -1,7 +1,8 @@
 // Package store is the control plane's state (RFC 005 design 5, 6): runs
 // with their jobs, and an append-only event log per run (step progress,
-// log lines). Store is the port; Memory is the default (SQLite comes with
-// the server). States move only along the Transitions table.
+// log lines). Store is the port; Memory is for tests and short-lived
+// servers; control/store/sqlite is the server's default. States move only
+// along the Transitions table.
 package store
 
 import (

@@ -37,7 +37,7 @@ Owner decisions that shape the work (QUESTIONS.md):
 
 | Path | What |
 |---|---|
-| `control/*` | RFC 005 control plane (WIP): `control/sched` job queue, `control/store` state port + contract, `control/api` HTTP API (OpenAPI golden in `control/api/testdata`) |
+| `control/*` | RFC 005 control plane (WIP): `control/sched` job queue, `control/store` state port + contract, `Memory`; `control/store/sqlite` (own module, pure-Go SQLite) server default; `control/api` HTTP API (OpenAPI golden in `control/api/testdata`) |
 | `/` (module `github.com/bigbadbyte/runbox`) | runtime core: `Backend`, `Sandbox`, `Spec`, properties, presets, `Registry`, `Select`, `Run` |
 | `host`, `oci/runc`, `backends/*`, `hostrun`, `engine` | backends and the engine port |
 | `engine/docker` (own module) | Docker Engine adapter |
@@ -53,7 +53,7 @@ Owner decisions that shape the work (QUESTIONS.md):
 
 ## Commands
 
-- Gate: `scripts/gate.sh` (all four modules: build, vet, gofmt, `-race` tests, ≥ 90 % coverage
+- Gate: `scripts/gate.sh` (all five modules: build, vet, gofmt, `-race` tests, ≥ 90 % coverage
   per package, import ban). Size caps (DEVELOPMENT.md §2.6) are checked in review.
 - Root-only tests: `scripts/test-root.sh [pkg ...]` (throwaway containers only).
 - Live tests: `scripts/test-docker-live.sh [sysbox|gvisor]`, `scripts/test-gha-adapter-live.sh`.

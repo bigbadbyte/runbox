@@ -1,5 +1,5 @@
-// Package storetest is the contract every store.Store passes (Memory now,
-// SQLite later): call Contract from the implementation's tests.
+// Package storetest is the contract every store.Store passes (Memory,
+// sqlite): call Contract from the implementation's tests.
 package storetest
 
 import (

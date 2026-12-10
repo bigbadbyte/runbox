@@ -65,8 +65,16 @@ secrets centrally, across one or more runbox hosts.
   `ListRuns`, `UpdateRun` (atomic, fn error aborts), `AppendEvents` (store-assigned `Seq`),
   `Events(after, limit)`), state machine as a `Transitions` table (`Move`, `Final`),
   `Memory` default (copies in and out). `control/store/storetest.Contract` is the suite every
-  store passes; each clause is shown to catch faults. 100 % / 99 %. SQLite: next, after a
-  dependency check (pure-Go driver vs cgo). `store.Run.Source` keeps the workflow text.
+  store passes; each clause is shown to catch faults. 100 % / 99 %. `store.Run.Source` keeps
+  the workflow text.
+- `control/store/sqlite` (slice 2b; own Go module, like `engine/docker`, so the core and its
+  callers stay free of the dependency; in the gate and `scripts/ci.yml`) done: `Open(ctx, path)` (":memory:" or a file; WAL,
+  numbered migrations in `PRAGMA user_version`, refuses a newer schema), one connection so
+  `UpdateRun` is atomic; runs table (inputs/jobs as JSON), events table keyed (run, seq).
+  Passes `storetest.Contract` in memory and on file; 96 %. Dependency (DEVELOPMENT §2.7):
+  `modernc.org/sqlite` v1.59.0, pure Go, so builds stay `CGO_ENABLED=0` and static; the
+  standard library has no SQL engine and cgo `mattn/go-sqlite3` would need a C toolchain
+  on every builder. Pinned below v1.60 (those need Go 1.26; the module stays on Go 1.25).
 - `control/api` (slice 3) done: `/api/v1` `POST /runs` (parse, plan, typed inputs via the new
   `spec/inputs`, concurrency group from the workflow, store + enqueue; a cancelled group member
   is cancelled), `GET /runs` (workflow/state/limit), `GET /runs/{id}`, `POST /runs/{id}/cancel`,
