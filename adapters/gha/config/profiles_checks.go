@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/netfw"
+	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
 )
 
 // validateGlobal checks the root-only settings.

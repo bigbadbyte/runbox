@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/netfw"
+	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
 )
 
 func hostDNSFixtures(t *testing.T, resolved, resolv, daemon string) {

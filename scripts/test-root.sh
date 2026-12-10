@@ -21,7 +21,7 @@ if [ "$image" = runbox-root-test:1 ] && ! sudo -n docker image inspect "$image" 
 fi
 pkgs=("$@")
 if [ ${#pkgs[@]} -eq 0 ]; then
-  pkgs=(host hostrun oci/runc safefs adapters/gha/stage adapters/gha/jobvol adapters/gha/rundisk adapters/gha/clonemgr)
+  pkgs=(host hostrun oci/runc safefs adapters/ci/stage adapters/gha/jobvol adapters/gha/rundisk adapters/gha/clonemgr)
 fi
 
 bin="$(mktemp -d "${TMPDIR:-/tmp}/runbox-root.XXXXXX")"
@@ -33,6 +33,7 @@ for p in "${pkgs[@]}"; do
   rel="./$p"
   case "$p" in
   adapters/gha/*) mod="$repo/adapters/gha" rel="./${p#adapters/gha/}" ;;
+  adapters/ci/*) mod="$repo/adapters/ci" rel="./${p#adapters/ci/}" ;;
   engine/docker*) mod="$repo/engine/docker" rel="./${p#engine/docker}" ;;
   esac
   name="$(echo "$p" | tr '/' '-')"

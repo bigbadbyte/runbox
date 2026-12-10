@@ -15,8 +15,8 @@ import (
 
 	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/clonevol"
 	"github.com/bigbadbyte/runbox/adapters/gha/clonemgr"
-	"github.com/bigbadbyte/runbox/adapters/gha/clonevol"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
 	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
 )

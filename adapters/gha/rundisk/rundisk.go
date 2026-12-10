@@ -13,8 +13,8 @@ import (
 	"strings"
 
 	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/adapters/ci/diskimg"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/diskimg"
 )
 
 // Manager does the root operations: Images directly (as root),

@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/adapters/ci/diskimg"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/diskimg"
 )
 
 const runner = "gha-0123abcd"

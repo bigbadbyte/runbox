@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/configuration"
+	_ "github.com/bigbadbyte/runbox/adapters/ci/configuration/git" // source type "git"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/configuration"
-	_ "github.com/bigbadbyte/runbox/adapters/gha/configuration/git" // source type "git"
 )
 
 // The document source of the process that owns it (gha-scaleset rfc

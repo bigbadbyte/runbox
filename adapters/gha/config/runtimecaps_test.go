@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/runtime"
+	"github.com/bigbadbyte/runbox/adapters/ci/runtime"
 )
 
 // withBackend makes runner.runtime "bare" resolve to caps for one test.

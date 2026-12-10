@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/clonevol"
+	"github.com/bigbadbyte/runbox/adapters/ci/clonevol"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
 )
 

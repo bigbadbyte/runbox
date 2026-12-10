@@ -1,6 +1,6 @@
 package config
 
-import "github.com/bigbadbyte/runbox/adapters/gha/runtime"
+import "github.com/bigbadbyte/runbox/adapters/ci/runtime"
 
 // gha-scaleset's runtimes with their full capabilities, so its config tests
 // run unchanged (rfc GHA-022). The adapter's own registration (app) declares

@@ -9,8 +9,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/configuration"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/configuration"
 )
 
 // Config reload (gha-scaleset rfc GHA-029 §2.1). The document (the -config

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/configuration"
+	"github.com/bigbadbyte/runbox/adapters/ci/configuration"
 )
 
 // Source fetches one file at a ref from a git repository (configuration

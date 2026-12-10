@@ -8,8 +8,15 @@ from GitHub or from `adapters/gha`; `ci/deps_test.go` enforces that.
 |---|---|
 | `ci` | The driver contract: `Driver`, `Pool`, `Handler`, neutral `Job`/`Event` types, the driver registry (`Register`, `Get`, `Names`). |
 | `profile` | `Profile`: the names a CI system's binary shows its users. `profile.GitHub` is the built-in. |
+| `instance` | Host-wide names of one install (`-instance <name>`): slices, chains, network, user ids, dirs. |
+| `netfw`, `hostnet` | Runner network firewall rules; host network detection. |
+| `hostsvc` | Registry cache and DNS forwarder clients, stats and listen announcements. |
+| `resources`, `slices` | cgroup v2 readings; systemd runner slices. |
+| `stage`, `diskimg`, `clonevol`, `runtime` | Volume staging mounts, disk images, cloned volumes, runtime capabilities. |
+| `configuration`, `configuration/git` | Config document sources (file, git) and reload plumbing. |
+| `testutil` | Shared fakes for tests. |
 
-Moving next, in gated steps: metrics, config core, scaler, app and the host services. When
+Moving next, in gated steps: config core, jobvol/rundisk/clonemgr/scaler, then metrics and app. When
 that is done, `adapters/gha` holds only `cmd/sandbox-adapter-gha` and the GitHub driver.
 
 ## Driver contract

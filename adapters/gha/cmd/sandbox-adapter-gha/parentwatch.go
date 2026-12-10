@@ -9,8 +9,8 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/configuration"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/configuration"
 	"github.com/bigbadbyte/runbox/adapters/gha/privdrop"
 )
 

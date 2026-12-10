@@ -17,20 +17,20 @@ gha-scaleset, and back: [SWITCH.md](SWITCH.md).
 | `driver/github` | GitHub scale-set driver: session, job offers, JIT registrations (ported). |
 | `scaler` | Runner count, idle timeout, revoke, adoption after a restart. |
 | `config` | gha-scaleset 0.23.0's config, ported verbatim (keys, env, flags, aux, schema), plus `adapter.go` (helpers) and `ported.go` (refuses features not ported yet). |
-| `runtime`, `clonevol` | Runtime capability registry and cloned volumes (ported from gha-scaleset). |
+| `../ci/runtime`, `../ci/clonevol` | Runtime capability registry and cloned volumes (ported from gha-scaleset). |
 | `app` | Hub profile/client for runners, session loop with backoff, tick loop. |
 | `metrics` | Prometheus series under gha-scaleset's names; `/metrics`, `/healthz`, `/readyz`. |
-| `netfw`, `hostnet` | Firewall rules and host detection (ported verbatim from gha-scaleset). |
+| `../ci/netfw`, `../ci/hostnet` | Firewall rules and host detection (ported verbatim from gha-scaleset). |
 | `netsetup`, `netsetup/dockernet` | `-setup-network`: adopt/create the runner network, install the firewall. |
-| `slices` | systemd runner slices for `limits.*` and mins (ported verbatim). |
-| `stage` | Staging mounts for volume flags (gha-scaleset's stager): `Host` mounts (root phase), `Checker` only verifies (main process). |
+| `../ci/slices` | systemd runner slices for `limits.*` and mins (ported verbatim). |
+| `../ci/stage` | Staging mounts for volume flags (gha-scaleset's stager): `Host` mounts (root phase), `Checker` only verifies (main process). |
 | `jobvol` | Per-job volumes: slots, ID-mapped attach, release (ported from gha-scaleset). |
 | `privdrop` | Privilege drop for `user:` (ported from gha-scaleset). |
 | `privhelper` | The root parent's service for the dropped child: per-job volumes, runner disks, cloned volumes (socket pair, validated requests). |
 | `clonemgr` | Root side of cloned volumes: pools, managed images, staging, promotion, base swaps, rollback. |
 | `cmd/sandbox-adapter-gha` | `main`: Docker engine, runtime backends (sysbox, confined runc), preflight, hub, GitHub. |
 | `../ci/profile` | A CI system's user-visible names (RFC 002); `profile.GitHub` is the only built-in. |
-| `instance` | Host-wide names of one install (`-instance <name>`; RFC 002). |
+| `../ci/instance` | Host-wide names of one install (`-instance <name>`; RFC 002). |
 
 ## CI profiles and drivers (RFC 002)
 

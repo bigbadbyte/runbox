@@ -6,7 +6,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/hostsvc"
+	"github.com/bigbadbyte/runbox/adapters/ci/hostsvc"
 )
 
 // DNSStats fetches the DNS forwarder's counters (its control socket

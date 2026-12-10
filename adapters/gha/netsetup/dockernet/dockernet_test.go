@@ -13,7 +13,7 @@ import (
 	"github.com/docker/docker/api/types/network"
 	dockerclient "github.com/docker/docker/client"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/netfw"
+	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
 )
 
 var bg = context.Background()

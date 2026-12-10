@@ -8,7 +8,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/hostsvc"
+	"github.com/bigbadbyte/runbox/adapters/ci/hostsvc"
 )
 
 type fakeDNSStats struct {

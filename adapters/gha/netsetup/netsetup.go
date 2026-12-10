@@ -18,8 +18,8 @@ import (
 	"log/slog"
 	"net/netip"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/hostnet"
-	"github.com/bigbadbyte/runbox/adapters/gha/netfw"
+	"github.com/bigbadbyte/runbox/adapters/ci/hostnet"
+	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
 )
 
 // Network is what the engine reports about the runner network.

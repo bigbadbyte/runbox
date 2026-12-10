@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
+	"github.com/bigbadbyte/runbox/adapters/ci/testutil"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/netfw"
 	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
-	"github.com/bigbadbyte/runbox/adapters/gha/testutil"
 )
 
 // oneProfile is c as the only (root) profile.

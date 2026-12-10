@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/runtime"
+	"github.com/bigbadbyte/runbox/adapters/ci/runtime"
 )
 
 // capabilitiesOf reads the backend registry (a variable so tests can check

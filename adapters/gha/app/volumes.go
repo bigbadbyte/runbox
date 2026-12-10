@@ -6,8 +6,8 @@ import (
 	"os"
 
 	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/adapters/ci/stage"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/stage"
 )
 
 // RunnerUID and RunnerGID own the managed volume directories (the image's

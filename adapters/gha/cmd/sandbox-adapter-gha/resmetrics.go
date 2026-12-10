@@ -11,11 +11,11 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/resources"
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
 	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
 	"github.com/bigbadbyte/runbox/adapters/gha/privhelper"
-	"github.com/bigbadbyte/runbox/adapters/gha/resources"
 	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
 	"github.com/bigbadbyte/runbox/engine"
 )

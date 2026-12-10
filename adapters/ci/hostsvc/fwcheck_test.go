@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/netfw"
+	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
 )
 
 // chain is a fake iptables -S whose GHA-CI-IN contents tests change.

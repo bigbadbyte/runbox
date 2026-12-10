@@ -12,12 +12,12 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/resources"
 	"github.com/bigbadbyte/runbox/adapters/gha/clonemgr"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
 	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
 	"github.com/bigbadbyte/runbox/adapters/gha/privdrop"
 	"github.com/bigbadbyte/runbox/adapters/gha/privhelper"
-	"github.com/bigbadbyte/runbox/adapters/gha/resources"
 	"github.com/bigbadbyte/runbox/adapters/gha/rundisk"
 	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
 )

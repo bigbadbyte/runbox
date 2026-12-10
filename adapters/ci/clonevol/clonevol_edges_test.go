@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/testutil"
+	"github.com/bigbadbyte/runbox/adapters/ci/testutil"
 )
 
 // faultyFake: the fake with per-slot failures (keyed by the path's base

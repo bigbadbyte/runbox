@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/clonevol"
+	"github.com/bigbadbyte/runbox/adapters/ci/clonevol"
 )
 
 // SchemaID is the $id of the generated schema.

@@ -1,6 +1,6 @@
 package rundisk
 
-import "github.com/bigbadbyte/runbox/adapters/gha/runtime"
+import "github.com/bigbadbyte/runbox/adapters/ci/runtime"
 
 // The runtime the configs in these tests name, with the disk cap.
 func init() {

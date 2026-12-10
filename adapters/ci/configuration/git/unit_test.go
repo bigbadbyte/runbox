@@ -16,7 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/configuration"
+	"github.com/bigbadbyte/runbox/adapters/ci/configuration"
 )
 
 // fakeTransport serves a fixed advertisement and answers requests via fn.

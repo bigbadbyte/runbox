@@ -95,6 +95,13 @@ released before 001. Next: the profile type, then the namespace and env prefix a
   5. `metrics`, `netsetup`, `privdrop`, `privhelper`, `app`.
 
   Each step is `git mv` + import rewrite + gate.
+- **Moves 1 and 2 done:** every leaf plus `hostnet` and `hostsvc` now live in `adapters/ci`.
+  `adapters/ci/go.mod` requires the core (`replace ../..`) at the same `x/crypto`/`x/sys`
+  versions gha uses (no bumps). `scripts/test-root.sh` knows `adapters/ci/*` (root tests of
+  `stage`). `adapters/gha/config/deps_test.go` now checks the 11 packages left in gha;
+  `adapters/ci/ci/deps_test.go` covers the moved ones.
+- `TestReloadProfiles` ("timed out: aux started") sometimes fails under the full gate's load.
+  This predates RFC 002: 0 of 12 runs fail alone, before and after these changes.
 
 ## Problem
 `adapters/gha` (the `sandbox-adapter-gha` binary) is gha-scaleset's successor. Most of it is not

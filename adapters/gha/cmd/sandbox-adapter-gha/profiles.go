@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/stage"
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
 	"github.com/bigbadbyte/runbox/adapters/gha/clonemgr"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
@@ -15,7 +16,6 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
 	"github.com/bigbadbyte/runbox/adapters/gha/rundisk"
 	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
-	"github.com/bigbadbyte/runbox/adapters/gha/stage"
 	"github.com/bigbadbyte/runbox/hub"
 )
 

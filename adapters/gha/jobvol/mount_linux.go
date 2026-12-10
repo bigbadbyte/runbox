@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/stage"
+	"github.com/bigbadbyte/runbox/adapters/ci/stage"
 )
 
 // The syscalls (variables for tests).

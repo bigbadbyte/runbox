@@ -11,10 +11,10 @@ import (
 	"testing"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
-	"github.com/bigbadbyte/runbox/adapters/gha/clonevol"
+	"github.com/bigbadbyte/runbox/adapters/ci/clonevol"
+	"github.com/bigbadbyte/runbox/adapters/ci/diskimg"
+	"github.com/bigbadbyte/runbox/adapters/ci/testutil"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/diskimg"
-	"github.com/bigbadbyte/runbox/adapters/gha/testutil"
 )
 
 func fakeOpts(be clonevol.Backend) Options {

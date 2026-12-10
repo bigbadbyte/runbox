@@ -38,7 +38,7 @@ func TestGenericLayerDeps(t *testing.T) {
 			}
 		}
 	}
-	if seen < 20 {
+	if seen < 5 { // sanity: go list saw the module (the moved packages: adapters/ci/ci/deps_test.go)
 		t.Fatalf("only %d packages checked", seen)
 	}
 }

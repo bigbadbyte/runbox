@@ -55,12 +55,13 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   registry, scheduler, logs, vars/secrets; Q22–Q23, all answered). Next: RFC 002 profile
   type; then RFC 003.
 - AGENTS.md / DEVELOPMENT.md copied here unchanged (Q19 answered by doing it: main has them).
-- RFC 002 done on `ci-split`:
-  - metrics namespace parameter (`a870e51`);
-  - config env prefix parameter (`5c5de27`);
-  - `profile` package with `applyProfile` and a deps test (see the RFC 002 progress notes).
-- Next (RFC 002 Design, in gated commits):
-  - driver-owned options (`ci.Driver.Options`);
-  - move to `adapters/ci` (open question 1: default is a new module);
-  - scaler end to end with the `ci_test` profile and a fake driver;
-  - `adapters/ci` README.
+- RFC 002 done on `ci-split`: metrics namespace and env prefix as parameters, `profile` +
+  `applyProfile`, driver picked through the `ci` registry, `ci_test` end-to-end test, module
+  `adapters/ci` with `ci`, `profile`, all leaves, `hostnet`, `hostsvc` (details: RFC 002
+  progress notes).
+- Next (RFC 002, in gated commits):
+  - Design 2: option group registry, GitHub keys owned by the driver (goldens unchanged);
+  - move `config`, then `jobvol`/`rundisk`/`clonemgr`/`scaler`, then `metrics`/`netsetup`/
+    `privdrop`/`privhelper`/`app`; finally `adapters/gha` = cmd + `driver/github`.
+- Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
+  rerun the gate.

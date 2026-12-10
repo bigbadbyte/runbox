@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/resources"
+	"github.com/bigbadbyte/runbox/adapters/ci/resources"
 )
 
 // Resource metrics' root reads (gha-scaleset rfc GHA-008/012): the runner's

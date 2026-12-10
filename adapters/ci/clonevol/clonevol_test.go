@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/testutil"
+	"github.com/bigbadbyte/runbox/adapters/ci/testutil"
 )
 
 type clock struct{ t time.Time }

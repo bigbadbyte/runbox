@@ -11,8 +11,8 @@ import (
 	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/hub"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/slices"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/slices"
 )
 
 func oneProfile(c *config.Config) *config.Resolved {

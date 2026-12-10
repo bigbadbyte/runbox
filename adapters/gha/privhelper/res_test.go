@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/resources"
+	"github.com/bigbadbyte/runbox/adapters/ci/resources"
 )
 
 var (

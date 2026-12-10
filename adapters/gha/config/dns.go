@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/hostsvc"
+	"github.com/bigbadbyte/runbox/adapters/ci/hostsvc"
 )
 
 // validate checks the global dns section (rfc GHA-018).

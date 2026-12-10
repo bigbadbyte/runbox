@@ -20,9 +20,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/clonevol"
+	"github.com/bigbadbyte/runbox/adapters/ci/clonevol"
+	"github.com/bigbadbyte/runbox/adapters/ci/stage"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/stage"
 )
 
 // Doer is what the unprivileged side may ask for a configured volume and

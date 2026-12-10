@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
-	"github.com/bigbadbyte/runbox/adapters/gha/netfw"
+	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
 )
 
 const adapterDoc = "url: https://github.com/acme\nname: acme\ntoken: tok\n"

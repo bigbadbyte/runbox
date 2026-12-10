@@ -4,6 +4,17 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q24. Credentials for a real-GitHub dev runner pool?
+
+- **RFC:** [002](rfc/wip/002-generic-ci-layer.md) (host isolation, local dev deploy).
+- **Blocking:** no. Everything up to a live GitHub run is tested with fakes.
+- **Ask:** a GitHub App (or fine-grained token) for a throwaway test repo or org, so a dev
+  instance (`-instance <name>`) can register its own scale set next to the live runbox.
+- **Default used:** no live GitHub run; the dev deploy recipe is documented and tested with the
+  fake driver.
+- **Alternatives:** reuse the live App with a separate scale-set name and runner group (riskier:
+  shares the App's rate limit and permissions).
+
 ## Q21. Which CI syntax does the runbox job spec build on?
 
 - **Answered 2026-12-10 (owner):** yes, GitHub Actions syntax (the default below).

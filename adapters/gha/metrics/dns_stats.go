@@ -3,7 +3,7 @@ package metrics
 import (
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/hostsvc"
+	"github.com/bigbadbyte/runbox/adapters/ci/hostsvc"
 )
 
 // dnsStatsDescs are the forwarder statistics of rfc GHA-020 (next to the

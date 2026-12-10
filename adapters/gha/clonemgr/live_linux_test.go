@@ -13,9 +13,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/diskimg"
+	"github.com/bigbadbyte/runbox/adapters/ci/stage"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/diskimg"
-	"github.com/bigbadbyte/runbox/adapters/gha/stage"
 )
 
 // TestLiveClones runs a cloned volume on a real managed btrfs image: the

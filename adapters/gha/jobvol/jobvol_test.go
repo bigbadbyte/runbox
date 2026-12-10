@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/testutil"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/testutil"
 )
 
 // recordChown replaces chown for the test (no root needed).

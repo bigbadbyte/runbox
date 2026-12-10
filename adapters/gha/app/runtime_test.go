@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/bigbadbyte/runbox"
-	"github.com/bigbadbyte/runbox/adapters/gha/runtime"
+	"github.com/bigbadbyte/runbox/adapters/ci/runtime"
 	"github.com/bigbadbyte/runbox/hub"
 	"github.com/bigbadbyte/runbox/sandboxtest"
 )

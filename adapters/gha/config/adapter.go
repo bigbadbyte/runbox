@@ -13,8 +13,8 @@ import (
 
 	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
-	"github.com/bigbadbyte/runbox/adapters/gha/hostsvc"
-	"github.com/bigbadbyte/runbox/adapters/gha/netfw"
+	"github.com/bigbadbyte/runbox/adapters/ci/hostsvc"
+	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
 )
 
 // UsesCache reports whether runners pull runner.registries through the cache.
