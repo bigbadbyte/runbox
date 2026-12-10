@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/jobvol"
 	"github.com/bigbadbyte/runbox/adapters/ci/testutil"
-	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
 	"github.com/bigbadbyte/runbox/hub"
 	"github.com/bigbadbyte/runbox/sandboxtest"
 )

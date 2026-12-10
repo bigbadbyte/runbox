@@ -18,7 +18,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
+	"github.com/bigbadbyte/runbox/adapters/ci/scaler"
 )
 
 // RootProfile is gha-scaleset's profile label for a single-config

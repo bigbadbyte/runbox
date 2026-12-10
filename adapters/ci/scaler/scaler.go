@@ -20,7 +20,7 @@ import (
 
 	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
-	"github.com/bigbadbyte/runbox/adapters/gha/rundisk"
+	"github.com/bigbadbyte/runbox/adapters/ci/rundisk"
 	"github.com/bigbadbyte/runbox/hub"
 )
 

@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
+	"github.com/bigbadbyte/runbox/adapters/ci/jobvol"
 	"github.com/bigbadbyte/runbox/adapters/gha/app"
-	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
 	"github.com/bigbadbyte/runbox/adapters/gha/privhelper"
 	"github.com/bigbadbyte/runbox/engine"
 	"github.com/bigbadbyte/runbox/hostrun"

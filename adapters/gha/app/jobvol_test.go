@@ -6,7 +6,7 @@ import (
 
 	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
+	"github.com/bigbadbyte/runbox/adapters/ci/jobvol"
 	"github.com/bigbadbyte/runbox/hub"
 )
 

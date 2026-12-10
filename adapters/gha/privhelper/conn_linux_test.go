@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
+	"github.com/bigbadbyte/runbox/adapters/ci/jobvol"
 )
 
 // serve starts Serve on a real pair and returns the client end.

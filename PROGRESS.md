@@ -62,7 +62,8 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 - Next (RFC 002, in gated commits):
   - Design 2 done: GitHub keys owned by the driver (`ci.Configurable`), goldens unchanged;
   - `config` moved to `adapters/ci/config` (GitHub-shipped checks in `adapters/gha/configtest`);
-  - move `jobvol`/`rundisk`/`clonemgr`/`scaler`, then `metrics`/`netsetup`/
+  - `jobvol`/`rundisk`/`clonemgr`/`scaler` moved;
+  - move `metrics`/`netsetup`/
     `privdrop`/`privhelper`/`app`; finally `adapters/gha` = cmd + `driver/github`.
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

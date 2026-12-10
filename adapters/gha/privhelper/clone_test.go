@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/clonemgr"
+	"github.com/bigbadbyte/runbox/adapters/ci/clonemgr"
 )
 
 var clonePol = Policy{NamePrefix: []string{"gha-"}, Clones: []string{"data"}}

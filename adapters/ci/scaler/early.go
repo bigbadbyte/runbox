@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
-	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
+	"github.com/bigbadbyte/runbox/adapters/ci/jobvol"
 )
 
 // Early per-job volume attach (gha-scaleset rfc GHA-038, ported). The

@@ -3,7 +3,7 @@ package metrics
 import (
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
+	"github.com/bigbadbyte/runbox/adapters/ci/scaler"
 )
 
 // stateVecs are the per-scale-set series set from the scaler's state or

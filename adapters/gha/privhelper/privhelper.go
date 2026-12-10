@@ -24,9 +24,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bigbadbyte/runbox/adapters/ci/clonemgr"
+	"github.com/bigbadbyte/runbox/adapters/ci/jobvol"
 	"github.com/bigbadbyte/runbox/adapters/ci/resources"
-	"github.com/bigbadbyte/runbox/adapters/gha/clonemgr"
-	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
 )
 
 // Op is a request kind.

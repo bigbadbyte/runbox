@@ -15,10 +15,10 @@ import (
 
 	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/clonemgr"
 	"github.com/bigbadbyte/runbox/adapters/ci/clonevol"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
-	"github.com/bigbadbyte/runbox/adapters/gha/clonemgr"
-	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
+	"github.com/bigbadbyte/runbox/adapters/ci/scaler"
 )
 
 // CloneRecorder counts promotion outcomes and times clone setup

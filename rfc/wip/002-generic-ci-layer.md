@@ -120,6 +120,8 @@ released before 001. Next: the profile type, then the namespace and env prefix a
   New exported read-only API for that: `config.Keys()` (`KeyInfo`) and `config.VolumeFields()`.
   `adapters/ci` gains the test dependency `jsonschema/v6 v6.0.3` (gha's version). The gate
   skips coverage for test-only packages (`[no statements]`).
+- **Move 4 done:** `jobvol`, `rundisk`, `clonemgr`, `scaler` in `adapters/ci` (no new
+  dependencies; `scripts/test-root.sh` lists them under `adapters/ci/`).
 - `TestReloadProfiles` ("timed out: aux started") sometimes fails under the full gate's load.
   This predates RFC 002: 0 of 12 runs fail alone, before and after these changes.
 

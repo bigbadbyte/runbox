@@ -13,11 +13,11 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
+	"github.com/bigbadbyte/runbox/adapters/ci/jobvol"
+	"github.com/bigbadbyte/runbox/adapters/ci/rundisk"
 	"github.com/bigbadbyte/runbox/adapters/ci/testutil"
-	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
 	"github.com/bigbadbyte/runbox/adapters/gha/netsetup"
 	"github.com/bigbadbyte/runbox/adapters/gha/privhelper"
-	"github.com/bigbadbyte/runbox/adapters/gha/rundisk"
 	"github.com/bigbadbyte/runbox/engine"
 )
 

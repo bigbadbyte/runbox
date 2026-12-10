@@ -5,7 +5,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
+	"github.com/bigbadbyte/runbox/adapters/ci/scaler"
 )
 
 // admVecs are gha-scaleset's admission series (rfc GHA-011), uncurried.

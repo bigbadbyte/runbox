@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
+	"github.com/bigbadbyte/runbox/adapters/ci/jobvol"
 )
 
 var pol = Policy{NamePrefix: []string{"gha-"}, Kinds: []string{jobvol.KindRepo, jobvol.KindWorkflow}, Disk: true}

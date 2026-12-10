@@ -15,7 +15,7 @@ gha-scaleset, and back: [SWITCH.md](SWITCH.md).
 |---|---|
 | `../ci/ci` (module `adapters/ci`) | CI driver registry and types (ported verbatim; moved by RFC 002). |
 | `driver/github` | GitHub scale-set driver: session, job offers, JIT registrations (ported). |
-| `scaler` | Runner count, idle timeout, revoke, adoption after a restart. |
+| `../ci/scaler` | Runner count, idle timeout, revoke, adoption after a restart. |
 | `../ci/config` | gha-scaleset 0.23.0's config, ported verbatim (keys, env, flags, aux, schema), plus `adapter.go` (helpers) and `ported.go` (refuses features not ported yet). The CI driver adds its own keys (GitHub: `app.*`, `token`). |
 | `configtest` | Tests only: the config against what this binary ships, with the real GitHub driver (committed schema, examples, deploy example, PARITY.md runtimes table, golden flags/env/`-print-config`), and the deps guard of this module. |
 | `../ci/runtime`, `../ci/clonevol` | Runtime capability registry and cloned volumes (ported from gha-scaleset). |
@@ -25,10 +25,10 @@ gha-scaleset, and back: [SWITCH.md](SWITCH.md).
 | `netsetup`, `netsetup/dockernet` | `-setup-network`: adopt/create the runner network, install the firewall. |
 | `../ci/slices` | systemd runner slices for `limits.*` and mins (ported verbatim). |
 | `../ci/stage` | Staging mounts for volume flags (gha-scaleset's stager): `Host` mounts (root phase), `Checker` only verifies (main process). |
-| `jobvol` | Per-job volumes: slots, ID-mapped attach, release (ported from gha-scaleset). |
+| `../ci/jobvol`, `../ci/rundisk` | Per-job volumes: slots, ID-mapped attach, release (ported from gha-scaleset); capped runner disks. |
 | `privdrop` | Privilege drop for `user:` (ported from gha-scaleset). |
 | `privhelper` | The root parent's service for the dropped child: per-job volumes, runner disks, cloned volumes (socket pair, validated requests). |
-| `clonemgr` | Root side of cloned volumes: pools, managed images, staging, promotion, base swaps, rollback. |
+| `../ci/clonemgr` | Root side of cloned volumes: pools, managed images, staging, promotion, base swaps, rollback. |
 | `cmd/sandbox-adapter-gha` | `main`: Docker engine, runtime backends (sysbox, confined runc), preflight, hub, GitHub. |
 | `../ci/profile` | A CI system's user-visible names (RFC 002); `profile.GitHub` is the only built-in. |
 | `../ci/instance` | Host-wide names of one install (`-instance <name>`; RFC 002). |

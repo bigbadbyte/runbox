@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
+	"github.com/bigbadbyte/runbox/adapters/ci/scaler"
 )
 
 func scrape(t *testing.T, h http.Handler, path string) (int, string) {

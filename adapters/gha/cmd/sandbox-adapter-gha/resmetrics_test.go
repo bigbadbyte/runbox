@@ -13,9 +13,9 @@ import (
 
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/resources"
+	"github.com/bigbadbyte/runbox/adapters/ci/scaler"
 	"github.com/bigbadbyte/runbox/adapters/gha/metrics"
 	"github.com/bigbadbyte/runbox/adapters/gha/privhelper"
-	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
 	"github.com/bigbadbyte/runbox/engine"
 )
 

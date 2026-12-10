@@ -6,7 +6,7 @@
 # WISP_DISPOSABLE_TEST_ENV=1, which the tests require before they touch mounts.
 #
 #   scripts/test-root.sh                      # every package with root tests
-#   scripts/test-root.sh adapters/gha/jobvol  # one package (dir from the repo root)
+#   scripts/test-root.sh adapters/ci/jobvol   # one package (dir from the repo root)
 #
 # Needs sudo for docker. Containers are named sandbox-live-root-*.
 set -euo pipefail
@@ -21,7 +21,7 @@ if [ "$image" = runbox-root-test:1 ] && ! sudo -n docker image inspect "$image" 
 fi
 pkgs=("$@")
 if [ ${#pkgs[@]} -eq 0 ]; then
-  pkgs=(host hostrun oci/runc safefs adapters/ci/stage adapters/gha/jobvol adapters/gha/rundisk adapters/gha/clonemgr)
+  pkgs=(host hostrun oci/runc safefs adapters/ci/stage adapters/ci/jobvol adapters/ci/rundisk adapters/ci/clonemgr)
 fi
 
 bin="$(mktemp -d "${TMPDIR:-/tmp}/runbox-root.XXXXXX")"
@@ -46,7 +46,7 @@ for p in "${pkgs[@]}"; do
   # throwaway, and the tests detach every loop device they attach).
   priv=(--cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined)
   case "$p" in
-  adapters/gha/rundisk | adapters/gha/clonemgr) priv=(--privileged) ;;
+  adapters/ci/rundisk | adapters/ci/clonemgr) priv=(--privileged) ;;
   esac
   sudo -n docker run --rm --name "sandbox-live-root-$name-$$" --runtime runc --user 0 --network none \
     --cgroupns private "${priv[@]}" \

@@ -13,12 +13,12 @@ import (
 
 	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/clonemgr"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/adapters/ci/hostsvc"
-	"github.com/bigbadbyte/runbox/adapters/gha/clonemgr"
-	"github.com/bigbadbyte/runbox/adapters/gha/jobvol"
-	"github.com/bigbadbyte/runbox/adapters/gha/rundisk"
-	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
+	"github.com/bigbadbyte/runbox/adapters/ci/jobvol"
+	"github.com/bigbadbyte/runbox/adapters/ci/rundisk"
+	"github.com/bigbadbyte/runbox/adapters/ci/scaler"
 	"github.com/bigbadbyte/runbox/hub"
 )
 

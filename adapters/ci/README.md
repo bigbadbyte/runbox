@@ -15,9 +15,11 @@ from GitHub or from `adapters/gha`; `ci/deps_test.go` enforces that.
 | `stage`, `diskimg`, `clonevol`, `runtime` | Volume staging mounts, disk images, cloned volumes, runtime capabilities. |
 | `configuration`, `configuration/git` | Config document sources (file, git) and reload plumbing. |
 | `config` | The daemon's config: keys, file/env/flags, aux profiles, schema, help, `-print-config`, reload classes. A driver's own keys come from its `ci.Configurable`. Its tests use gha-scaleset's documents with `testutil.AppDriver`; `adapters/gha/configtest` runs the shipped files against the real GitHub driver. |
+| `scaler` | Runner count from CI demand, idle timeout, revoke, adoption after a restart. |
+| `jobvol`, `rundisk`, `clonemgr` | Per-job volumes, capped runner disks, the root side of cloned volumes (root tests: `scripts/test-root.sh`). |
 | `testutil` | Shared fakes for tests: clone backend, mounter, stand-in CI drivers (`TokenDriver` owns `token`; `AppDriver` has the GitHub driver's keys and checks), gha-scaleset's runtimes (`RegisterGHARuntimes`). |
 
-Moving next, in gated steps: jobvol/rundisk/clonemgr/scaler, then metrics and app. When
+Moving next, in gated steps: metrics, netsetup, privdrop, privhelper, then app. When
 that is done, `adapters/gha` holds only `cmd/sandbox-adapter-gha` and the GitHub driver.
 
 ## Driver contract
