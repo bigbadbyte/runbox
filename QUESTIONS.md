@@ -6,8 +6,8 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q21. Which CI syntax does the runbox job spec build on?
 
+- **Answered 2026-12-10 (owner):** yes, GitHub Actions syntax (the default below).
 - **Ticket:** [RFC 003](rfc/backlog/003-job-spec.md).
-- **Blocking:** yes for RFC 003 implementation; no for RFC 002.
 - **Default used:** GitHub Actions workflow syntax as is, plus typed runbox-only fields
   (`resources`, `sandbox`, `volumes`, `caches`, `retry`, `secrets`, `queue`); v1 `uses:` covers
   `run`, `docker://`, runbox workflows and composite actions; JavaScript actions later.
@@ -16,11 +16,13 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q22. Web UI in the control plane v1?
 
+- **Answered 2026-12-10 (owner):** yes, API + CLI first.
 - **Ticket:** [RFC 005](rfc/backlog/005-control-plane.md). **Blocking:** no.
 - **Default used:** API + CLI first, a small read-only UI later.
 
 ## Q23. Multi-tenant control plane in v1?
 
+- **Answered 2026-12-10 (owner):** yes, one tenant with scoped tokens.
 - **Ticket:** [RFC 005](rfc/backlog/005-control-plane.md). **Blocking:** no.
 - **Default used:** one tenant with scoped API tokens; projects/users later.
 

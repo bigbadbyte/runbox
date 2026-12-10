@@ -8,7 +8,7 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 
 ## Working rules
 
-- Mode: **headless** (supervisor 2026-12-02: "Proceed headlessly with 1 and 2").
+- Mode: **headless** (owner 2026-12-10: "Go headless"; RFC 002, then 003-005; Q21-Q23 answered).
 - Branches: `claude/import` (release line, roadmap step 1) and `claude/ci-split` (step 2). Never
   push `main`; no force-push. Local branch `import` → `origin claude/import`, `ci-split` →
   `origin claude/ci-split`.
