@@ -84,7 +84,9 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   `runbox worker -label/-once`, CI driver `runbox`, `ci/citest` contract suite run by both
   drivers) done; slice 7 (vars and secrets: `control/kv`, sealed file store, `/api/v1/vars`,
   `/api/v1/secrets`, `/api/v1/worker/values`, `runbox vars|secrets`, `runbox server key`) done.
-  Next: the RFC 005 end-to-end acceptance with a local daemon (`sandbox-live-*`, driver
-  runbox). Open: Q24–Q29 (all non-blocking).
+  End to end with a local daemon done (`ci.ImageContract.Init`, `driver: runbox` accepted by
+  config, `scripts/test-runbox-live.sh` PASS 2026-12-11). Design items not covered by
+  acceptance moved to [RFC 009](rfc/backlog/009-control-plane-follow-ups.md). Open: Q24–Q29
+  (all non-blocking).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

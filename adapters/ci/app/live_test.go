@@ -51,7 +51,7 @@ func TestLiveRunnerLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := liveHub(ctx, t, c)
+	h := liveHub(ctx, t, c, RunnerHost{}, liveOwner)
 	events, err := h.Events(ctx, Client)
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestLiveRunnerLifecycle(t *testing.T) {
 	}
 }
 
-func liveHub(ctx context.Context, t *testing.T, c *config.Config) *hub.Hub {
+func liveHub(ctx context.Context, t *testing.T, c *config.Config, rh RunnerHost, owner string) *hub.Hub {
 	t.Helper()
 	d, err := docker.New()
 	if err != nil {
@@ -106,9 +106,9 @@ func liveHub(ctx context.Context, t *testing.T, c *config.Config) *hub.Hub {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := hubCfg(c, reg, Runtimes[0], RunnerHost{})
+	cfg := hubCfg(c, reg, Runtimes[0], rh)
 	cl := cfg.Clients[Client]
-	cl.Owner = liveOwner
+	cl.Owner = owner
 	cfg.Clients[Client] = cl
 	h, err := hub.New(cfg)
 	if err != nil {

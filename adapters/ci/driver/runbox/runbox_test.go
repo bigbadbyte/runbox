@@ -79,7 +79,7 @@ func TestContract(t *testing.T) {
 func TestOpen(t *testing.T) {
 	s := newServer(t)
 	d, _ := ci.Get(Name)
-	if d.Image().Contract != Contract {
+	if im := d.Image(); im.Contract != Contract || len(im.Init) == 0 || im.Init[0] != "/usr/local/bin/runbox" {
 		t.Fatal(d.Image())
 	}
 	for _, spec := range []ci.PoolSpec{{URL: s.url}, {URL: s.url, Credentials: ci.Credentials{Token: "bad"}}} {

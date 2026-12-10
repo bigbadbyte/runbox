@@ -20,7 +20,7 @@ func TestTokenDriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	td := d.(TokenDriver)
-	if td.Name() != "zz-token" || td.Image() != (ci.ImageContract{}) || td.Config().Options[0].Key != "token" {
+	if td.Name() != "zz-token" || td.Image().Contract != "" || td.Image().Init != nil || td.Config().Options[0].Key != "token" {
 		t.Fatal("driver surface")
 	}
 	if _, err := td.Open(context.Background(), ci.PoolSpec{}); err == nil {

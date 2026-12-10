@@ -98,6 +98,16 @@ func TestHubConfigRunnerSpec(t *testing.T) {
 	}
 }
 
+// A driver's own init (ci.ImageContract.Init) replaces RunnerInit.
+func TestHubConfigDriverInit(t *testing.T) {
+	own := []string{"/bin/own-init", "-x"}
+	p := hubCfg(testConfig(t), nil, Runtimes[0], RunnerHost{Init: own}).Profiles[Profile]
+	var s sandbox.Spec
+	if _ = p.Prepare(bg, hub.Resolved{}, &s); !slices.Equal(s.Init, own) {
+		t.Fatalf("driver init: %v", s.Init)
+	}
+}
+
 // session fails its first run, then blocks until ctx ends.
 type session struct {
 	mu   sync.Mutex

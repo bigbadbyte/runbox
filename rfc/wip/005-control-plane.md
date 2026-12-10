@@ -143,7 +143,9 @@ secrets centrally, across one or more runbox hosts.
   checks the token; `Run` polls the status (5 s) and reports demand, `Started` once per
   runner, `Completed` (succeeded→success, failed→failure) then revokes it; `Register`'s env
   is `RUNBOX_SERVER`/`RUNBOX_TOKEN`/`RUNBOX_NAME`; `Accept` no-op; `Delete` revokes all;
-  image contract `runbox/v1`. Linked into `sandbox-adapter-gha` (`driver: runbox`; GitHub
+  image contract `runbox/v1` (`ci.ImageContract.Init`: the image's runner argv,
+  `/usr/local/bin/runbox worker -once -runner local -workdir /tmp`; nil keeps GitHub's
+  `app.RunnerInit`). Linked into `sandbox-adapter-gha` (`driver: runbox`; GitHub
   stays the default; goldens unchanged). `adapters/ci/ci/citest`: the shared `ci.Pool`
   contract, run by the runbox driver (`Run`) and the GitHub driver (`RunChecks`: its
   `Register` needs Run's scale set). api 99 %, client 100 %, cli 98.8 %, driver 93.5 %,
@@ -164,16 +166,31 @@ secrets centrally, across one or more runbox hosts.
   `-file`, never argv). End-to-end CLI test: a secret echoed by a step shows as `***`, the
   sealed file doesn't contain it, `secrets list` shows names. kv 97 %, ledger 100 %, api 99 %,
   client 100 %, worker 98 %, cli 97.7 %.
-- Next: the end-to-end acceptance with a local daemon (driver `runbox`, `sandbox-live-*` names,
-  a `runbox/v1` image).
+- End to end with a local daemon done: `ci.ImageContract.Init` lets a driver say how its
+  runner image starts (nil keeps GitHub's `app.RunnerInit`; `app.RunnerHost.Init`, set from
+  the profile's driver in `sandbox-adapter-gha`); `config.Drivers` now lists every registered
+  driver, so `driver: runbox` passes config validation (the shipped schema and GitHub goldens
+  are unchanged: the gha build's schema test checks them). `scripts/test-runbox-live.sh` →
+  `adapters/ci/app` `TestLiveRunboxEndToEnd`: a runbox server, the daemon loop (`app.Run`,
+  driver `runbox` pool, scaler, hub, sysbox on the host daemon), runner sandboxes
+  `sandbox-live-rb-live.*` from `ubuntu:noble` with a static `runbox` bind-mounted at
+  `/usr/local/bin/runbox` (a `runbox/v1` image), on a throwaway network `sandbox-live-rb`
+  (never `gha-ci`). A submitted workflow succeeds in its sandbox; `runbox logs -f` streams it
+  (exit 0); cancelling a running run removes its sandbox (~2 s). Run 2026-12-11: PASS (11 s),
+  no leftovers.
+- Not built here, moved to [RFC 009](../backlog/009-control-plane-follow-ups.md): workflow
+  registry, re-run, retries and timeouts, cron and webhook triggers (untrusted events),
+  admission, `LogStore`/`Notifier`/artifact endpoints, secret scopes, OIDC, management
+  endpoints.
 
 ## Acceptance criteria
 - [x] OpenAPI golden; every endpoint has handler tests (httptest) and auth tests.
 - [x] Scheduler: priority, concurrency groups, lease expiry → re-queue, no double run (tests with
       a fake clock).
-- [ ] Driver `runbox` passes the same `ci.Pool` contract tests as `github`.
+- [x] Driver `runbox` passes the same `ci.Pool` contract tests as `github` (`citest.Run`, a
+      superset of the GitHub driver's `citest.RunChecks`).
 - [x] Secrets: never in API responses, logs (masked) or stored plaintext — tests.
-- [ ] End to end: `runbox server` + a local daemon (isolated names; RFC 002) run a submitted
+- [x] End to end: `runbox server` + a local daemon (isolated names; RFC 002) run a submitted
       workflow; `runbox logs -f` streams it; cancel stops the sandbox.
 - [ ] Gate green; caps; ≥ 90 % coverage.
 

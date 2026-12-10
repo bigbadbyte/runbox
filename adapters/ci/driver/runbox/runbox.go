@@ -39,7 +39,10 @@ type driver struct{}
 
 func (driver) Name() string { return Name }
 
-func (driver) Image() ci.ImageContract { return ci.ImageContract{Contract: Contract} }
+// Init is a runbox/v1 image's runner: one run, then the sandbox ends.
+var Init = []string{"/usr/local/bin/runbox", "worker", "-once", "-runner", "local", "-workdir", "/tmp"}
+
+func (driver) Image() ci.ImageContract { return ci.ImageContract{Contract: Contract, Init: Init} }
 
 // Open checks the server accepts the pool token (it reads the pool status);
 // it registers nothing.

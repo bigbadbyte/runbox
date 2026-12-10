@@ -1,0 +1,65 @@
+---
+id: "009"
+title: "Control plane follow-ups: workflow registry, re-runs, retries and timeouts, triggers, more ports"
+state: TODO
+owner: unassigned
+depends: ["005"]
+---
+
+# RFC 009 — control plane follow-ups
+
+## Status
+Proposed 2026-12-11, split from RFC 005 when it closed. RFC 005's acceptance criteria were met
+(API, scheduler, store, workers, `runbox` CI driver, vars and secrets, the end-to-end test with
+a local daemon), but parts of its design were not built. They are listed here so nothing is
+lost. Questions already open: QUESTIONS.md Q22 (web UI), Q23 (tenancy), Q24 (GitHub
+credentials), Q25 (CLI runners), Q27 (run vs job queue items), Q29 (age).
+
+## Problem
+The control plane takes a workflow's source with each submit, runs it once and keeps its log
+in the store's event table. A team also needs named, versioned workflows; re-runs; job
+retries and timeouts; scheduled and webhook triggers; and stores that grow with it.
+
+## Goal / scope
+Each item below is its own slice (gated, pushed), in this order unless the owner reorders:
+1. **Timeouts.** `timeout-minutes` (job and run) enforced by the worker; final state
+   `timed-out` (already in `store.State`). The run's events say which limit hit.
+2. **Re-run.** `POST /api/v1/runs/{id}/rerun` (`runs:write`): a new run from the same source,
+   inputs and labels; `?failed=true` reruns only failed jobs and their dependents, reusing the
+   succeeded jobs' outputs. CLI `runbox rerun [-failed] <id>`.
+3. **Retries.** runbox `retry:` (RFC 003) on jobs: the worker retries a failed job instance up
+   to N times; each attempt's events are kept, attempt number in the step events.
+4. **Workflow registry** (RFC 005 design 3). `PUT /api/v1/workflows/{name}` stores a version
+   (content hash); `GET` lists names and versions; `POST /api/v1/runs` takes
+   `{"workflow": name, "version": …}` without `source`. Reusable workflows
+   `uses: registry/<name>@<version>` resolve here (with RFC 006).
+5. **Triggers.** `schedule` (cron) fired by the server; forge webhooks (RFC 007) as
+   `POST /api/v1/hooks/{forge}` with a per-hook secret. Untrusted events (fork pull requests)
+   run without secrets and with the `untrusted` sandbox preset (RFC 005 design 8).
+6. **Admission.** Workers and pools advertise capacity; the scheduler doesn't lease a run a
+   host can't admit (as GHA-041 does for GitHub).
+7. **Ports.** `LogStore` (chunked files; the store keeps only state), `Notifier` (webhook on
+   run end), `ArtifactStore` endpoints (with RFC 008), secret scopes (global / project /
+   environment, after Q23), `Auth` OIDC. Each port: one default plus contract tests.
+8. **Management endpoints.** `pools`, `workers` (who is leasing what), `tokens` (issue and
+   revoke over the API, scope `admin`).
+
+## Design
+- Everything stays behind the RFC 005 ports (`store.Store`, `sched.Queue`, `kv.Store`,
+  `api.Auth`, `worker.Ledger`); new behaviour is new types and registrations.
+- New endpoints follow `control/api` conventions: one route entry, OpenAPI golden, handler and
+  auth tests, stable error `code`s.
+
+## Acceptance criteria
+- [ ] Timeouts: a job over `timeout-minutes` ends `timed-out` and its sandbox stops (test with
+      a fake clock; live check in `scripts/test-runbox-live.sh`).
+- [ ] Re-run (all and failed-only) through API and CLI, tests.
+- [ ] Retries: attempts recorded, final state from the last attempt, tests.
+- [ ] Registry: submit by name and version; versions immutable; tests.
+- [ ] Cron fires at most once per slot across a server restart; webhook signature checked;
+      untrusted events get no secrets — tests.
+- [ ] Each new port has a default implementation and contract tests.
+- [ ] Gate green; caps; ≥ 90 % coverage.
+
+## Open questions
+- Which slices are needed for the first release (RFC 001)? Default: 1–3.

@@ -31,7 +31,7 @@ func TestAppDriverSurface(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := d.(AppDriver)
-	if a.Name() != "zz-app" || a.Image() != (ci.ImageContract{}) || len(a.Config().Options) != 5 || a.Config().Sections["app"] == "" {
+	if a.Name() != "zz-app" || a.Image().Contract != "" || a.Image().Init != nil || len(a.Config().Options) != 5 || a.Config().Sections["app"] == "" {
 		t.Fatal("surface")
 	}
 	if _, err := a.Open(context.Background(), ci.PoolSpec{}); err == nil {

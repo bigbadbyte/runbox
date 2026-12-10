@@ -400,6 +400,7 @@ scripts/test-docker-live.sh         # runc: contract against a private dockerd i
 scripts/test-docker-live.sh sysbox  # sysbox backend on the host daemon (containers sandbox-live-*, removed after)
 scripts/test-docker-live.sh gvisor  # gvisor backend on the host daemon (needs runsc registered)
 scripts/test-root.sh [pkg ...]      # root-only tests, one throwaway container per package
+scripts/test-runbox-live.sh         # RFC 005 end to end: runbox server + daemon (driver runbox), sysbox, throwaway network sandbox-live-rb
 scripts/test-gha-adapter-live.sh    # GHA adapter: one real runner under sysbox (host daemon, fake CI); `firewall`: iptables in a throwaway netns
 ```
 

@@ -48,6 +48,9 @@ type RunnerHost struct {
 	// DiskRoot: where the runners' capped disks are mounted
 	// (rundisk.Images.Root); each runner binds its own. "" = no disk cap.
 	DiskRoot string
+	// Init: the runner's init argv (the driver's ci.ImageContract.Init);
+	// nil = RunnerInit.
+	Init []string
 	// Clones: the cloned volumes (clonemgr.Volumes); each runner binds its
 	// clone, or its staging mount under StageDir.
 	Clones   []clonemgr.Volume
@@ -93,7 +96,7 @@ func HubProfile(p ProfileHost, reg *sandbox.Registry) hub.Profile {
 		StopGrace: r.Timeouts.Stop.Duration,
 		Prepare: prepare(runnerSetup{dns: rh.DNS, env: slices.Concat(c.MirrorEnv(), rh.Volumes.Env, rt.Env),
 			limits: runnerLimits(r.Resources, rh), fs: c.SandboxFS(), jobVols: rh.JobVolumes, diskRoot: rh.DiskRoot,
-			clones: rh.Clones, stageDir: rh.StageDir, keep: Keep(p.ID, c, rh.DiskRoot)}),
+			clones: rh.Clones, stageDir: rh.StageDir, keep: Keep(p.ID, c, rh.DiskRoot), init: initOf(rh.Init)}),
 	}
 }
 
@@ -127,6 +130,14 @@ type runnerSetup struct {
 	clones   []clonemgr.Volume
 	stageDir string
 	keep     sandbox.Keep // runner.sticky (Keep)
+	init     []string     // the runner's init argv
+}
+
+func initOf(init []string) []string {
+	if init == nil {
+		return RunnerInit
+	}
+	return init
 }
 
 // prepare starts the image's entrypoint, adds the fixed env and the
@@ -135,7 +146,7 @@ type runnerSetup struct {
 // re-registers it.
 func prepare(rs runnerSetup) func(context.Context, hub.Resolved, *sandbox.Spec) error {
 	return func(_ context.Context, res hub.Resolved, s *sandbox.Spec) error {
-		s.Init = append([]string(nil), RunnerInit...)
+		s.Init = append([]string(nil), rs.init...)
 		s.Mounts = append(s.Mounts, rundisk.Mounts(rs.diskRoot, res.Name)...)
 		s.Mounts = append(s.Mounts, cloneMounts(rs.clones, rs.stageDir, res.Name)...)
 		ms, env := jobvol.RunnerSpec(rs.jobVols, res.Name)

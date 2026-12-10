@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// Drivers lists the CI drivers this build supports (keep in sync with
-// internal/driver/*; a test checks the registry matches).
+// Drivers lists the CI drivers this build supports: github (the default)
+// first, then every other driver registered with package ci, in name order.
 var Drivers = []string{"github"}
 
 func knownDriver(d string) bool {

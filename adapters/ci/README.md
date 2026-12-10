@@ -67,3 +67,9 @@ A runner image declares `<LabelPrefix>contract=<driver contract>`, for example
 different value is refused. `<LabelPrefix>runtimes` lists the runtimes the image supports. The
 image writes `<mark> <unix seconds>` lines (`job_claim`, `runner_start`) to `PhasesFile`.
 A non-GitHub profile documents its own contract value next to its driver.
+
+`ci.ImageContract.Init` is the runner's init argv inside the image (the container entrypoint
+the daemon starts). nil keeps the gha-runner image's own (`app.RunnerInit`: tini, then
+`gha-entrypoint`), so GitHub profiles start exactly as before. The `runbox` driver's is
+`/usr/local/bin/runbox worker -once -runner local -workdir /tmp`: a `runbox/v1` image ships the
+`runbox` binary at that path.

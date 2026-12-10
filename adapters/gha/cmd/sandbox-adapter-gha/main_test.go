@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	stdslices "slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/app"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
+	runboxdrv "github.com/bigbadbyte/runbox/adapters/ci/driver/runbox"
 	"github.com/bigbadbyte/runbox/adapters/ci/hostsvc"
 	"github.com/bigbadbyte/runbox/adapters/ci/netfw"
 	"github.com/bigbadbyte/runbox/adapters/ci/netsetup"
@@ -437,6 +439,21 @@ func TestRunnerHost(t *testing.T) {
 	c.Run.Resources.Min.MemoryMB = 256
 	if rh, err := runnerHost(oneProfile(c), defProfile(c), nil, d); err != nil || rh.Slice != "gha-runners-default.slice" {
 		t.Fatalf("min: slice %q %v", rh.Slice, err)
+	}
+}
+
+// A profile's runners start with its driver's init: GitHub's stays the
+// image entrypoint (nil), runbox's runs `runbox worker -once`.
+func TestRunnerHostInit(t *testing.T) {
+	d := testDeps(newEngine())
+	gh := oneProfile(config.Default())
+	if rh, err := runnerHost(gh, gh.Profiles[0], nil, d); err != nil || rh.Init != nil {
+		t.Fatalf("github init: %v %v", rh.Init, err)
+	}
+	rb := config.Default()
+	rb.Driver = "runbox"
+	if rh, err := runnerHost(oneProfile(rb), defProfile(rb), nil, d); err != nil || !stdslices.Equal(rh.Init, runboxdrv.Init) {
+		t.Fatalf("runbox driver init: %v %v", rh.Init, err)
 	}
 }
 

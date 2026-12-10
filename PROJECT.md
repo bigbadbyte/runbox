@@ -56,7 +56,7 @@ Owner decisions that shape the work (QUESTIONS.md):
 - Gate: `scripts/gate.sh` (all five modules: build, vet, gofmt, `-race` tests, ≥ 90 % coverage
   per package, import ban). Size caps (DEVELOPMENT.md §2.6) are checked in review.
 - Root-only tests: `scripts/test-root.sh [pkg ...]` (throwaway containers only).
-- Live tests: `scripts/test-docker-live.sh [sysbox|gvisor]`, `scripts/test-gha-adapter-live.sh`.
+- Live tests: `scripts/test-docker-live.sh [sysbox|gvisor]`, `scripts/test-gha-adapter-live.sh`, `scripts/test-runbox-live.sh` (RFC 005 end to end).
 - Goldens: `go test ./spec -run 'Corpus|SchemaGolden' -update`; `hub` schema; backend table
   `SANDBOX_UPDATE_README=1 go test -run TestBackendTableCurrent .`.
 - Go: the core module is `go 1.25.0`; run Go commands in each module's directory.

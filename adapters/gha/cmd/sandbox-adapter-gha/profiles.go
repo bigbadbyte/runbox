@@ -85,6 +85,9 @@ func profileHost(res *config.Resolved, p config.Profile, svc *app.Services, d de
 func runnerHost(res *config.Resolved, p config.Profile, dns []string, d deps) (app.RunnerHost, error) {
 	cfg := p.Config
 	rh := app.RunnerHost{DNS: dns, Slice: app.RunnerSlice(res, p.ID), JobVolumes: jobvol.FromConfig(cfg), StageDir: d.stages()}
+	if drv, err := ci.Get(cfg.Driver); err == nil {
+		rh.Init = drv.Image().Init
+	}
 	clones, err := clonemgr.Volumes(p.ID, cfg)
 	if err != nil {
 		return rh, err

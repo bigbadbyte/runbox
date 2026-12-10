@@ -30,12 +30,15 @@ func init() { ci.Watch(addDriverConfig) }
 // addDriverConfig adds d's keys (if it has any) and rebuilds the table.
 // Drivers register in init, before anything reads the config.
 func addDriverConfig(d ci.Driver) {
+	driverMu.Lock()
+	defer driverMu.Unlock()
+	if !knownDriver(d.Name()) {
+		Drivers = append(Drivers, d.Name())
+	}
 	cd, ok := d.(ci.Configurable)
 	if !ok {
 		return
 	}
-	driverMu.Lock()
-	defer driverMu.Unlock()
 	spec := cd.Config()
 	for _, s := range spec.Options {
 		if _, dup := optionByKey(s.Key); !dup { // two drivers may share a key

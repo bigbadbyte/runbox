@@ -143,6 +143,9 @@ type ImageContract struct {
 	// Label that runner images declare, e.g. io.bbb.gha-scaleset.contract=github/v1.
 	// Empty = no check.
 	Contract string
+	// Init is the runner's init process argv in the image; nil: the
+	// gha-runner image's entrypoint (tini, then gha-entrypoint).
+	Init []string
 }
 
 // Driver creates pools. Drivers register themselves in init().
