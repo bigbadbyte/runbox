@@ -1,8 +1,8 @@
 ---
 id: "003"
 title: "runbox job spec v1: GitHub Actions workflow syntax as the base, with typed runbox extensions"
-state: TODO
-owner: unassigned
+state: WIP
+owner: claude
 depends: []
 ---
 
@@ -98,3 +98,13 @@ between GitHub and runbox, and `.github/workflows/*.yml` can be run locally unch
 - Q21: base syntax (default GitHub Actions) and how far `uses:` GitHub actions go in v1
   (default: `run`, `docker://`, local/registry runbox workflows and composite actions; JavaScript
   actions in a later ticket, since they need Node and the runner's file-command protocol).
+
+## Progress
+- 2026-12-10 branch `claude/job-spec` (from `claude/ci-split` @ `8763c51`; RFC 001/002 on hold).
+- `spec/expr` (core module, stdlib only): lexer, parser (GitHub precedence, depth-bounded),
+  AST with byte positions, GitHub value rules (truthiness, coercion, case-insensitive `==`/keys,
+  object filters `x.*`), evaluator (`&&`/`||` return operands), function registry with GitHub's
+  functions, context registry, static checker (`Scope`: allowed contexts, narrowed types,
+  status functions only in `if`), `${{ }}` templates with offsets. 100 % coverage.
+- Next: `spec` (yaml.v3 nodes → `Workflow`, diagnostics with file:line:col, `StepKind` and
+  `Trigger` registries, extensions), JSON Schema + golden, `runbox spec validate|schema`, corpus.
