@@ -37,7 +37,7 @@ Owner decisions that shape the work (QUESTIONS.md):
 
 | Path | What |
 |---|---|
-| `control/*` | RFC 005 control plane (WIP): `control/sched` job queue, `control/store` state port + contract, `Memory`; `control/store/sqlite` (own module, pure-Go SQLite) server default; `control/api` HTTP API (OpenAPI golden in `control/api/testdata`), `control/worker` (runs leased runs with `run/exec`), `control/server` (wiring; `runbox server`), `control/client` (API client; `runbox submit|runs|logs|cancel`); the SQLite-linked binary is `control/store/sqlite/cmd/runbox` |
+| `control/*` | RFC 005 control plane (WIP): `control/sched` job queue, `control/store` state port + contract, `Memory`; `control/store/sqlite` (own module, pure-Go SQLite) server default; `control/api` HTTP API (OpenAPI golden in `control/api/testdata`), `control/ledger` (lease-fenced writes about a held run, shared by in-process workers and the worker endpoints), `control/worker` (runs leased runs with `run/exec` through `Queue`/`Ledger` ports), `control/server` (wiring; `runbox server`), `control/client` (API client; `runbox submit|runs|logs|cancel`; also the remote `Queue`/`Ledger` of `runbox worker`); the SQLite-linked binary is `control/store/sqlite/cmd/runbox` |
 | `/` (module `github.com/bigbadbyte/runbox`) | runtime core: `Backend`, `Sandbox`, `Spec`, properties, presets, `Registry`, `Select`, `Run` |
 | `host`, `oci/runc`, `backends/*`, `hostrun`, `engine` | backends and the engine port |
 | `engine/docker` (own module) | Docker Engine adapter |

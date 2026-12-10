@@ -1,9 +1,13 @@
-// Package worker runs the control plane's queued runs (RFC 005 slice 4):
-// it leases a run, runs every job with run/exec through a runner, writes
-// job state, progress and agent events to the store, and heartbeats the
-// lease. A run cancelled in the store (API cancel) is stopped; a lost lease
-// (another worker may have it now) stops the run without a final state.
-// One queue item is one run (QUESTIONS.md Q27).
+// Package worker runs the control plane's queued runs (RFC 005 slices 4,
+// 5): it leases a run, runs every job with run/exec through a runner,
+// records job progress and agent events, and heartbeats the lease. A run
+// cancelled through the API is stopped; a lost lease (another worker may
+// have it now) stops the run without a final state. One queue item is one
+// run (QUESTIONS.md Q27).
+//
+// The worker talks to the control plane through two ports: Queue (leases)
+// and Ledger (the held run). ledger.Local implements both in process;
+// control/client implements them over the API for remote workers.
 package worker
 
 import (
@@ -13,18 +17,27 @@ import (
 	"os"
 	"time"
 
+	"github.com/bigbadbyte/runbox/control/ledger"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
 	"github.com/bigbadbyte/runbox/run/agent"
 	"github.com/bigbadbyte/runbox/run/exec"
 )
 
-// Queue is what the worker needs of the queue (*sched.Queue in process; a
-// remote client later).
+// Queue hands out and keeps leases.
 type Queue interface {
-	Lease(worker string, labels []string) (sched.Lease, bool)
-	Heartbeat(l sched.Lease) (sched.Lease, error)
-	Complete(l sched.Lease) error
+	Lease(ctx context.Context, worker string, labels []string) (sched.Lease, bool, error)
+	Heartbeat(ctx context.Context, l sched.Lease) (sched.Lease, error)
+	Complete(ctx context.Context, l sched.Lease) error
+}
+
+// Ledger is what a worker writes about the run it holds; every call needs
+// the run's current lease.
+type Ledger interface {
+	Start(ctx context.Context, l sched.Lease) (store.Run, error)
+	State(ctx context.Context, l sched.Lease) (store.State, error)
+	Record(ctx context.Context, l sched.Lease, recs ...ledger.Record) error
+	Finish(ctx context.Context, l sched.Lease, e ledger.End) error
 }
 
 // Job is what a runner factory gets for one run.
@@ -42,7 +55,7 @@ type Worker struct {
 	Name      string
 	Labels    []string
 	Queue     Queue
-	Store     store.Store
+	Ledger    Ledger
 	Runner    RunnerFactory
 	Dir       string           // where run workspaces go ("": os.TempDir())
 	Heartbeat time.Duration    // lease renewal and cancel check (0: 10s)
@@ -64,13 +77,13 @@ func orDefault(d, def time.Duration) time.Duration {
 	return def
 }
 
-// Serve runs runs until ctx is done; errors of single runs are passed to
-// report (nil: dropped) and don't stop it.
+// Serve runs runs until ctx is done; errors of single runs (and of leasing)
+// are passed to report (nil: dropped) and don't stop it.
 func (w *Worker) Serve(ctx context.Context, report func(error)) {
 	poll := orDefault(w.Poll, time.Second)
 	for ctx.Err() == nil {
 		ran, err := w.Once(ctx)
-		if err != nil && report != nil {
+		if err != nil && report != nil && ctx.Err() == nil {
 			report(err)
 		}
 		if ran {
@@ -84,9 +97,12 @@ func (w *Worker) Serve(ctx context.Context, report func(error)) {
 }
 
 // Once leases one run and runs it; false if the queue had none for this
-// worker.
+// worker (or couldn't be asked).
 func (w *Worker) Once(ctx context.Context) (bool, error) {
-	l, ok := w.Queue.Lease(w.Name, w.Labels)
+	l, ok, err := w.Queue.Lease(ctx, w.Name, w.Labels)
+	if err != nil {
+		return false, fmt.Errorf("worker: lease: %w", err)
+	}
 	if !ok {
 		return false, nil
 	}
@@ -95,54 +111,65 @@ func (w *Worker) Once(ctx context.Context) (bool, error) {
 
 // handle runs a leased run to its end.
 func (w *Worker) handle(ctx context.Context, l sched.Lease) error {
-	run, err := w.start(ctx, l.ID)
+	run, err := w.Ledger.Start(ctx, l)
 	if errors.Is(err, store.ErrTransition) {
-		return w.done(l) // cancelled before it started
+		return w.done(ctx, l) // cancelled before it started
 	}
 	if err != nil {
 		return fmt.Errorf("worker: run %s: %w", l.ID, err)
 	}
 	dir, err := os.MkdirTemp(w.Dir, "run-")
 	if err != nil {
-		return w.fail(ctx, l, run, err)
+		return w.fail(ctx, l, err)
 	}
 	defer os.RemoveAll(dir)
 	rctx, stop := context.WithCancel(ctx)
 	defer stop()
 	lost := make(chan struct{})
 	go w.watch(rctx, l, stop, lost)
-	rep, err := w.execute(rctx, run, dir)
+	rep, err := w.execute(rctx, l, run, dir)
 	stop()
 	if ctx.Err() != nil {
 		return nil // shutting down: the lease runs out and another worker runs it
 	}
 	select {
 	case <-lost:
-		if r, gerr := w.Store.GetRun(ctx, l.ID); gerr == nil && r.State == store.Cancelled {
+		if st, gerr := w.Ledger.State(ctx, l); gerr == nil && st == store.Cancelled {
 			return nil // cancelled through the API, which ended the queue item
 		}
 		return fmt.Errorf("worker: run %s: lease lost", l.ID)
 	default:
 	}
 	if err != nil {
-		return w.fail(ctx, l, run, err)
+		return w.fail(ctx, l, err)
 	}
-	if err := w.finish(ctx, run.ID, rep); err != nil {
+	if err := w.Ledger.Finish(ctx, l, end(rep)); err != nil {
 		return fmt.Errorf("worker: run %s: %w", l.ID, err)
 	}
-	return w.done(l)
+	return w.done(ctx, l)
 }
 
 // done completes the lease; a run cancelled meanwhile has none to complete.
-func (w *Worker) done(l sched.Lease) error {
-	if err := w.Queue.Complete(l); err != nil && !errors.Is(err, sched.ErrStale) && !errors.Is(err, sched.ErrNotFound) {
+func (w *Worker) done(ctx context.Context, l sched.Lease) error {
+	if err := w.Queue.Complete(ctx, l); err != nil && !errors.Is(err, sched.ErrStale) && !errors.Is(err, sched.ErrNotFound) {
 		return err
 	}
 	return nil
 }
 
-// watch heartbeats the lease and stops the run when it is cancelled in the
-// store or the lease is lost.
+// fail ends a run that couldn't run (bad workflow, no runner, no disk).
+func (w *Worker) fail(ctx context.Context, l sched.Lease, cause error) error {
+	if err := w.Ledger.Finish(ctx, l, ledger.End{State: store.Failed, Error: cause.Error()}); err != nil {
+		return err
+	}
+	if err := w.done(ctx, l); err != nil {
+		return err
+	}
+	return fmt.Errorf("worker: run %s: %w", l.ID, cause)
+}
+
+// watch heartbeats the lease and stops the run when it is cancelled or the
+// lease is lost.
 func (w *Worker) watch(ctx context.Context, l sched.Lease, stop func(), lost chan<- struct{}) {
 	t := time.NewTicker(orDefault(w.Heartbeat, 10*time.Second))
 	defer t.Stop()
@@ -152,15 +179,26 @@ func (w *Worker) watch(ctx context.Context, l sched.Lease, stop func(), lost cha
 			return
 		case <-t.C:
 		}
-		if r, err := w.Store.GetRun(ctx, l.ID); err == nil && r.State == store.Cancelled {
+		if st, err := w.Ledger.State(ctx, l); err == nil && st == store.Cancelled {
 			stop()
 			return
 		}
-		var err error
-		if l, err = w.Queue.Heartbeat(l); err != nil {
+		next, err := w.Queue.Heartbeat(ctx, l)
+		if err == nil {
+			l = next
+			continue
+		}
+		if ctx.Err() == nil && w.lostBy(l, err) {
 			close(lost)
 			stop()
 			return
 		}
 	}
+}
+
+// lostBy: a heartbeat error means the lease is gone if the queue says so,
+// or if it couldn't be renewed before it ran out (a remote queue may be
+// unreachable for a while).
+func (w *Worker) lostBy(l sched.Lease, err error) bool {
+	return errors.Is(err, sched.ErrStale) || errors.Is(err, sched.ErrNotFound) || !w.now().Before(l.Expires)
 }

@@ -85,6 +85,7 @@ func (s *Server) newID() string {
 // Error is the body of every error reply.
 type Error struct {
 	Error   string   `json:"error"`
+	Code    string   `json:"code,omitempty"` // a stable kind, e.g. "stale" (see Codes)
 	Details []string `json:"details,omitempty"`
 }
 
@@ -96,18 +97,21 @@ type badRequest struct {
 
 func (e *badRequest) Error() string { return e.msg }
 
-// statusOf maps errors to HTTP statuses (add a kind: add an entry).
-var statusOf = []struct {
-	err    error
-	status int
+// Codes are the error kinds a reply names in its "code", so a client can
+// tell them apart (add a kind: add an entry); statuses map them to HTTP.
+var Codes = []struct {
+	Err    error
+	Code   string
+	Status int
 }{
-	{ErrUnauthenticated, http.StatusUnauthorized},
-	{ErrForbidden, http.StatusForbidden},
-	{store.ErrNotFound, http.StatusNotFound},
-	{sched.ErrNotFound, http.StatusNotFound},
-	{store.ErrTransition, http.StatusConflict},
-	{sched.ErrFinished, http.StatusConflict},
-	{store.ErrExists, http.StatusConflict},
+	{ErrUnauthenticated, "unauthenticated", http.StatusUnauthorized},
+	{ErrForbidden, "forbidden", http.StatusForbidden},
+	{store.ErrNotFound, "not-found", http.StatusNotFound},
+	{sched.ErrNotFound, "not-queued", http.StatusNotFound},
+	{store.ErrTransition, "transition", http.StatusConflict},
+	{sched.ErrFinished, "finished", http.StatusConflict},
+	{sched.ErrStale, "stale", http.StatusConflict},
+	{store.ErrExists, "exists", http.StatusConflict},
 }
 
 func writeErr(w http.ResponseWriter, err error) {
@@ -116,9 +120,9 @@ func writeErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusBadRequest, Error{Error: br.msg, Details: br.details})
 		return
 	}
-	for _, m := range statusOf {
-		if errors.Is(err, m.err) {
-			writeJSON(w, m.status, Error{Error: err.Error()})
+	for _, m := range Codes {
+		if errors.Is(err, m.Err) {
+			writeJSON(w, m.Status, Error{Error: err.Error(), Code: m.Code})
 			return
 		}
 	}

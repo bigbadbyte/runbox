@@ -24,11 +24,22 @@ type Client struct {
 	HTTP  *http.Client // nil: http.DefaultClient
 }
 
-// Error is an error reply of the API.
+// Error is an error reply of the API. It unwraps to the error its code
+// names (api.Codes), so errors.Is(err, sched.ErrStale) works as in process.
 type Error struct {
 	Status  int
+	Code    string
 	Message string
 	Details []string
+}
+
+func (e *Error) Unwrap() error {
+	for _, c := range api.Codes {
+		if c.Code == e.Code {
+			return c.Err
+		}
+	}
+	return nil
 }
 
 func (e *Error) Error() string {
@@ -77,7 +88,7 @@ func (c *Client) do(ctx context.Context, call string, body any) (*http.Response,
 		if e.Error == "" {
 			e.Error = http.StatusText(resp.StatusCode)
 		}
-		return nil, &Error{Status: resp.StatusCode, Message: e.Error, Details: e.Details}
+		return nil, &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Details: e.Details}
 	}
 	return resp, nil
 }

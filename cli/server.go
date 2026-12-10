@@ -147,18 +147,24 @@ func serverWorkers(f serverFlags) ([]*worker.Worker, error) {
 	if f.runner == "" {
 		return nil, nil
 	}
+	return newWorkers(f.runner, f.workdir, "local-", f.workers)
+}
+
+// newWorkers makes n workers named prefix1, prefix2, … whose runs get the
+// named runner with the run's workspace and an event sink.
+func newWorkers(runnerName, workdir, prefix string, n int) ([]*worker.Worker, error) {
 	runnersMu.RLock()
-	factory, ok := runners[f.runner]
+	factory, ok := runners[runnerName]
 	runnersMu.RUnlock()
 	if !ok {
-		return nil, fmt.Errorf("-runner %q: want one of %s", f.runner, runnerNames())
+		return nil, fmt.Errorf("-runner %q: want one of %s", runnerName, runnerNames())
 	}
 	runner := func(j worker.Job) (exec.Runner, error) {
 		return factory(RunContext{File: j.Run.Workflow, Source: j.Run.Source, Workdir: j.Workdir, Env: map[string]string{}, Events: j.Events})
 	}
 	var out []*worker.Worker
-	for i := range f.workers {
-		out = append(out, &worker.Worker{Name: fmt.Sprint("local-", i+1), Runner: runner, Dir: f.workdir, Heartbeat: 10 * time.Second})
+	for i := range n {
+		out = append(out, &worker.Worker{Name: fmt.Sprint(prefix, i+1), Runner: runner, Dir: workdir, Heartbeat: 10 * time.Second})
 	}
 	return out, nil
 }

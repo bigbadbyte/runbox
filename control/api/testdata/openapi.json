@@ -1,8 +1,15 @@
 {
   "components": {
     "schemas": {
+      "Ack": {
+        "properties": {},
+        "type": "object"
+      },
       "Error": {
         "properties": {
+          "code": {
+            "type": "string"
+          },
           "details": {
             "items": {
               "type": "string"
@@ -60,6 +67,30 @@
         ],
         "type": "object"
       },
+      "FinishRequest": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "jobs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "lease": {
+            "$ref": "#/components/schemas/LeaseJSON"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease",
+          "state"
+        ],
+        "type": "object"
+      },
       "JobJSON": {
         "properties": {
           "done": {
@@ -83,6 +114,114 @@
           "state",
           "steps",
           "done"
+        ],
+        "type": "object"
+      },
+      "LeaseJSON": {
+        "properties": {
+          "attempt": {
+            "type": "integer"
+          },
+          "expires": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "worker": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "attempt",
+          "worker",
+          "expires"
+        ],
+        "type": "object"
+      },
+      "LeaseReply": {
+        "properties": {
+          "lease": {
+            "properties": {
+              "attempt": {
+                "type": "integer"
+              },
+              "expires": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "worker": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "attempt",
+              "worker",
+              "expires"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "LeaseRequest": {
+        "properties": {
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "worker": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker"
+        ],
+        "type": "object"
+      },
+      "RecordJSON": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {},
+          "job": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "type"
+        ],
+        "type": "object"
+      },
+      "RecordRequest": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/RecordJSON"
+            },
+            "type": "array"
+          },
+          "lease": {
+            "$ref": "#/components/schemas/LeaseJSON"
+          }
+        },
+        "required": [
+          "lease",
+          "events"
         ],
         "type": "object"
       },
@@ -143,6 +282,17 @@
         ],
         "type": "object"
       },
+      "StateJSON": {
+        "properties": {
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "SubmitRequest": {
         "properties": {
           "inputs": {
@@ -169,6 +319,21 @@
         },
         "required": [
           "workflow",
+          "source"
+        ],
+        "type": "object"
+      },
+      "WorkJSON": {
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/RunJSON"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "run",
           "source"
         ],
         "type": "object"
@@ -454,6 +619,272 @@
         },
         "summary": "Follow a run's events as Server-Sent Events (resume: ?after or Last-Event-ID) until it ends",
         "x-scope": "runs:read"
+      }
+    },
+    "/api/v1/worker/complete": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseJSON"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ack"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "End a lease's queue item",
+        "x-scope": "workers:run"
+      }
+    },
+    "/api/v1/worker/events": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ack"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Record events of the leased run",
+        "x-scope": "workers:run"
+      }
+    },
+    "/api/v1/worker/finish": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ack"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "End the leased run",
+        "x-scope": "workers:run"
+      }
+    },
+    "/api/v1/worker/heartbeat": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseJSON"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaseJSON"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Renew a lease (409 stale: it was lost)",
+        "x-scope": "workers:run"
+      }
+    },
+    "/api/v1/worker/lease": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaseReply"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Lease a run this worker's labels can run (no lease: none queued)",
+        "x-scope": "workers:run"
+      }
+    },
+    "/api/v1/worker/start": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseJSON"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkJSON"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Start the leased run; returns it with its workflow",
+        "x-scope": "workers:run"
+      }
+    },
+    "/api/v1/worker/state": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseJSON"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateJSON"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Read the leased run's state (cancelled: stop it)",
+        "x-scope": "workers:run"
       }
     }
   },

@@ -21,6 +21,7 @@ func Root() *Group {
 		Add(runsCmd{}).
 		Add(logsCmd{}).
 		Add(cancelCmd{}).
+		Add(workerCmd{}).
 		Add(NewGroup("runbox server", "The control plane: API and workers (RFC 005).").
 			Add(serverCmd{}).
 			Add(tokenCmd{}))

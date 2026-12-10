@@ -53,18 +53,31 @@ type Reader struct {
 
 // Names of the runner slices and host runner units (SetNames; gha-scaleset's
 // by default).
+// They are read by metric goroutines while an install may set them.
 var (
+	namesMu        sync.RWMutex
 	sliceBase      = "gha"
 	hostUnitPrefix = "gha-host-runner-"
 )
 
 // SetNames sets the runner slice base and host runner unit prefix (a named
 // install, RFC 002).
-func SetNames(slice, unitPrefix string) { sliceBase, hostUnitPrefix = slice, unitPrefix }
+func SetNames(slice, unitPrefix string) {
+	namesMu.Lock()
+	defer namesMu.Unlock()
+	sliceBase, hostUnitPrefix = slice, unitPrefix
+}
+
+func names() (slice, unitPrefix string) {
+	namesMu.RLock()
+	defer namesMu.RUnlock()
+	return sliceBase, hostUnitPrefix
+}
 
 // sliceDirs are the runner slices' cgroup dirs: <base>.slice/<base>-runners.slice.
 func (r *Reader) sliceDirs() []string {
-	return []string{r.Root, sliceBase + ".slice", sliceBase + "-runners.slice"}
+	base, _ := names()
+	return []string{r.Root, base + ".slice", base + "-runners.slice"}
 }
 
 // NewReader returns a reader for the host.
@@ -95,11 +108,12 @@ func (r *Reader) CgroupDir(containerID string) string {
 	// runner slices (systemd nests by dashes: gha.slice/gha-runners.slice/...);
 	// host runners (rfc GHA-017) are units named after their holder's id
 	var matches []string
+	base, _ := names()
 	for _, unit := range []string{HostUnit(containerID) + ".service", scope} { // a host runner's unit before its holder's scope
 		for _, pat := range []string{
 			filepath.Join(r.Root, "system.slice", unit),
 			filepath.Join(append(r.sliceDirs(), unit)...),
-			filepath.Join(append(r.sliceDirs(), sliceBase+"-runners-*.slice", unit)...),
+			filepath.Join(append(r.sliceDirs(), base+"-runners-*.slice", unit)...),
 		} {
 			m, _ := filepath.Glob(pat)
 			matches = append(matches, m...)
@@ -136,7 +150,8 @@ func HostUnit(containerID string) string {
 	if len(containerID) > 12 {
 		containerID = containerID[:12]
 	}
-	return hostUnitPrefix + containerID
+	_, prefix := names()
+	return prefix + containerID
 }
 
 // Read samples a container by its cgroup dir and init pid (pid 0 = no net).

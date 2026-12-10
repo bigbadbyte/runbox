@@ -78,7 +78,9 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   done; `control/worker` (lease → `run/exec` → events/state, heartbeat, cancel) and the SSE
   stream `GET /runs/{id}/stream`, `control/server` + `runbox server start|token` done
   (smoke-tested with sqlite), slice 6 CLI client (`control/client`; `runbox
-  submit|runs|logs|cancel`) done. Next: 5 (`runbox` CI driver + worker API endpoints),
+  submit|runs|logs|cancel`) done; slice 5a (remote workers: `control/ledger`,
+  `/api/v1/worker/*`, scope `workers:run`, error `code`s, `runbox worker`) done. Next: 5b
+  (`runbox` `ci.Driver` + shared `ci.Pool` contract suite; runs-on labels in queue items),
   secrets/vars. Open:
   Q24–Q27 (all non-blocking).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);

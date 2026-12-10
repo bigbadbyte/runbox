@@ -134,7 +134,7 @@ func TestAuth(t *testing.T) {
 			t.Errorf("%s %s bad token: %d", rt.Method, path, code)
 		}
 		code := f.do(t, readTok, rt.Method+" "+path, nil, &e)
-		if forbidden := code == http.StatusForbidden; forbidden != (rt.Scope == ScopeWrite) {
+		if forbidden := code == http.StatusForbidden; forbidden != (rt.Scope != ScopeRead) {
 			t.Errorf("%s %s read token: %d", rt.Method, path, code)
 		}
 	}

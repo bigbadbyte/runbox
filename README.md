@@ -26,8 +26,8 @@ tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md]
 | Docker Engine adapter | `engine/docker` (own module) | done (Phase 3); contract passes live |
 | Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr`, `spec/inputs` | done (RFC 003) |
 | Running workflows: planner, executor, in-box agent, runners, ports | `run/plan`, `run/exec`, `run/agent`, `run/hubrun`, `run/local`, `run/logs`, `run/secrets`, `run/store`, `cmd/runbox-agent` | done (RFC 004) |
-| Control plane: queue (priority, concurrency groups, leases), state store, `/api/v1` (SSE event stream), worker | `control/sched`, `control/store`, `control/api`, `control/worker`, `control/server` | RFC 005 (WIP) |
-| Command line: `runbox spec validate\|schema`, `runbox run`, `runbox server start\|token`, `runbox submit\|runs\|logs\|cancel` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
+| Control plane: queue (priority, concurrency groups, leases), state store, `/api/v1` (SSE event stream), workers (in process or remote) | `control/sched`, `control/store`, `control/api`, `control/ledger`, `control/worker`, `control/server` | RFC 005 (WIP) |
+| Command line: `runbox spec validate\|schema`, `runbox run`, `runbox server start\|token`, `runbox submit\|runs\|logs\|cancel`, `runbox worker` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
 
 ### Properties and presets (RFC 056)
 
@@ -295,13 +295,19 @@ runbox submit -f ci.yml                        # submit, follow the log; exit 0 
 runbox runs                                    # newest first (-workflow, -state, -limit, -json)
 runbox logs -f <id>                            # a run's log (-json: raw events)
 runbox cancel <id>
+
+# remote workers: another host runs the server's queued runs over the API
+runbox server token host1 workers:run          # a worker-only token (can't submit or read runs)
+RUNBOX_TOKEN=… runbox worker -server https://ctl:8740 -runner local -workers 2
 ```
 
 The API is described by `GET /api/v1/openapi.json` (golden copy `control/api/testdata`).
 The server listens on loopback by default; give `-tls-cert`/`-tls-key` before exposing it.
 `-store sqlite:` needs the binary built from `control/store/sqlite/cmd/runbox` (that module holds
 the SQLite dependency); the core `cmd/runbox` has `-store memory` only. `-runner local` runs
-jobs **unboxed** on the server's host, as with `runbox run`.
+jobs **unboxed** on the server's host, as with `runbox run`. Without `-runner` the server runs
+nothing itself and waits for `runbox worker`s; a worker writes only to the run it holds a
+current lease for, so a worker that lost its lease (or whose run was cancelled) changes nothing.
 
 ### Host layer (`hub`)
 

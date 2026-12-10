@@ -12,7 +12,7 @@ import (
 )
 
 // Scopes are the scopes a token may carry (add one: add an entry).
-var Scopes = map[api.Scope]bool{api.ScopeRead: true, api.ScopeWrite: true}
+var Scopes = map[api.Scope]bool{api.ScopeRead: true, api.ScopeWrite: true, api.ScopeWork: true}
 
 // ReadTokens reads a tokens file: one "<name> <sha256 hex of the token>
 // <scope>[,<scope>…]" line per token; blank lines and # comments are

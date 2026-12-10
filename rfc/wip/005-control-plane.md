@@ -83,8 +83,8 @@ secrets centrally, across one or more runbox hosts.
   with `-args -update`). `Auth` port, default `Tokens` (Bearer, SHA-256 hashes, scopes
   `runs:read`/`runs:write`); 401/403/400/404/409, 500 without details. One queue item per run
   (Q27). 99 %.
-- `control/worker` (slice 4) done: `Worker{Name, Labels, Queue, Store, Runner, Dir, Heartbeat,
-  Poll}`; `Once` leases one run, moves it to running, runs its jobs with `run/exec` through a
+- `control/worker` (slice 4) done: `Worker{Name, Labels, Queue, Ledger, Runner, Dir, Heartbeat,
+  Poll}` (slice 5a replaced `Store` with the `Queue`/`Ledger` ports); `Once` leases one run, moves it to running, runs its jobs with `run/exec` through a
   `RunnerFactory` (run/local, hubrun, … get a fresh workspace per run, removed afterwards),
   stores every agent event (`Job` = instance name) and job state/progress (step-start → running,
   step-end → done+1), then the job and run ends (`store.Skipped` added for skipped jobs).
@@ -113,9 +113,22 @@ secrets centrally, across one or more runbox hosts.
   succeeded. The SSE stream now also waits (up to 20 polls) for the run's closing "state"
   event once the run is final, since writers set the state before logging it. Smoke-tested:
   the sqlite binary served, `runbox submit -f` printed the live log and exited 0.
-- Next: slice 5 (`runbox` CI driver: remote workers lease over the API — needs worker
-  endpoints `lease/heartbeat/complete/events` and a worker token scope), then secrets
-  (`SecretStore`) and vars.
+- Slice 5a (remote workers) done: `control/ledger.Local{Store, Queue}` does a worker's
+  `Lease`/`Heartbeat`/`Complete` and `Start`/`State`/`Record`/`Finish`; every write is fenced by
+  `sched.Queue.Holds` (only the run's current lease writes; a cancelled run's worker may still
+  record its last lines, and its `Finish` is a no-op; `Finish` refuses a non-final state).
+  `worker.Worker` talks to two ports, `Queue` and `Ledger`: `ledger.Local` in process,
+  `*client.Client` remotely. A failing heartbeat counts as a lost lease only on `stale`/
+  `not-found` or once the lease has expired, so a server can be away briefly. Endpoints
+  `POST /api/v1/worker/lease|heartbeat|complete|start|state|events|finish`, scope
+  `workers:run` (worker hosts only; it can't submit or read runs). Error replies carry a stable
+  `code` (`api.Codes`: unauthenticated, forbidden, not-found, not-queued, transition, finished,
+  stale, exists); `client.Error` unwraps it to the same Go error (`errors.Is(err,
+  sched.ErrStale)`). `runbox worker -runner <r> [-name] [-workers] [-workdir]` (+ `-server`,
+  `-token-file`). ledger 100 %, api 98.9 %, client 100 %, worker 98 %, cli 98.7 %.
+- Next: slice 5b (`runbox` `ci.Driver` for the host daemon, behind a shared `ci.Pool` contract
+  suite; submitted runs carry their `runs-on` labels into the queue, `runbox worker -label`),
+  then secrets (`SecretStore`) and vars.
 
 ## Acceptance criteria
 - [x] OpenAPI golden; every endpoint has handler tests (httptest) and auth tests.

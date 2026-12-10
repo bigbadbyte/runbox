@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bigbadbyte/runbox/control/ledger"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
+	"github.com/bigbadbyte/runbox/run/exec"
 )
 
 var errDisk = errors.New("disk on fire")
@@ -64,7 +66,7 @@ func TestStoreFaults(t *testing.T) {
 	} {
 		f := newFixture(t, ok)
 		fl := &flaky{Store: f.st}
-		f.w.Store = fl
+		f.w.Ledger = ledger.Local{Store: fl, Queue: f.q}
 		f.submit(t, "r1", wf)
 		fl.armed, fl.after = c.call, c.after
 		if _, err := f.w.Once(bg); !errors.Is(err, errDisk) {
@@ -77,7 +79,7 @@ func TestStoreFaults(t *testing.T) {
 func TestFailFaults(t *testing.T) {
 	f := newFixture(t, ok)
 	fl := &flaky{Store: f.st}
-	f.w.Store, f.w.Dir = fl, "/nonexistent/dir"
+	f.w.Ledger, f.w.Dir = ledger.Local{Store: fl, Queue: f.q}, "/nonexistent/dir"
 	f.submit(t, "r1", wf)
 	fl.armed, fl.after = "update", 1
 	if _, err := f.w.Once(bg); !errors.Is(err, errDisk) {
@@ -86,9 +88,9 @@ func TestFailFaults(t *testing.T) {
 	// A run no longer running (cancelled meanwhile) is left as it is.
 	f = newFixture(t, ok)
 	f.submit(t, "r1", wf)
-	run, _ := f.st.UpdateRun(bg, "r1", func(r *store.Run) error { r.State = store.Cancelled; return nil })
+	_, _ = f.st.UpdateRun(bg, "r1", func(r *store.Run) error { r.State = store.Cancelled; return nil })
 	l, _ := f.q.Lease("w1", nil)
-	if err := f.w.fail(bg, l, run, errDisk); !errors.Is(err, errDisk) {
+	if err := f.w.fail(bg, l, errDisk); !errors.Is(err, errDisk) {
 		t.Fatal(err)
 	}
 	if r, _ := f.st.GetRun(bg, "r1"); r.State != store.Cancelled {
@@ -99,37 +101,20 @@ func TestFailFaults(t *testing.T) {
 // badQueue fails Complete with an unexpected error.
 type badQueue struct{ Queue }
 
-func (badQueue) Complete(sched.Lease) error { return errDisk }
+func (badQueue) Complete(context.Context, sched.Lease) error { return errDisk }
 
 func TestCompleteFault(t *testing.T) {
 	f := newFixture(t, ok)
-	f.w.Queue = badQueue{f.q}
+	f.w.Queue = badQueue{f.w.Queue}
 	f.submit(t, "r1", wf)
 	if _, err := f.w.Once(bg); !errors.Is(err, errDisk) {
 		t.Fatal(err)
 	}
 	f = newFixture(t, ok)
-	f.w.Queue, f.w.Dir = badQueue{f.q}, "/nonexistent/dir"
+	f.w.Queue, f.w.Dir = badQueue{f.w.Queue}, "/nonexistent/dir"
 	f.submit(t, "r1", wf)
 	if _, err := f.w.Once(bg); !errors.Is(err, errDisk) || strings.Contains(err.Error(), "nonexistent") {
 		t.Fatal(err)
-	}
-}
-
-func TestReach(t *testing.T) {
-	for _, c := range []struct {
-		from, to store.State
-		ok       bool
-	}{
-		{store.Queued, store.Succeeded, true},
-		{store.Queued, store.Skipped, true},
-		{store.Assigned, store.Failed, true},
-		{store.Succeeded, store.Failed, false},
-		{store.Assigned, store.Assigned, false},
-	} {
-		if err := reach(c.from, c.to); (err == nil) != c.ok {
-			t.Errorf("%s → %s: %v", c.from, c.to, err)
-		}
 	}
 }
 
@@ -142,5 +127,60 @@ func TestDefaults(t *testing.T) {
 	w.Now = func() time.Time { return fixed }
 	if !w.now().Equal(fixed) || orEmpty(nil) == nil {
 		t.Fatal("now / orEmpty")
+	}
+}
+
+// downQueue can't be reached (a remote control plane that is away).
+type downQueue struct {
+	Queue
+	beats int
+	mu    sync.Mutex
+}
+
+func (q *downQueue) Lease(context.Context, string, []string) (sched.Lease, bool, error) {
+	return sched.Lease{}, false, errDisk
+}
+
+func (q *downQueue) Heartbeat(context.Context, sched.Lease) (sched.Lease, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.beats++
+	return sched.Lease{}, errDisk
+}
+
+func TestQueueDown(t *testing.T) {
+	f := newFixture(t, ok)
+	f.w.Queue = &downQueue{}
+	if ran, err := f.w.Once(bg); ran || !errors.Is(err, errDisk) {
+		t.Fatal(ran, err)
+	}
+	// Heartbeats that fail while the lease is still valid don't lose it;
+	// once it has run out, they do.
+	for _, c := range []struct {
+		ttl  time.Duration
+		lost bool
+	}{{time.Hour, false}, {-time.Second, true}} {
+		f = newFixture(t, func(ctx context.Context, _ exec.Instance) exec.Outcome {
+			select {
+			case <-ctx.Done():
+				return exec.Outcome{Result: exec.Cancelled}
+			case <-time.After(30 * time.Millisecond):
+				return exec.Outcome{Result: exec.Success}
+			}
+		})
+		f.submit(t, "r1", wf)
+		l, _ := f.q.Lease("w1", nil)
+		l.Expires = time.Now().Add(c.ttl)
+		dq := &downQueue{Queue: f.w.Queue}
+		f.w.Queue = dq
+		err := f.w.handle(bg, l)
+		if lost := err != nil && strings.Contains(err.Error(), "lease lost"); lost != c.lost || (!c.lost && err != nil) {
+			t.Errorf("ttl %v: %v", c.ttl, err)
+		}
+		dq.mu.Lock()
+		if dq.beats == 0 {
+			t.Errorf("ttl %v: no heartbeat", c.ttl)
+		}
+		dq.mu.Unlock()
 	}
 }

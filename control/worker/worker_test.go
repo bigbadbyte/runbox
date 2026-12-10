@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bigbadbyte/runbox/control/ledger"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
 	"github.com/bigbadbyte/runbox/run/agent"
@@ -37,7 +38,8 @@ type fixture struct {
 func newFixture(t *testing.T, runner exec.RunnerFunc) *fixture {
 	t.Helper()
 	f := &fixture{q: sched.New(clock{}, time.Minute), st: store.NewMemory()}
-	f.w = &Worker{Name: "w1", Queue: f.q, Store: f.st, Dir: t.TempDir(), Heartbeat: 5 * time.Millisecond, Poll: time.Millisecond,
+	loc := ledger.Local{Store: f.st, Queue: f.q}
+	f.w = &Worker{Name: "w1", Queue: loc, Ledger: loc, Dir: t.TempDir(), Heartbeat: 5 * time.Millisecond, Poll: time.Millisecond,
 		Runner: func(j Job) (exec.Runner, error) {
 			return exec.RunnerFunc(func(ctx context.Context, in exec.Instance) exec.Outcome {
 				if _, err := os.Stat(j.Workdir); err != nil {
@@ -205,7 +207,8 @@ func TestShutdown(t *testing.T) {
 	}
 	// Rerun: the jobs start over.
 	f2 := newFixture(t, ok)
-	f2.st, f2.w.Store = f.st, f.st
+	f2.st = f.st
+	f2.w.Ledger = ledger.Local{Store: f.st, Queue: f2.q}
 	_, _ = f.st.UpdateRun(bg, "r1", func(r *store.Run) error { r.Jobs[0].Done = 2; return nil })
 	_, _ = f2.q.Enqueue(sched.Item{ID: "r1"})
 	if _, err := f2.w.Once(bg); err != nil {

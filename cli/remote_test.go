@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/control/api"
+	"github.com/bigbadbyte/runbox/control/ledger"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
 	"github.com/bigbadbyte/runbox/control/worker"
@@ -38,7 +39,8 @@ func newAPI(t *testing.T, withWorker bool) *apiFixture {
 	t.Cleanup(hs.Close)
 	if withWorker {
 		ctx, cancel := context.WithCancel(context.Background())
-		w := &worker.Worker{Name: "w", Queue: q, Store: st, Dir: t.TempDir(), Poll: time.Millisecond, Runner: fakeRunner}
+		loc := ledger.Local{Store: st, Queue: q}
+		w := &worker.Worker{Name: "w", Queue: loc, Ledger: loc, Dir: t.TempDir(), Poll: time.Millisecond, Runner: fakeRunner}
 		done := make(chan struct{})
 		go func() { w.Serve(ctx, nil); close(done) }()
 		t.Cleanup(func() { cancel(); <-done })

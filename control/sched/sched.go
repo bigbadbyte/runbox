@@ -154,6 +154,15 @@ func (q *Queue) Heartbeat(l Lease) (Lease, error) {
 	return e.lease(), nil
 }
 
+// Holds checks that l is its job's current, unexpired lease (ErrStale,
+// ErrNotFound otherwise).
+func (q *Queue) Holds(l Lease) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	_, err := q.held(l)
+	return err
+}
+
 // Complete marks the leased job done.
 func (q *Queue) Complete(l Lease) error {
 	q.mu.Lock()

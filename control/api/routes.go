@@ -27,6 +27,20 @@ var routes = []route{
 	{Method: "GET", Path: "/api/v1/runs/{id}/stream", Scope: ScopeRead,
 		Summary: "Follow a run's events as Server-Sent Events (resume: ?after or Last-Event-ID) until it ends",
 		Query:   []string{"after"}, Response: EventJSON{}, Status: http.StatusOK, Stream: true, handle: (*Server).stream},
+	{Method: "POST", Path: "/api/v1/worker/lease", Scope: ScopeWork, Summary: "Lease a run this worker's labels can run (no lease: none queued)",
+		Request: LeaseRequest{}, Response: LeaseReply{}, Status: http.StatusOK, handle: (*Server).lease},
+	{Method: "POST", Path: "/api/v1/worker/heartbeat", Scope: ScopeWork, Summary: "Renew a lease (409 stale: it was lost)",
+		Request: LeaseJSON{}, Response: LeaseJSON{}, Status: http.StatusOK, handle: (*Server).heartbeat},
+	{Method: "POST", Path: "/api/v1/worker/complete", Scope: ScopeWork, Summary: "End a lease's queue item",
+		Request: LeaseJSON{}, Response: Ack{}, Status: http.StatusOK, handle: (*Server).complete},
+	{Method: "POST", Path: "/api/v1/worker/start", Scope: ScopeWork, Summary: "Start the leased run; returns it with its workflow",
+		Request: LeaseJSON{}, Response: WorkJSON{}, Status: http.StatusOK, handle: (*Server).start},
+	{Method: "POST", Path: "/api/v1/worker/state", Scope: ScopeWork, Summary: "Read the leased run's state (cancelled: stop it)",
+		Request: LeaseJSON{}, Response: StateJSON{}, Status: http.StatusOK, handle: (*Server).runState},
+	{Method: "POST", Path: "/api/v1/worker/events", Scope: ScopeWork, Summary: "Record events of the leased run",
+		Request: RecordRequest{}, Response: Ack{}, Status: http.StatusOK, handle: (*Server).record},
+	{Method: "POST", Path: "/api/v1/worker/finish", Scope: ScopeWork, Summary: "End the leased run",
+		Request: FinishRequest{}, Response: Ack{}, Status: http.StatusOK, handle: (*Server).finish},
 }
 
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) error {

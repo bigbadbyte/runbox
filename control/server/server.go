@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/control/api"
+	"github.com/bigbadbyte/runbox/control/ledger"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
 	"github.com/bigbadbyte/runbox/control/worker"
@@ -23,7 +24,7 @@ type Config struct {
 	Store   store.Store
 	Queue   *sched.Queue
 	Auth    api.Auth
-	Workers []*worker.Worker // in-process workers (their Queue and Store are set here)
+	Workers []*worker.Worker // in-process workers (their Queue and Ledger are set here)
 	// TLS: both or neither (plain HTTP; keep it on loopback).
 	CertFile, KeyFile string
 	Report            func(error) // worker errors (nil: dropped)
@@ -93,7 +94,8 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 	wctx, stopWorkers := context.WithCancel(ctx)
 	defer func() { stopWorkers(); wg.Wait() }()
 	for _, w := range cfg.Workers {
-		w.Queue, w.Store = cfg.Queue, cfg.Store
+		loc := ledger.Local{Store: cfg.Store, Queue: cfg.Queue}
+		w.Queue, w.Ledger = loc, loc
 		wg.Add(1)
 		go func() { defer wg.Done(); w.Serve(wctx, cfg.Report) }()
 	}

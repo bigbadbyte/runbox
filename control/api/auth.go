@@ -14,6 +14,9 @@ type Scope string
 const (
 	ScopeRead  Scope = "runs:read"  // list and read runs and their events
 	ScopeWrite Scope = "runs:write" // submit and cancel runs
+	// ScopeWork lets a remote worker lease runs and write what it holds
+	// (state, events); give it to worker hosts only.
+	ScopeWork Scope = "workers:run"
 )
 
 var (
