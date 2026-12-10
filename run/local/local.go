@@ -41,7 +41,7 @@ func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
 	}
 	sink := agent.SinkFunc(func(e agent.Event) error {
 		if r.cfg.Events != nil {
-			r.cfg.Events(in.Name, e)
+			r.cfg.Events(in.Name, agent.MarkAttempt(e, in.Attempt))
 		}
 		return nil
 	})

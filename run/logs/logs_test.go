@@ -36,6 +36,12 @@ func TestConsole(t *testing.T) {
 	if b.String() != "[a] error: x\n" {
 		t.Fatalf("%q", b.String())
 	}
+	b.Reset()
+	c.Event("a", agent.Event{Type: agent.EvStepStart, Name: "s", JobAttempt: 2})
+	c.Event("a", agent.Event{Type: agent.EvStepEnd, Conclusion: agent.Failure, Attempt: 3})
+	if b.String() != "[a#2] ▶ s\n[a] ◀ failure (attempt 3)\n" {
+		t.Fatalf("attempts: %q", b.String())
+	}
 }
 
 func TestDir(t *testing.T) {

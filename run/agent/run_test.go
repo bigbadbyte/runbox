@@ -202,6 +202,9 @@ jobs:
 	if res.Conclusion != Success || n != 3 || len(slept) != 2 || slept[0] != 2*time.Second || !strings.Contains(rec.logs(1), "attempt 3 of 3") {
 		t.Fatal(res, n, slept)
 	}
+	if end := rec.of(EvStepEnd)[0]; end.Attempt != 3 {
+		t.Fatalf("step-end attempt: %+v", end)
+	}
 	stop := func(context.Context, time.Duration) error { return context.Canceled }
 	n = 0
 	if _, rec := runWorkflow(t, context.Background(), src, h, Config{Sleep: stop}); rec.ends() != "cancelled/cancelled" {

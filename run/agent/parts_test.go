@@ -118,3 +118,12 @@ func TestStepNames(t *testing.T) {
 		t.Fatal("helpers")
 	}
 }
+
+func TestMarkAttempt(t *testing.T) {
+	if e := MarkAttempt(Event{Type: EvLog}, 1); e.JobAttempt != 0 {
+		t.Fatal("first attempt marked", e)
+	}
+	if e := MarkAttempt(Event{Type: EvLog}, 3); e.JobAttempt != 3 {
+		t.Fatal(e)
+	}
+}

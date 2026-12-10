@@ -41,6 +41,17 @@ type Event struct {
 	File       string            `json:"file,omitempty"`
 	Line       int               `json:"line,omitempty"`
 	Outputs    map[string]string `json:"outputs,omitempty"`
+	Attempt    int               `json:"attempt,omitempty"`    // a retried step's attempt (2, 3, …)
+	JobAttempt int               `json:"jobAttempt,omitempty"` // a retried job's attempt, set by the runner
+}
+
+// MarkAttempt stamps e with a retried job's attempt (the first attempt's
+// events stay unmarked).
+func MarkAttempt(e Event, attempt int) Event {
+	if attempt > 1 {
+		e.JobAttempt = attempt
+	}
+	return e
 }
 
 // Sink receives the agent's events (the Transport port of RFC 004: a

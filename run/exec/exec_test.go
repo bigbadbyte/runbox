@@ -26,10 +26,11 @@ type fake struct {
 	running  int32
 	peak     int32
 	calls    map[string]int
+	attempts map[string]int // the last attempt number seen
 }
 
 func newFake() *fake {
-	return &fake{outcomes: map[string]Outcome{}, block: map[string]bool{}, seen: map[string]map[string]any{}, calls: map[string]int{}}
+	return &fake{outcomes: map[string]Outcome{}, block: map[string]bool{}, seen: map[string]map[string]any{}, calls: map[string]int{}, attempts: map[string]int{}}
 }
 
 func (f *fake) RunJob(ctx context.Context, in Instance) Outcome {
@@ -45,6 +46,7 @@ func (f *fake) RunJob(ctx context.Context, in Instance) Outcome {
 	f.ran = append(f.ran, in.Name)
 	f.seen[in.Name] = in.Contexts
 	f.calls[in.Name]++
+	f.attempts[in.Name] = in.Attempt
 	o, ok := f.outcomes[in.Name]
 	block := f.block[in.Name]
 	f.mu.Unlock()
@@ -284,6 +286,9 @@ jobs:
 	f.outcomes["a"] = Outcome{Result: Failure, ExitCode: 137}
 	if r := run(t, src, f, Config{Sleep: sleep}); r.Result != Failure || f.calls["a"] != 3 || len(slept) != 2 || slept[0] != time.Second {
 		t.Fatal(f.calls, slept)
+	}
+	if f.attempts["a"] != 3 {
+		t.Fatal("last attempt:", f.attempts)
 	}
 	f = newFake()
 	f.outcomes["a"] = Outcome{Result: Failure, ExitCode: 1}

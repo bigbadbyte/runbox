@@ -102,6 +102,23 @@ func TestRunFailure(t *testing.T) {
 	}
 }
 
+// Retried jobs and steps say which attempt each line belongs to.
+func TestRunRetryAttempts(t *testing.T) {
+	files := map[string]string{"w.yml": `on: push
+jobs:
+  a:
+    runs-on: x
+    retry: {attempts: 2}
+    steps: [{shell: sh, run: 'echo try; exit 3', retry: {attempts: 2}}]
+`}
+	r := run(t, runRoot(files), "", "run", "-runner", "local", "w.yml")
+	for _, want := range []string{"[a] ◀ failure (attempt 2)", "[a#2] ▶ ", "[a#2] ◀ failure (attempt 2)"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Fatalf("no %q in %+v", want, r)
+		}
+	}
+}
+
 func TestRunDryRun(t *testing.T) {
 	r := run(t, runRoot(map[string]string{"w.yml": runWF}), "", "run", "-dry-run", "w.yml")
 	if r.code != ExitOK || r.stdout != "build\ntest (needs build) [matrix]\n" {

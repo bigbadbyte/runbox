@@ -35,6 +35,7 @@ func (w *walker) attempts(ctx context.Context, j *spec.Job, in Instance) Outcome
 				return Outcome{Result: Cancelled, Err: err}
 			}
 		}
+		in.Attempt = a
 		o = runTimed(ctx, w.cfg.Runner, in, timeout)
 		if o.Result != Failure || !pol.Retries(o.ExitCode) {
 			break

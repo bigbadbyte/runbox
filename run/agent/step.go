@@ -34,10 +34,14 @@ type stepRun struct {
 	files     map[string]string // file command variable -> path
 	masker    *Masker
 	stopToken string
+	try       int // the current retry attempt
 }
 
 func (r *stepRun) send(e Event) {
 	e.Step = r.index
+	if r.try > 1 {
+		e.Attempt = r.try
+	}
 	r.j.send(e)
 }
 
@@ -139,6 +143,7 @@ func (r *stepRun) attempts(ctx context.Context) (string, int) {
 	var outcome string
 	var code int
 	for a := 1; a <= pol.Attempts; a++ {
+		r.try = a
 		if a > 1 {
 			r.log("stdout", fmt.Sprintf("retry: attempt %d of %d", a, pol.Attempts))
 			if err := r.j.cfg.Sleep(ctx, pol.Backoff); err != nil {

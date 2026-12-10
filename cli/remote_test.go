@@ -204,10 +204,12 @@ func TestPrintEvent(t *testing.T) {
 		{Type: "hello"},
 		{Type: "state", Job: "a", Data: []byte(`{"state":"failed","error":"boom"}`)},
 		{Type: "log", Job: "a", Data: []byte(`not json`)},
+		{Type: "step-start", Job: "a", Data: []byte(`{"name":"s","jobAttempt":2}`)},
+		{Type: "step-end", Job: "a", Data: []byte(`{"step":1,"conclusion":"failure","attempt":3}`)},
 	} {
 		printEvent(&b, e, false)
 	}
-	if b.String() != "== a failed: boom\na | \n" {
+	if b.String() != "== a failed: boom\na | \na#2 > s\na < step 1: failure (attempt 3)\n" {
 		t.Fatalf("%q", b.String())
 	}
 	if (remote{}).withDefaults().getenv == nil || exitOf("cancelled") != ExitFail {

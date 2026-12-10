@@ -10,6 +10,7 @@ import (
 
 	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/hub"
+	"github.com/bigbadbyte/runbox/run/agent"
 	"github.com/bigbadbyte/runbox/run/exec"
 	"github.com/bigbadbyte/runbox/spec"
 )
@@ -181,5 +182,17 @@ func TestInputError(t *testing.T) {
 	r := New(Config{})
 	if _, err := r.input(exec.Instance{Job: &spec.Job{}, Contexts: map[string]any{"x": func() {}}}); err == nil {
 		t.Fatal("want marshal error")
+	}
+}
+
+// A retried job's events say which attempt they belong to.
+func TestJobAttempt(t *testing.T) {
+	s := &stub{stream: hello + `{"type":"job-end","conclusion":"success"}` + "\n"}
+	var got []int
+	r := New(Config{Hub: s, Client: "c", Profile: "ci", Agent: "/a", Prefix: "t", Source: []byte(plain),
+		Events: func(_ string, e agent.Event) { got = append(got, e.JobAttempt) }})
+	r.RunJob(context.Background(), exec.Instance{Job: jobOf(t, plain), Name: "a", Attempt: 2})
+	if len(got) != 2 || got[0] != 2 || got[1] != 2 {
+		t.Fatal(got)
 	}
 }

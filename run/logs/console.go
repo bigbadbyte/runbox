@@ -23,6 +23,9 @@ func NewConsole(w io.Writer, quiet bool) *Console { return &Console{w: w, quiet:
 func (p *Console) Event(inst string, e agent.Event) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if e.JobAttempt > 1 {
+		inst = fmt.Sprintf("%s#%d", inst, e.JobAttempt)
+	}
 	switch {
 	case e.Type == agent.EvStepStart && !p.quiet:
 		fmt.Fprintf(p.w, "[%s] ▶ %s\n", inst, e.Name)
@@ -31,8 +34,16 @@ func (p *Console) Event(inst string, e agent.Event) {
 	case e.Type == agent.EvAnnot:
 		fmt.Fprintf(p.w, "[%s] %s: %s\n", inst, e.Level, e.Text)
 	case e.Type == agent.EvStepEnd && e.Conclusion != agent.Success && !p.quiet:
-		fmt.Fprintf(p.w, "[%s] ◀ %s\n", inst, e.Conclusion)
+		fmt.Fprintf(p.w, "[%s] ◀ %s%s\n", inst, e.Conclusion, attempt(e.Attempt))
 	}
+}
+
+// attempt is " (attempt n)" for a retried step, else "".
+func attempt(n int) string {
+	if n > 1 {
+		return fmt.Sprintf(" (attempt %d)", n)
+	}
+	return ""
 }
 
 func (p *Console) Report(r *exec.Report) {

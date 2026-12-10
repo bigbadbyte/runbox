@@ -21,6 +21,7 @@ type Instance struct {
 	Job      *spec.Job
 	Name     string // the job id plus the matrix suffix, e.g. "build (1.24, linux)"
 	Index    int    // strategy.job-index
+	Attempt  int    // 1-based retry attempt (retry:); 0 or 1: the first
 	Total    int    // strategy.job-total
 	// Contexts are what its expressions see: github, inputs, vars, needs,
 	// matrix and strategy (JSON-shaped).

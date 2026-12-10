@@ -99,7 +99,7 @@ func (r *Runner) runAgent(ctx context.Context, h hub.Handle, in exec.Instance) e
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		decErr = agent.Decode(pr, func(e agent.Event) error { return r.event(in.Name, e, &end) })
+		decErr = agent.Decode(pr, func(e agent.Event) error { return r.event(in.Name, agent.MarkAttempt(e, in.Attempt), &end) })
 		io.Copy(io.Discard, pr) //nolint:errcheck // drain so the agent never blocks
 	}()
 	stop := context.AfterFunc(ctx, func() { proc.Signal(syscall.SIGTERM) }) //nolint:errcheck // best effort

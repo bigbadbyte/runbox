@@ -66,8 +66,14 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
   review: `failed` is a JSON body field, not `?failed=true` (like the other POST routes);
   succeeded `needs` run again instead of reusing outputs (Q30). Tests: `control/api`
   `TestRerun*`, `control/client` `TestRerun`, `cli` `TestRerunCmd`.
-- Slice 3 (retries): runbox `retry:` on jobs and steps is already run by `run/exec` and
-  `run/agent` (RFC 004); what's left is recording attempts in the events.
+- Slice 3 (retries) done 2026-12-11: runbox `retry:` on jobs and steps was already run by
+  `run/exec` and `run/agent` (RFC 004). New: `agent.Event.Attempt` (a retried step's events,
+  from attempt 2) and `JobAttempt` (a retried job's events; `exec.Instance.Attempt`, stamped
+  by the `local` and `hubrun` runners with `agent.MarkAttempt`). The ledger keeps every
+  attempt's events; the job's state is the last attempt's (`exec` keeps the last outcome).
+  `runbox logs` and `runbox run` show `job#2` and `(attempt n)`. Tests: `exec` `TestRetry`,
+  `agent` `TestStepRetry`/`TestMarkAttempt`, `local`/`hubrun` `Test*JobAttempt`, `logs`
+  `TestConsole`, `cli` `TestPrintEvent`/`TestRunRetryAttempts`.
 
 ## Design
 - Everything stays behind the RFC 005 ports (`store.Store`, `sched.Queue`, `kv.Store`,
@@ -79,7 +85,7 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
 - [x] Timeouts: a job over `timeout-minutes` ends `timed-out` and its sandbox stops (unit tests
       with short timeouts; live check in `scripts/test-runbox-live.sh`).
 - [x] Re-run (all and failed-only) through API and CLI, tests (output reuse: Q30).
-- [ ] Retries: attempts recorded, final state from the last attempt, tests.
+- [x] Retries: attempts recorded, final state from the last attempt, tests.
 - [ ] Registry: submit by name and version; versions immutable; tests.
 - [ ] Cron fires at most once per slot across a server restart; webhook signature checked;
       untrusted events get no secrets — tests.

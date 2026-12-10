@@ -265,6 +265,9 @@ The pieces: `plan.New` builds the job graph; `exec.Run` walks it through a `Runn
 `cmd/runbox-agent`, built with `CGO_ENABLED=0`) runs one job's `run:` steps: it reads an
 `agent.Input` (JSON) on stdin — secrets travel only there — and writes `agent/v1` events
 (JSON lines: hello, step-start, log, output, annotation, summary, step-end, job-end) on stdout.
+Retries are in the events: a retried step's events carry `attempt` (2, 3, …) and a retried
+job's carry `jobAttempt` (stamped by the runner); the first attempt's stay unmarked. Logs show
+them as `job#2` and `(attempt 3)`; the job's state is its last attempt's.
 It handles `GITHUB_OUTPUT`/`ENV`/`PATH`/`STEP_SUMMARY` (and `RUNBOX_*` names for the same
 files) and workflow commands (`::add-mask::`, `::group::`, `::warning::`, `::stop-commands::`, …).
 Exit codes: 0 success, 1 failure, 2 cancelled, 3 bad input.

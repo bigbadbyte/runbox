@@ -94,6 +94,8 @@ type eventData struct {
 	Conclusion string `json:"conclusion"`
 	State      string `json:"state"`
 	Error      string `json:"error"`
+	Attempt    int    `json:"attempt"`
+	JobAttempt int    `json:"jobAttempt"`
 }
 
 // eventLine renders an event for `runbox logs` ("" : not shown).
@@ -101,7 +103,11 @@ var eventLine = map[string]func(job string, d eventData) string{
 	"log":        func(job string, d eventData) string { return job + " | " + d.Text },
 	"step-start": func(job string, d eventData) string { return fmt.Sprintf("%s > %s", job, d.Name) },
 	"step-end": func(job string, d eventData) string {
-		return fmt.Sprintf("%s < step %d: %s", job, d.Step, d.Conclusion)
+		out := fmt.Sprintf("%s < step %d: %s", job, d.Step, d.Conclusion)
+		if d.Attempt > 1 {
+			out += fmt.Sprintf(" (attempt %d)", d.Attempt)
+		}
+		return out
 	},
 	"state": func(job string, d eventData) string {
 		out := "run " + d.State
@@ -128,7 +134,11 @@ func printEvent(w io.Writer, e api.EventJSON, asJSON bool) {
 	}
 	var d eventData
 	_ = json.Unmarshal(e.Data, &d)
-	fmt.Fprintln(w, render(e.Job, d))
+	job := e.Job
+	if d.JobAttempt > 1 {
+		job = fmt.Sprintf("%s#%d", job, d.JobAttempt)
+	}
+	fmt.Fprintln(w, render(job, d))
 }
 
 // failWith prints a command's error and returns ExitFail.

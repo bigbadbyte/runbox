@@ -86,3 +86,21 @@ func TestLocalRefusesAndNeedsPath(t *testing.T) {
 		t.Fatal("no PATH: want failure")
 	}
 }
+
+// A retried job's events say which attempt they belong to.
+func TestLocalJobAttempt(t *testing.T) {
+	w, _ := spec.Parse("w.yml", []byte(src))
+	var mu sync.Mutex
+	seen := map[int]int{}
+	r := New(Config{Workdir: t.TempDir(), TempDir: t.TempDir(), BaseEnv: map[string]string{"PATH": os.Getenv("PATH")},
+		Events: func(_ string, e agent.Event) { mu.Lock(); seen[e.JobAttempt]++; mu.Unlock() }})
+	r.RunJob(context.Background(), exec.Instance{Workflow: w, Job: w.Jobs[1], Name: "b", Attempt: 2})
+	if seen[2] == 0 || len(seen) != 1 {
+		t.Fatal(seen)
+	}
+	clear(seen)
+	r.RunJob(context.Background(), exec.Instance{Workflow: w, Job: w.Jobs[1], Name: "b", Attempt: 1})
+	if seen[0] == 0 || len(seen) != 1 {
+		t.Fatal("first attempt is unmarked:", seen)
+	}
+}
