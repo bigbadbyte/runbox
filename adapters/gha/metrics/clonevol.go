@@ -20,7 +20,7 @@ type cloneEvents struct {
 
 func newCloneEvents(f factory) cloneEvents {
 	e := cloneEvents{
-		refresh: counterVec("volume_refresh_total", "Finished runners offered to refresh a cloned volume's base (rfc GHA-032), by result "+
+		refresh: counterVec(f.opts, "volume_refresh_total", "Finished runners offered to refresh a cloned volume's base (rfc GHA-032), by result "+
 			"(promoted = staged as latest, skipped, failed) and reason (rule, too_large: above source.clone.maxSize; "+
 			"low_space: below the free-space reserve; ref_lookup: run ref unknown).",
 			pl("volume", "result", "reason")),
@@ -84,8 +84,10 @@ type CloneCollector struct {
 }
 
 // NewCloneCollector returns an empty collector (register pools with Add).
-func NewCloneCollector() *CloneCollector {
-	n := func(s string) string { return "gha_scaleset_volume_" + s }
+// opts: optional (Namespace), DefaultOptions when omitted.
+func NewCloneCollector(opts ...Options) *CloneCollector {
+	ns := optionsOf(opts).ns()
+	n := func(s string) string { return ns + "_volume_" + s }
 	vl := []string{"volume", "uri"}
 	ll := []string{"volume", "uri", "layer"}
 	return &CloneCollector{pools: map[string]func() CloneStats{},

@@ -26,7 +26,9 @@ type registryCacheCollector struct {
 }
 
 // NewRegistryCacheCollector returns a collector for the "registry_cache" segment.
-func NewRegistryCacheCollector(src RegistryCacheStats) prometheus.Collector {
+// opts: optional (Namespace), DefaultOptions when omitted.
+func NewRegistryCacheCollector(src RegistryCacheStats, opts ...Options) prometheus.Collector {
+	ns := optionsOf(opts).ns()
 	d := func(name, help string) *prometheus.Desc {
 		return prometheus.NewDesc(prometheus.BuildFQName(ns, "registry_cache", name), help, nil, nil)
 	}

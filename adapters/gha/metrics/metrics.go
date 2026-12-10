@@ -21,8 +21,6 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/gha/scaler"
 )
 
-const ns = "gha_scaleset"
-
 // RootProfile is gha-scaleset's profile label for a single-config
 // deployment ("root"), which is what the adapter is.
 const RootProfile = "root"
@@ -87,11 +85,7 @@ var _ scaler.OverdueRecorder = (*Recorder)(nil)
 // NewRegistry registers the series (no scale set yet). opts: optional;
 // DefaultOptions when omitted.
 func NewRegistry(version string, opts ...Options) *Registry {
-	o := DefaultOptions
-	if len(opts) > 0 {
-		o = opts[0]
-	}
-	return newRegistry(version, o, prometheus.NewRegistry())
+	return newRegistry(version, optionsOf(opts), prometheus.NewRegistry())
 }
 
 // promRegistry is where the core series register (a *prometheus.Registry;
@@ -105,7 +99,7 @@ func newRegistry(version string, o Options, reg promRegistry) *Registry {
 	goReg := prometheus.NewRegistry()
 	goReg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	f := factory{reg: reg, opts: o}
-	info := prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "build_info", Help: "Build info (value is always 1)."},
+	info := prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: o.ns(), Name: "build_info", Help: "Build info (value is always 1)."},
 		[]string{"version"})
 	reg.MustRegister(info)
 	info.WithLabelValues(version).Set(1)
@@ -129,12 +123,12 @@ func newRegistry(version string, o Options, reg promRegistry) *Registry {
 		vol: newVolumeVecs(f), jobs: newJobVecs(f), adm: newAdmVecs(f), state: newStateVecs(f),
 		clone: newCloneEvents(f),
 	}}
-	r.dnsFirewallOK = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "dns_firewall_ok",
+	r.dnsFirewallOK = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: o.ns(), Name: "dns_firewall_ok",
 		Help: "1 while the runner firewall lets runners reach the DNS forwarder (checked every dns.checkInterval; " +
 			"0: another daemon on the runner network rewrote it, rfc GHA-015). Absent while unchecked."}, nil)
 	reg.MustRegister(r.dnsFirewallOK)
-	r.d = newDaemon(reg)
-	r.h = newHost(reg)
+	r.d = newDaemon(f)
+	r.h = newHost(f)
 	return r
 }
 
@@ -182,13 +176,13 @@ type factory struct {
 }
 
 func (f factory) counterVec(name, help string, extra ...string) *prometheus.CounterVec {
-	v := prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: name, Help: help}, labelNames(extra))
+	v := prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: f.opts.ns(), Name: name, Help: help}, labelNames(extra))
 	f.reg.MustRegister(v)
 	return v
 }
 
 func (f factory) gaugeVec(name, help string, extra ...string) *prometheus.GaugeVec {
-	v := prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: name, Help: help}, labelNames(extra))
+	v := prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: f.opts.ns(), Name: name, Help: help}, labelNames(extra))
 	f.reg.MustRegister(v)
 	return v
 }

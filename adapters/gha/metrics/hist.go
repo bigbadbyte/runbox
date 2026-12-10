@@ -19,6 +19,28 @@ type Options struct {
 	NativeHistograms bool
 	// RunLabels: workflow_run_id, job_id, event on every runner series.
 	RunLabels bool
+	// Namespace prefixes every series ("" = DefaultNamespace; RFC 002: a
+	// CI profile's own namespace).
+	Namespace string
+}
+
+// DefaultNamespace is gha-scaleset's.
+const DefaultNamespace = "gha_scaleset"
+
+// ns is o's namespace.
+func (o Options) ns() string {
+	if o.Namespace == "" {
+		return DefaultNamespace
+	}
+	return o.Namespace
+}
+
+// optionsOf is opts[0], else DefaultOptions.
+func optionsOf(opts []Options) Options {
+	if len(opts) > 0 {
+		return opts[0]
+	}
+	return DefaultOptions
 }
 
 // DefaultOptions: exemplars on, the rest off (config defaults).
@@ -78,7 +100,7 @@ func (o Options) observe(h prometheus.Observer, v float64, r scaler.Run) {
 
 // histVec registers a histogram with the scale set's label names.
 func (f factory) histVec(name, help string, buckets []float64, extra ...string) *prometheus.HistogramVec {
-	v := prometheus.NewHistogramVec(f.opts.histOpts(prometheus.HistogramOpts{Namespace: ns, Name: name, Help: help, Buckets: buckets}),
+	v := prometheus.NewHistogramVec(f.opts.histOpts(prometheus.HistogramOpts{Namespace: f.opts.ns(), Name: name, Help: help, Buckets: buckets}),
 		labelNames(extra))
 	f.reg.MustRegister(v)
 	return v

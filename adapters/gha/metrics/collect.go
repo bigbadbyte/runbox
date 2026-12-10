@@ -27,12 +27,12 @@ func (id ID) values(extra ...string) []string {
 func pl(extra ...string) []string { return labelNames(extra) }
 
 // counterVec and histVec build unregistered series (the caller registers).
-func counterVec(name, help string, labels []string) *prometheus.CounterVec {
-	return prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: name, Help: help}, labels)
+func counterVec(o Options, name, help string, labels []string) *prometheus.CounterVec {
+	return prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: o.ns(), Name: name, Help: help}, labels)
 }
 
 func histVec(o Options, name, help string, buckets []float64, labels []string) *prometheus.HistogramVec {
-	return prometheus.NewHistogramVec(o.histOpts(prometheus.HistogramOpts{Namespace: ns, Name: name, Help: help, Buckets: buckets}), labels)
+	return prometheus.NewHistogramVec(o.histOpts(prometheus.HistogramOpts{Namespace: o.ns(), Name: name, Help: help, Buckets: buckets}), labels)
 }
 
 // imageLabel shortens a digest reference to 12 hex chars.

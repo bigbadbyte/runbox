@@ -29,7 +29,9 @@ type dnsCollector struct {
 }
 
 // NewDNSCollector returns the collector for the "dns" segment.
-func NewDNSCollector(src DNSStats) prometheus.Collector {
+// opts: optional (Namespace), DefaultOptions when omitted.
+func NewDNSCollector(src DNSStats, opts ...Options) prometheus.Collector {
+	ns := optionsOf(opts).ns()
 	d := func(name, help string, labels ...string) *prometheus.Desc {
 		return prometheus.NewDesc(prometheus.BuildFQName(ns, "dns", name), help, labels, nil)
 	}
@@ -55,7 +57,7 @@ func NewDNSCollector(src DNSStats) prometheus.Collector {
 		ur: d("upstream_queries_total", "Upstream attempts by server and result (ok, timeout, servfail, refused, truncated: retried "+
 			"over TCP, error).", "upstream", "result"),
 		ud: d("upstream_duration_seconds", "Duration of successful upstream attempts.", "upstream"),
-		st: newDNSStatsDescs(),
+		st: newDNSStatsDescs(ns),
 	}
 }
 

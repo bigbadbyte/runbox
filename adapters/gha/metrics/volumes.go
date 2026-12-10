@@ -25,7 +25,7 @@ type volumeVecs struct {
 var _ scaler.VolumeRecorder = (*Recorder)(nil)
 
 func newVolumeVecs(f factory) volumeVecs {
-	h := prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: ns, Name: "volume_attach_seconds",
+	h := prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: f.opts.ns(), Name: "volume_attach_seconds",
 		Help: "Per-job volume attach latency, by kind and phase: scheduled (job reported started until the attach runs; " +
 			"shows event-loop queueing), mount (the attach's mount syscalls; rfc GHA-035) and claimed (the job-started " +
 			"hook's claim until the repo volume was attached on it; rfc GHA-038).",

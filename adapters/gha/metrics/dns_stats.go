@@ -13,7 +13,7 @@ type dnsStatsDescs struct {
 	tcp, truncated, evictions, capacity, dropped                *prometheus.Desc
 }
 
-func newDNSStatsDescs() dnsStatsDescs {
+func newDNSStatsDescs(ns string) dnsStatsDescs {
 	d := func(name, help string, labels ...string) *prometheus.Desc {
 		return prometheus.NewDesc(prometheus.BuildFQName(ns, "dns", name), help, labels, nil)
 	}

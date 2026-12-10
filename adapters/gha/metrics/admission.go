@@ -57,7 +57,8 @@ type Capacity struct {
 // host are the daemon-wide capacity gauges (no profile labels).
 type host struct{ allocatable, booked *prometheus.GaugeVec }
 
-func newHost(reg prometheus.Registerer) host {
+func newHost(f factory) host {
+	ns, reg := f.opts.ns(), f.reg
 	h := host{
 		allocatable: prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "host_allocatable",
 			Help: "What runner mins may book: host.capacity - host.reserve (cpus in cores, memory/disk in bytes)."}, []string{"resource"}),

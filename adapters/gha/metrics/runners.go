@@ -78,13 +78,14 @@ func (c *RunnerCollector) EnablePerRun(p *PerRun) {
 	jl := pl("repo", "workflow", "job", "job_mode")
 	cl := append(append([]string{}, jl...), "role", "image")
 	cpuB, bytesB := prometheus.ExponentialBuckets(1, 4, 10), prometheus.ExponentialBuckets(16<<20, 4, 9)
-	p.family("job_cpu_seconds", "CPU seconds used per job.", jl, cpuB)
-	p.family("job_memory_peak_bytes", "Peak memory per job.", jl, bytesB)
-	p.family("job_io_bytes", "Block I/O bytes per job.", append(append([]string{}, jl...), "op"), bytesB)
-	p.family("job_network_bytes", "Network bytes per job.", append(append([]string{}, jl...), "direction"), bytesB)
-	p.family("job_disk_used_bytes", "Disk used by the runner at job end.", jl, bytesB)
-	p.family("job_container_cpu_seconds", "CPU seconds per nested container and job.", cl, cpuB)
-	p.family("job_container_memory_peak_bytes", "Peak memory per nested container and job.", cl, bytesB)
+	ns := c.opts.ns()
+	p.family(ns, "job_cpu_seconds", "CPU seconds used per job.", jl, cpuB)
+	p.family(ns, "job_memory_peak_bytes", "Peak memory per job.", jl, bytesB)
+	p.family(ns, "job_io_bytes", "Block I/O bytes per job.", append(append([]string{}, jl...), "op"), bytesB)
+	p.family(ns, "job_network_bytes", "Network bytes per job.", append(append([]string{}, jl...), "direction"), bytesB)
+	p.family(ns, "job_disk_used_bytes", "Disk used by the runner at job end.", jl, bytesB)
+	p.family(ns, "job_container_cpu_seconds", "CPU seconds per nested container and job.", cl, cpuB)
+	p.family(ns, "job_container_memory_peak_bytes", "Peak memory per nested container and job.", cl, bytesB)
 	p.mu.Lock()
 	p.opts = c.opts
 	p.dropStaleLocked()
@@ -132,10 +133,7 @@ type DiskDir = resources.DiskDir
 // opts: optional, DefaultOptions when omitted.
 func NewRunnerCollector(r *resources.Reader, pid func(context.Context, string) (int, error), diskDirs func(string) []DiskDir,
 	opts ...Options) *RunnerCollector {
-	o := DefaultOptions
-	if len(opts) > 0 {
-		o = opts[0]
-	}
+	o := optionsOf(opts)
 	base := pl("runner", "repo", "workflow", "job")
 	l := base // runner series
 	if o.RunLabels {
@@ -145,7 +143,7 @@ func NewRunnerCollector(r *resources.Reader, pid func(context.Context, string) (
 	return &RunnerCollector{
 		r: r, pid: pid, diskSizes: sizesOf(diskDirs), disk: map[string]map[string]float64{}, last: map[string]*resources.Sample{},
 		opts: o, log: func(string, ...any) {},
-		runnerDescs: newRunnerDescs(base, l),
+		runnerDescs: newRunnerDescs(o.ns(), base, l),
 		jobHists:    newJobHists(o),
 		nd:          newNestedDescs(l, jl0, o),
 	}
@@ -153,7 +151,7 @@ func NewRunnerCollector(r *resources.Reader, pid func(context.Context, string) (
 
 // newRunnerDescs builds the per-runner descriptors; l are the runner series
 // labels, base the labels of the job_info series before its own.
-func newRunnerDescs(base, l []string) runnerDescs {
+func newRunnerDescs(ns string, base, l []string) runnerDescs {
 	d := func(name, help string, extra ...string) *prometheus.Desc {
 		return prometheus.NewDesc(prometheus.BuildFQName(ns, "runner", name), help, append(append([]string{}, l...), extra...), nil)
 	}
@@ -183,7 +181,7 @@ func newRunnerDescs(base, l []string) runnerDescs {
 func newJobHists(o Options) jobHists {
 	jl := pl("repo", "workflow", "job", "job_mode")
 	h := func(name, help string, buckets []float64, extra ...string) *prometheus.HistogramVec {
-		return prometheus.NewHistogramVec(o.histOpts(prometheus.HistogramOpts{Namespace: ns, Subsystem: "job", Name: name, Help: help, Buckets: buckets}),
+		return prometheus.NewHistogramVec(o.histOpts(prometheus.HistogramOpts{Namespace: o.ns(), Subsystem: "job", Name: name, Help: help, Buckets: buckets}),
 			append(append([]string{}, jl...), extra...))
 	}
 	bytesB := prometheus.ExponentialBuckets(16<<20, 4, 9) // 16 MiB .. 1 TiB

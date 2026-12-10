@@ -66,7 +66,7 @@ func NewPerRun(ttl time.Duration, maxRuns int, path string, log func(string, ...
 
 // family registers a histogram family: name is the part after
 // gha_scaleset_run_ (e.g. job_cpu_seconds), labels those of the source family.
-func (p *PerRun) family(name, help string, labels []string, buckets []float64) {
+func (p *PerRun) family(ns, name, help string, labels []string, buckets []float64) {
 	if p == nil {
 		return
 	}
