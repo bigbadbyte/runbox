@@ -27,7 +27,7 @@ tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md]
 | Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr`, `spec/inputs` | done (RFC 003) |
 | Running workflows: planner, executor, in-box agent, runners, ports | `run/plan`, `run/exec`, `run/agent`, `run/hubrun`, `run/local`, `run/logs`, `run/secrets`, `run/store`, `cmd/runbox-agent` | done (RFC 004) |
 | Control plane: queue (priority, concurrency groups, leases), state store, `/api/v1` (SSE event stream), worker | `control/sched`, `control/store`, `control/api`, `control/worker`, `control/server` | RFC 005 (WIP) |
-| Command line: `runbox spec validate\|schema`, `runbox run`, `runbox server start\|token` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
+| Command line: `runbox spec validate\|schema`, `runbox run`, `runbox server start\|token`, `runbox submit\|runs\|logs\|cancel` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
 
 ### Properties and presets (RFC 056)
 
@@ -289,6 +289,12 @@ echo '<that line>' > tokens                   # the file holds only a SHA-256 of
 runbox server start -tokens tokens -store sqlite:state.db -runner local
 curl -H "Authorization: Bearer $TOKEN" -d '{"workflow":"ci","source":"…"}' http://127.0.0.1:8740/api/v1/runs
 curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8740/api/v1/runs/<id>/stream   # live events (SSE)
+
+export RUNBOX_TOKEN=…                          # or -token-file; RUNBOX_SERVER / -server for the URL
+runbox submit -f ci.yml                        # submit, follow the log; exit 0 if the run succeeded
+runbox runs                                    # newest first (-workflow, -state, -limit, -json)
+runbox logs -f <id>                            # a run's log (-json: raw events)
+runbox cancel <id>
 ```
 
 The API is described by `GET /api/v1/openapi.json` (golden copy `control/api/testdata`).

@@ -17,6 +17,10 @@ func Root() *Group {
 			Add(validateCmd{readFile: os.ReadFile}).
 			Add(schemaCmd{})).
 		Add(runCmd{}).
+		Add(submitCmd{}).
+		Add(runsCmd{}).
+		Add(logsCmd{}).
+		Add(cancelCmd{}).
 		Add(NewGroup("runbox server", "The control plane: API and workers (RFC 005).").
 			Add(serverCmd{}).
 			Add(tokenCmd{}))

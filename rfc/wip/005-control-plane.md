@@ -105,9 +105,17 @@ secrets centrally, across one or more runbox hosts.
   `runbox run` runners), `-workers`, `-listen` (default 127.0.0.1:8740). Smoke-tested: the
   sqlite binary ran a submitted workflow, streamed its log over SSE, refused no token (401),
   stopped cleanly on SIGTERM.
+- Slice 6 (CLI client) done: `control/client` (`Submit`, `Runs`, `Run`, `Cancel`, `Events`,
+  `Follow` over SSE; error replies as `*client.Error`; 100 %) and `runbox submit [-f]`,
+  `runs [<id>]`, `logs [-f] [-json]`, `cancel`. Server from `-server` / `$RUNBOX_SERVER`
+  (default 127.0.0.1:8740); token from `$RUNBOX_TOKEN` or `-token-file` only (never a flag
+  value: the process list would show it). `submit -f` / `logs -f` exit 0 only if the run
+  succeeded. The SSE stream now also waits (up to 20 polls) for the run's closing "state"
+  event once the run is final, since writers set the state before logging it. Smoke-tested:
+  the sqlite binary served, `runbox submit -f` printed the live log and exited 0.
 - Next: slice 5 (`runbox` CI driver: remote workers lease over the API — needs worker
-  endpoints `lease/heartbeat/complete/events` and a worker token scope), slice 6 (CLI client:
-  `submit|runs|logs -f|cancel`), then secrets (`SecretStore`) and vars.
+  endpoints `lease/heartbeat/complete/events` and a worker token scope), then secrets
+  (`SecretStore`) and vars.
 
 ## Acceptance criteria
 - [x] OpenAPI golden; every endpoint has handler tests (httptest) and auth tests.

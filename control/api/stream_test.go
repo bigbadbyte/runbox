@@ -151,3 +151,18 @@ func TestStreamStoreErrors(t *testing.T) {
 	var w struct{ http.ResponseWriter } // no Flusher
 	(&Server{Store: store.NewMemory(), StreamPoll: time.Millisecond}).pump(context.Background(), w, "none", 0)
 }
+
+// A final run whose closing "state" event never comes: the stream waits
+// finalGrace polls, then closes.
+func TestStreamFinalWithoutEvent(t *testing.T) {
+	f, srv := streamFixture(t)
+	_ = f.srv.Store.CreateRun(context.Background(), store.Run{ID: "old", State: store.Succeeded})
+	_, _ = f.srv.Store.AppendEvents(context.Background(), "old", store.Event{Type: "state", Job: "a", Data: []byte(`{"state":"succeeded"}`)})
+	start := time.Now()
+	if code, got := sse(t, srv, "/api/v1/runs/old/stream", ""); code != 200 || strings.Join(got, ",") != "1 state" {
+		t.Fatal(code, got)
+	}
+	if time.Since(start) < finalGrace*time.Millisecond {
+		t.Fatal("closed without the grace")
+	}
+}

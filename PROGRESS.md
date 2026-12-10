@@ -77,8 +77,9 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   modernc v1.59 pinned for Go 1.25), `control/api` (`/api/v1`, OpenAPI golden, tokens) and `spec/inputs`
   done; `control/worker` (lease → `run/exec` → events/state, heartbeat, cancel) and the SSE
   stream `GET /runs/{id}/stream`, `control/server` + `runbox server start|token` done
-  (smoke-tested with sqlite). Next: 5 (`runbox` CI driver + worker API endpoints), 6 (CLI
-  client), secrets/vars. Open:
+  (smoke-tested with sqlite), slice 6 CLI client (`control/client`; `runbox
+  submit|runs|logs|cancel`) done. Next: 5 (`runbox` CI driver + worker API endpoints),
+  secrets/vars. Open:
   Q24–Q27 (all non-blocking).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.
