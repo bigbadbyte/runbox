@@ -11,6 +11,9 @@
 #                                          system daemon (only it has sysbox-runc)
 #   scripts/test-docker-live.sh gvisor     gvisor backend (runtime runsc), host
 #                                          daemon too (registered 2026-11-28)
+#   scripts/test-docker-live.sh sysbox TestLiveHubRun
+#                                          a workflow through run/hubrun and the
+#                                          in-box agent (RFC 004), sysbox boxes
 #
 # Host mode: the test container gets the
 # host Docker socket. The driver only touches containers carrying its own
@@ -29,7 +32,9 @@ outer="${SANDBOX_LIVE_OUTER_IMAGE:-ghcr.io/bigbadbyte/lib-devops/gha-runner:0.21
 bin="$(mktemp -d "${TMPDIR:-/tmp}/sandbox-live.XXXXXX")"
 trap 'rm -rf "$bin"' EXIT
 (cd "$repo/engine/docker" && CGO_ENABLED=0 go test -c -o "$bin/docker.test" .)
-chmod 0755 "$bin" "$bin/docker.test"
+# The in-box agent for TestLiveHubRun (host modes: the daemon bind-mounts it from this host path).
+(cd "$repo" && CGO_ENABLED=0 go build -o "$bin/runbox-agent" ./cmd/runbox-agent)
+chmod 0755 "$bin" "$bin/docker.test" "$bin/runbox-agent"
 
 case "$mode" in
 runc | confined)
@@ -66,7 +71,7 @@ sysbox | gvisor)
   sudo -n docker run --rm --runtime=sysbox-runc \
     -e SANDBOX_DOCKER_LIVE=1 -e SANDBOX_DOCKER_LIVE_BACKEND="$mode" \
     -e SANDBOX_DOCKER_LIVE_IMAGE="${SANDBOX_DOCKER_LIVE_IMAGE:-httpd:2-alpine}" \
-    -e SANDBOX_DOCKER_LIVE_NESTED_IMAGE="$outer" \
+    -e SANDBOX_DOCKER_LIVE_NESTED_IMAGE="$outer" -e SANDBOX_DOCKER_LIVE_AGENT="$bin/runbox-agent" \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$bin":/t:ro \
     --entrypoint /t/docker.test "$outer" -test.v -test.count=1 -test.run "$run"
   ;;
