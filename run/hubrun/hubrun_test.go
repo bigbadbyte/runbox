@@ -1,0 +1,111 @@
+package hubrun
+
+import (
+	"context"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/hub"
+	"github.com/bigbadbyte/runbox/run/agent"
+	"github.com/bigbadbyte/runbox/run/exec"
+	"github.com/bigbadbyte/runbox/run/plan"
+	"github.com/bigbadbyte/runbox/sandboxtest"
+	"github.com/bigbadbyte/runbox/spec"
+)
+
+// agentHandler plays the in-box agent binary: it runs the real agent
+// code against the host's shell (sandboxtest.Fake gives no isolation).
+func agentHandler(t *testing.T) sandboxtest.Handler {
+	return func(ctx context.Context, p sandbox.ProcessSpec) (sandbox.ExitStatus, error) {
+		in, req, err := agent.ReadInput(p.Stdin)
+		if err != nil {
+			return sandbox.ExitStatus{Code: agent.ExitBadInput}, nil
+		}
+		cfg := agent.Config{Host: agent.OSHost{TempDir: t.TempDir()}, Sink: agent.NewJSONSink(p.Stdout), Workdir: in.Workdir,
+			BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}, Secrets: in.Secrets}
+		res := agent.Run(ctx, cfg, req)
+		return sandbox.ExitStatus{Code: agent.ExitCode(res.Conclusion)}, nil
+	}
+}
+
+func newHub(t *testing.T, h sandboxtest.Handler) *hub.Hub {
+	t.Helper()
+	b := &sandboxtest.Backend{BackendName: "fake", Handler: h}
+	reg, err := sandbox.NewRegistry(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hb, err := hub.New(hub.Config{
+		Registry: reg,
+		Profiles: map[string]hub.Profile{"ci": {Backends: []string{"fake"}, Mode: hub.ModeExec, Max: time.Hour,
+			Overridable: hub.Overrides{Fields: map[string]hub.Bound{"resources.cpus": {Max: "4"}}}}},
+		Clients: map[string]hub.Client{"cli": {Owner: "runbox-test", Profiles: []string{"ci"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(hb.Close)
+	return hb
+}
+
+const workflow = `on: push
+jobs:
+  gen:
+    runs-on: x
+    outputs: {v: "${{ steps.s.outputs.v }}"}
+    steps:
+      - id: s
+        shell: sh
+        run: echo "v=${{ matrix.n }}" >> "$GITHUB_OUTPUT"
+    strategy: {matrix: {n: [1, 2]}}
+  use:
+    runs-on: x
+    needs: gen
+    steps:
+      - shell: sh
+        run: test "${{ needs.gen.outputs.v }}" = 2 && echo "seen ${{ secrets.T }}"
+`
+
+func runAll(t *testing.T, hb Sandboxes, src string, events func(string, agent.Event)) *exec.Report {
+	t.Helper()
+	w, ds := spec.Parse("w.yml", []byte(src))
+	if ds.HasErrors() {
+		t.Fatalf("%s", ds)
+	}
+	p, err := plan.New(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := New(Config{Hub: hb, Client: "cli", Profile: "ci", Agent: "/runbox/agent", Prefix: "t", File: "w.yml", Source: []byte(src),
+		Secrets: map[string]string{"T": "sekrit"}, Workdir: t.TempDir(), Events: events})
+	return exec.Run(context.Background(), p, exec.Config{Runner: r})
+}
+
+func TestEndToEnd(t *testing.T) {
+	hb := newHub(t, agentHandler(t))
+	var mu sync.Mutex
+	var logs []string
+	rep := runAll(t, hb, workflow, func(inst string, e agent.Event) {
+		if e.Type == agent.EvLog {
+			mu.Lock()
+			logs = append(logs, inst+": "+e.Text)
+			mu.Unlock()
+		}
+	})
+	if rep.Result != exec.Success {
+		for _, j := range rep.Jobs {
+			t.Logf("%s %s %v %+v", j.ID, j.Result, j.Err, j.Instances)
+		}
+		t.Fatal(rep.Result)
+	}
+	if strings.Join(logs, "|") != "use: seen ***" {
+		t.Fatalf("logs %q", logs)
+	}
+	if list, _ := hb.List(context.Background(), "cli"); len(list) != 0 {
+		t.Fatalf("sandboxes left: %+v", list)
+	}
+}

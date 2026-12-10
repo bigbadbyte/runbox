@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bigbadbyte/runbox/run/internal/eval"
 	"github.com/bigbadbyte/runbox/run/plan"
 	"github.com/bigbadbyte/runbox/spec"
 	"github.com/bigbadbyte/runbox/spec/expr"
@@ -19,7 +20,7 @@ const DefaultTimeout = 360 * time.Minute
 func (w *walker) runJob(ctx context.Context, n *plan.Node, rep *JobReport) {
 	needs, status := w.needsContext(ctx, n)
 	env := w.env(needs, nil, status)
-	run, err := expr.Condition(template(n.Job.If), env)
+	run, err := eval.Cond(n.Job.If, env)
 	switch {
 	case err != nil:
 		rep.Result, rep.Err = Failure, fmt.Errorf("if: %w", err)
@@ -35,7 +36,7 @@ func (w *walker) runJob(ctx context.Context, n *plan.Node, rep *JobReport) {
 		// Only always() / cancelled() jobs get here: they run to their end.
 		ctx = context.WithoutCancel(ctx)
 	}
-	combos, err := plan.Expand(n.Job.Strategy, func(s string) (any, error) { return evalString(s, env) })
+	combos, err := plan.Expand(n.Job.Strategy, func(s string) (any, error) { return eval.Text(s, env) })
 	if err != nil {
 		rep.Result, rep.Err = Failure, fmt.Errorf("strategy.matrix: %w", err)
 		return
@@ -66,12 +67,12 @@ func strategyOf(s *spec.Strategy, env *expr.Env) (failFast bool, maxPar int, err
 		return failFast, 0, nil
 	}
 	if s.FailFast != nil {
-		if failFast, err = boolOf(*s.FailFast, env); err != nil {
+		if failFast, err = eval.Bool(*s.FailFast, env); err != nil {
 			return false, 0, fmt.Errorf("strategy.fail-fast: %w", err)
 		}
 	}
 	if s.MaxParallel != nil {
-		f, err := numberOf(*s.MaxParallel, env)
+		f, err := eval.Number(*s.MaxParallel, env)
 		if err != nil {
 			return false, 0, fmt.Errorf("strategy.max-parallel: %w", err)
 		}
@@ -131,7 +132,7 @@ func (w *walker) instance(js jobState, c plan.Combo, i int) Instance {
 	}
 	strategy := map[string]any{"fail-fast": js.failFast, "job-index": float64(i), "job-total": float64(js.total), "max-parallel": float64(maxPar)}
 	env := w.env(js.needs, map[string]any{"matrix": matrix, "strategy": strategy}, "")
-	return Instance{Job: js.job, Name: instanceName(js.job, c), Index: i, Total: js.total, Contexts: env.Contexts}
+	return Instance{Workflow: w.wf, Job: js.job, Name: instanceName(js.job, c), Index: i, Total: js.total, Contexts: env.Contexts}
 }
 
 func instanceName(j *spec.Job, c plan.Combo) string {
@@ -168,7 +169,7 @@ func continueOnError(j *spec.Job, in Instance) (bool, error) {
 	if j.ContinueOnError == nil {
 		return false, nil
 	}
-	b, err := boolOf(*j.ContinueOnError, &expr.Env{Contexts: in.Contexts})
+	b, err := eval.Bool(*j.ContinueOnError, &expr.Env{Contexts: in.Contexts})
 	if err != nil {
 		return false, fmt.Errorf("continue-on-error: %w", err)
 	}

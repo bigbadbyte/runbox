@@ -1,0 +1,49 @@
+// Package local is the exec.Runner that runs a job's steps on this host,
+// in-process, with no sandbox: the agent's code with agent.OSHost. It is
+// for trusted workflows and development (`runbox run -runner local`); it
+// isolates nothing, so it is never picked unless asked for by name.
+package local
+
+import (
+	"context"
+
+	"github.com/bigbadbyte/runbox/run/agent"
+	"github.com/bigbadbyte/runbox/run/exec"
+)
+
+// Config configures a Runner.
+type Config struct {
+	Workdir string            // the workspace (GITHUB_WORKSPACE)
+	TempDir string            // scripts and file command files ("": os.TempDir())
+	BaseEnv map[string]string // the steps' base environment
+	Secrets map[string]string
+	// Events receives every agent event of an instance (nil: dropped).
+	Events func(instance string, e agent.Event)
+}
+
+// Runner implements exec.Runner.
+type Runner struct{ cfg Config }
+
+// New returns a runner.
+func New(cfg Config) *Runner { return &Runner{cfg: cfg} }
+
+// RunJob implements exec.Runner.
+func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
+	sink := agent.SinkFunc(func(e agent.Event) error {
+		if r.cfg.Events != nil {
+			r.cfg.Events(in.Name, e)
+		}
+		return nil
+	})
+	cfg := agent.Config{Host: agent.OSHost{TempDir: r.cfg.TempDir}, Sink: sink, Workdir: r.cfg.Workdir, BaseEnv: r.cfg.BaseEnv,
+		Secrets: agent.JobSecrets(in.Job, r.cfg.Secrets)}
+	res := agent.Run(ctx, cfg, agent.Request{Workflow: in.Workflow, Job: in.Job, Contexts: in.Contexts})
+	out := exec.Outcome{Result: exec.Failure, ExitCode: res.ExitCode, Outputs: res.Outputs, Err: res.Err}
+	switch res.Conclusion {
+	case agent.Success:
+		out.Result = exec.Success
+	case agent.Cancelled:
+		out.Result = exec.Cancelled
+	}
+	return out
+}

@@ -43,6 +43,13 @@ gate_module() {
   fi
 }
 
+# With arguments: gate only those modules (scripts/ci.yml runs one per job).
+if [ "$#" -gt 0 ]; then
+  for m in "$@"; do gate_module "$m"; done
+  echo "runbox gate ($*): OK"
+  exit 0
+fi
+
 gate_module .
 gate_module engine/docker
 gate_module adapters/ci

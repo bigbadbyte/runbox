@@ -1,0 +1,156 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/bigbadbyte/runbox/run/internal/eval"
+	"github.com/bigbadbyte/runbox/spec"
+)
+
+// Conclusions of a step or a job (GitHub's names).
+const (
+	Success   = "success"
+	Failure   = "failure"
+	Cancelled = "cancelled"
+	Skipped   = "skipped"
+)
+
+// Config is the agent's machine side.
+type Config struct {
+	Host Host
+	Sink Sink
+	// Workdir is the job's workspace (GITHUB_WORKSPACE, the default
+	// working directory).
+	Workdir string
+	// BaseEnv is the box's own environment (PATH, HOME, ...).
+	BaseEnv map[string]string
+	// Secrets is the secrets context; every value is masked.
+	Secrets map[string]string
+	// Sleep waits between step retries (nil: a timer honouring ctx).
+	Sleep func(ctx context.Context, d time.Duration) error
+}
+
+// Request is the job to run.
+type Request struct {
+	Workflow *spec.Workflow
+	Job      *spec.Job
+	// Contexts from the executor: github, runbox, inputs, vars, needs,
+	// matrix, strategy (JSON-shaped).
+	Contexts map[string]any
+}
+
+// Result is how the job ended. Outputs are the job's outputs:, evaluated
+// in the box; an output that would reveal a secret is dropped.
+type Result struct {
+	Conclusion string
+	ExitCode   int // the first failing step's exit code
+	Outputs    map[string]string
+	Err        error // the sink failed: events were lost
+}
+
+// Run runs req's steps in order and reports each through cfg.Sink.
+// Cancelling ctx kills the running step; later steps run only if their
+// if: uses always() or cancelled().
+func Run(ctx context.Context, cfg Config, req Request) Result {
+	if cfg.Sleep == nil {
+		cfg.Sleep = eval.Sleep
+	}
+	j := newJobRun(cfg, req)
+	j.send(Event{Type: EvHello, Protocol: Protocol})
+	if err := j.setup(); err != nil {
+		j.annotate(0, "error", err.Error())
+		j.status = Failure
+	} else {
+		for i, s := range req.Job.Steps {
+			j.step(ctx, i+1, s)
+		}
+	}
+	return j.finish(ctx)
+}
+
+// jobRun is one Run's state. Steps run one at a time; only send and the
+// masker are used from the output goroutines.
+type jobRun struct {
+	cfg      Config
+	req      Request
+	masker   *Masker
+	env      map[string]string // workflow env, job env, then GITHUB_ENV
+	paths    []string          // GITHUB_PATH entries, newest first
+	steps    map[string]any    // the steps context
+	status   string            // "" (success so far), Failure, Cancelled
+	exitCode int
+	mu       sync.Mutex
+	sendErr  error
+}
+
+func newJobRun(cfg Config, req Request) *jobRun {
+	m := NewMasker()
+	for _, v := range cfg.Secrets {
+		m.Add(v)
+	}
+	return &jobRun{cfg: cfg, req: req, masker: m, env: map[string]string{}, steps: map[string]any{}}
+}
+
+// setup evaluates the workflow's and the job's env:.
+func (j *jobRun) setup() error {
+	if err := j.cfg.Host.MkdirAll(j.cfg.Workdir); err != nil {
+		return fmt.Errorf("workspace: %w", err)
+	}
+	for _, layer := range []struct {
+		what string
+		m    map[string]spec.String
+	}{{"env", j.req.Workflow.Env}, {"jobs." + j.req.Job.ID + ".env", j.req.Job.Env}} {
+		vals, err := eval.Map(layer.m, j.exprEnv(nil, ""))
+		if err != nil {
+			return fmt.Errorf("%s: %w", layer.what, err)
+		}
+		for k, v := range vals {
+			j.env[k] = v
+		}
+	}
+	return nil
+}
+
+// send stamps and sends an event; the first sink error is kept.
+func (j *jobRun) send(e Event) {
+	e.Time = time.Now().UTC()
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if err := j.cfg.Sink.Send(e); err != nil && j.sendErr == nil {
+		j.sendErr = err
+	}
+}
+
+func (j *jobRun) annotate(step int, level, text string) {
+	j.send(Event{Type: EvAnnot, Step: step, Level: level, Text: j.masker.Apply(text)})
+}
+
+// finish evaluates the job's outputs and sends job-end.
+func (j *jobRun) finish(ctx context.Context) Result {
+	res := Result{Conclusion: Success, ExitCode: j.exitCode, Outputs: map[string]string{}}
+	switch {
+	case ctx.Err() != nil:
+		res.Conclusion = Cancelled
+	case j.status == Failure:
+		res.Conclusion = Failure
+	}
+	env := j.exprEnv(nil, j.status)
+	for _, k := range sortedKeys(j.req.Job.Outputs) {
+		v, err := eval.String(j.req.Job.Outputs[k], env)
+		switch {
+		case err != nil:
+			j.annotate(0, "error", fmt.Sprintf("outputs.%s: %v", k, err))
+			res.Conclusion = Failure
+		case j.masker.Apply(v) != v:
+			j.annotate(0, "warning", fmt.Sprintf("outputs.%s: skipped, it contains a secret", k))
+		default:
+			res.Outputs[k] = v
+		}
+	}
+	j.send(Event{Type: EvJobEnd, Conclusion: res.Conclusion, ExitCode: res.ExitCode, Outputs: res.Outputs})
+	res.Err = j.sendErr
+	return res
+}

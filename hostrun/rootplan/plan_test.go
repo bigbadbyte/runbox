@@ -39,7 +39,8 @@ func TestPlanOrderAndContent(t *testing.T) {
 		if s.Kind == Propagate && s.Target == "/var/lib/gha/r1/merged/mnt/repo" {
 			slave = true
 		}
-		if s.Kind == Mount && strings.HasPrefix(s.Source, "/dev/") && !strings.Contains("/dev/null /dev/zero /dev/full /dev/random /dev/urandom /dev/tty /dev/net/tun", s.Source) {
+		devs := "/dev/null /dev/zero /dev/full /dev/random /dev/urandom /dev/tty /dev/net/tun"
+		if s.Kind == Mount && strings.HasPrefix(s.Source, "/dev/") && !strings.Contains(devs, s.Source) {
 			blockDev = true
 		}
 	}

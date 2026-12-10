@@ -24,8 +24,9 @@ tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md]
 | Host: profiles, `SandboxJob` v1, admission, quotas, lifetimes, adoption, events | `hub` | done (Phase 2) |
 | Engine port + engine driver; sysbox, gVisor, kata, confined runc | `engine`, `backends/*` | done (Phase 3) |
 | Docker Engine adapter | `engine/docker` (own module) | done (Phase 3); contract passes live |
-| Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr` | RFC 003 (WIP) |
-| Command line: `runbox spec validate\|schema` | `cli`, `cmd/runbox` | RFC 003 (WIP); `runbox run` is RFC 004 |
+| Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr` | done (RFC 003) |
+| Running workflows: planner, executor, in-box agent, runners | `run/plan`, `run/exec`, `run/agent`, `run/hubrun`, `run/local`, `cmd/runbox-agent` | RFC 004 (WIP) |
+| Command line: `runbox spec validate\|schema`, `runbox run` | `cli`, `cmd/runbox` | `spec`: done; `run`: RFC 004 (WIP) |
 
 ### Properties and presets (RFC 056)
 
@@ -238,6 +239,40 @@ In Go: `spec.Parse(file, src)` returns the `*spec.Workflow` and its `Diagnostics
 (`run`, `docker://`, `./local`, GitHub actions: parsed, not run yet) and triggers are registries:
 `spec.RegisterStepKind`, `spec.RegisterTrigger`. Expression functions and contexts:
 `expr.RegisterFunc`, `expr.RegisterContext`.
+
+### Running workflows (`run/*`, `runbox run`)
+
+```
+$ runbox run -dry-run ci.yml                    # the jobs in order, with what they need
+$ runbox run -runner local -job test ci.yml     # run "test" and what it needs; exit 1 on failure
+$ runbox run -runner local -input n=3 -var ENV=dev -secret-file secrets.env ci.yml
+```
+
+`-input` values are typed by the `workflow_dispatch`/`workflow_call` declarations (defaults
+filled; undeclared or missing required inputs are errors). A secret file holds `NAME=value`
+lines; secret values are masked in every log line, annotation and output (also their base64
+forms), and a job output that contains a secret is dropped with a warning. `-q` prints only
+annotations and job results.
+
+The pieces: `plan.New` builds the job graph; `exec.Run` walks it through a `Runner` port
+(`needs`, `if:` status functions, matrix, fail-fast, `max-parallel`, `timeout-minutes`,
+`continue-on-error`, runbox `retry`). The in-box agent (`run/agent`, binary
+`cmd/runbox-agent`, built with `CGO_ENABLED=0`) runs one job's `run:` steps: it reads an
+`agent.Input` (JSON) on stdin — secrets travel only there — and writes `agent/v1` events
+(JSON lines: hello, step-start, log, output, annotation, summary, step-end, job-end) on stdout.
+It handles `GITHUB_OUTPUT`/`ENV`/`PATH`/`STEP_SUMMARY` (and `RUNBOX_*` names for the same
+files) and workflow commands (`::add-mask::`, `::group::`, `::warning::`, `::stop-commands::`, …).
+Exit codes: 0 success, 1 failure, 2 cancelled, 3 bad input.
+
+The repository's own CI is a runbox workflow, `scripts/ci.yml`:
+`go run ./cmd/runbox run -runner local scripts/ci.yml` (the gate per module, in parallel).
+
+Runners are a registry (`cli.RegisterRunner`): `local` runs steps on this host **with no
+sandbox** (trusted workflows and development only; never a default). `run/hubrun` runs each job
+instance in its own exec-mode hub sandbox, the agent bind-mounted by the profile; it refuses keys
+it can't honour yet (`services`, container keys other than `image`, `volumes`, `caches`,
+`sandbox.preset`, reusable workflows) instead of ignoring them. Step kinds other than `run:`
+fail with "not run by runbox yet" (RFC 006).
 
 ### Host layer (`hub`)
 

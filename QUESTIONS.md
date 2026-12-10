@@ -4,6 +4,20 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q25. `runbox run`: where does the hub runner get its hub configuration?
+
+- **RFC:** [004](rfc/wip/004-job-runner-and-cli.md) (design 2, 5).
+- **Blocking:** no for the CLI and the in-process runners; yes for `runbox run -runner hub` as a
+  shipped command.
+- **Context:** `run/hubrun` is done and tested end to end against `hub.New` and the fake
+  backend. The core has no hub config file format or loader: frontends build `hub.Config` in Go
+  (the GitHub adapter from its own `config.yaml`). The CLI needs profiles, backends and the
+  agent's bind mount from somewhere.
+- **Default used:** the CLI ships only the `local` runner; `hubrun` is a library a frontend
+  registers with `cli.RegisterRunner`. RFC 005 (control plane) brings the server-side config.
+- **Alternatives:** (1) a small `runbox.yaml` (profiles + backend names) read by the CLI;
+  (2) reuse the adapter's config schema; (3) make the CLI a client of the RFC 005 server only.
+
 ## Q24. Credentials for a real-GitHub dev runner pool?
 
 - **RFC:** [002](rfc/on_hold/002-generic-ci-layer.md) (host isolation, local dev deploy).

@@ -1,0 +1,149 @@
+// Package hubrun is the exec.Runner that runs a job instance in a hub
+// sandbox (RFC 004 design 2): it creates one exec-mode sandbox per
+// instance, runs the in-box agent there (its binary is bind-mounted by the
+// profile), feeds it the job on stdin, decodes its agent/v1 events and
+// removes the sandbox when the instance ends.
+package hubrun
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"sync/atomic"
+	"syscall"
+
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/hub"
+	"github.com/bigbadbyte/runbox/run/agent"
+	"github.com/bigbadbyte/runbox/run/exec"
+)
+
+// Sandboxes is what the runner needs of the hub (hub.Hub implements it).
+type Sandboxes interface {
+	Create(ctx context.Context, client string, j hub.Job) (hub.Handle, hub.Resolved, error)
+	Exec(ctx context.Context, client string, h hub.Handle, p sandbox.ProcessSpec) (sandbox.Process, error)
+	Delete(ctx context.Context, client string, h hub.Handle) error
+}
+
+// ErrNoJobEnd: the agent ended without reporting the job's end.
+var ErrNoJobEnd = errors.New("hubrun: the agent sent no job-end")
+
+// Config configures a Runner.
+type Config struct {
+	Hub     Sandboxes
+	Client  string // the hub client
+	Profile string // the hub profile; it must bind-mount the agent at Agent
+	Agent   string // the agent's path inside the box
+	Prefix  string // sandbox name prefix (names are Prefix-N, ≤ 31 chars)
+	File    string // the workflow's name
+	Source  []byte // the workflow's text (the agent parses it again)
+	Secrets map[string]string
+	Workdir string // the workspace inside the box
+	// Events receives every agent event of an instance (nil: dropped).
+	Events func(instance string, e agent.Event)
+}
+
+// Runner implements exec.Runner.
+type Runner struct {
+	cfg Config
+	n   atomic.Int64
+}
+
+// New returns a runner.
+func New(cfg Config) *Runner { return &Runner{cfg: cfg} }
+
+// RunJob implements exec.Runner.
+func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
+	j, err := jobFor(in, r.cfg.Profile, fmt.Sprintf("%s-%d", r.cfg.Prefix, r.n.Add(1)))
+	if err != nil {
+		return exec.Outcome{Result: exec.Failure, Err: err}
+	}
+	h, _, err := r.cfg.Hub.Create(ctx, r.cfg.Client, j)
+	if err != nil {
+		return exec.Outcome{Result: failOrCancel(ctx), Err: fmt.Errorf("create sandbox: %w", err)}
+	}
+	defer r.cfg.Hub.Delete(context.WithoutCancel(ctx), r.cfg.Client, h) //nolint:errcheck // the hub retries removals
+	return r.runAgent(ctx, h, in)
+}
+
+func failOrCancel(ctx context.Context) exec.Result {
+	if ctx.Err() != nil {
+		return exec.Cancelled
+	}
+	return exec.Failure
+}
+
+// runAgent starts the agent, streams its events and waits for it. When
+// ctx ends the agent gets SIGTERM: it cancels its step and reports.
+func (r *Runner) runAgent(ctx context.Context, h hub.Handle, in exec.Instance) exec.Outcome {
+	input, err := r.input(in)
+	if err != nil {
+		return exec.Outcome{Result: exec.Failure, Err: err}
+	}
+	pr, pw := io.Pipe()
+	var stderr bytes.Buffer
+	proc, err := r.cfg.Hub.Exec(context.WithoutCancel(ctx), r.cfg.Client, h, sandbox.ProcessSpec{
+		Args: []string{r.cfg.Agent}, Env: []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root"},
+		Stdin: bytes.NewReader(input), Stdout: pw, Stderr: &stderr,
+	})
+	if err != nil {
+		return exec.Outcome{Result: exec.Failure, Err: fmt.Errorf("start agent: %w", err)}
+	}
+	var end *agent.Event
+	var decErr error
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		decErr = agent.Decode(pr, func(e agent.Event) error { return r.event(in.Name, e, &end) })
+		io.Copy(io.Discard, pr) //nolint:errcheck // drain so the agent never blocks
+	}()
+	stop := context.AfterFunc(ctx, func() { proc.Signal(syscall.SIGTERM) }) //nolint:errcheck // best effort
+	st, err := proc.Wait(context.WithoutCancel(ctx))
+	stop()
+	pw.Close()
+	wg.Wait()
+	return outcome(end, st, errors.Join(err, decErr), stderr.String())
+}
+
+func (r *Runner) event(name string, e agent.Event, end **agent.Event) error {
+	if e.Type == agent.EvJobEnd {
+		c := e
+		*end = &c
+	}
+	if r.cfg.Events != nil {
+		r.cfg.Events(name, e)
+	}
+	return nil
+}
+
+// outcome reads the job-end event; without one the instance failed.
+func outcome(end *agent.Event, st sandbox.ExitStatus, err error, stderr string) exec.Outcome {
+	if end == nil {
+		if err == nil {
+			err = ErrNoJobEnd
+		}
+		return exec.Outcome{Result: exec.Failure, ExitCode: st.Code, Err: fmt.Errorf("agent (exit %d): %w: %s", st.Code, err, stderr)}
+	}
+	res := map[string]exec.Result{agent.Success: exec.Success, agent.Cancelled: exec.Cancelled}[end.Conclusion]
+	if res == "" {
+		res = exec.Failure
+	}
+	return exec.Outcome{Result: res, ExitCode: end.ExitCode, Outputs: end.Outputs}
+}
+
+// input is the agent's stdin: the job and the secrets it may see.
+func (r *Runner) input(in exec.Instance) ([]byte, error) {
+	b, err := json.Marshal(agent.Input{
+		Protocol: agent.Protocol, File: r.cfg.File, Source: string(r.cfg.Source), Job: in.Job.ID,
+		Contexts: in.Contexts, Secrets: agent.JobSecrets(in.Job, r.cfg.Secrets), Workdir: r.cfg.Workdir,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("agent input: %w", err)
+	}
+	return b, nil
+}

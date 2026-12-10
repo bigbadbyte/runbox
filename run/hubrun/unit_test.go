@@ -1,0 +1,189 @@
+package hubrun
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/hub"
+	"github.com/bigbadbyte/runbox/run/exec"
+	"github.com/bigbadbyte/runbox/spec"
+)
+
+var errBoom = errors.New("boom")
+
+// stub is a Sandboxes whose process writes a fixed agent stream.
+type stub struct {
+	createErr error
+	execErr   error
+	stream    string
+	code      int
+	waitErr   error
+	block     bool
+	jobs      []hub.Job
+	deleted   int
+	signalled bool
+}
+
+func (s *stub) Create(_ context.Context, _ string, j hub.Job) (hub.Handle, hub.Resolved, error) {
+	s.jobs = append(s.jobs, j)
+	return "ci." + hub.Handle(j.Name), hub.Resolved{}, s.createErr
+}
+
+func (s *stub) Delete(context.Context, string, hub.Handle) error { s.deleted++; return nil }
+
+func (s *stub) Exec(_ context.Context, _ string, _ hub.Handle, p sandbox.ProcessSpec) (sandbox.Process, error) {
+	if s.execErr != nil {
+		return nil, s.execErr
+	}
+	io.Copy(io.Discard, p.Stdin) //nolint:errcheck
+	pr := &stubProc{s: s, done: make(chan struct{})}
+	go func() {
+		io.WriteString(p.Stdout, s.stream) //nolint:errcheck
+		if !s.block {
+			close(pr.done)
+		}
+	}()
+	return pr, nil
+}
+
+type stubProc struct {
+	s    *stub
+	done chan struct{}
+}
+
+func (p *stubProc) Wait(context.Context) (sandbox.ExitStatus, error) {
+	<-p.done
+	return sandbox.ExitStatus{Code: p.s.code}, p.s.waitErr
+}
+
+func (p *stubProc) Signal(os.Signal) error {
+	p.s.signalled = true
+	close(p.done)
+	return nil
+}
+
+const hello = `{"type":"hello","protocol":"agent/v1"}` + "\n"
+
+func jobOf(t *testing.T, src string) *spec.Job {
+	t.Helper()
+	w, ds := spec.Parse("w.yml", []byte(src))
+	if ds.HasErrors() {
+		t.Fatalf("%s", ds)
+	}
+	return w.Jobs[0]
+}
+
+const plain = "on: push\njobs:\n  a: {runs-on: x, steps: [{run: x}]}\n"
+
+func runOne(t *testing.T, s *stub, ctx context.Context, src string) exec.Outcome {
+	t.Helper()
+	r := New(Config{Hub: s, Client: "c", Profile: "ci", Agent: "/a", Prefix: "t", Source: []byte(src)})
+	return r.RunJob(ctx, exec.Instance{Job: jobOf(t, src), Name: "a"})
+}
+
+func TestOutcomes(t *testing.T) {
+	for name, c := range map[string]struct {
+		s    *stub
+		want exec.Result
+		err  string
+	}{
+		"success":  {&stub{stream: hello + `{"type":"job-end","conclusion":"success","outputs":{"o":"1"}}` + "\n"}, exec.Success, ""},
+		"failure":  {&stub{stream: hello + `{"type":"job-end","conclusion":"failure","exitCode":4}` + "\n", code: 1}, exec.Failure, ""},
+		"cancel":   {&stub{stream: hello + `{"type":"job-end","conclusion":"cancelled"}` + "\n", code: 2}, exec.Cancelled, ""},
+		"no end":   {&stub{stream: hello, code: 3}, exec.Failure, "no job-end"},
+		"bad":      {&stub{stream: "junk"}, exec.Failure, "decode"},
+		"wait err": {&stub{stream: hello, waitErr: errBoom}, exec.Failure, "boom"},
+		"create":   {&stub{createErr: errBoom}, exec.Failure, "create sandbox: boom"},
+		"exec":     {&stub{execErr: errBoom}, exec.Failure, "start agent: boom"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := runOne(t, c.s, context.Background(), plain)
+			if o.Result != c.want || (c.err == "") != (o.Err == nil) || (o.Err != nil && !strings.Contains(o.Err.Error(), c.err)) {
+				t.Fatalf("%+v", o)
+			}
+			if name == "failure" && o.ExitCode != 4 || name == "success" && o.Outputs["o"] != "1" {
+				t.Fatalf("%+v", o)
+			}
+			if name != "create" && c.s.deleted != 1 {
+				t.Fatal("sandbox not deleted")
+			}
+		})
+	}
+}
+
+func TestCancelSignalsAgent(t *testing.T) {
+	s := &stub{stream: hello, block: true}
+	ctx, cancel := context.WithCancel(context.Background())
+	go cancel()
+	o := runOne(t, s, ctx, plain)
+	if !s.signalled || o.Result != exec.Failure {
+		t.Fatalf("%+v", o)
+	}
+	s = &stub{createErr: errBoom}
+	if o := runOne(t, s, ctx, plain); o.Result != exec.Cancelled {
+		t.Fatalf("%+v", o)
+	}
+}
+
+func TestJobFor(t *testing.T) {
+	src := `on: push
+jobs:
+  a:
+    runs-on: x
+    container: {image: "img:${{ matrix.v }}"}
+    sandbox: {backend: gvisor}
+    resources: {cpus: 2, memoryMB: 512, diskMB: 100}
+    strategy: {matrix: {v: [1]}}
+    steps: [{run: x}]
+`
+	s := &stub{stream: hello + `{"type":"job-end","conclusion":"success"}` + "\n"}
+	r := New(Config{Hub: s, Profile: "ci", Prefix: "rb"})
+	r.RunJob(context.Background(), exec.Instance{Job: jobOf(t, src), Contexts: map[string]any{"matrix": map[string]any{"v": "1"}}})
+	j := s.jobs[0]
+	if j.Name != "rb-1" || j.Mode != hub.ModeExec || j.Start.Image != "img:1" || j.Start.Runtime != "gvisor" ||
+		j.Start.Resources.CPUs != 2 || j.Start.Resources.MemoryMB != 512 || j.Start.Resources.DiskMB != 100 {
+		t.Fatalf("%+v", j)
+	}
+}
+
+func TestJobForErrors(t *testing.T) {
+	bad := `"${{ fromJSON('{') }}"`
+	for name, c := range map[string]struct{ job, want string }{
+		"services":  {"services: {db: {image: pg}}", "services"},
+		"container": {"container: {image: a, options: --x}", "other than image"},
+		"volumes":   {"volumes: [{name: v, path: /v}]", "volumes"},
+		"caches":    {"caches: [{key: k, paths: [p]}]", "caches"},
+		"preset":    {"sandbox: {preset: hardened}", "sandbox.preset"},
+		"image":     {"container: {image: " + bad + "}", "container.image"},
+		"memory":    {"resources: {memoryMB: " + bad + "}", "resources.memoryMB"},
+		"cpus":      {"resources: {cpus: " + bad + "}", "resources.cpus"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := "on: push\njobs:\n  a:\n    runs-on: x\n    " + c.job + "\n    steps: [{run: x}]\n"
+			w, ds := spec.Parse("w.yml", []byte(src))
+			if ds.HasErrors() {
+				t.Fatalf("%s", ds)
+			}
+			o := New(Config{Hub: &stub{}}).RunJob(context.Background(), exec.Instance{Job: w.Jobs[0]})
+			if o.Result != exec.Failure || o.Err == nil || !strings.Contains(o.Err.Error(), c.want) {
+				t.Fatalf("%+v", o)
+			}
+		})
+	}
+	j := &spec.Job{ID: "a", Uses: spec.String{Value: "./w.yml"}}
+	if err := supported(j); !errors.Is(err, ErrUnsupported) {
+		t.Fatal(err)
+	}
+}
+
+func TestInputError(t *testing.T) {
+	r := New(Config{})
+	if _, err := r.input(exec.Instance{Job: &spec.Job{}, Contexts: map[string]any{"x": func() {}}}); err == nil {
+		t.Fatal("want marshal error")
+	}
+}

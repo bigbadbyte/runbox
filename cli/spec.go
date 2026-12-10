@@ -15,7 +15,8 @@ func Root() *Group {
 	return NewGroup("runbox", "runbox runs CI jobs in sandboxes.").
 		Add(NewGroup("runbox spec", "Workflow files: check them, print their JSON Schema.").
 			Add(validateCmd{readFile: os.ReadFile}).
-			Add(schemaCmd{}))
+			Add(schemaCmd{})).
+		Add(runCmd{})
 }
 
 // validateCmd is `runbox spec validate [-json] [-werror] <file>...`.

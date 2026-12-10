@@ -42,7 +42,8 @@ func HostHandler(ctx context.Context, p sandbox.ProcessSpec) (sandbox.ExitStatus
 var AllFeatures = sandbox.NewSet(
 	sandbox.FeatureRootFSDir, sandbox.FeatureReadOnlyRoot, sandbox.FeatureInit, sandbox.FeatureMounts,
 	sandbox.FeatureReadOnlyMounts, sandbox.FeatureMountsReceive, sandbox.FeatureNetworkHost, sandbox.FeatureNetworkNone,
-	sandbox.FeatureLimitCPU, sandbox.FeatureLimitMemory, sandbox.FeatureLimitPids, sandbox.FeatureLimitFloors, sandbox.FeatureLimitIO, sandbox.FeatureLimitParent, sandbox.FeatureTmpfs, sandbox.FeatureShm, sandbox.FeatureReadOnlyPaths, sandbox.FeatureIDMap,
+	sandbox.FeatureLimitCPU, sandbox.FeatureLimitMemory, sandbox.FeatureLimitPids, sandbox.FeatureLimitFloors, sandbox.FeatureLimitIO, sandbox.FeatureLimitParent,
+	sandbox.FeatureTmpfs, sandbox.FeatureShm, sandbox.FeatureReadOnlyPaths, sandbox.FeatureIDMap,
 	sandbox.FeatureLabels, sandbox.FeatureStdin, sandbox.FeatureStderr, sandbox.FeatureExecFiles,
 	sandbox.FeatureImage, sandbox.FeatureNetworkNamed, sandbox.FeatureDNS, sandbox.FeatureKeep,
 )

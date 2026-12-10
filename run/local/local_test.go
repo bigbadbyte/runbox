@@ -1,0 +1,75 @@
+package local
+
+import (
+	"context"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/bigbadbyte/runbox/run/agent"
+	"github.com/bigbadbyte/runbox/run/exec"
+	"github.com/bigbadbyte/runbox/run/plan"
+	"github.com/bigbadbyte/runbox/spec"
+)
+
+const src = `on: push
+jobs:
+  a:
+    runs-on: x
+    secrets: [S]
+    outputs: {o: "${{ steps.s.outputs.o }}"}
+    steps:
+      - {id: s, shell: sh, run: 'echo "o=${{ secrets.S }}${{ secrets.HIDDEN }}x" >> "$GITHUB_OUTPUT"; echo ${{ secrets.S }}'}
+  b:
+    runs-on: x
+    needs: a
+    steps: [{shell: sh, run: "exit 3"}]
+  c:
+    runs-on: x
+    needs: b
+    if: always()
+    steps: [{shell: sh, run: "sleep 5"}]
+`
+
+func TestLocal(t *testing.T) {
+	w, ds := spec.Parse("w.yml", []byte(src))
+	if ds.HasErrors() {
+		t.Fatalf("%s", ds)
+	}
+	p, err := plan.New(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var logs []string
+	r := New(Config{Workdir: t.TempDir(), TempDir: t.TempDir(), BaseEnv: map[string]string{"PATH": os.Getenv("PATH")},
+		Secrets: map[string]string{"S": "sss", "HIDDEN": "hhh"},
+		Events: func(inst string, e agent.Event) {
+			if e.Type == agent.EvLog {
+				mu.Lock()
+				logs = append(logs, inst+":"+e.Text)
+				mu.Unlock()
+			}
+		}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rep := exec.Run(ctx, p, exec.Config{Runner: exec.RunnerFunc(func(ctx context.Context, in exec.Instance) exec.Outcome {
+		if in.Job.ID == "c" {
+			c, stop := context.WithCancel(ctx)
+			stop()
+			return r.RunJob(c, in)
+		}
+		return r.RunJob(ctx, in)
+	})})
+	a, b, c := rep.Job("a"), rep.Job("b"), rep.Job("c")
+	if a.Result != exec.Success || a.Outputs["o"] != "" || b.Result != exec.Failure || b.Instances[0].Result != exec.Failure || c.Result != exec.Cancelled {
+		t.Fatalf("%+v %+v %+v", a, b, c)
+	}
+	if strings.Join(logs, "|") != "a:***" {
+		t.Fatal(logs)
+	}
+	if New(Config{}).RunJob(ctx, exec.Instance{Workflow: w, Job: w.Jobs[0]}).Result != exec.Failure {
+		t.Fatal("no PATH: want failure")
+	}
+}

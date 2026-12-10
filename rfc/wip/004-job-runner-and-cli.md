@@ -60,5 +60,27 @@ cleanup, using the existing hub (profiles, admission, lifetimes) and backends.
   run-wide), `continue-on-error`, `timeout-minutes` (default 360), runbox `retry` (attempts,
   backoff, exit codes). Job outputs come evaluated from the Runner (in-box `steps` context);
   instances merge, last non-empty wins. 96.9 % coverage, `-race`.
-- Next: `run/agent` (steps in the box, protocol `agent/v1`), `cmd/runbox-agent`, the hub Runner,
-  then the CLI.
+- `run/internal/eval`: run-time values shared by exec and the agent (if:, strings, maps, bools,
+  numbers, timeout-minutes, retry, sleep). 100 %.
+- `run/agent` + `cmd/runbox-agent`: steps of one job; `agent.Input` (JSON) on stdin (secrets
+  only there), `agent/v1` JSON-line events on stdout; env layering (workflow, job, GITHUB_ENV,
+  step), GITHUB_PATH, file commands (registry `fileAppliers`, `RUNBOX_*` aliases), workflow
+  commands, masking (plain, multi-line, base64), step `if:`/`continue-on-error`/`retry`/
+  `timeout-minutes`, `steps.<id>.{outcome,conclusion,outputs}`, outputs with secrets dropped;
+  `OSHost` (own process group, SIGTERM then SIGKILL, files 0600). Step kinds are a registry;
+  only `run:` for now (RFC 006). 99 % / 100 %.
+- `run/hubrun`: Runner on a hub `Sandboxes` port (one exec-mode sandbox per instance, agent
+  via Exec with stdin, SIGTERM on cancel, sandbox always deleted); maps `container.image`,
+  `sandbox.backend`, `resources`; refuses services, container extras, volumes, caches,
+  `sandbox.preset`, reusable workflows (`ErrUnsupported`). End to end on `hub.New` +
+  `sandboxtest.Backend`. 99 %.
+- `run/local`: in-process Runner, no isolation, only by name. 100 %.
+- CLI `runbox run` (`-job -input -var -secret-file -runner -workdir -dry-run -q`), runner
+  registry `cli.RegisterRunner` (built in: `local`); typed inputs. 98.6 %. Hub runner config:
+  QUESTIONS.md Q25.
+- Not done: ports `LogSink`/`SecretSource`/`ArtifactStore`/`CacheStore` (design 4; the CLI
+  printer and secret file are the local defaults today), services, volumes, caches, live sysbox
+  test.
+- `scripts/ci.yml`: the repository's own CI as a runbox workflow (line cap, then the gate per
+  module as a matrix with `max-parallel`, `timeout-minutes`, `retry`); `scripts/gate.sh` takes
+  module arguments. Run: `runbox run -runner local scripts/ci.yml`.

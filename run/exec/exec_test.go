@@ -364,27 +364,6 @@ func TestJobErrors(t *testing.T) {
 	}
 }
 
-func TestRetryBackoffError(t *testing.T) {
-	_, err := retryOf(&spec.Retry{Backoff: spec.String{Value: "soon"}}, nil)
-	if err == nil || !strings.Contains(err.Error(), "retry.backoff") {
-		t.Fatal(err)
-	}
-}
-
-func TestSleep(t *testing.T) {
-	if err := sleep(context.Background(), 0); err != nil {
-		t.Fatal(err)
-	}
-	if err := sleep(context.Background(), time.Microsecond); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if err := sleep(ctx, time.Hour); err == nil {
-		t.Fatal("want cancelled")
-	}
-}
-
 func TestRunnerFuncAndConclude(t *testing.T) {
 	o := RunnerFunc(func(context.Context, Instance) Outcome { return Outcome{Result: Success} }).RunJob(context.Background(), Instance{})
 	if o.Result != Success || conclude(nil) != Skipped || conclude([]InstanceReport{{Result: Cancelled}, {Result: Success}}) != Cancelled {

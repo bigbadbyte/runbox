@@ -10,16 +10,18 @@ import (
 	"context"
 	"sync"
 
+	"github.com/bigbadbyte/runbox/run/internal/eval"
 	"github.com/bigbadbyte/runbox/run/plan"
 	"github.com/bigbadbyte/runbox/spec"
 )
 
 // Instance is one job (one matrix combination) to run.
 type Instance struct {
-	Job   *spec.Job
-	Name  string // the job id plus the matrix suffix, e.g. "build (1.24, linux)"
-	Index int    // strategy.job-index
-	Total int    // strategy.job-total
+	Workflow *spec.Workflow
+	Job      *spec.Job
+	Name     string // the job id plus the matrix suffix, e.g. "build (1.24, linux)"
+	Index    int    // strategy.job-index
+	Total    int    // strategy.job-total
 	// Contexts are what its expressions see: github, inputs, vars, needs,
 	// matrix and strategy (JSON-shaped).
 	Contexts map[string]any
@@ -61,12 +63,12 @@ type Config struct {
 // running instances get a cancelled context, jobs not started are
 // cancelled unless their if: says always().
 func Run(ctx context.Context, p *plan.Plan, cfg Config) *Report {
-	w := &walker{cfg: cfg, done: map[*plan.Node]chan struct{}{}, reports: map[*plan.Node]*JobReport{}}
+	w := &walker{cfg: cfg, wf: p.Workflow, done: map[*plan.Node]chan struct{}{}, reports: map[*plan.Node]*JobReport{}}
 	if cfg.MaxParallel > 0 {
 		w.slots = make(chan struct{}, cfg.MaxParallel)
 	}
 	if w.cfg.Sleep == nil {
-		w.cfg.Sleep = sleep
+		w.cfg.Sleep = eval.Sleep
 	}
 	for _, n := range p.Nodes {
 		w.done[n] = make(chan struct{})
@@ -97,6 +99,7 @@ func Run(ctx context.Context, p *plan.Plan, cfg Config) *Report {
 // goroutine and read by dependents after its done channel is closed.
 type walker struct {
 	cfg     Config
+	wf      *spec.Workflow
 	slots   chan struct{}
 	done    map[*plan.Node]chan struct{}
 	reports map[*plan.Node]*JobReport

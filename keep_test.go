@@ -32,7 +32,8 @@ func TestSpecKeep(t *testing.T) {
 		{Name: "v", Target: "/m"}, {Name: "v", Target: "rel"}, {Name: "w", Target: "/"},
 	}}}
 	err := bad.Validate()
-	for _, m := range []string{`keep key "K"`, `owner "O" can't keep`, `keep volume target "/m"`, `keep volume name "v"`, `keep volume target "rel"`, `keep volume target "/"`} {
+	for _, m := range []string{`keep key "K"`, `owner "O" can't keep`, `keep volume target "/m"`, `keep volume name "v"`,
+		`keep volume target "rel"`, `keep volume target "/"`} {
 		if err == nil || !strings.Contains(err.Error(), m) {
 			t.Errorf("error %v lacks %q", err, m)
 		}

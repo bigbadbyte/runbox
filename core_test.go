@@ -187,7 +187,8 @@ func TestSpecValidate(t *testing.T) {
 	if !errors.Is(err, sandbox.ErrInvalidSpec) {
 		t.Fatalf("want ErrInvalidSpec, got %v", err)
 	}
-	for _, m := range []string{"owner is required", "name", "network", "dns", "image", "mount", "rootfs", "read-only path \"/\"", "read-only path \"etc\"", "tmp noexec", "io limits", "cgroup parent"} {
+	for _, m := range []string{"owner is required", "name", "network", "dns", "image", "mount", "rootfs",
+		"read-only path \"/\"", "read-only path \"etc\"", "tmp noexec", "io limits", "cgroup parent"} {
 		if !strings.Contains(err.Error(), m) {
 			t.Errorf("error %q lacks %q (every violation must be listed)", err, m)
 		}
@@ -213,14 +214,16 @@ func TestSpecFeatures(t *testing.T) {
 	s := sandbox.Spec{
 		RootFS: sandbox.RootFS{Dir: "/img", ReadOnly: true}, Init: []string{"x"},
 		Mounts:  []sandbox.Mount{{Source: "/a", Target: "/b"}, {Source: "/c", Target: "/d", ReadOnly: true}},
-		Network: sandbox.NetworkHost, Limits: sandbox.Limits{CPUMillis: 1, MemoryBytes: 1, Pids: 1, IOWeight: 10, IO: sandbox.IOLimits{Device: "8:0", WriteIOPS: 1}, Parent: "x.slice"},
+		Network: sandbox.NetworkHost, Limits: sandbox.Limits{CPUMillis: 1, MemoryBytes: 1, Pids: 1, IOWeight: 10,
+			IO: sandbox.IOLimits{Device: "8:0", WriteIOPS: 1}, Parent: "x.slice"},
 		FS:     sandbox.FS{TmpBytes: 1, ShmBytes: 1, ReadOnlyPaths: []string{"/etc"}},
 		GIDMap: []sandbox.IDMapping{{}}, Labels: map[string]string{"a": "b"}, Image: "i", DNS: []string{"1.1.1.1"},
 	}
 	got := sandbox.SpecFeatures(s)
 	for _, f := range []sandbox.Feature{sandbox.FeatureRootFSDir, sandbox.FeatureReadOnlyRoot, sandbox.FeatureInit,
 		sandbox.FeatureMounts, sandbox.FeatureReadOnlyMounts, sandbox.FeatureNetworkHost, sandbox.FeatureLimitCPU,
-		sandbox.FeatureLimitMemory, sandbox.FeatureLimitPids, sandbox.FeatureLimitFloors, sandbox.FeatureLimitIO, sandbox.FeatureLimitParent, sandbox.FeatureTmpfs, sandbox.FeatureShm, sandbox.FeatureReadOnlyPaths, sandbox.FeatureIDMap, sandbox.FeatureLabels,
+		sandbox.FeatureLimitMemory, sandbox.FeatureLimitPids, sandbox.FeatureLimitFloors, sandbox.FeatureLimitIO, sandbox.FeatureLimitParent,
+		sandbox.FeatureTmpfs, sandbox.FeatureShm, sandbox.FeatureReadOnlyPaths, sandbox.FeatureIDMap, sandbox.FeatureLabels,
 		sandbox.FeatureImage, sandbox.FeatureDNS} {
 		if !got.Has(f) {
 			t.Errorf("feature %s not detected", f)

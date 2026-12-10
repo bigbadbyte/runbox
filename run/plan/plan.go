@@ -26,7 +26,8 @@ func (n *Node) ID() string { return n.Job.ID }
 // Plan is the jobs to run in a dependency order (a job after all it needs;
 // ties in document order).
 type Plan struct {
-	Nodes []*Node
+	Workflow *spec.Workflow
+	Nodes    []*Node
 }
 
 // Node returns the node of a job id, or nil.
@@ -80,7 +81,7 @@ func New(w *spec.Workflow, jobs ...string) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Plan{Nodes: order}, nil
+	return &Plan{Workflow: w, Nodes: order}, nil
 }
 
 func selected(nodes map[string]*Node, w *spec.Workflow, jobs []string) ([]*Node, error) {

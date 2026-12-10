@@ -1,0 +1,40 @@
+# runbox's own CI as a runbox workflow (RFC 004): the gate, one job per Go
+# module, plus the 160-column line cap. Not under .github/workflows on
+# purpose: it runs with `runbox run`, never on GitHub's runners.
+#
+#   go run ./cmd/runbox run -runner local scripts/ci.yml
+#   go run ./cmd/runbox run -runner local -input modules='["."]' scripts/ci.yml
+on:
+  workflow_dispatch:
+    inputs:
+      modules:
+        description: JSON list of modules to gate
+        type: string
+        default: '[".", "engine/docker", "adapters/ci", "adapters/gha"]'
+env:
+  GOFLAGS: -buildvcs=false
+jobs:
+  lines:
+    runs-on: linux
+    steps:
+      # adapters/ci is excluded: gha-scaleset code ported as is (RFC 002, on hold) with 123
+      # long help strings and fixtures; it is shortened when RFC 002 resumes.
+      - name: no line over 160 characters
+        shell: bash
+        run: |
+          long="$(git ls-files '*.go' ':!adapters/ci' | xargs awk 'length > 160 {print FILENAME":"FNR}')"
+          if [ -n "$long" ]; then echo "$long"; echo "::error::lines over 160 characters"; exit 1; fi
+  gate:
+    runs-on: linux
+    needs: lines
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        module: ${{ fromJSON(inputs.modules) }}
+    steps:
+      - name: gate ${{ matrix.module }}
+        shell: bash
+        run: scripts/gate.sh "${{ matrix.module }}"
+        retry: {attempts: 2, on: [1]}
