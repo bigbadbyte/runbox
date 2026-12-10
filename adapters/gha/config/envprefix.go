@@ -24,6 +24,13 @@ func SetEnvPrefix(p string) error {
 	return nil
 }
 
+// namePrefix starts the runner name default <namePrefix><profile>- (RFC
+// 002: a CI profile's own).
+var namePrefix = "gha-"
+
+// SetNamePrefix sets the runner name default's prefix. Set once at startup.
+func SetNamePrefix(p string) { namePrefix = p }
+
 // EnvPrefix is the current env prefix.
 func EnvPrefix() string { return envPrefix }
 

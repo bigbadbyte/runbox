@@ -16,10 +16,9 @@ import (
 
 // Host-isolation names (RFC 002): -instance <name> or env
 // GHA_SCALESET_INSTANCE gives this install its own set; none = gha-scaleset's.
-const (
-	instanceFlag = "instance"
-	instanceEnv  = "GHA_SCALESET_INSTANCE"
-)
+const instanceFlag = "instance"
+
+var instanceEnv = "GHA_SCALESET_INSTANCE"
 
 var (
 	defaultStateDir = instance.Default.StateDir // without $STATE_DIRECTORY

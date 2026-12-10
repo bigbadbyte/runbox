@@ -55,8 +55,12 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   registry, scheduler, logs, vars/secrets; Q22–Q23, all answered). Next: RFC 002 profile
   type; then RFC 003.
 - AGENTS.md / DEVELOPMENT.md copied here unchanged (Q19 answered by doing it: main has them).
-- Next (RFC 002 Design, in gated commits): a `Profile` type with the GitHub defaults; metrics
-  namespace as a parameter (incl. `clonevol.go` `"gha_scaleset_volume_"` and perrun); env prefix
-  in config (`EnvName`, `removed.go`, `deprecated.go`, `profiles_args.go`, `jobvol.EnvMounts`,
-  `reloadwire.envDocFile`); driver-owned options; move to `adapters/ci`; a test-only second
-  profile (`ci_test` / `CITEST_`); a deps test.
+- RFC 002 done on `ci-split`:
+  - metrics namespace parameter (`a870e51`);
+  - config env prefix parameter (`5c5de27`);
+  - `profile` package with `applyProfile` and a deps test (see the RFC 002 progress notes).
+- Next (RFC 002 Design, in gated commits):
+  - driver-owned options (`ci.Driver.Options`);
+  - move to `adapters/ci` (open question 1: default is a new module);
+  - scaler end to end with the `ci_test` profile and a fake driver;
+  - `adapters/ci` README.

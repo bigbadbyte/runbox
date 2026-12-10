@@ -145,15 +145,24 @@ func WarnEscapable(log *slog.Logger, r Runtime) {
 	}
 }
 
-// Labels runner images declare (gha-scaleset's).
-const (
+// Labels runner images declare (gha-scaleset's; SetLabelPrefix moves them).
+var (
 	LabelContract = "io.bbb.gha-scaleset.contract" // CI contract, e.g. github/v1
 	LabelRuntimes = "io.bbb.gha-scaleset.runtimes" // e.g. "sysbox-runc,runc"; missing = sysbox-runc only
 	// LabelRunnerVersion is the runner image's version; images without it
 	// fall back to LabelOCIVersion (gha-scaleset imageinfo.go).
 	LabelRunnerVersion = "io.bbb.gha-scaleset.runner-version"
-	LabelOCIVersion    = "org.opencontainers.image.version"
 )
+
+// LabelOCIVersion is the standard image version label.
+const LabelOCIVersion = "org.opencontainers.image.version"
+
+// SetLabelPrefix sets the image labels to <p>contract, <p>runtimes and
+// <p>runner-version (RFC 002: a CI profile's own). Set once at startup.
+// LabelGHAScalesetManaged stays: the switch guard looks for gha-scaleset's.
+func SetLabelPrefix(p string) {
+	LabelContract, LabelRuntimes, LabelRunnerVersion = p+"contract", p+"runtimes", p+"runner-version"
+}
 
 // ImageInspector reads a local image's labels (engine.Keeper's ImageInfo).
 type ImageInspector interface {

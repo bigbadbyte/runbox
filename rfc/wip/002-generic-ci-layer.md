@@ -44,6 +44,42 @@ the config, so the config goldens are unchanged. `depends: ["001"]` is still ope
 said on 2026-12-10 "stay in our branch", so this work proceeds on the branch, and nothing is
 released before 001. Next: the profile type, then the namespace and env prefix as parameters.
 
+**Progress 2026-12-10 (profile, done before the moves):**
+- `metrics.Options.Namespace` ("" = `gha_scaleset`) reaches every series, including clonevol,
+  dns, registry_cache and per_run. `metrics/namespace_test.go` checks that all series are
+  `ci_test_*`.
+- `config.SetEnvPrefix` (default `GHA_SCALESET_`) covers env names, env parsing (root, aux,
+  volumes, deprecated, removed) and help, schema, profile and volume texts.
+  `config/envprefix_test.go` checks a `CITEST_` prefix with no `GHA_SCALESET` anywhere.
+- Package `adapters/gha/profile` holds `Profile` and `profile.GitHub`. It moves to
+  `adapters/ci/profile` with the package moves.
+- `cmd/.../profile.go` `applyProfile` sets the namespace, env prefix (also `JOB_MOUNTS`,
+  `CONFIG_DOC`, `INSTANCE`), image labels, phases file and runner name prefix.
+- `profile/deps_test.go`: no package except `driver/github` and the binary imports
+  `actions/scaleset` or the driver.
+- Goldens and schema are unchanged.
+- **Deviation from Design 1 ("no package globals"):** the names are set once at startup through
+  setters, as `instance` does, instead of being passed at construction. Threading the value
+  through every constructor would touch most packages before the moves. Revisit while moving
+  each package to `adapters/ci`.
+- The switch guard label `io.bbb.gha-scaleset.managed` stays fixed: it detects the old
+  gha-scaleset's runners.
+
+**Plan for Design 2 (driver-owned keys), from reading the code:**
+- Today `config.Config` has `App AppConfig`, `Token` and `ScaleSet.RunnerGroup`.
+  `credentialsOptions()` (group 2 of `optionGroups`) and `runnerGroup` (in `scalesetOptions`)
+  bind to those fields. Only `Config.PoolSpec`, `App.finalize`/`validate` and `drop.go` (key
+  file paths) read them; the scaler and app never do.
+- Step 1: a registry of option groups, `config.RegisterOptionGroup(after string, g func()
+  []Option)`, with an exported `Option` builder. `optionGroups` then becomes the core groups plus
+  registered ones at their recorded positions, so the help, schema and golden order stay the
+  same. The GitHub driver package registers `credentials` after `scaleset`.
+- Step 2: the driver's values live in a driver section that the driver decodes. The YAML keys
+  stay top level (`app`, `token`) through an inline `map[string]yaml.Node`, so `-print-config`
+  and the schema stay byte-identical. `PoolSpec.Credentials` then comes from
+  `Driver.Credentials(section)`.
+- Gate each step on the unchanged `flags`/`env`/`print-config` goldens and the schema test.
+
 ## Problem
 `adapters/gha` (the `sandbox-adapter-gha` binary) is gha-scaleset's successor. Most of it is not
 GitHub-specific: scaler, admission, volumes, clone pools, disks, firewall, metrics, config

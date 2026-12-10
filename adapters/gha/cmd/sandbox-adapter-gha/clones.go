@@ -131,7 +131,7 @@ func cloneMetrics(res *config.Resolved, reg *metrics.Registry, do clonemgr.Doer)
 	if do == nil || res.MetricsListen == "" {
 		return
 	}
-	c := metrics.NewCloneCollector()
+	c := metrics.NewCloneCollector(reg.Options())
 	pools := map[string]*metrics.CloneStats{}
 	keys := map[string]string{}
 	for _, p := range res.Profiles {

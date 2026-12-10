@@ -30,7 +30,7 @@ import (
 const restartCode = 75
 
 // envDocFile: in the child, the document the parent keeps current.
-const envDocFile = "GHA_SCALESET_CONFIG_DOC"
+var envDocFile = "GHA_SCALESET_CONFIG_DOC"
 
 // docSourceFor: the document source of this process: in a dropped child
 // the copy the root parent keeps current; else the owned source.

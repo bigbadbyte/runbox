@@ -15,12 +15,12 @@ import (
 func serviceMetrics(res *config.Resolved, reg *metrics.Registry) {
 	if res.RegistryCache.Enabled {
 		g := prometheus.NewRegistry()
-		g.MustRegister(metrics.NewRegistryCacheCollector(hostsvc.NewCacheClient(res.RegistryCache.Control)))
+		g.MustRegister(metrics.NewRegistryCacheCollector(hostsvc.NewCacheClient(res.RegistryCache.Control), reg.Options()))
 		reg.AddSegment("registry_cache", g)
 	}
 	if res.DNS.Enabled && anyForwarder(res) {
 		g := prometheus.NewRegistry()
-		g.MustRegister(metrics.NewDNSCollector(hostsvc.NewDNSControl(res.DNS.Control)))
+		g.MustRegister(metrics.NewDNSCollector(hostsvc.NewDNSControl(res.DNS.Control), reg.Options()))
 		reg.AddSegment("dns", g)
 	}
 }

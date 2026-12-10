@@ -385,9 +385,9 @@ func (c *Config) finalize(profile string, skipSecrets bool) error {
 	c.Volumes.applyDefaults()
 	if c.Run.NamePrefix == "" {
 		if profile == DefaultProfile {
-			c.Run.NamePrefix = "gha-" + c.Name + "-"
+			c.Run.NamePrefix = namePrefix + c.Name + "-"
 		} else {
-			c.Run.NamePrefix = "gha-" + profile + "-"
+			c.Run.NamePrefix = namePrefix + profile + "-"
 		}
 	}
 	if err := c.App.finalize(skipSecrets); err != nil {

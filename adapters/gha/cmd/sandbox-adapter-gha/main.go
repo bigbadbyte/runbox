@@ -140,6 +140,9 @@ func prepareRun(args []string, stderr io.Writer, d *deps) (*cliFlags, *config.Re
 }
 
 func run(ctx context.Context, args []string, stderr io.Writer, d deps) error {
+	if err := applyProfile(prof); err != nil {
+		return fmt.Errorf("profile: %w", err)
+	}
 	if err := selectInstance(args, &d); err != nil {
 		return fmt.Errorf("instance: %w", err)
 	}

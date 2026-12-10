@@ -82,6 +82,9 @@ type Recorder struct {
 var _ scaler.Recorder = (*Recorder)(nil)
 var _ scaler.OverdueRecorder = (*Recorder)(nil)
 
+// Options are r's options (segment collectors share its namespace).
+func (r *Registry) Options() Options { return r.opts }
+
 // NewRegistry registers the series (no scale set yet). opts: optional;
 // DefaultOptions when omitted.
 func NewRegistry(version string, opts ...Options) *Registry {

@@ -18,8 +18,9 @@ type FileReader interface {
 }
 
 // PhasesFile is where the runner image writes "<mark> <unix seconds>"
-// lines (gha-scaleset's image contract).
-const PhasesFile = "/run/gha-phases"
+// lines (gha-scaleset's image contract; RFC 002: a CI profile's own, set
+// once at startup).
+var PhasesFile = "/run/gha-phases"
 
 // readTimeout bounds one phases-file read (gha-scaleset's).
 const readTimeout = 5 * time.Second

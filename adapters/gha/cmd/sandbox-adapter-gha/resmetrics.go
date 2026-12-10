@@ -69,7 +69,7 @@ func newResMetrics(res *config.Resolved, reg *metrics.Registry, eng engine.Conta
 		return nil
 	}
 	m := &resMetrics{eng: eng, ids: map[string]string{}, pid: map[string]int{}}
-	o := metrics.Options{Exemplars: mc.Exemplars, NativeHistograms: mc.NativeHistograms, RunLabels: mc.RunLabels}
+	o := metrics.Options{Exemplars: mc.Exemplars, NativeHistograms: mc.NativeHistograms, RunLabels: mc.RunLabels, Namespace: reg.Options().Namespace}
 	m.c = metrics.NewRunnerCollector(cgroupReader, m.lookupPid, nil, o)
 	m.c.SetLogger(d.log.Info)
 	if host != nil {

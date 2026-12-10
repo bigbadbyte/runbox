@@ -32,7 +32,7 @@ func serve(ctx context.Context, res *config.Resolved, b built, rp runParts, d de
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	reg := metrics.NewRegistry(version, metrics.Options{Exemplars: res.Metrics.Exemplars, NativeHistograms: res.Metrics.NativeHistograms,
-		RunLabels: res.Metrics.RunLabels})
+		RunLabels: res.Metrics.RunLabels, Namespace: prof.MetricNS})
 	reg.SetGlobalMax(res.GlobalMax)
 	serviceMetrics(res, reg)
 	sh := shared{adm: rp.adm, svc: rp.svc, hub: b.hub, backends: b.backends, reg: reg, killBusy: *rp.f.killBusy}
