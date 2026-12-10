@@ -1,0 +1,181 @@
+lib-devops/chart-base-pr.yaml:13:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/chart-base-pr.yaml:15:15: warning: uses: actions/setup-python@v5: GitHub actions are parsed but not run by runbox yet
+lib-devops/chart-base-pr.yaml:20:15: warning: uses: azure/setup-helm@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/chart-base-pr.yaml:46:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/chart-base-release.yaml:18:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/chart-base-release.yaml:26:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/chart-base-release.yaml:30:15: warning: uses: actions/setup-python@v5: GitHub actions are parsed but not run by runbox yet
+lib-devops/chart-base-release.yaml:35:15: warning: uses: azure/setup-helm@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/chart-bootstrap-pr.yaml:14:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/chart-bootstrap-pr.yaml:16:15: warning: uses: actions/setup-python@v5: GitHub actions are parsed but not run by runbox yet
+lib-devops/chart-bootstrap-pr.yaml:21:15: warning: uses: azure/setup-helm@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/chart-bootstrap-pr.yaml:56:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/chart-bootstrap-release.yaml:23:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/chart-bootstrap-release.yaml:31:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/chart-bootstrap-release.yaml:35:15: warning: uses: actions/setup-python@v5: GitHub actions are parsed but not run by runbox yet
+lib-devops/chart-bootstrap-release.yaml:40:15: warning: uses: azure/setup-helm@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/config-traverse-pr.yaml:17:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/config-traverse-pr.yaml:24:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/config-traverse-pr.yaml:26:15: warning: uses: actions/setup-python@v5: GitHub actions are parsed but not run by runbox yet
+lib-devops/config-traverse-pr.yaml:30:15: warning: uses: azure/setup-helm@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-infra-apply.yml:34:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/devops-infra-apply.yml:46:5: warning: jobs.apply.environment is ignored by runbox: deployment environments are not modelled yet
+lib-devops/devops-infra-apply.yml:49:15: warning: uses: actions/checkout@v6: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-infra-apply.yml:58:15: warning: uses: actions/checkout@v6: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-infra-apply.yml:65:15: warning: uses: bigbadbyte/lib-devops/actions/infra-auth@main: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-release.yaml:30:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/devops-release.yaml:42:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-release.yaml:46:15: warning: uses: actions/setup-python@v5: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-release.yaml:100:15: warning: uses: docker/setup-buildx-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-release.yaml:103:15: warning: uses: docker/build-push-action@v6: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-release.yaml:127:15: warning: uses: docker/login-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-render-pr.yml:29:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/devops-render-pr.yml:48:15: warning: uses: actions/checkout@v6: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-render-pr.yml:79:15: warning: uses: actions/upload-artifact@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-render-pr.yml:85:15: warning: uses: actions/upload-artifact@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-render-pr.yml:99:5: warning: jobs.plan.environment is ignored by runbox: deployment environments are not modelled yet
+lib-devops/devops-render-pr.yml:105:15: warning: uses: actions/checkout@v6: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-render-pr.yml:108:15: warning: uses: actions/download-artifact@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-render-pr.yml:114:15: warning: uses: bigbadbyte/lib-devops/actions/infra-auth@main: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-render-pr.yml:148:15: warning: uses: actions/upload-artifact@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-render-pr.yml:159:15: warning: uses: actions/download-artifact@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-render-pr.yml:169:15: warning: uses: marocchino/sticky-pull-request-comment@v2: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-render-publish.yml:26:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/devops-render-publish.yml:37:5: warning: jobs.publish.environment is ignored by runbox: deployment environments are not modelled yet
+lib-devops/devops-render-publish.yml:38:5: warning: jobs.publish.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/devops-render-publish.yml:44:15: warning: uses: actions/checkout@v6: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-render-publish.yml:63:15: warning: uses: actions/create-github-app-token@v2: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-tools.yaml:31:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/devops-tools.yaml:39:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-tools.yaml:40:15: warning: uses: actions/setup-python@v5: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-tools.yaml:58:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-tools.yaml:68:15: warning: uses: docker/setup-buildx-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-tools.yaml:69:15: warning: uses: docker/login-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-tools.yaml:75:15: warning: uses: docker/build-push-action@v6: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-validate.yml:22:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/devops-validate.yml:35:15: warning: uses: actions/checkout@v6: GitHub actions are parsed but not run by runbox yet
+lib-devops/devops-validate.yml:63:15: warning: uses: actions/checkout@v6: GitHub actions are parsed but not run by runbox yet
+lib-devops/libs-go-configuration-pr.yaml:20:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/libs-go-configuration-pr.yaml:32:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-bak-release.yaml:51:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-bak-release.yaml:61:5: warning: jobs.bak.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-bak-release.yaml:65:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-bak-release.yaml:69:15: warning: uses: actions/setup-python@v5: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-bak-release.yaml:116:15: warning: uses: docker/setup-buildx-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-bak-release.yaml:118:15: warning: uses: docker/build-push-action@v6: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-bak-release.yaml:146:15: warning: uses: docker/login-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-gha-scaleset-admission.yaml:15:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-gha-scaleset-bench.yaml:19:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-gha-scaleset-containers.yaml:20:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-gha-scaleset-logins.yaml:24:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-gha-scaleset-pr.yaml:24:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-gha-scaleset-pr.yaml:39:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-gha-scaleset-pr.yaml:66:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-gha-scaleset-pr.yaml:102:5: warning: jobs.image.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-gha-scaleset-pr.yaml:109:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-gha-scaleset-pr.yaml:110:15: warning: uses: docker/setup-qemu-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-gha-scaleset-pr.yaml:119:15: warning: uses: docker/setup-buildx-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-gha-scaleset-pr.yaml:125:15: warning: uses: docker/login-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-gha-scaleset-pr.yaml:130:15: warning: uses: docker/build-push-action@v6: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-gha-scaleset-release.yaml:36:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-gha-scaleset-release.yaml:53:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-gha-scaleset-release.yaml:98:15: warning: uses: docker/login-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-gha-scaleset-release.yaml:132:15: warning: uses: docker/setup-qemu-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-gha-scaleset-release.yaml:145:15: warning: uses: docker/setup-buildx-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-gha-scaleset-release.yaml:153:15: warning: uses: docker/build-push-action@v6: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-gha-scaleset-runs.yaml:15:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-gha-scaleset-runtimes.yaml:19:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-gha-scaleset-sticky.yaml:16:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-gha-scaleset-timeouts.yaml:15:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-j2-image.yaml:10:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+lib-devops/tools-j2-image.yaml:19:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-j2-image.yaml:51:15: warning: uses: docker/setup-buildx-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-j2-image.yaml:53:15: warning: uses: docker/login-action@v3: GitHub actions are parsed but not run by runbox yet
+lib-devops/tools-j2-image.yaml:59:15: warning: uses: docker/build-push-action@v6: GitHub actions are parsed but not run by runbox yet
+starter/automation-greetings.yml:3:27: warning: on.issues: runbox accepts this event but never fires it (known: pull_request, pull_request_target, push, schedule, workflow_call, workflow_dispatch)
+starter/automation-greetings.yml:8:5: warning: jobs.greeting.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/automation-greetings.yml:12:13: warning: uses: actions/first-interaction@v1: GitHub actions are parsed but not run by runbox yet
+starter/automation-label.yml:15:5: warning: jobs.label.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/automation-label.yml:20:13: warning: uses: actions/labeler@v4: GitHub actions are parsed but not run by runbox yet
+starter/automation-stale.yml:16:5: warning: jobs.stale.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/automation-stale.yml:21:13: warning: uses: actions/stale@v5: GitHub actions are parsed but not run by runbox yet
+starter/ci-c-cpp.yml:15:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-cmake-multi-platform.yml:48:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-cmake-single-platform.yml:23:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-deno.yml:17:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/ci-deno.yml:26:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-deno.yml:30:15: warning: uses: denoland/setup-deno@61fe2df320078202e33d7d5ad347e7dcfa0e8f31: GitHub actions are parsed but not run by runbox yet
+starter/ci-django.yml:19:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-django.yml:21:13: warning: uses: actions/setup-python@v3: GitHub actions are parsed but not run by runbox yet
+starter/ci-docker-image.yml:16:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-docker-publish.yml:29:5: warning: jobs.build.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/ci-docker-publish.yml:38:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-docker-publish.yml:44:15: warning: uses: sigstore/cosign-installer@59acb6260d9c0ba8f4a2f9d9b48431a222b68e20: GitHub actions are parsed but not run by runbox yet
+starter/ci-docker-publish.yml:52:15: warning: uses: docker/setup-buildx-action@f95db51fddba0c2d1ec667646a06c2ce06100226: GitHub actions are parsed but not run by runbox yet
+starter/ci-docker-publish.yml:58:15: warning: uses: docker/login-action@343f7c4344506bcbf9b4de18042ae17996df046d: GitHub actions are parsed but not run by runbox yet
+starter/ci-docker-publish.yml:68:15: warning: uses: docker/metadata-action@96383f45573cb7f253c731d3b3ab81c87ef81934: GitHub actions are parsed but not run by runbox yet
+starter/ci-docker-publish.yml:76:15: warning: uses: docker/build-push-action@0565240e2d4ab88bba5387d719585280857ece09: GitHub actions are parsed but not run by runbox yet
+starter/ci-dotnet.yml:18:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-dotnet.yml:20:13: warning: uses: actions/setup-dotnet@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-elixir.yml:14:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/ci-elixir.yml:24:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-elixir.yml:26:13: warning: uses: erlef/setup-beam@61e01a43a562a89bfc54c7f9a378ff67b03e4a21: GitHub actions are parsed but not run by runbox yet
+starter/ci-elixir.yml:31:13: warning: uses: actions/cache@v3: GitHub actions are parsed but not run by runbox yet
+starter/ci-go.yml:17:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-go.yml:20:13: warning: uses: actions/setup-go@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-gradle.yml:20:5: warning: jobs.build.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/ci-gradle.yml:24:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-gradle.yml:26:13: warning: uses: actions/setup-java@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-gradle.yml:34:13: warning: uses: gradle/actions/setup-gradle@af1da67850ed9a4cedd57bfd976089dd991e2582: GitHub actions are parsed but not run by runbox yet
+starter/ci-gradle.yml:53:5: warning: jobs.dependency-submission.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/ci-gradle.yml:57:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-gradle.yml:59:13: warning: uses: actions/setup-java@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-gradle.yml:67:13: warning: uses: gradle/actions/dependency-submission@af1da67850ed9a4cedd57bfd976089dd991e2582: GitHub actions are parsed but not run by runbox yet
+starter/ci-makefile.yml:15:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-maven.yml:23:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-maven.yml:25:13: warning: uses: actions/setup-java@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-maven.yml:35:13: warning: uses: advanced-security/maven-dependency-submission-action@571e99aab1055c2e71a1e2309b9691de18d6b7d6: GitHub actions are parsed but not run by runbox yet
+starter/ci-node.js.yml:23:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-node.js.yml:25:13: warning: uses: actions/setup-node@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-npm-publish.yml:7:3: warning: on.release: runbox accepts this event but never fires it (known: pull_request, pull_request_target, push, schedule, workflow_call, workflow_dispatch)
+starter/ci-npm-publish.yml:14:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-npm-publish.yml:15:15: warning: uses: actions/setup-node@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-npm-publish.yml:25:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-npm-publish.yml:26:15: warning: uses: actions/setup-node@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-php.yml:9:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/ci-php.yml:18:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-php.yml:25:13: warning: uses: actions/cache@v3: GitHub actions are parsed but not run by runbox yet
+starter/ci-python-app.yml:12:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/ci-python-app.yml:21:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-python-app.yml:23:13: warning: uses: actions/setup-python@v3: GitHub actions are parsed but not run by runbox yet
+starter/ci-python-package.yml:22:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-python-package.yml:24:13: warning: uses: actions/setup-python@v3: GitHub actions are parsed but not run by runbox yet
+starter/ci-ruby.yml:16:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/ci-ruby.yml:28:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/ci-ruby.yml:33:13: warning: uses: ruby/setup-ruby@55283cc23133118229fd3f97f9336ee23a179fcf: GitHub actions are parsed but not run by runbox yet
+starter/ci-rust.yml:18:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/code-scanning-codeql.yml:31:5: warning: jobs.analyze.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/code-scanning-codeql.yml:58:13: warning: uses: actions/checkout@v7: GitHub actions are parsed but not run by runbox yet
+starter/code-scanning-codeql.yml:68:13: warning: uses: github/codeql-action/init@v4: GitHub actions are parsed but not run by runbox yet
+starter/code-scanning-codeql.yml:97:13: warning: uses: github/codeql-action/analyze@v4: GitHub actions are parsed but not run by runbox yet
+starter/deployments-azure-webapps-node.yml:30:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/deployments-azure-webapps-node.yml:37:13: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/deployments-azure-webapps-node.yml:40:13: warning: uses: actions/setup-node@v4: GitHub actions are parsed but not run by runbox yet
+starter/deployments-azure-webapps-node.yml:52:13: warning: uses: actions/upload-artifact@v4: GitHub actions are parsed but not run by runbox yet
+starter/deployments-azure-webapps-node.yml:58:5: warning: jobs.deploy.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/deployments-azure-webapps-node.yml:62:5: warning: jobs.deploy.environment is ignored by runbox: deployment environments are not modelled yet
+starter/deployments-azure-webapps-node.yml:68:13: warning: uses: actions/download-artifact@v4: GitHub actions are parsed but not run by runbox yet
+starter/deployments-azure-webapps-node.yml:74:13: warning: uses: azure/webapps-deploy@v2: GitHub actions are parsed but not run by runbox yet
+starter/pages-jekyll.yml:18:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/pages-jekyll.yml:35:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/pages-jekyll.yml:38:15: warning: uses: ruby/setup-ruby@4a9ddd6f338a97768b8006bf671dfbad383215f4: GitHub actions are parsed but not run by runbox yet
+starter/pages-jekyll.yml:45:15: warning: uses: actions/configure-pages@v5: GitHub actions are parsed but not run by runbox yet
+starter/pages-jekyll.yml:53:15: warning: uses: actions/upload-pages-artifact@v3: GitHub actions are parsed but not run by runbox yet
+starter/pages-jekyll.yml:57:5: warning: jobs.deploy.environment is ignored by runbox: deployment environments are not modelled yet
+starter/pages-jekyll.yml:65:15: warning: uses: actions/deploy-pages@v5: GitHub actions are parsed but not run by runbox yet
+starter/pages-static.yml:13:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+starter/pages-static.yml:27:5: warning: jobs.deploy.environment is ignored by runbox: deployment environments are not modelled yet
+starter/pages-static.yml:33:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+starter/pages-static.yml:35:15: warning: uses: actions/configure-pages@v5: GitHub actions are parsed but not run by runbox yet
+starter/pages-static.yml:37:15: warning: uses: actions/upload-pages-artifact@v3: GitHub actions are parsed but not run by runbox yet
+starter/pages-static.yml:43:15: warning: uses: actions/deploy-pages@v5: GitHub actions are parsed but not run by runbox yet

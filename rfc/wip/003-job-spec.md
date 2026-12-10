@@ -106,5 +106,22 @@ between GitHub and runbox, and `.github/workflows/*.yml` can be run locally unch
   object filters `x.*`), evaluator (`&&`/`||` return operands), function registry with GitHub's
   functions, context registry, static checker (`Scope`: allowed contexts, narrowed types,
   status functions only in `if`), `${{ }}` templates with offsets. 100 % coverage.
-- Next: `spec` (yaml.v3 nodes → `Workflow`, diagnostics with file:line:col, `StepKind` and
-  `Trigger` registries, extensions), JSON Schema + golden, `runbox spec validate|schema`, corpus.
+- `spec` (core module, `gopkg.in/yaml.v3`): `Parse(file, src)` → `*Workflow` + `Diagnostics`
+  (file:line:col, warning/error; strict mode with `apiVersion: runbox/v1` + `kind: Workflow`
+  turns warnings about ignored GitHub keys into errors). Anchors, aliases and merge keys work.
+  Key tables per level; ignored GitHub keys (`permissions`, job `environment`) are table entries.
+  Expressions are type-checked after the parse in a per-key scope (GitHub's context
+  availability), with `needs`, `matrix` and `steps` narrowed per job. `StepKind` (run, docker,
+  local, action) and `TriggerKind` (workflow_dispatch, workflow_call, schedule with a cron
+  check, push / pull_request / pull_request_target) registries; a test adds a trigger and a
+  step kind by registration only. Extensions: resources, sandbox (preset checked against
+  `sandbox.Preset`), volumes, caches, retry (job and step), secrets allow-list, queue; each has a
+  parse test and an error test. 99.4 % coverage.
+- Corpus `spec/testdata/gha/`: lib-devops (24 files @ `31d12c4`) and 28 actions/starter-workflows
+  (placeholders filled as GitHub does; READMEs say how). No errors; warnings pinned in
+  `warnings.golden` (`go test ./spec -run Corpus -update`).
+- `spec.Schema()`: JSON Schema draft 2020-12, golden `spec/testdata/workflow.schema.json`.
+  Triggers add their own entry by implementing `SchemaTrigger` (optional); presets come from
+  `sandbox.PresetNames`. Tests: the whole corpus and the extension examples validate; a bad
+  value for each extension is rejected (small in-test validator, no new dependency).
+- Next: `runbox spec validate|schema` CLI (`cmd/runbox` in the core module).

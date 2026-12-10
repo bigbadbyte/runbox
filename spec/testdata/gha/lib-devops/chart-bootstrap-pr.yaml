@@ -1,0 +1,65 @@
+name: chart/bootstrap — PR checks
+
+on:
+  pull_request:
+    paths:
+      - 'helm/bootstrap/**'
+      - '.github/workflows/chart-bootstrap-*.yaml'
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: bbb-ci   # not self-hosted: the old nt-broker runner answers that too
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          # runner's system python3 lacks venv/ensurepip (make test builds a venv)
+          python-version: '3.12'
+
+      - uses: azure/setup-helm@v4
+        with:
+          # pinned: golden files must not change under an unannounced Helm major.
+          # Helm 4.2.1 (Argo CD's) is tested in a separate step below.
+          version: v3.20.2
+
+      - name: install kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz \
+            | tar -xz -C /usr/local/bin kubeconform || \
+          { mkdir -p "$HOME/bin" && curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar -xz -C "$HOME/bin" kubeconform && echo "$HOME/bin" >> "$GITHUB_PATH"; }
+
+      - name: lint + golden/invariant/schema tests
+        working-directory: helm/bootstrap
+        env:
+          REQUIRE_KUBECONFORM: "1"
+        run: make smoke
+
+      - name: whole-cluster checks (selector files, root identity, no Application outside root, determinism, ESO, source swap)
+        working-directory: helm/bootstrap
+        run: make cluster
+
+      - name: golden tests under Argo CD's Helm (v3.5.6 bundles Helm 4.2.1)
+        working-directory: helm/bootstrap
+        run: |
+          curl -sSL https://get.helm.sh/helm-v4.2.1-linux-amd64.tar.gz | tar -xz -C "$RUNNER_TEMP"
+          PATH="$RUNNER_TEMP/linux-amd64:$PATH" .venv/bin/python tests/run.py
+
+      - name: every catalog version resolves upstream
+        working-directory: helm/bootstrap
+        run: make catalog-check
+
+  validate-version:
+    runs-on: bbb-ci   # not self-hosted: the old nt-broker runner answers that too
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: validate semver + not yet released
+        run: |
+          V=$(awk '/^version:/ {print $2; exit}' helm/bootstrap/Chart.yaml)
+          ./scripts/semver.bash --check "$V"
+          if git rev-parse "bootstrap-v$V" >/dev/null 2>&1; then
+            echo "::warning::bootstrap-v$V already exists - bump helm/bootstrap/Chart.yaml"
+          fi

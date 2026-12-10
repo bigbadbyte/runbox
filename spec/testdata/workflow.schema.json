@@ -1,0 +1,824 @@
+{
+  "$defs": {
+    "bool": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/expr"
+        }
+      ]
+    },
+    "concurrency": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/scalar"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "cancel-in-progress": {
+              "$ref": "#/$defs/bool"
+            },
+            "group": {
+              "$ref": "#/$defs/scalar"
+            }
+          },
+          "type": "object"
+        }
+      ]
+    },
+    "container": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/scalar"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "credentials": {
+              "$ref": "#/$defs/stringMap"
+            },
+            "env": {
+              "$ref": "#/$defs/stringMap"
+            },
+            "image": {
+              "$ref": "#/$defs/scalar"
+            },
+            "options": {
+              "$ref": "#/$defs/scalar"
+            },
+            "ports": {
+              "items": {
+                "$ref": "#/$defs/scalar"
+              },
+              "type": "array"
+            },
+            "volumes": {
+              "items": {
+                "$ref": "#/$defs/scalar"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      ]
+    },
+    "defaults": {
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "additionalProperties": false,
+          "properties": {
+            "shell": {
+              "$ref": "#/$defs/scalar"
+            },
+            "working-directory": {
+              "$ref": "#/$defs/scalar"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "expr": {
+      "description": "A ${{ }} expression.",
+      "pattern": "^\\s*\\$\\{\\{.*\\}\\}\\s*$",
+      "type": "string"
+    },
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "default": {},
+        "deprecationMessage": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/scalar"
+          },
+          "type": "array"
+        },
+        "required": {
+          "$ref": "#/$defs/bool"
+        },
+        "type": {
+          "enum": [
+            "boolean",
+            "choice",
+            "environment",
+            "list",
+            "map",
+            "number",
+            "string"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "job": {
+      "additionalProperties": false,
+      "properties": {
+        "caches": {
+          "description": "runbox: keyed caches restored before and saved after the job.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "paths": {
+                "$ref": "#/$defs/stringOrList"
+              },
+              "restore-keys": {
+                "$ref": "#/$defs/stringOrList"
+              }
+            },
+            "required": [
+              "key",
+              "paths"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "concurrency": {
+          "$ref": "#/$defs/concurrency"
+        },
+        "container": {
+          "$ref": "#/$defs/container"
+        },
+        "continue-on-error": {
+          "$ref": "#/$defs/bool"
+        },
+        "defaults": {
+          "$ref": "#/$defs/defaults"
+        },
+        "env": {
+          "$ref": "#/$defs/stringMap"
+        },
+        "environment": {
+          "description": "Ignored by runbox (a warning; an error in strict mode): deployment environments are not modelled yet"
+        },
+        "if": {
+          "$ref": "#/$defs/scalar",
+          "description": "A condition; ${{ }} is optional."
+        },
+        "name": {
+          "$ref": "#/$defs/scalar"
+        },
+        "needs": {
+          "$ref": "#/$defs/stringOrList"
+        },
+        "outputs": {
+          "$ref": "#/$defs/stringMap"
+        },
+        "permissions": {
+          "description": "Ignored by runbox (a warning; an error in strict mode): the job token is runbox's own and has no GitHub scopes"
+        },
+        "queue": {
+          "additionalProperties": false,
+          "description": "runbox: how waiting jobs are ordered.",
+          "properties": {
+            "maxWaiting": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/expr"
+                }
+              ]
+            },
+            "priority": {
+              "$ref": "#/$defs/number"
+            }
+          },
+          "type": "object"
+        },
+        "resources": {
+          "additionalProperties": false,
+          "description": "runbox: what the job needs from the host.",
+          "properties": {
+            "cpus": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/expr"
+                }
+              ]
+            },
+            "diskMB": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/expr"
+                }
+              ]
+            },
+            "memoryMB": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/expr"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "retry": {
+          "$ref": "#/$defs/retry"
+        },
+        "runs-on": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stringOrList"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "group": {
+                  "$ref": "#/$defs/scalar"
+                },
+                "labels": {
+                  "$ref": "#/$defs/stringOrList"
+                }
+              },
+              "type": "object"
+            }
+          ]
+        },
+        "sandbox": {
+          "additionalProperties": false,
+          "description": "runbox: the isolation preset and optionally the backend.",
+          "properties": {
+            "backend": {
+              "type": "string"
+            },
+            "preset": {
+              "enum": [
+                "ci-build",
+                "hardened",
+                "trusted",
+                "untrusted"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "secrets": {
+          "anyOf": [
+            {
+              "description": "runbox: only these secrets reach the job.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "$ref": "#/$defs/stringMap",
+              "description": "Secrets for the reusable workflow in uses."
+            },
+            {
+              "description": "Pass all secrets to the reusable workflow in uses.",
+              "enum": [
+                "inherit"
+              ]
+            }
+          ],
+          "description": "A list is runbox's allow-list; a mapping or inherit goes with uses."
+        },
+        "services": {
+          "additionalProperties": {
+            "$ref": "#/$defs/container"
+          },
+          "type": "object"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "type": "array"
+        },
+        "strategy": {
+          "additionalProperties": false,
+          "properties": {
+            "fail-fast": {
+              "$ref": "#/$defs/bool"
+            },
+            "matrix": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "array"
+                      },
+                      {
+                        "$ref": "#/$defs/expr"
+                      }
+                    ]
+                  },
+                  "properties": {
+                    "exclude": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "$ref": "#/$defs/expr"
+                        }
+                      ]
+                    },
+                    "from": {
+                      "$ref": "#/$defs/expr",
+                      "description": "runbox: an expression yielding the list of combinations."
+                    },
+                    "include": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "$ref": "#/$defs/expr"
+                        }
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                {
+                  "$ref": "#/$defs/expr"
+                }
+              ]
+            },
+            "max-parallel": {
+              "$ref": "#/$defs/number"
+            }
+          },
+          "type": "object"
+        },
+        "timeout-minutes": {
+          "$ref": "#/$defs/number"
+        },
+        "uses": {
+          "description": "A reusable workflow (instead of steps).",
+          "type": "string"
+        },
+        "volumes": {
+          "description": "runbox: named runbox volumes to mount.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "path": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "readOnly": {
+                "$ref": "#/$defs/bool"
+              }
+            },
+            "required": [
+              "name",
+              "path"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "with": {
+          "$ref": "#/$defs/stringMap"
+        }
+      },
+      "type": "object"
+    },
+    "number": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/expr"
+        }
+      ]
+    },
+    "retry": {
+      "additionalProperties": false,
+      "description": "runbox: re-run a failed job or step.",
+      "properties": {
+        "attempts": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/expr"
+            }
+          ]
+        },
+        "backoff": {
+          "description": "A Go duration, e.g. 10s.",
+          "type": "string"
+        },
+        "on": {
+          "anyOf": [
+            {
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "items": {
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "Exit codes; empty: any failure."
+        }
+      },
+      "type": "object"
+    },
+    "scalar": {
+      "type": [
+        "string",
+        "number",
+        "boolean"
+      ]
+    },
+    "step": {
+      "additionalProperties": false,
+      "properties": {
+        "continue-on-error": {
+          "$ref": "#/$defs/bool"
+        },
+        "env": {
+          "$ref": "#/$defs/stringMap"
+        },
+        "id": {
+          "type": "string"
+        },
+        "if": {
+          "$ref": "#/$defs/scalar",
+          "description": "A condition; ${{ }} is optional."
+        },
+        "name": {
+          "$ref": "#/$defs/scalar"
+        },
+        "retry": {
+          "$ref": "#/$defs/retry"
+        },
+        "run": {
+          "$ref": "#/$defs/scalar"
+        },
+        "shell": {
+          "$ref": "#/$defs/scalar"
+        },
+        "timeout-minutes": {
+          "$ref": "#/$defs/number"
+        },
+        "uses": {
+          "description": "owner/repo[/path]@ref, ./path or docker://image.",
+          "type": "string"
+        },
+        "with": {
+          "$ref": "#/$defs/stringMap"
+        },
+        "working-directory": {
+          "$ref": "#/$defs/scalar"
+        }
+      },
+      "type": "object"
+    },
+    "stringMap": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/scalar"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "type": "object"
+    },
+    "stringOrList": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/scalar"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/scalar"
+          },
+          "type": "array"
+        }
+      ]
+    }
+  },
+  "$id": "https://github.com/bigbadbyte/runbox/spec/workflow.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "GitHub Actions workflow syntax plus runbox extensions (RFC 003).",
+  "properties": {
+    "apiVersion": {
+      "description": "Set on runbox-native files; enables strict mode.",
+      "enum": [
+        "runbox/v1"
+      ]
+    },
+    "concurrency": {
+      "$ref": "#/$defs/concurrency"
+    },
+    "defaults": {
+      "$ref": "#/$defs/defaults"
+    },
+    "env": {
+      "$ref": "#/$defs/stringMap"
+    },
+    "jobs": {
+      "additionalProperties": {
+        "$ref": "#/$defs/job"
+      },
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+      },
+      "type": "object"
+    },
+    "kind": {
+      "enum": [
+        "Workflow"
+      ]
+    },
+    "name": {
+      "$ref": "#/$defs/scalar"
+    },
+    "on": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "properties": {
+            "pull_request": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "branches": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "branches-ignore": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "paths": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "paths-ignore": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "tags": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "tags-ignore": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "types": {
+                      "$ref": "#/$defs/stringOrList"
+                    }
+                  },
+                  "type": "object"
+                }
+              ]
+            },
+            "pull_request_target": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "branches": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "branches-ignore": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "paths": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "paths-ignore": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "tags": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "tags-ignore": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "types": {
+                      "$ref": "#/$defs/stringOrList"
+                    }
+                  },
+                  "type": "object"
+                }
+              ]
+            },
+            "push": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "branches": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "branches-ignore": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "paths": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "paths-ignore": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "tags": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "tags-ignore": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "types": {
+                      "$ref": "#/$defs/stringOrList"
+                    }
+                  },
+                  "type": "object"
+                }
+              ]
+            },
+            "schedule": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "cron": {
+                        "description": "5 fields: minute hour day-of-month month day-of-week (UTC).",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "cron"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              ]
+            },
+            "workflow_call": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "inputs": {
+                      "additionalProperties": {
+                        "$ref": "#/$defs/input"
+                      },
+                      "type": "object"
+                    },
+                    "outputs": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "description": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "$ref": "#/$defs/scalar"
+                          }
+                        },
+                        "required": [
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "object"
+                    },
+                    "secrets": {
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "description": {
+                                "type": "string"
+                              },
+                              "required": {
+                                "$ref": "#/$defs/bool"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              ]
+            },
+            "workflow_dispatch": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "inputs": {
+                      "additionalProperties": {
+                        "$ref": "#/$defs/input"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        }
+      ]
+    },
+    "permissions": {
+      "description": "Ignored by runbox (a warning; an error in strict mode): the job token is runbox's own and has no GitHub scopes"
+    },
+    "run-name": {
+      "$ref": "#/$defs/scalar"
+    }
+  },
+  "required": [
+    "on",
+    "jobs"
+  ],
+  "title": "runbox workflow",
+  "type": "object"
+}

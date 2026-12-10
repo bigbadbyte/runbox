@@ -1,0 +1,42 @@
+name: libs/go/configuration — checks
+
+# rfc CFG-001. Vet (incl. darwin), race tests (git integration tests use the
+# runner's git), size caps and coverage floor via `make gate`.
+
+on:
+  pull_request:
+    paths:
+      - 'libs/go/configuration/**'
+      - '.github/workflows/libs-go-configuration-pr.yaml'
+      - '.github/actions/go-env/**'
+  push:
+    branches: [main]
+    paths:
+      - 'libs/go/configuration/**'
+      - '.github/workflows/libs-go-configuration-pr.yaml'
+      - '.github/actions/go-env/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    # bbb-ci: gha-scaleset's own scale set. Not `self-hosted`: the old nt-broker
+    # runner also answers it and has no HOME (setup-go fails there).
+    runs-on: bbb-ci
+    defaults:
+      run:
+        working-directory: libs/go/configuration
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/go-env
+        with:
+          go-mod: libs/go/configuration/go.mod
+          cache-dependency-path: |
+            libs/go/configuration/go.sum
+            tools/gha-scaleset/go.sum
+      - name: gate
+        run: make gate
+      - name: VERSION is SemVer
+        run: ../../../tools/semver/semver.bash --check "$(head -n1 VERSION | tr -d '\r\n')"

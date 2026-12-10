@@ -1,0 +1,101 @@
+name: devops - infra apply (reusable)
+
+# CT-018 (was template_repo_devops infra-apply.yml; OPS-901 §16.5). Apply ONE OpenTofu run
+# from the PUBLISHED generated files on `rendered`, with the source commit recorded in its
+# SOURCE. Manual only. Protected Environments are the human approval gate. Runs IN the image.
+#   on: {workflow_dispatch: {inputs: {owner: {required: true}}}}
+#   jobs:
+#     apply:
+#       uses: bigbadbyte/lib-devops/.github/workflows/devops-infra-apply.yml@devops-vX.Y.Z
+#       secrets: inherit
+#       with:
+#         owner: ${{ inputs.owner }}
+#         environment: ${{ <expression choosing infra-prod / infra-nonprod> }}
+
+on:
+  workflow_call:
+    inputs:
+      owner:
+        description: infra owner path, e.g. clusters/c1
+        type: string
+        required: true
+      environment:
+        description: protected Environment for this owner (the consumer decides prod vs nonprod)
+        type: string
+        required: true
+      runs-on:
+        type: string
+        default: ubuntu-latest
+      tf-env:
+        description: "consumer TF variables: one NAME=secret-name per line (resolved from inherited secrets)"
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  apply:
+    runs-on: ${{ inputs.runs-on }}
+    container:
+      image: ghcr.io/bigbadbyte/lib-devops/devops-tools:dev    # rewritten at release (CT-015 §6)
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Checkout rendered (what was reviewed and published)
+        uses: actions/checkout@v6
+        with:
+          ref: rendered
+          path: rendered
+          persist-credentials: false
+      - name: Source commit of that publish
+        id: src
+        run: echo "sha=$(awk '/^source-commit:/ {print $2}' rendered/SOURCE)" >> "$GITHUB_OUTPUT"
+      - name: Checkout the matching source (roots/modules referenced by path)
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.src.outputs.sha }}
+          path: src
+          persist-credentials: false
+      - name: Cloud auth (this run's providers)
+        id: auth
+        uses: bigbadbyte/lib-devops/actions/infra-auth@main    # rewritten at release (CT-015 §6)
+        env:
+          DEVOPS_REPO: ${{ github.workspace }}/src
+        with:
+          owner: ${{ inputs.owner }}
+          gcp-workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          gcp-service-account: ${{ vars.GCP_APPLY_SERVICE_ACCOUNT }}
+          do-spaces-access-key-id: ${{ secrets.DO_SOS_ACCESS_KEY_ID }}
+          do-spaces-secret-access-key: ${{ secrets.DO_SOS_SECRET_ACCESS_KEY }}
+          do-api-token: ${{ secrets.DO_API_TOKEN }}
+          exoscale-api-key: ${{ secrets.EXOSCALE_API_KEY }}
+          exoscale-api-secret: ${{ secrets.EXOSCALE_API_SECRET }}
+      - name: Credentials must be configured to apply
+        if: steps.auth.outputs.configured != 'true'
+        env:
+          OWNER: ${{ inputs.owner }}
+        run: |
+          echo "::error::credentials for $OWNER are not configured"
+          exit 1
+      - name: Consumer TF variables
+        if: inputs.tf-env != ''
+        env:
+          DEVOPS_SECRETS_JSON: ${{ toJSON(secrets) }}
+          SPEC: ${{ inputs.tf-env }}
+        run: devops tf-env "$SPEC"
+      - name: Plan (saved)
+        env:
+          OWNER: ${{ inputs.owner }}
+        run: >-
+          devops --repo src tf plan --owner "$OWNER" --rendered rendered
+          --out "$RUNNER_TEMP/plan.bin" --summary "$RUNNER_TEMP/plan.md"
+      - name: Show plan
+        run: cat "$RUNNER_TEMP/plan.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Apply the saved plan
+        env:
+          OWNER: ${{ inputs.owner }}
+        run: devops --repo src tf apply --owner "$OWNER" --rendered rendered --plan "$RUNNER_TEMP/plan.bin"

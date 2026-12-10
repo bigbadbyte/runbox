@@ -1,0 +1,168 @@
+name: chart/bootstrap — release
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'helm/bootstrap/Chart.yaml'
+      - 'helm/bootstrap/values.yaml'
+      - 'helm/bootstrap/values.schema.json'
+      - 'helm/bootstrap/Chart.lock'
+      - 'helm/bootstrap/files/**'
+      - 'helm/bootstrap/templates/**'
+      - 'helm/bootstrap/.helmignore'
+      - 'helm/bootstrap/README.md'
+      - 'helm/bootstrap/Makefile'
+      - 'helm/bootstrap/scripts/**'
+      - 'scripts/semver.bash'
+      - '.github/workflows/chart-bootstrap-release.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: bbb-ci   # not self-hosted: the old nt-broker runner answers that too
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # needed for git diff / tag detection
+
+      - uses: actions/setup-python@v5
+        with:
+          # runner's system python3 lacks venv/ensurepip (make test builds a venv)
+          python-version: '3.12'
+
+      - uses: azure/setup-helm@v4
+        with:
+          # pinned: golden test files and render output must not change under
+          # an unannounced Helm major (e.g. Helm 4 formatting). Bump deliberately.
+          version: v3.20.2
+
+      - name: extract chart version
+        id: version
+        run: |
+          VERSION=$(awk '/^version:/ {print $2; exit}' helm/bootstrap/Chart.yaml)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: validate semver
+        run: ./scripts/semver.bash --check "${{ steps.version.outputs.version }}"
+
+      - name: check if version changed
+        id: changed
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "Manual dispatch — forcing release"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Release iff this version has no tag yet. (Was: "version changed in HEAD~1..HEAD",
+          # which never retried a failed release: 2.0.0..2.1.1 failed and were then skipped.)
+          CURR="${{ steps.version.outputs.version }}"
+          echo "current=$CURR" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/bootstrap-v$CURR" >/dev/null; then
+            echo "bootstrap-v$CURR already tagged. Skipping release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "bootstrap-v$CURR not tagged yet. Releasing."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: skip reason
+        if: steps.changed.outputs.release == 'false'
+        run: echo "Version ${{ steps.version.outputs.version }} already released or unchanged"
+
+      - name: smoke (deps, lint, golden/invariant tests)
+        if: steps.changed.outputs.release == 'true'
+        working-directory: helm/bootstrap
+        run: make smoke
+
+      - name: whole-cluster checks (selector files current, root identity, no Application outside root, determinism, ESO)
+        if: steps.changed.outputs.release == 'true'
+        working-directory: helm/bootstrap
+        run: make cluster
+
+      - name: build semver tag
+        if: steps.changed.outputs.release == 'true'
+        id: semver
+        run: |
+          SRC=$(echo "${{ steps.version.outputs.version }}" | sed -nr 's/^([0-9]+)\.([0-9]+)\.([0-9]+)-?(.*?)(\+.*)?$/\1 \2 \3 \4/p')
+          read -r MAJ MIN PATCH REL <<< "$SRC"
+          echo "components: maj=$MAJ min=$MIN patch=$PATCH rel=$REL"
+          echo "maj=$MAJ"   >> "$GITHUB_OUTPUT"
+          echo "min=$MIN"   >> "$GITHUB_OUTPUT"
+          echo "patch=$PATCH" >> "$GITHUB_OUTPUT"
+          echo "rel=$REL"   >> "$GITHUB_OUTPUT"
+
+      - name: package chart
+        if: steps.changed.outputs.release == 'true'
+        run: |
+          helm package helm/bootstrap --destination .dist
+          # installer selector files as plain release assets (Tofu reads them)
+          cp helm/bootstrap/files/installer-argocd.yaml helm/bootstrap/files/installer-root.yaml .dist/
+
+      - name: login to GHCR
+        if: steps.changed.outputs.release == 'true'
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      # Versions are immutable (rfc BASE-001): never overwrite a published one,
+      # not even on a manual dispatch. Bump helm/bootstrap/Chart.yaml instead.
+      - name: refuse to republish an existing version
+        if: steps.changed.outputs.release == 'true'
+        run: |
+          V="${{ steps.version.outputs.version }}"
+          if helm show chart "oci://ghcr.io/${{ github.repository_owner }}/charts/bootstrap" --version "$V" >/dev/null 2>&1; then
+            echo "::error::bootstrap $V is already published; bump the version in helm/bootstrap/Chart.yaml"
+            exit 1
+          fi
+
+      - name: push chart to GHCR
+        if: steps.changed.outputs.release == 'true'
+        run: |
+          helm push .dist/bootstrap-${{ steps.version.outputs.version }}.tgz oci://ghcr.io/${{ github.repository_owner }}/charts
+
+      # after the push: the tag marks a COMPLETE release (the gate above keys on it)
+      - name: tag commit
+        if: steps.changed.outputs.release == 'true'
+        run: |
+          TAG="bootstrap-v${{ steps.version.outputs.version }}"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists — skipping tag"
+          else
+            git config user.name  "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "chart/bootstrap v${{ steps.version.outputs.version }}"
+            git push origin "$TAG"
+          fi
+
+      - name: GitHub release with the installer selector files
+        if: steps.changed.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Convenience only: the same files ship inside the chart (files/).
+          if ! command -v gh >/dev/null; then
+            echo "::warning::gh CLI not on the runner: installer files not attached (they are in the chart package, files/)"
+            exit 0
+          fi
+          TAG="bootstrap-v${{ steps.version.outputs.version }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "chart/bootstrap v${{ steps.version.outputs.version }}" \
+              --notes "oci://ghcr.io/${{ github.repository_owner }}/charts/bootstrap:${{ steps.version.outputs.version }} - installer files: installer-argocd.yaml, installer-root.yaml"
+          gh release upload "$TAG" .dist/installer-argocd.yaml .dist/installer-root.yaml --clobber
+
+      - name: summary
+        if: steps.changed.outputs.release == 'true'
+        run: |
+          echo "### chart/bootstrap v${{ steps.version.outputs.version }} released"     >> "$GITHUB_STEP_SUMMARY"
+          echo ""                                                                  >> "$GITHUB_STEP_SUMMARY"
+          echo "| | |"                                                             >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|"                                                         >> "$GITHUB_STEP_SUMMARY"
+          echo "| **OCI** | \`oci://ghcr.io/${{ github.repository_owner }}/charts/bootstrap\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| **Tag** | \`bootstrap-v${{ steps.version.outputs.version }}\` |"     >> "$GITHUB_STEP_SUMMARY"
+          echo "| **Pull** | \`helm pull oci://ghcr.io/${{ github.repository_owner }}/charts/bootstrap --version ${{ steps.version.outputs.version }}\` |" >> "$GITHUB_STEP_SUMMARY"

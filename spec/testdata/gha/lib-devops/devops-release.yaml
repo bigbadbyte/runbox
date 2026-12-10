@@ -1,0 +1,199 @@
+name: devops - release (CT-018, CT-015 §6)
+
+# Versioning (same conventions as the charts and gha-scaleset):
+#   - The version is tools/devops/devops/__init__.py `__version__` (SemVer).
+#   - A release happens on main when that version has no devops-vV tag yet (checked on every
+#     push touching the version or the release machinery). Manual dispatch: same rule.
+#   - The git tag devops-vV is the release marker and is immutable: if it exists, the job
+#     fails before publishing anything. (A run that died after pushing the image but before
+#     the tag left no tag; the rerun re-pushes :V. No tag ever pointed at the old digest.)
+#
+# One version V produces:
+#   - image   ghcr.io/<owner>/lib-devops/devops-tools:V (+ floating :X.Y, :X)
+#   - commit  a RELEASE COMMIT (not on main) that rewrites every devops-tools reference in
+#             .github/workflows/devops-*.yml and actions/*/action.yml from :dev to
+#             :V@sha256:<digest>; the release check fails unless every reference equals it
+#   - tags    devops-vV on that commit (+ floating devops-vX.Y, devops-vX moved to it),
+#             pushed atomically. So `uses: …@devops-vV` always runs image V, digest-pinned.
+#   main keeps :dev.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/devops/devops/__init__.py'
+      # the release machinery: a fix retries an untagged version (the gate keys on the tag)
+      - '.github/workflows/devops-release.yaml'
+      - 'tools/scripts/devops_release.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # release commit + tags
+  packages: write   # ghcr image
+
+concurrency:
+  group: devops-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: bbb-ci   # not self-hosted: the old nt-broker runner answers that too
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # tags for the "already released" check
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: version
+        id: v
+        run: |
+          set -euo pipefail
+          V=$(python3 -c 'import re,sys; print(re.search(r"__version__ = \"([^\"]+)\"", open("tools/devops/devops/__init__.py").read()).group(1))')
+          OWNER_LC=$(printf '%s' "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          {
+            echo "version=$V"
+            echo "image=ghcr.io/$OWNER_LC/lib-devops/devops-tools"
+          } >> "$GITHUB_OUTPUT"
+          python3 tools/scripts/devops_release.py tags --version "$V"
+
+      - name: refuse an existing release (tags are immutable)
+        id: gate
+        run: |
+          set -euo pipefail
+          TAG="devops-v${{ steps.v.outputs.version }}"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+              echo "::error::$TAG already exists; bump tools/devops/devops/__init__.py"; exit 1
+            fi
+            echo "$TAG already released; nothing to do"; echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: main references only :dev
+        if: steps.gate.outputs.release == 'true'
+        run: python3 tools/scripts/devops_release.py check-dev --image "${{ steps.v.outputs.image }}"
+
+      - name: tests (CLI, gates, release helper)
+        if: steps.gate.outputs.release == 'true'
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet -r tools/config-traverse/requirements.txt 'pytest>=8' 'ruamel.yaml>=0.18'
+          python -m pytest -q tools/devops/tests tools/scripts/tests
+          command -v bats >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq bats >/dev/null; }
+          bats tools/devops/tests/bats
+
+      - name: build args
+        if: steps.gate.outputs.release == 'true'
+        id: args
+        run: |
+          {
+            echo 'args<<EOF'
+            grep -E '^[A-Z0-9_]+=' images/devops-tools/versions.env
+            echo "RESOLVER_COMMIT=$(git rev-parse --short HEAD)"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.gate.outputs.release == 'true'
+
+      - uses: docker/build-push-action@v6
+        if: steps.gate.outputs.release == 'true'
+        with:
+          context: .
+          file: images/devops-tools/Dockerfile
+          platforms: linux/amd64
+          build-args: ${{ steps.args.outputs.args }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.v.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          load: true
+          tags: devops-tools:release
+
+      - name: image tests (pinned versions; `devops version` = V)
+        if: steps.gate.outputs.release == 'true'
+        run: |
+          set -euo pipefail
+          bash images/devops-tools/test.sh devops-tools:release
+          # read all output first: `| head` would SIGPIPE docker under pipefail (failed v0.1.0 run)
+          out=$(docker run --rm devops-tools:release devops version)
+          got=${out%%$'\n'*}
+          [ "$got" = "devops ${{ steps.v.outputs.version }}" ] || { echo "::error::image says '$got'"; exit 1; }
+
+      - uses: docker/login-action@v3
+        if: steps.gate.outputs.release == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: push image :V, read its digest from the registry
+        if: steps.gate.outputs.release == 'true'
+        id: push
+        run: |
+          set -euo pipefail
+          REF="${{ steps.v.outputs.image }}:${{ steps.v.outputs.version }}"
+          docker tag devops-tools:release "$REF"
+          docker push "$REF"
+          DIGEST=$(docker buildx imagetools inspect "$REF" --format '{{json .Manifest}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+          DIGESTS=$(docker inspect --format '{{join .RepoDigests "\n"}}' "$REF")
+          LOCAL=$(printf '%s\n' "$DIGESTS" | grep -m1 -F "${{ steps.v.outputs.image }}@" | cut -d@ -f2)
+          [ "$DIGEST" = "$LOCAL" ] || { echo "::error::registry digest $DIGEST != pushed $LOCAL"; exit 1; }
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: release commit (rewrite :dev -> :V@digest) + release check
+        if: steps.gate.outputs.release == 'true'
+        run: |
+          set -euo pipefail
+          V="${{ steps.v.outputs.version }}"; IMG="${{ steps.v.outputs.image }}"; D="${{ steps.push.outputs.digest }}"
+          python3 tools/scripts/devops_release.py rewrite --image "$IMG" --version "$V" --digest "$D"
+          python3 tools/scripts/devops_release.py check   --image "$IMG" --version "$V" --digest "$D"
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout --quiet --detach
+          git commit --quiet -am "release: devops v$V (image $IMG:$V@$D)"
+          # the check again, on the committed tree (what the tags will point at)
+          rm -rf "$RUNNER_TEMP/rel" && git worktree add --quiet --detach "$RUNNER_TEMP/rel" HEAD
+          python3 tools/scripts/devops_release.py check --root "$RUNNER_TEMP/rel" --image "$IMG" --version "$V" --digest "$D"
+          git worktree remove --force "$RUNNER_TEMP/rel"
+
+      - name: tags (atomic) + floating image tags
+        if: steps.gate.outputs.release == 'true'
+        run: |
+          set -euo pipefail
+          V="${{ steps.v.outputs.version }}"; IMG="${{ steps.v.outputs.image }}"
+          mapfile -t TAGS < <(python3 tools/scripts/devops_release.py tags --version "$V")
+          git tag -a "${TAGS[0]}" -m "devops v$V"
+          git tag -f "${TAGS[1]}"; git tag -f "${TAGS[2]}"
+          # devops-vV must be new (no --force for it); the floating ones move
+          git push --atomic origin "refs/tags/${TAGS[0]}" "+refs/tags/${TAGS[1]}" "+refs/tags/${TAGS[2]}"
+          MAJ_MIN="${V%.*}"; MAJ="${V%%.*}"
+          for t in "$MAJ_MIN" "$MAJ"; do
+            docker tag devops-tools:release "$IMG:$t"; docker push "$IMG:$t"
+          done
+
+      - name: GitHub release (best effort)
+        if: steps.gate.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V="${{ steps.v.outputs.version }}"
+          if ! command -v gh >/dev/null; then echo "::warning::gh CLI not on the runner: no GitHub Release (the tag is the release)"; exit 0; fi
+          gh release create "devops-v$V" --verify-tag --title "devops v$V" \
+            --notes "Image: \`${{ steps.v.outputs.image }}:$V@${{ steps.push.outputs.digest }}\`. Use: \`uses: ${{ github.repository }}/.github/workflows/devops-<name>.yml@devops-v$V\`."
+
+      - name: summary
+        if: steps.gate.outputs.release == 'true'
+        run: |
+          {
+            echo "### devops v${{ steps.v.outputs.version }} released"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| **Image** | \`${{ steps.v.outputs.image }}:${{ steps.v.outputs.version }}@${{ steps.push.outputs.digest }}\` |"
+            echo "| **Tag** | \`devops-v${{ steps.v.outputs.version }}\` (+ floating) |"
+          } >> "$GITHUB_STEP_SUMMARY"

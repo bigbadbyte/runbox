@@ -1,0 +1,175 @@
+name: devops - render PR (reusable)
+
+# CT-018 (was template_repo_devops render-pr.yml; OPS-901 §16.3). Render the PR head twice
+# (guards + kubeconform + determinism), diff vs `rendered`, plan every affected infra run with
+# per-provider credentials, post ONE sticky comment. Jobs run IN the devops-tools image.
+#   jobs:
+#     render:
+#       uses: bigbadbyte/lib-devops/.github/workflows/devops-render-pr.yml@devops-vX.Y.Z
+#       secrets: inherit
+#       with:
+#         tf-env: |
+#           TF_VAR_SOME_SECRET=SOME_SECRET
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        type: string
+        default: ubuntu-latest
+      plan-environment:
+        description: Environment holding read-only cloud credentials for plans
+        type: string
+        default: infra-plan
+      tf-env:
+        description: "consumer TF variables: one NAME=secret-name per line (resolved from inherited secrets)"
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+jobs:
+  render:
+    runs-on: ${{ inputs.runs-on }}
+    container:
+      image: ghcr.io/bigbadbyte/lib-devops/devops-tools:dev    # rewritten at release (CT-015 §6)
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      GHCR_CHARTS_TOKEN: ${{ secrets.GHCR_CHARTS_TOKEN }}
+      GHCR_CHARTS_TOKEN_USER: ${{ vars.GHCR_CHARTS_TOKEN_USER }}
+    outputs:
+      owners: ${{ steps.affected.outputs.owners }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Helm registry login (private charts)
+        run: |
+          if [ -n "${GHCR_CHARTS_TOKEN:-}" ]; then
+            printf '%s' "$GHCR_CHARTS_TOKEN" | helm registry login ghcr.io -u "${GHCR_CHARTS_TOKEN_USER:-token}" --password-stdin
+          fi
+      - name: Render twice (guards + kubeconform + determinism)
+        run: |
+          devops render --out .rendered
+          devops render --out .rendered2
+          diff -r --exclude=SOURCE .rendered .rendered2
+      - name: Fetch the rendered branch (may not exist yet)
+        id: old
+        run: |
+          if git fetch --depth=1 origin rendered:refs/remotes/origin/rendered 2>/dev/null; then
+            git worktree add --detach "$RUNNER_TEMP/old" origin/rendered
+            echo "path=$RUNNER_TEMP/old" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=-" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Affected infra owners
+        id: affected
+        run: devops affected "${{ steps.old.outputs.path }}" .rendered >> "$GITHUB_OUTPUT"
+      - name: Diff summary
+        run: |
+          devops diff "${{ steps.old.outputs.path }}" .rendered \
+            --full-diff "$RUNNER_TEMP/rendered.diff" > "$RUNNER_TEMP/comment-0-render.md"
+          cat "$RUNNER_TEMP/comment-0-render.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rendered
+          path: |
+            .rendered/
+            ${{ runner.temp }}/rendered.diff
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comment-0-render
+          path: ${{ runner.temp }}/comment-0-render.md
+
+  plan:
+    needs: render
+    if: needs.render.outputs.owners != '[]'
+    runs-on: ${{ inputs.runs-on }}
+    container:
+      image: ghcr.io/bigbadbyte/lib-devops/devops-tools:dev    # rewritten at release (CT-015 §6)
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    environment: ${{ inputs.plan-environment }}
+    strategy:
+      fail-fast: false
+      matrix:
+        owner: ${{ fromJSON(needs.render.outputs.owners) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: rendered
+          path: .
+      - name: Cloud auth
+        id: auth
+        uses: bigbadbyte/lib-devops/actions/infra-auth@main    # rewritten at release (CT-015 §6)
+        with:
+          owner: ${{ matrix.owner }}
+          gcp-workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          gcp-service-account: ${{ vars.GCP_PLAN_SERVICE_ACCOUNT }}
+          do-spaces-access-key-id: ${{ secrets.DO_SOS_ACCESS_KEY_ID }}
+          do-spaces-secret-access-key: ${{ secrets.DO_SOS_SECRET_ACCESS_KEY }}
+          do-api-token: ${{ secrets.DO_API_TOKEN }}
+          exoscale-api-key: ${{ secrets.EXOSCALE_API_KEY }}
+          exoscale-api-secret: ${{ secrets.EXOSCALE_API_SECRET }}
+      - name: Consumer TF variables
+        if: inputs.tf-env != '' && steps.auth.outputs.configured == 'true'
+        env:
+          DEVOPS_SECRETS_JSON: ${{ toJSON(secrets) }}
+          SPEC: ${{ inputs.tf-env }}
+        run: devops tf-env "$SPEC"
+      - name: Skip notice (credentials not configured)
+        if: steps.auth.outputs.configured != 'true'
+        env:
+          OWNER: ${{ matrix.owner }}
+          PLAN_ENV: ${{ inputs.plan-environment }}
+        run: |
+          echo "### plan \`$OWNER\`: skipped (credentials not configured in $PLAN_ENV)" > plan.md
+      - name: plan
+        if: steps.auth.outputs.configured == 'true'
+        env:
+          OWNER: ${{ matrix.owner }}
+        run: devops tf plan --owner "$OWNER" --rendered .rendered --summary plan.md
+      - name: Name the summary per owner
+        if: always()
+        id: n
+        env:
+          OWNER: ${{ matrix.owner }}
+        run: echo "name=comment-1-plan-$(echo "$OWNER" | tr '/' '_')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ steps.n.outputs.name }}
+          path: plan.md
+
+  comment:
+    needs: [render, plan]
+    if: always() && needs.render.result == 'success'
+    runs-on: ${{ inputs.runs-on }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: comment-*
+          path: c
+      - name: Assemble one comment (render summary + every plan)
+        run: |
+          find c -name '*.md' | sort | xargs cat > body.md
+          cat body.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Post sticky comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: rendered-diff
+          path: body.md
+      - name: Fork notice
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: echo "::notice::Fork PR — summary is in the job summary and artifacts; no comment posted."

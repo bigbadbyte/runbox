@@ -1,0 +1,88 @@
+name: devops - validate (reusable)
+
+# CT-018 (was template_repo_devops validate.yml). Jobs run IN the devops-tools image.
+#   jobs:
+#     validate:
+#       uses: bigbadbyte/lib-devops/.github/workflows/devops-validate.yml@devops-vX.Y.Z
+#       secrets: inherit
+# The gate is the consumer's `make check` when it has a Makefile with that target (its own
+# composition of devops commands), else the built-in sequence.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        type: string
+        default: ubuntu-latest
+      gate:
+        description: "command for the full gate (default: `make check` if present, else built-in)"
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    name: repo hygiene
+    runs-on: ${{ inputs.runs-on }}
+    container:
+      image: ghcr.io/bigbadbyte/lib-devops/devops-tools:dev    # rewritten at release (CT-015 §6)
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Text files
+        run: devops hygiene
+      - name: Lint YAML (consumer .yamllint.yaml)
+        run: yamllint --format github .
+      - name: Scan for secrets (full history; consumer .gitleaks.toml)
+        run: |
+          if [ -x tools/scripts/scan-secrets.sh ] || [ -f tools/scripts/scan-secrets.sh ]; then
+            bash tools/scripts/scan-secrets.sh
+          else
+            gitleaks git --redact --exit-code 1 .
+          fi
+
+  gate:
+    name: full gate
+    runs-on: ${{ inputs.runs-on }}
+    container:
+      image: ghcr.io/bigbadbyte/lib-devops/devops-tools:dev    # rewritten at release (CT-015 §6)
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      GHCR_CHARTS_TOKEN: ${{ secrets.GHCR_CHARTS_TOKEN }}
+      GHCR_CHARTS_TOKEN_USER: ${{ vars.GHCR_CHARTS_TOKEN_USER }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Helm registry login (private charts)
+        run: |
+          if [ -n "${GHCR_CHARTS_TOKEN:-}" ]; then
+            printf '%s' "$GHCR_CHARTS_TOKEN" | helm registry login ghcr.io -u "${GHCR_CHARTS_TOKEN_USER:-token}" --password-stdin
+          fi
+      - name: Gate
+        env:
+          GATE: ${{ inputs.gate }}
+        run: |
+          if [ -n "$GATE" ]; then
+            bash -c "$GATE"
+          elif [ -f Makefile ] && grep -q '^check:' Makefile; then
+            make check
+          else
+            devops layout && devops render && for o in $(devops tf runs | jq -r '.[].owner'); do devops tf validate --owner "$o"; done
+          fi
+      - name: Rendering leaves the source tree clean
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --porcelain
+            echo "::error::render/tf produced files outside ignored paths"
+            exit 1
+          fi

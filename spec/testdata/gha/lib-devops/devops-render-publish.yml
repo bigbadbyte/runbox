@@ -1,0 +1,76 @@
+name: devops - render publish (reusable)
+
+# CT-018 (was template_repo_devops render-publish.yml; OPS-901 §16.4). Gate, then publish
+# atomically to `rendered` (one source commit -> one rendered commit, or none). Infra is NOT
+# applied here; changed runs get a notice. Runs IN the devops-tools image.
+#   jobs:
+#     publish:
+#       uses: bigbadbyte/lib-devops/.github/workflows/devops-render-publish.yml@devops-vX.Y.Z
+#       secrets: inherit
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        type: string
+        default: ubuntu-latest
+      publish-environment:
+        description: Environment with the render-bot credentials (deployment branches main only)
+        type: string
+        default: render-publish
+      gate:
+        description: "full gate before publish (default: `make check` if present, else devops render)"
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ${{ inputs.runs-on }}
+    container:
+      image: ghcr.io/bigbadbyte/lib-devops/devops-tools:dev    # rewritten at release (CT-015 §6)
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    environment: ${{ inputs.publish-environment }}
+    permissions:
+      contents: write             # only used by the GITHUB_TOKEN fallback
+    env:
+      GHCR_CHARTS_TOKEN: ${{ secrets.GHCR_CHARTS_TOKEN }}
+      GHCR_CHARTS_TOKEN_USER: ${{ vars.GHCR_CHARTS_TOKEN_USER }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0          # history for the ordering guard
+          persist-credentials: false
+      - name: Helm registry login (private charts)
+        run: |
+          if [ -n "${GHCR_CHARTS_TOKEN:-}" ]; then
+            printf '%s' "$GHCR_CHARTS_TOKEN" | helm registry login ghcr.io -u "${GHCR_CHARTS_TOKEN_USER:-token}" --password-stdin
+          fi
+      - name: Gate (renders into .rendered)
+        env:
+          GATE: ${{ inputs.gate }}
+        run: |
+          if [ -n "$GATE" ]; then bash -c "$GATE"
+          elif [ -f Makefile ] && grep -q '^check:' Makefile; then make check
+          else devops render --out .rendered; fi
+      - name: GitHub App token
+        id: app
+        if: vars.RENDER_APP_ID != ''
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RENDER_APP_ID }}
+          private-key: ${{ secrets.RENDER_APP_PRIVATE_KEY }}
+      - name: Publish (atomic; ordering + mass-deletion guards)
+        env:
+          TOKEN: ${{ steps.app.outputs.token || secrets.GITHUB_TOKEN }}
+        run: |
+          git remote set-url origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          devops publish --rendered .rendered
+      - name: Infra apply notice
+        run: |
+          git fetch -q origin rendered
+          devops affected --since-last-publish . --notice

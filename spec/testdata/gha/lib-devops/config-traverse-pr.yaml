@@ -1,0 +1,57 @@
+name: tools/config-traverse — PR checks
+
+on:
+  pull_request:
+    paths:
+      - 'tools/config-traverse/**'
+      - 'tools/merger/**'
+      - 'helm/base/**'
+      - '.github/workflows/config-traverse-pr.yaml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/config-traverse/**'
+      - 'tools/merger/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: bbb-ci   # not self-hosted: the old nt-broker runner answers that too
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.20.2
+
+      - name: install python deps
+        # shellcheck-py ships the official static shellcheck binary (no root /
+        # apt needed on the self-hosted runner); pinned for reproducible lint.
+        run: python -m pip install --quiet -r tools/config-traverse/requirements.txt 'pytest>=8' 'shellcheck-py==0.11.0.1'
+
+      - name: JSON Schemas are valid draft 2020-12
+        run: |
+          python - <<'EOF'
+          import json, pathlib, jsonschema
+          for f in sorted(pathlib.Path("tools/config-traverse/schemas").glob("*.schema.json")):
+              jsonschema.Draft202012Validator.check_schema(json.loads(f.read_text()))
+              print("ok", f.name)
+          EOF
+
+      - name: unit tests
+        run: python -m pytest -q tools/config-traverse/tests
+
+      - name: shellcheck scripts
+        run: |
+          files=$(git ls-files 'tools/config-traverse/*.sh')
+          if [ -n "$files" ]; then shellcheck $files; else echo "no shell scripts"; fi
+
+      - name: no duplicate ticket ids (CT-016)
+        run: python tools/scripts/check_rfc_ids.py

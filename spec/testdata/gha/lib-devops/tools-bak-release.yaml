@@ -1,0 +1,210 @@
+name: tools/bak - test, build, release
+
+# The Python `bak` (tools/db_backup/bak/). Not the legacy bash bak.sh, nor the
+# db-backup image (tools/db_backup/Dockerfile): those are versioned and built
+# separately.
+#
+# Versioning (same conventions as devops-release.yaml):
+#   - The version is tools/db_backup/bak/__init__.py `__version__` (SemVer).
+#   - A release happens on main when that version is a plain X.Y.Z and has no
+#     bak-vV tag yet. A pre-release version (e.g. 0.0.0-dev) only runs the tests
+#     and the image build/checks.
+#   - The git tag bak-vV marks a complete release and is immutable: if it exists,
+#     a manual run fails and a push run publishes nothing.
+#
+# One version V produces:
+#   - image  ghcr.io/<owner>/lib-devops/bak:V (+ floating :X.Y, :X), linux/amd64
+#   - tag    bak-vV on the released commit
+#   - a GitHub release (best effort)
+#
+# The package is private like the repo: consumers pull with a token that has
+# read:packages. Pull requests run the tests and the image build/checks and
+# publish nothing.
+
+on:
+  # Only what goes into the image or decides the release (bak's code, its
+  # Dockerfile/build, its tests, the version checker, this workflow). Not the
+  # legacy bak.sh / db-backup files next to it. Keep push and PR lists in sync.
+  push:
+    branches: [main]
+    paths:
+      - 'tools/db_backup/bak/**'
+      - 'tools/db_backup/bak.Dockerfile'
+      - 'tools/db_backup/build.sh'
+      - 'tools/db_backup/test/test_units.py'
+      - 'tools/db_backup/test/test_cli.py'
+      - 'tools/db_backup/test/adapters/**'
+      - 'tools/semver/semver.bash'
+      - '.github/workflows/tools-bak-release.yaml'
+  pull_request:
+    paths:
+      - 'tools/db_backup/bak/**'
+      - 'tools/db_backup/bak.Dockerfile'
+      - 'tools/db_backup/build.sh'
+      - 'tools/db_backup/test/test_units.py'
+      - 'tools/db_backup/test/test_cli.py'
+      - 'tools/db_backup/test/adapters/**'
+      - 'tools/semver/semver.bash'
+      - '.github/workflows/tools-bak-release.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tools-bak-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bak:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # bak-vV tag + GitHub release (main only)
+      packages: write   # ghcr image (main only)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # tags, for the "already released" gate
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'   # same as the image's interpreter
+
+      - name: version + release gate
+        id: v
+        shell: bash
+        run: |
+          set -euo pipefail
+          V=$(python3 -c 'import re; print(re.search(r"__version__ = \"([^\"]+)\"", open("tools/db_backup/bak/__init__.py").read()).group(1))')
+          ./tools/semver/semver.bash --check "$V"
+          OWNER_LC=$(printf '%s' "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          TAG="bak-v$V"
+          release=false
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            echo "pull request: test + build only"
+          elif [ "${{ github.ref }}" != refs/heads/main ]; then
+            echo "not main (${{ github.ref }}): test + build only"
+          elif [[ "$V" == *-* ]]; then
+            echo "::notice::bak $V is a pre-release version: test + build only. Set a plain X.Y.Z in tools/db_backup/bak/__init__.py to release."
+          elif git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+              echo "::error::$TAG already exists; bump __version__ in tools/db_backup/bak/__init__.py"
+              exit 1
+            fi
+            echo "$TAG already released; nothing to publish"
+          else
+            release=true
+          fi
+          {
+            echo "version=$V"
+            echo "image=ghcr.io/$OWNER_LC/lib-devops/bak"
+            echo "release=$release"
+          } >> "$GITHUB_OUTPUT"
+          echo "bak $V, release=$release"
+
+      - name: tests (hermetic, no services or external tools)
+        shell: bash
+        working-directory: tools/db_backup
+        run: |
+          set -euo pipefail
+          for t in test/test_units.py test/test_cli.py test/adapters/test_*.py; do
+            echo "::group::$t"
+            python3 "$t"
+            echo "::endgroup::"
+          done
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: tools/db_backup
+          file: tools/db_backup/bak.Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: bak:ci
+          labels: |
+            org.opencontainers.image.title=bak
+            org.opencontainers.image.description=bak - move data between object stores, files and databases
+            org.opencontainers.image.version=${{ steps.v.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
+      - name: image checks (version, storage adapters load)
+        shell: bash
+        run: |
+          set -euo pipefail
+          got=$(docker run --rm --entrypoint python3 bak:ci -c 'import sys; sys.path.insert(0, "/usr/local/bin/bak"); import bak; print(bak.__version__)')
+          [ "$got" = "${{ steps.v.outputs.version }}" ] || { echo "::error::image says bak $got, expected ${{ steps.v.outputs.version }}"; exit 1; }
+          # read all output first: piping docker into an early-exiting grep can
+          # SIGPIPE it under pipefail
+          out=$(docker run --rm bak:ci adapters 2>/dev/null)
+          for a in 'file' 's3/r2'; do
+            grep -qE "^${a} .*-- loaded$" <<<"$out" || { echo "::error::adapter $a did not load"; printf '%s\n' "$out"; exit 1; }
+          done
+          echo "bak $got; file and s3 adapters load"
+
+      - uses: docker/login-action@v3
+        if: steps.v.outputs.release == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: push :V, check the registry digest
+        if: steps.v.outputs.release == 'true'
+        id: push
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMG="${{ steps.v.outputs.image }}"
+          REF="$IMG:${{ steps.v.outputs.version }}"
+          docker tag bak:ci "$REF"
+          docker push "$REF"
+          DIGEST=$(docker buildx imagetools inspect "$REF" --format '{{json .Manifest}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+          DIGESTS=$(docker inspect --format '{{join .RepoDigests "\n"}}' "$REF")
+          LOCAL=$(printf '%s\n' "$DIGESTS" | grep -F "$IMG@" | head -n1 | cut -d@ -f2)
+          [ "$DIGEST" = "$LOCAL" ] || { echo "::error::registry digest $DIGEST != pushed $LOCAL"; exit 1; }
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: tag bak-vV (immutable) + floating image tags
+        if: steps.v.outputs.release == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          V="${{ steps.v.outputs.version }}"; IMG="${{ steps.v.outputs.image }}"
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "bak-v$V" -m "bak v$V (image $IMG:$V@${{ steps.push.outputs.digest }})"
+          # no --force: if the tag appeared meanwhile, the release fails here
+          git push origin "refs/tags/bak-v$V"
+          for t in "${V%.*}" "${V%%.*}"; do
+            docker tag bak:ci "$IMG:$t"
+            docker push "$IMG:$t"
+          done
+
+      - name: GitHub release (best effort)
+        if: steps.v.outputs.release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V="${{ steps.v.outputs.version }}"; IMG="${{ steps.v.outputs.image }}"
+          gh release create "bak-v$V" --verify-tag --title "bak v$V" \
+            --notes "Image: \`$IMG:$V@${{ steps.push.outputs.digest }}\` (linux/amd64). Pull: \`docker pull $IMG:$V\`." \
+            || echo "::warning::no GitHub release created (the bak-v$V tag is the release)"
+
+      - name: summary
+        shell: bash
+        run: |
+          {
+            echo "### bak ${{ steps.v.outputs.version }}"
+            echo ""
+            if [ "${{ steps.v.outputs.release }}" = true ]; then
+              echo "| | |"
+              echo "|---|---|"
+              echo "| **Image** | \`${{ steps.v.outputs.image }}:${{ steps.v.outputs.version }}@${{ steps.push.outputs.digest }}\` |"
+              echo "| **Tag** | \`bak-v${{ steps.v.outputs.version }}\` (+ image tags \`:X.Y\`, \`:X\`) |"
+            else
+              echo "Tested and built; nothing published."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

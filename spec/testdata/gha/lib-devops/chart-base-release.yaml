@@ -1,0 +1,147 @@
+name: chart/base — release
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'helm/base/Chart.yaml'
+      - 'helm/base/values.yaml'
+      - 'helm/base/values.schema.json'
+      - 'helm/base/templates/**'
+      - 'helm/base/.helmignore'
+      - 'helm/base/README.md'
+      - 'scripts/semver.bash'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: bbb-ci   # not self-hosted: the old nt-broker runner answers that too
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # needed for git diff / tag detection
+
+      - uses: actions/setup-python@v5
+        with:
+          # runner's system python3 lacks venv/ensurepip (make test builds a venv)
+          python-version: '3.12'
+
+      - uses: azure/setup-helm@v4
+        with:
+          # pinned: golden test files and render output must not change under
+          # an unannounced Helm major (e.g. Helm 4 formatting). Bump deliberately.
+          version: v3.20.2
+
+      - name: extract chart version
+        id: version
+        run: |
+          VERSION=$(awk '/^version:/ {print $2; exit}' helm/base/Chart.yaml)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: validate semver
+        run: ./scripts/semver.bash --check "${{ steps.version.outputs.version }}"
+
+      - name: check if version changed
+        id: changed
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "Manual dispatch — forcing release"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PREV=$(git diff HEAD~1 -- helm/base/Chart.yaml | grep '^-version:' | awk '{print $2}' || true)
+          CURR="${{ steps.version.outputs.version }}"
+          echo "previous=$PREV" >> "$GITHUB_OUTPUT"
+          echo "current=$CURR" >> "$GITHUB_OUTPUT"
+
+          if [ -z "$PREV" ]; then
+            echo "No previous version found — this is the first push (or version wasn't in Chart.yaml before). Releasing."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          elif [ "$PREV" != "$CURR" ]; then
+            echo "Version changed: $PREV → $CURR. Releasing."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Version unchanged ($CURR). Skipping release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: skip reason
+        if: steps.changed.outputs.release == 'false'
+        run: echo "Version ${{ steps.version.outputs.version }} already released or unchanged"
+
+      - name: lint chart
+        if: steps.changed.outputs.release == 'true'
+        run: helm lint helm/base
+
+      - name: smoke test examples
+        if: steps.changed.outputs.release == 'true'
+        working-directory: helm/base
+        run: make smoke
+
+      - name: build semver tag
+        if: steps.changed.outputs.release == 'true'
+        id: semver
+        run: |
+          SRC=$(echo "${{ steps.version.outputs.version }}" | sed -nr 's/^([0-9]+)\.([0-9]+)\.([0-9]+)-?(.*?)(\+.*)?$/\1 \2 \3 \4/p')
+          read -r MAJ MIN PATCH REL <<< "$SRC"
+          echo "components: maj=$MAJ min=$MIN patch=$PATCH rel=$REL"
+          echo "maj=$MAJ"   >> "$GITHUB_OUTPUT"
+          echo "min=$MIN"   >> "$GITHUB_OUTPUT"
+          echo "patch=$PATCH" >> "$GITHUB_OUTPUT"
+          echo "rel=$REL"   >> "$GITHUB_OUTPUT"
+
+      - name: package chart
+        if: steps.changed.outputs.release == 'true'
+        run: |
+          helm package helm/base --destination .dist
+
+      - name: login to GHCR
+        if: steps.changed.outputs.release == 'true'
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      # Versions are immutable (rfc BASE-001): never overwrite a published one,
+      # not even on a manual dispatch. Bump helm/base/Chart.yaml instead.
+      - name: refuse to republish an existing version
+        if: steps.changed.outputs.release == 'true'
+        run: |
+          V="${{ steps.version.outputs.version }}"
+          if helm show chart "oci://ghcr.io/${{ github.repository_owner }}/charts/base" --version "$V" >/dev/null 2>&1; then
+            echo "::error::base $V is already published; bump the version in helm/base/Chart.yaml"
+            exit 1
+          fi
+
+      - name: tag commit
+        if: steps.changed.outputs.release == 'true'
+        run: |
+          TAG="base-v${{ steps.version.outputs.version }}"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists — skipping tag"
+          else
+            git config user.name  "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "chart/base v${{ steps.version.outputs.version }}"
+            git push origin "$TAG"
+          fi
+
+      - name: push chart to GHCR
+        if: steps.changed.outputs.release == 'true'
+        run: |
+          helm push .dist/base-${{ steps.version.outputs.version }}.tgz oci://ghcr.io/${{ github.repository_owner }}/charts
+
+      - name: summary
+        if: steps.changed.outputs.release == 'true'
+        run: |
+          echo "### chart/base v${{ steps.version.outputs.version }} released"     >> "$GITHUB_STEP_SUMMARY"
+          echo ""                                                                  >> "$GITHUB_STEP_SUMMARY"
+          echo "| | |"                                                             >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|"                                                         >> "$GITHUB_STEP_SUMMARY"
+          echo "| **OCI** | \`oci://ghcr.io/${{ github.repository_owner }}/charts/base\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| **Tag** | \`base-v${{ steps.version.outputs.version }}\` |"     >> "$GITHUB_STEP_SUMMARY"
+          echo "| **Pull** | \`helm pull oci://ghcr.io/${{ github.repository_owner }}/charts/base --version ${{ steps.version.outputs.version }}\` |" >> "$GITHUB_STEP_SUMMARY"
