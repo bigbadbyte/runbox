@@ -1,7 +1,7 @@
 ---
 id: "003"
 title: "runbox job spec v1: GitHub Actions workflow syntax as the base, with typed runbox extensions"
-state: WIP
+state: DONE
 owner: claude
 depends: []
 ---
@@ -9,6 +9,7 @@ depends: []
 # RFC 003 — runbox job spec v1
 
 ## Status
+DONE 2026-12-10 at commit `6a5709e` (branch `claude/job-spec`); gate green.
 Proposed 2026-12-10 (owner: "1 and 2, yes … Which ci spec should we base our yamls on?").
 Roadmap step 3. Spec, parser, validation and schema only; running jobs is RFC 004, the server
 is RFC 005. Decision asked in QUESTIONS Q21 (base syntax); the default below is used meanwhile.

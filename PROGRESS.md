@@ -67,8 +67,10 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   - `app` moved: `adapters/gha` = cmd + `driver/github` + `configtest` + shipped files;
   - RFC 002 code complete (all acceptance ticked); 001 and 002 parked in `rfc/on_hold/`
     (002 depends on 001, Q20).
-- **RFC 003 (WIP, branch `job-spec`, from `ci-split`):** `spec/expr`, `spec` and
-  `spec.Schema()` done; next the `runbox spec validate|schema` CLI (see the RFC's Progress). Push as `claude/job-spec` (same bundle recipe, branch
-  `job-spec`).
+- **RFC 003 DONE** (`rfc/archive/`, commit `6a5709e`, branch `job-spec` → `claude/job-spec`):
+  `spec`, `spec/expr`, JSON Schema, `runbox spec validate|schema` (`cli`, `cmd/runbox`).
+  Follow-ups in backlog: RFC 006 (run GitHub actions), RFC 007 (more triggers, environments).
+- **Next: RFC 004** (`runbox run` + in-box agent), on branch `job-spec` (depends on 003 only);
+  then RFC 005.
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.
