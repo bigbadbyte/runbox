@@ -37,7 +37,9 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   `main`/default branch to the owner. Main already did the renames (metrics `runbox_*`, labels
   `io.github.bigbadbyte.runbox.*`, runner names `rbx-…`) and has its own `rfc/` (RBX/GHA ids),
   PROJECT.md, LICENSE, CONTRIBUTING.md, SECURITY.md.
-- **Supersedes (pending owner, QUESTIONS Q20):** RFC 001's release plan (Q18 tags) — the GitHub
+- **Owner, 2026-12-10 (Q20):** this line *is* runbox (a big refactor); stay on our branches for
+  now; mock the release with a local deployment that can't clash with the host's live runbox.
+- **Superseded by v1.0.0:** RFC 001's release plan (Q18 tags) — the GitHub
   runners already run runbox 1.0.0, not the adapter. RFC 002's goldens pin the pre-1.0
   `gha_scaleset_*` names and lib-devops `31d12c4`, not `v1.0.0`.
 - **RFC 002 (WIP, `ci-split`):** golden tests in (verified against lib-devops `31d12c4`;
