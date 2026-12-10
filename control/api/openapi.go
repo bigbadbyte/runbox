@@ -37,7 +37,7 @@ func operation(rt route, schemas map[string]any) map[string]any {
 	op := map[string]any{
 		"summary":   rt.Summary,
 		"x-scope":   string(rt.Scope),
-		"responses": map[string]any{strconv.Itoa(rt.Status): map[string]any{"description": "ok", "content": jsonOf(named(rt.Response, schemas))}, "default": errRef},
+		"responses": map[string]any{strconv.Itoa(rt.Status): map[string]any{"description": "ok", "content": contentOf(rt, schemas)}, "default": errRef},
 	}
 	var params []any
 	for _, seg := range strings.Split(rt.Path, "/") {
@@ -59,6 +59,17 @@ func operation(rt route, schemas map[string]any) map[string]any {
 
 func param(name, in string, required bool) map[string]any {
 	return map[string]any{"name": name, "in": in, "required": required, "schema": map[string]any{"type": "string"}}
+}
+
+// contentOf is the success reply: JSON, or a stream of events each holding
+// one JSON value.
+func contentOf(rt route, schemas map[string]any) map[string]any {
+	if rt.Stream {
+		// OpenAPI 3.1 can't type stream items (3.2's itemSchema): an extension says it.
+		return map[string]any{"text/event-stream": map[string]any{"schema": map[string]any{"type": "string"},
+			"x-item-schema": named(rt.Response, schemas)}}
+	}
+	return jsonOf(named(rt.Response, schemas))
 }
 
 func jsonOf(schema any) map[string]any {

@@ -75,8 +75,9 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 - **RFC 005 WIP** (control plane), branch `job-spec`. Slices are listed in the RFC's Progress;
   `control/sched`, `control/store` (Memory, contract, `control/store/sqlite` own module, pure-Go
   modernc v1.59 pinned for Go 1.25), `control/api` (`/api/v1`, OpenAPI golden, tokens) and `spec/inputs`
-  done. Next: slice 4 worker
-  (lease → `run/exec` → events/state), SSE logs, then 5 (`runbox` CI driver), 6 (CLI). Open:
+  done; `control/worker` (lease → `run/exec` → events/state, heartbeat, cancel) and the SSE
+  stream `GET /runs/{id}/stream` done. Next: `runbox server` wiring, then 5 (`runbox` CI
+  driver), 6 (CLI). Open:
   Q24–Q27 (all non-blocking).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

@@ -82,7 +82,21 @@ secrets centrally, across one or more runbox hosts.
   the OpenAPI 3.1 document (`GET /api/v1/openapi.json`, golden `testdata/openapi.json`, update
   with `-args -update`). `Auth` port, default `Tokens` (Bearer, SHA-256 hashes, scopes
   `runs:read`/`runs:write`); 401/403/400/404/409, 500 without details. One queue item per run
-  (Q27). 99 %. Live log streaming (SSE) comes with the worker (slice 4).
+  (Q27). 99 %.
+- `control/worker` (slice 4) done: `Worker{Name, Labels, Queue, Store, Runner, Dir, Heartbeat,
+  Poll}`; `Once` leases one run, moves it to running, runs its jobs with `run/exec` through a
+  `RunnerFactory` (run/local, hubrun, … get a fresh workspace per run, removed afterwards),
+  stores every agent event (`Job` = instance name) and job state/progress (step-start → running,
+  step-end → done+1), then the job and run ends (`store.Skipped` added for skipped jobs).
+  A watcher heartbeats the lease and stops the run when it is cancelled in the store; a lost
+  lease stops it with an error and leaves its state (the next lease runs it again from the
+  start, jobs reset); a worker shutting down does the same. Bad workflow, runner or disk:
+  the run fails with the cause in its last "state" event. `Serve` loops `Once`. 98 %.
+- `GET /api/v1/runs/{id}/stream`: Server-Sent Events (`id` = seq, `event` = type, `data` =
+  `EventJSON`), resume with `?after` or `Last-Event-ID`, closes once the run is final and
+  drained. OpenAPI marks the item schema with `x-item-schema` (3.1 has no `itemSchema`).
+- Next: `runbox server` wiring (store, queue, API, in-process worker; tokens file), then slice
+  5 (`runbox` CI driver: remote workers lease over the API), slice 6 (CLI).
 
 ## Acceptance criteria
 - [x] OpenAPI golden; every endpoint has handler tests (httptest) and auth tests.

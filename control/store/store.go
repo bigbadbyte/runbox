@@ -29,12 +29,13 @@ const (
 	Failed    State = "failed"
 	Cancelled State = "cancelled"
 	TimedOut  State = "timed-out"
+	Skipped   State = "skipped" // a job whose if: was false or whose needs failed
 )
 
 // Transitions lists where each state may go (add a state: add its row).
 // Assigned → Queued is a lost worker's job going back to the queue.
 var Transitions = map[State][]State{
-	Queued:   {Assigned, Cancelled},
+	Queued:   {Assigned, Cancelled, Skipped},
 	Assigned: {Running, Queued, Cancelled},
 	Running:  {Succeeded, Failed, Cancelled, TimedOut, Queued},
 }

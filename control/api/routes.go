@@ -24,6 +24,9 @@ var routes = []route{
 		Response: RunJSON{}, Status: http.StatusOK, handle: (*Server).cancel},
 	{Method: "GET", Path: "/api/v1/runs/{id}/events", Scope: ScopeRead, Summary: "Read a run's events after a sequence number",
 		Query: []string{"after", "limit"}, Response: EventList{}, Status: http.StatusOK, handle: (*Server).events},
+	{Method: "GET", Path: "/api/v1/runs/{id}/stream", Scope: ScopeRead,
+		Summary: "Follow a run's events as Server-Sent Events (resume: ?after or Last-Event-ID) until it ends",
+		Query:   []string{"after"}, Response: EventJSON{}, Status: http.StatusOK, Stream: true, handle: (*Server).stream},
 }
 
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) error {

@@ -22,6 +22,8 @@ type Server struct {
 	Auth  Auth
 	Now   func() time.Time // nil: time.Now
 	NewID func() string    // run IDs; nil: 16 random hex bytes
+	// StreamPoll is how often an event stream checks for news (0: 500ms).
+	StreamPoll time.Duration
 }
 
 // route is one endpoint.
@@ -33,6 +35,7 @@ type route struct {
 	Request      any      // a sample of the JSON body (OpenAPI), or nil
 	Response     any      // a sample of the JSON reply (OpenAPI)
 	Status       int      // the success status
+	Stream       bool     // the reply is text/event-stream of Response
 	handle       func(s *Server, w http.ResponseWriter, r *http.Request) error
 }
 

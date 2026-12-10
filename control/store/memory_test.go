@@ -21,6 +21,8 @@ func TestStates(t *testing.T) {
 		{store.Assigned, store.Queued, true},
 		{store.Running, store.TimedOut, true},
 		{store.Queued, store.Succeeded, false},
+		{store.Queued, store.Skipped, true},
+		{store.Skipped, store.Queued, false},
 		{store.Succeeded, store.Running, false},
 	} {
 		if err := store.Move(c.from, c.to); (err == nil) != c.ok || (err != nil && !errors.Is(err, store.ErrTransition)) {
