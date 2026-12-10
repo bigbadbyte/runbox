@@ -27,7 +27,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 )
 
 var _ ci.RefFacts = (*Pool)(nil)

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 )
 
 // JobInfo identifies the job a runner is running (gha-scaleset's, rfc

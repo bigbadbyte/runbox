@@ -80,6 +80,22 @@ released before 001. Next: the profile type, then the namespace and env prefix a
   `Driver.Credentials(section)`.
 - Gate each step on the unchanged `flags`/`env`/`print-config` goldens and the schema test.
 
+**Progress 2026-12-10 (moves, step 1 done):**
+- New module `adapters/ci`, with `adapters/gha` using `require` and `replace ../ci` (open
+  question 1: default taken). `ci` and `profile` moved there.
+- `ci/deps_test.go` checks the module has no GitHub or `adapters/gha` dependency.
+- `scripts/gate.sh` now gates four modules. `adapters/ci/README.md` documents the profile, the
+  driver contract and the image contract.
+- **Move order** follows the import graph, leaves first:
+  1. `netfw`, `resources`, `stage`, `diskimg`, `slices`, `runtime`, `clonevol`, `instance`,
+     `testutil`, `configuration`;
+  2. `hostnet`, `hostsvc`;
+  3. `config` (after Design 2 moves the GitHub keys out);
+  4. `jobvol`, `rundisk`, `clonemgr`, `scaler`;
+  5. `metrics`, `netsetup`, `privdrop`, `privhelper`, `app`.
+
+  Each step is `git mv` + import rewrite + gate.
+
 ## Problem
 `adapters/gha` (the `sandbox-adapter-gha` binary) is gha-scaleset's successor. Most of it is not
 GitHub-specific: scaler, admission, volumes, clone pools, disks, firewall, metrics, config
@@ -167,7 +183,7 @@ metrics and `GHA_SCALESET_*` env, or fork the adapter.
 - [ ] `adapters/ci` imports nothing GitHub-specific (`deps_test`: no `actions/scaleset`, no
       `drivers/github`). Already enforced for every package except `driver/github` and the
       binary (`profile/deps_test.go`); re-point it once the packages move.
-- [ ] README of `adapters/ci` documents the profile, the driver interface and the image contract.
+- [x] README of `adapters/ci` documents the profile, the driver interface and the image contract.
 
 ## Open questions
 1. Module layout: `adapters/ci` as a new module with `adapters/gha` depending on it, or one

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 )
 
 // -delete-scaleset deletes the scale set and exits without starting runners.

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/actions/scaleset"
-	"github.com/bigbadbyte/runbox/adapters/gha/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 )
 
 func quietLog() *slog.Logger { return slog.New(slog.DiscardHandler) }

@@ -1,0 +1,48 @@
+# adapters/ci — the generic CI layer
+
+This Go module holds what every CI system's adapter shares (RFC 002,
+[rfc/wip/002-generic-ci-layer.md](../../rfc/wip/002-generic-ci-layer.md)). It imports nothing
+from GitHub or from `adapters/gha`; `ci/deps_test.go` enforces that.
+
+| Package | What it does |
+|---|---|
+| `ci` | The driver contract: `Driver`, `Pool`, `Handler`, neutral `Job`/`Event` types, the driver registry (`Register`, `Get`, `Names`). |
+| `profile` | `Profile`: the names a CI system's binary shows its users. `profile.GitHub` is the built-in. |
+
+Moving next, in gated steps: metrics, config core, scaler, app and the host services. When
+that is done, `adapters/gha` holds only `cmd/sandbox-adapter-gha` and the GitHub driver.
+
+## Driver contract
+
+A driver registers itself in `init()` with `ci.Register`. A profile's `driver:` key picks it by
+name, and the daemon opens its pool with `Driver.Open(ctx, PoolSpec)`.
+
+- `Pool.Run` delivers demand and job events to the scaler's `Handler`.
+- `Pool.Register` issues one single-use registration per runner; `Revoke` removes one that
+  never took a job.
+- `Accept` claims offered jobs; drivers without a claim step return nil.
+- Optional: `CapacityAdvertiser` on the handler, and `RefFacts` on the pool for refresh rules
+  on git refs.
+
+## Profile
+
+| Field | GitHub (`profile.GitHub`) | Meaning |
+|---|---|---|
+| `Binary` | `sandbox-adapter-gha` | the binary's name |
+| `MetricNS` | `gha_scaleset` | namespace of every metric |
+| `EnvPrefix` | `GHA_SCALESET_` | `<prefix><KEY>` env names, also `JOB_MOUNTS`, `CONFIG_DOC`, `INSTANCE` |
+| `LabelPrefix` | `io.bbb.gha-scaleset.` | image labels `<prefix>contract`, `runtimes`, `runner-version` |
+| `PhasesFile` | `/run/gha-phases` | where the runner image writes its phase marks |
+| `NamePrefix` | `gha-` | runner name default `<prefix><profile>-` |
+| `DefaultDriver` | `github` | default `driver:` |
+
+`Validate` checks each field's shape. GitHub's values must never change: golden tests in
+`adapters/gha` pin them.
+
+## Image contract
+
+A runner image declares `<LabelPrefix>contract=<driver contract>`, for example
+`io.bbb.gha-scaleset.contract=github/v1`. A missing label is accepted (gha-scaleset parity); a
+different value is refused. `<LabelPrefix>runtimes` lists the runtimes the image supports. The
+image writes `<mark> <unix seconds>` lines (`job_claim`, `runner_start`) to `PhasesFile`.
+A non-GitHub profile documents its own contract value next to its driver.

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
 	"github.com/bigbadbyte/runbox/adapters/gha/diskimg"
 	"github.com/bigbadbyte/runbox/engine"

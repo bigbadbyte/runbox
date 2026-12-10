@@ -5,10 +5,12 @@ go 1.27.3
 require (
 	github.com/actions/scaleset v0.5.0
 	github.com/bigbadbyte/runbox v0.0.0
+	github.com/bigbadbyte/runbox/adapters/ci v0.0.0
 	github.com/bigbadbyte/runbox/engine/docker v0.0.0
 	github.com/docker/docker v28.5.2+incompatible
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/prometheus/client_golang v1.25.0
+	github.com/prometheus/client_model v0.6.3
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	golang.org/x/crypto v0.59.0
 	golang.org/x/sys v0.50.0
@@ -37,7 +39,6 @@ require (
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
-	github.com/prometheus/client_model v0.6.3 // indirect
 	github.com/prometheus/common v0.72.0 // indirect
 	github.com/prometheus/procfs v0.22.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
@@ -55,3 +56,5 @@ require (
 replace github.com/bigbadbyte/runbox => ../..
 
 replace github.com/bigbadbyte/runbox/engine/docker => ../../engine/docker
+
+replace github.com/bigbadbyte/runbox/adapters/ci => ../ci

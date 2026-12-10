@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbadbyte/runbox/adapters/gha/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 )
 
 // Update changes the next decisions; invalid values keep the old ones.

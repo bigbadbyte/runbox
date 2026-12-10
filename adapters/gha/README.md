@@ -13,7 +13,7 @@ gha-scaleset, and back: [SWITCH.md](SWITCH.md).
 
 | Package | What it does |
 |---|---|
-| `ci` | CI driver registry and types (ported verbatim). |
+| `../ci/ci` (module `adapters/ci`) | CI driver registry and types (ported verbatim; moved by RFC 002). |
 | `driver/github` | GitHub scale-set driver: session, job offers, JIT registrations (ported). |
 | `scaler` | Runner count, idle timeout, revoke, adoption after a restart. |
 | `config` | gha-scaleset 0.23.0's config, ported verbatim (keys, env, flags, aux, schema), plus `adapter.go` (helpers) and `ported.go` (refuses features not ported yet). |
@@ -29,12 +29,13 @@ gha-scaleset, and back: [SWITCH.md](SWITCH.md).
 | `privhelper` | The root parent's service for the dropped child: per-job volumes, runner disks, cloned volumes (socket pair, validated requests). |
 | `clonemgr` | Root side of cloned volumes: pools, managed images, staging, promotion, base swaps, rollback. |
 | `cmd/sandbox-adapter-gha` | `main`: Docker engine, runtime backends (sysbox, confined runc), preflight, hub, GitHub. |
-| `profile` | A CI system's user-visible names (RFC 002); `profile.GitHub` is the only built-in. |
+| `../ci/profile` | A CI system's user-visible names (RFC 002); `profile.GitHub` is the only built-in. |
 | `instance` | Host-wide names of one install (`-instance <name>`; RFC 002). |
 
 ## CI profiles and drivers (RFC 002)
 
-The generic layer knows no CI system. Two things pick one:
+The generic layer is moving into the `adapters/ci` module, one package at a time ([its
+README](../ci/README.md)). The generic layer knows no CI system. Two things pick one:
 
 - **Profile** (`profile.Profile`, set once at startup by `applyProfile`). It holds every name the
   binary shows its users. `profile.GitHub` has gha-scaleset's values, byte for byte; golden tests
@@ -55,7 +56,7 @@ The generic layer knows no CI system. Two things pick one:
   `cmd/.../profile_test.go` runs the daemon end to end with a test-only `ci_test`/`CITEST_`
   profile and a fake driver, and checks that no `gha_scaleset` name shows up.
 
-`profile/deps_test.go` checks that only `driver/github` and the binary import GitHub code
+`config/deps_test.go` checks that only `driver/github` and the binary import GitHub code
 (`actions/scaleset`, `driver/github`).
 
 ## Run

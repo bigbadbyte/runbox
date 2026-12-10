@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox"
-	"github.com/bigbadbyte/runbox/adapters/gha/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 	"github.com/bigbadbyte/runbox/adapters/gha/config"
 	"github.com/bigbadbyte/runbox/adapters/gha/hostsvc"
 	"github.com/bigbadbyte/runbox/adapters/gha/netsetup"

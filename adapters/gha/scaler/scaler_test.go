@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox"
-	"github.com/bigbadbyte/runbox/adapters/gha/ci"
+	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 	"github.com/bigbadbyte/runbox/hub"
 	"github.com/bigbadbyte/runbox/sandboxtest"
 )
