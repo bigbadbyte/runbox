@@ -2,6 +2,8 @@ package client
 
 import (
 	"context"
+	"net/url"
+	"strings"
 
 	"github.com/bigbadbyte/runbox/control/api"
 	"github.com/bigbadbyte/runbox/control/ledger"
@@ -51,7 +53,7 @@ func (c *Client) Start(ctx context.Context, l sched.Lease) (store.Run, error) {
 func runOf(w api.WorkJSON) store.Run {
 	r := w.Run
 	run := store.Run{ID: r.ID, Workflow: r.Workflow, Version: r.Version, Source: []byte(w.Source), Inputs: r.Inputs,
-		State: store.State(r.State), Created: r.Created}
+		State: store.State(r.State), Created: r.Created, Labels: r.Labels}
 	if r.Finished != nil {
 		run.Finished = *r.Finished
 	}
@@ -84,4 +86,30 @@ func (c *Client) Finish(ctx context.Context, l sched.Lease, e ledger.End) error 
 		req.Jobs[j] = string(st)
 	}
 	return c.json(ctx, "POST /api/v1/worker/finish", req, &api.Ack{})
+}
+
+// The pool calls (RFC 005 slice 5b): a pool token (scope pools:run)
+// registers single-use runners and reads its demand.
+
+// Register registers a runner of this pool; labels nil: any.
+func (c *Client) Register(ctx context.Context, name string, labels []string) (api.Registration, error) {
+	var out api.Registration
+	err := c.json(ctx, "POST /api/v1/pool/runners", api.RegisterRequest{Name: name, Labels: labels}, &out)
+	return out, err
+}
+
+// Revoke revokes a runner of this pool.
+func (c *Client) Revoke(ctx context.Context, id string) error {
+	return c.json(ctx, "DELETE /api/v1/pool/runners/"+url.PathEscape(id), nil, &api.Ack{})
+}
+
+// PoolStatus is this pool's demand for labels and its runners.
+func (c *Client) PoolStatus(ctx context.Context, labels []string) (api.PoolStatus, error) {
+	var out api.PoolStatus
+	q := ""
+	if len(labels) > 0 {
+		q = "?labels=" + url.QueryEscape(strings.Join(labels, ","))
+	}
+	err := c.json(ctx, "GET /api/v1/pool/status"+q, nil, &out)
+	return out, err
 }

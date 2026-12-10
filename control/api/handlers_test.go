@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,15 +19,23 @@ func TestSubmitAndRead(t *testing.T) {
 	f := newFixture(t)
 	run := f.submit(t, SubmitRequest{Workflow: "ci", Source: wf, Inputs: map[string]string{"env": "prod"}, Priority: 3})
 	if run.ID != "run1" || run.State != "queued" || len(run.Jobs) != 2 || run.Jobs[0].Steps != 2 || run.Inputs["env"] != "prod" ||
-		len(run.Version) != 64 || run.Finished != nil {
+		len(run.Version) != 64 || run.Finished != nil || !slices.Equal(run.Labels, []string{"x"}) {
 		t.Fatalf("%+v", run)
 	}
-	if l, ok := f.srv.Queue.Lease("w", nil); !ok || l.ID != "run1" {
-		t.Fatal("not queued", l)
-	}
+	checkLabelled(t, f.srv.Queue)
 	var got RunJSON
 	if code := f.do(t, readTok, "GET /api/v1/runs/run1", nil, &got); code != 200 || got.ID != "run1" {
 		t.Fatal(code, got)
+	}
+}
+
+func checkLabelled(t *testing.T, q *sched.Queue) {
+	t.Helper()
+	if _, ok := q.Lease("w", nil); ok {
+		t.Fatal("leased without its runs-on label")
+	}
+	if l, ok := q.Lease("w", []string{"x"}); !ok || l.ID != "run1" {
+		t.Fatal("not queued", l)
 	}
 }
 

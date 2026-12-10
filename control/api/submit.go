@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
@@ -73,9 +74,27 @@ func (s *Server) newRun(req SubmitRequest) (store.Run, sched.Item, error) {
 	for _, n := range p.Nodes {
 		run.Jobs = append(run.Jobs, store.Job{Name: n.ID(), State: store.Queued, Steps: len(n.Job.Steps)})
 	}
-	item.ID, item.Priority = run.ID, req.Priority
-	run.Priority, run.Group, run.CancelInProgress = item.Priority, item.Group, item.CancelInProgress
+	item.ID, item.Priority, item.Labels = run.ID, req.Priority, labelsOf(p)
+	run.Priority, run.Group, run.CancelInProgress, run.Labels = item.Priority, item.Group, item.CancelInProgress, item.Labels
 	return run, item, nil
+}
+
+// labelsOf is the union of the planned jobs' literal runs-on labels (one
+// queue item runs them all, QUESTIONS.md Q27/Q28); labels that are
+// expressions are left out.
+func labelsOf(p *plan.Plan) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, n := range p.Nodes {
+		for _, l := range n.Job.RunsOn {
+			if l.Expr == nil && l.Value != "" && !seen[l.Value] {
+				seen[l.Value] = true
+				out = append(out, l.Value)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // queueItem fills the workflow's concurrency group (it may use inputs).

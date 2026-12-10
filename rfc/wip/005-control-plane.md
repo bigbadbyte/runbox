@@ -126,9 +126,30 @@ secrets centrally, across one or more runbox hosts.
   stale, exists); `client.Error` unwraps it to the same Go error (`errors.Is(err,
   sched.ErrStale)`). `runbox worker -runner <r> [-name] [-workers] [-workdir]` (+ `-server`,
   `-token-file`). ledger 100 %, api 98.9 %, client 100 %, worker 98 %, cli 98.7 %.
-- Next: slice 5b (`runbox` `ci.Driver` for the host daemon, behind a shared `ci.Pool` contract
-  suite; submitted runs carry their `runs-on` labels into the queue, `runbox worker -label`),
-  then secrets (`SecretStore`) and vars.
+- Slice 5b (`runbox` CI driver) done (QUESTIONS.md Q28 defaults): a submitted run's queue
+  item (and `store.Run.Labels`, sqlite migration 3) carries the union of its jobs' literal
+  `runs-on` labels; a worker needs all of them, `sched.AnyLabel` (`*`) serves any run (the
+  default of `runbox server -runner` and `runbox worker` without `-label`); `Queue.Pending`
+  counts what a label set could lease. Scope `pools:run`: `POST /api/v1/pool/runners`
+  registers a runner (409 `runner-exists`) and returns its single-use `rbr_…` token once,
+  `DELETE /api/v1/pool/runners/{id}` revokes it, `GET /api/v1/pool/status?labels=` is the
+  demand (pending runs the labels serve + the pool's runners' unfinished runs) and the runners
+  with their run's workflow/state. Registrations live behind the `api.Runners` port
+  (`MemRunners`: server memory); its tokens authenticate through `api.Chain`. A runner token
+  is a `workers:run` principal that leases only as its own name, with its pool's labels, once
+  (`Runners.Bind`), and every other worker call must carry its own lease (403 otherwise).
+  `runbox worker -label` (repeatable) and `-once` (one run as `-name`/`RUNBOX_NAME`, exits;
+  a refused lease ends it). `adapters/ci/driver/runbox`: config `url` + `token`; `Open`
+  checks the token; `Run` polls the status (5 s) and reports demand, `Started` once per
+  runner, `Completed` (succeeded→success, failed→failure) then revokes it; `Register`'s env
+  is `RUNBOX_SERVER`/`RUNBOX_TOKEN`/`RUNBOX_NAME`; `Accept` no-op; `Delete` revokes all;
+  image contract `runbox/v1`. Linked into `sandbox-adapter-gha` (`driver: runbox`; GitHub
+  stays the default; goldens unchanged). `adapters/ci/ci/citest`: the shared `ci.Pool`
+  contract, run by the runbox driver (`Run`) and the GitHub driver (`RunChecks`: its
+  `Register` needs Run's scale set). api 99 %, client 100 %, cli 98.8 %, driver 93.5 %,
+  citest 100 %.
+- Next: secrets (`SecretStore`) and vars; then the end-to-end acceptance with a local daemon
+  (driver `runbox`, `sandbox-live-*` names, a `runbox/v1` image).
 
 ## Acceptance criteria
 - [x] OpenAPI golden; every endpoint has handler tests (httptest) and auth tests.

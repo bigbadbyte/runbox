@@ -26,6 +26,9 @@ var (
 	ErrFinished  = errors.New("sched: job already finished")
 )
 
+// AnyLabel in a worker's labels serves every job, whatever its labels.
+const AnyLabel = "*"
+
 // Clock is the queue's time (a fake in tests).
 type Clock interface{ Now() time.Time }
 
@@ -98,10 +101,7 @@ func (q *Queue) Lease(worker string, labels []string) (Lease, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.expire()
-	have := map[string]bool{}
-	for _, l := range labels {
-		have[l] = true
-	}
+	have := set(labels)
 	var best *entry
 	for _, e := range q.items {
 		if q.leasable(e, have) && (best == nil || before(e, best)) {
@@ -134,12 +134,42 @@ func (q *Queue) leasable(e *entry, have map[string]bool) bool {
 	if e.Group != "" && q.groups[e.Group].active != e.ID {
 		return false
 	}
-	for _, l := range e.Labels {
+	return serves(have, e.Labels)
+}
+
+func serves(have map[string]bool, need []string) bool {
+	if have[AnyLabel] {
+		return true
+	}
+	for _, l := range need {
 		if !have[l] {
 			return false
 		}
 	}
 	return true
+}
+
+// Pending counts the jobs a worker with labels could lease now (demand for
+// a pool of such workers).
+func (q *Queue) Pending(labels []string) int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.expire()
+	n := 0
+	for _, e := range q.items {
+		if q.leasable(e, set(labels)) {
+			n++
+		}
+	}
+	return n
+}
+
+func set(labels []string) map[string]bool {
+	have := map[string]bool{}
+	for _, l := range labels {
+		have[l] = true
+	}
+	return have
 }
 
 // Heartbeat extends a lease and returns it renewed.

@@ -2,10 +2,21 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
+	"time"
+
+	"github.com/bigbadbyte/runbox/control/api"
+	"github.com/bigbadbyte/runbox/control/client"
+	"github.com/bigbadbyte/runbox/control/worker"
 )
+
+// EnvName names a single-run worker (-once): the runner name its pool
+// registered (the runbox CI driver sets it in the sandbox).
+const EnvName = "RUNBOX_NAME"
 
 // workerCmd is `runbox worker`: workers on this host that lease runs from a
 // runbox server over its API (a token with the workers:run scope) and run
@@ -23,6 +34,20 @@ func (workerCmd) Summary() string {
 type workerFlags struct {
 	name, runner, workdir string
 	workers               int
+	labels                labelList
+	once                  bool
+}
+
+// labelList is a repeatable -label flag.
+type labelList []string
+
+func (l *labelList) String() string { return strings.Join(*l, ",") }
+func (l *labelList) Set(s string) error {
+	if s == "" {
+		return errors.New("empty label")
+	}
+	*l = append(*l, s)
+	return nil
 }
 
 func (c workerCmd) Run(ctx context.Context, args []string, io IO) int {
@@ -37,10 +62,15 @@ func (c workerCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.runner, "runner", "", "where jobs run: "+runnerNames()+" (required)")
 	fs.StringVar(&f.workdir, "workdir", "", "where run workspaces go (default: the system temp directory)")
 	fs.IntVar(&f.workers, "workers", 1, "runs at a time")
+	fs.Var(&f.labels, "label", "a runs-on label these workers serve (repeat it; default: any run)")
+	fs.BoolVar(&f.once, "once", false, "run one run as exactly -name (default $"+EnvName+"), then exit: a pool's runner")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
-	if fs.NArg() != 0 || f.runner == "" || f.workers < 1 {
+	if f.once && f.name == "" {
+		f.name = c.getenv(EnvName)
+	}
+	if fs.NArg() != 0 || f.runner == "" || f.workers < 1 || (f.once && (f.name == "" || f.workers != 1)) {
 		fs.Usage()
 		return ExitUsage
 	}
@@ -67,15 +97,50 @@ func (c workerCmd) serve(ctx context.Context, rf *remoteFlags, f workerFlags, io
 	if err != nil {
 		return err
 	}
+	for _, w := range ws {
+		w.Queue, w.Ledger = cl, cl
+		if len(f.labels) > 0 {
+			w.Labels = f.labels
+		}
+	}
+	if f.once {
+		ws[0].Name = name
+		return runOnce(ctx, ws[0], cl, io)
+	}
 	fmt.Fprintf(io.Stderr, "runbox worker: %d workers serving %s\n", len(ws), cl.Base)
 	var mu sync.Mutex
 	report := func(err error) { mu.Lock(); fmt.Fprintf(io.Stderr, "runbox worker: %v\n", err); mu.Unlock() }
 	var wg sync.WaitGroup
 	for _, w := range ws {
-		w.Queue, w.Ledger = cl, cl
 		wg.Add(1)
 		go func() { defer wg.Done(); w.Serve(ctx, report) }()
 	}
 	wg.Wait()
 	return nil
+}
+
+// oncePoll is how often a single-run worker asks for its run.
+var oncePoll = time.Second
+
+// runOnce waits for a run, runs it and returns; a refused lease (revoked
+// or used-up runner token) ends it with that error.
+func runOnce(ctx context.Context, w *worker.Worker, cl *client.Client, io IO) error {
+	fmt.Fprintf(io.Stderr, "runbox worker: %s waiting for one run from %s\n", w.Name, cl.Base)
+	for {
+		ran, err := w.Once(ctx)
+		if errors.Is(err, api.ErrForbidden) || errors.Is(err, api.ErrUnauthenticated) {
+			return err
+		}
+		if ran {
+			return err
+		}
+		if err != nil {
+			fmt.Fprintf(io.Stderr, "runbox worker: %v\n", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(oncePoll):
+		}
+	}
 }

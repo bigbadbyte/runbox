@@ -9,6 +9,7 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/app"
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
+	_ "github.com/bigbadbyte/runbox/adapters/ci/driver/runbox"  // driver "runbox" (RFC 005)
 	_ "github.com/bigbadbyte/runbox/adapters/gha/driver/github" // driver "github"
 	"github.com/bigbadbyte/runbox/engine"
 	"github.com/bigbadbyte/runbox/hub"

@@ -41,6 +41,14 @@ var routes = []route{
 		Request: RecordRequest{}, Response: Ack{}, Status: http.StatusOK, handle: (*Server).record},
 	{Method: "POST", Path: "/api/v1/worker/finish", Scope: ScopeWork, Summary: "End the leased run",
 		Request: FinishRequest{}, Response: Ack{}, Status: http.StatusOK, handle: (*Server).finish},
+	{Method: "POST", Path: "/api/v1/pool/runners", Scope: ScopePool,
+		Summary: "Register a single-use runner of this pool; its token (shown once) may lease one run",
+		Request: RegisterRequest{}, Response: Registration{}, Status: http.StatusCreated, handle: (*Server).register},
+	{Method: "DELETE", Path: "/api/v1/pool/runners/{id}", Scope: ScopePool, Summary: "Revoke a runner of this pool",
+		Response: Ack{}, Status: http.StatusOK, handle: (*Server).revoke},
+	{Method: "GET", Path: "/api/v1/pool/status", Scope: ScopePool,
+		Summary: "This pool's demand (queued runs its comma-separated labels can serve) and runners",
+		Query:   []string{"labels"}, Response: PoolStatus{}, Status: http.StatusOK, handle: (*Server).poolStatus},
 }
 
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) error {

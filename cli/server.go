@@ -164,7 +164,8 @@ func newWorkers(runnerName, workdir, prefix string, n int) ([]*worker.Worker, er
 	}
 	var out []*worker.Worker
 	for i := range n {
-		out = append(out, &worker.Worker{Name: fmt.Sprint(prefix, i+1), Runner: runner, Dir: workdir, Heartbeat: 10 * time.Second})
+		out = append(out, &worker.Worker{Name: fmt.Sprint(prefix, i+1), Labels: []string{sched.AnyLabel}, Runner: runner, Dir: workdir,
+			Heartbeat: 10 * time.Second})
 	}
 	return out, nil
 }
@@ -178,7 +179,7 @@ func (tokenCmd) Summary() string {
 }
 
 func (tokenCmd) Run(_ context.Context, args []string, io IO) int {
-	fs := flags("runbox server token", "<name> <scope>... (scopes: runs:read, runs:write)", io)
+	fs := flags("runbox server token", "<name> <scope>... (scopes: runs:read, runs:write, workers:run, pools:run)", io)
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}

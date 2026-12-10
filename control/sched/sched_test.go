@@ -67,6 +67,32 @@ func TestLabels(t *testing.T) {
 	if id := leaseID(t, q, "gpu", "linux", "x"); id != "gpu" {
 		t.Fatal(id)
 	}
+	enq(t, q, Item{ID: "any", Labels: []string{"arm"}})
+	if id := leaseID(t, q, AnyLabel); id != "any" {
+		t.Fatal(id)
+	}
+}
+
+func TestPending(t *testing.T) {
+	q, c := newQ()
+	enq(t, q, Item{ID: "a", Labels: []string{"linux"}})
+	enq(t, q, Item{ID: "b", Labels: []string{"linux", "gpu"}})
+	enq(t, q, Item{ID: "g1", Group: "g"})
+	enq(t, q, Item{ID: "g2", Group: "g"})
+	if n := q.Pending([]string{"linux"}); n != 2 { // a, g1 (g2 waits for g1)
+		t.Fatal(n)
+	}
+	if n := q.Pending([]string{AnyLabel}); n != 3 {
+		t.Fatal(n)
+	}
+	l, _ := q.Lease("w", []string{"linux"})
+	if n := q.Pending([]string{"linux"}); n != 1 {
+		t.Fatal(l, n)
+	}
+	c.Add(2 * time.Minute) // the lease runs out: pending again
+	if n := q.Pending([]string{"linux"}); n != 2 {
+		t.Fatal(n)
+	}
 }
 
 func TestLeaseExpiryAndFencing(t *testing.T) {

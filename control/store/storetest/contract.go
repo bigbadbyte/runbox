@@ -44,7 +44,7 @@ var (
 
 func run(id, wf string, s store.State, at time.Time) store.Run {
 	return store.Run{ID: id, Workflow: wf, State: s, Created: at, Inputs: map[string]any{"n": 1.0}, Source: []byte("on: push"),
-		Priority: 2, Group: "g-" + wf, CancelInProgress: true,
+		Priority: 2, Group: "g-" + wf, CancelInProgress: true, Labels: []string{"linux", "x64"},
 		Jobs: []store.Job{{Name: "build", State: s, Steps: 3}}}
 }
 
@@ -61,13 +61,19 @@ func createGet(t T, s store.Store) {
 		t.Fatal(err)
 	}
 	r, err := s.GetRun(ctx, "r1")
-	if err != nil || r.Workflow != "ci" || r.Jobs[0].Steps != 3 || r.Inputs["n"] != 1.0 || !r.Created.Equal(t0) ||
-		string(r.Source) != "on: push" || r.Priority != 2 || r.Group != "g-ci" || !r.CancelInProgress {
+	if err != nil || !asCreated(r) {
 		t.Fatal(r, err)
 	}
 	if _, err := s.GetRun(ctx, "zz"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
+}
+
+// asCreated: r is run("r1", "ci", …) as stored.
+func asCreated(r store.Run) bool {
+	queue := r.Priority == 2 && r.Group == "g-ci" && r.CancelInProgress && len(r.Labels) == 2 && r.Labels[1] == "x64"
+	return queue && r.Workflow == "ci" && r.Jobs[0].Steps == 3 && r.Inputs["n"] == 1.0 && r.Created.Equal(t0) &&
+		string(r.Source) == "on: push"
 }
 
 func list(t T, s store.Store) {

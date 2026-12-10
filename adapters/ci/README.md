@@ -6,7 +6,8 @@ from GitHub or from `adapters/gha`; `ci/deps_test.go` enforces that.
 
 | Package | What it does |
 |---|---|
-| `ci` | The driver contract: `Driver`, `Pool`, `Handler`, neutral `Job`/`Event` types, the driver registry (`Register`, `Get`, `Names`). |
+| `ci` | The driver contract: `Driver`, `Pool`, `Handler`, neutral `Job`/`Event` types, the driver registry (`Register`, `Get`, `Names`). `ci/citest`: the shared `Pool` contract suite every driver's tests run (`citest.Run`; `RunChecks` for drivers whose `Register` needs a running session). |
+| `driver/runbox` | Driver `runbox` (RFC 005): pools of sandboxes for runs queued on a runbox server. `url` = the server, `token` = a token with scope `pools:run`; each `Register` gets a single-use runner token, and the runner image (contract `runbox/v1`) runs `runbox worker -once -runner <r>` with `RUNBOX_SERVER`/`RUNBOX_TOKEN`/`RUNBOX_NAME`. |
 | `profile` | `Profile`: the names a CI system's binary shows its users. `profile.GitHub` is the built-in. |
 | `instance` | Host-wide names of one install (`-instance <name>`): slices, chains, network, user ids, dirs. |
 | `netfw`, `hostnet` | Runner network firewall rules; host network detection. |

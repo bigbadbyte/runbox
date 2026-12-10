@@ -298,7 +298,11 @@ runbox cancel <id>
 
 # remote workers: another host runs the server's queued runs over the API
 runbox server token host1 workers:run          # a worker-only token (can't submit or read runs)
-RUNBOX_TOKEN=… runbox worker -server https://ctl:8740 -runner local -workers 2
+RUNBOX_TOKEN=… runbox worker -server https://ctl:8740 -runner local -workers 2 [-label linux …]
+
+# sandbox pools: the host daemon (driver: runbox) starts one sandbox per queued run
+runbox server token host1-pool pools:run       # the daemon's token: register runners, read demand
+#   each sandbox gets its own single-use token and runs: runbox worker -once -runner local
 ```
 
 The API is described by `GET /api/v1/openapi.json` (golden copy `control/api/testdata`).
@@ -308,6 +312,10 @@ the SQLite dependency); the core `cmd/runbox` has `-store memory` only. `-runner
 jobs **unboxed** on the server's host, as with `runbox run`. Without `-runner` the server runs
 nothing itself and waits for `runbox worker`s; a worker writes only to the run it holds a
 current lease for, so a worker that lost its lease (or whose run was cancelled) changes nothing.
+A run's queue item carries its jobs' literal `runs-on` labels; a worker needs all of them
+(`-label`, repeatable; without it a worker serves any run). A pool's runner token can lease
+exactly one run, as its registered name and with its pool's labels, and then act only on
+that run: job code in the sandbox can't reach other runs.
 
 ### Host layer (`hub`)
 

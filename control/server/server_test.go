@@ -127,7 +127,7 @@ func TestServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok := exec.RunnerFunc(func(context.Context, exec.Instance) exec.Outcome { return exec.Outcome{Result: exec.Success} })
-	w := &worker.Worker{Name: "local", Dir: t.TempDir(), Poll: time.Millisecond,
+	w := &worker.Worker{Name: "local", Labels: []string{sched.AnyLabel}, Dir: t.TempDir(), Poll: time.Millisecond,
 		Runner: func(worker.Job) (exec.Runner, error) { return ok, nil }}
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	ctx, cancel := context.WithCancel(bg)

@@ -29,6 +29,7 @@ var migrations = []string{
 	`ALTER TABLE runs ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE runs ADD COLUMN grp TEXT NOT NULL DEFAULT '';
 	ALTER TABLE runs ADD COLUMN cancel_in_progress INTEGER NOT NULL DEFAULT 0;`,
+	`ALTER TABLE runs ADD COLUMN labels TEXT NOT NULL DEFAULT '[]';`,
 }
 
 // Store is a store.Store in a SQLite database. One connection serialises
@@ -118,10 +119,19 @@ func errNoRun(err error) error {
 	return err
 }
 
-func encode(r store.Run) (inputs, jobs []byte, err error) {
-	if inputs, err = json.Marshal(r.Inputs); err != nil {
-		return nil, nil, fmt.Errorf("sqlite: inputs: %w", err)
+// encoded are a run's JSON columns.
+type encoded struct{ inputs, jobs, labels []byte }
+
+func encode(r store.Run) (encoded, error) {
+	var e encoded
+	var err error
+	if e.inputs, err = json.Marshal(r.Inputs); err != nil {
+		return e, fmt.Errorf("sqlite: inputs: %w", err)
 	}
-	jobs, err = json.Marshal(r.Jobs)
-	return inputs, jobs, err
+	if r.Labels == nil {
+		r.Labels = []string{}
+	}
+	e.labels, _ = json.Marshal(r.Labels) // strings always marshal
+	e.jobs, err = json.Marshal(r.Jobs)
+	return e, err
 }

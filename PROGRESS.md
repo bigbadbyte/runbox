@@ -79,9 +79,11 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   stream `GET /runs/{id}/stream`, `control/server` + `runbox server start|token` done
   (smoke-tested with sqlite), slice 6 CLI client (`control/client`; `runbox
   submit|runs|logs|cancel`) done; slice 5a (remote workers: `control/ledger`,
-  `/api/v1/worker/*`, scope `workers:run`, error `code`s, `runbox worker`) done. Next: 5b
-  (`runbox` `ci.Driver` + shared `ci.Pool` contract suite; runs-on labels in queue items),
-  secrets/vars. Open:
-  Q24–Q27 (all non-blocking).
+  `/api/v1/worker/*`, scope `workers:run`, error `code`s, `runbox worker`) done; slice 5b
+  (runs-on labels in queue items, `pools:run` + single-use runner tokens, `/api/v1/pool/*`,
+  `runbox worker -label/-once`, CI driver `runbox`, `ci/citest` contract suite run by both
+  drivers) done. Next: secrets (`SecretStore`) and vars, then the RFC 005 end-to-end
+  acceptance with a local daemon (`sandbox-live-*`, driver runbox). Open:
+  Q24–Q28 (all non-blocking).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

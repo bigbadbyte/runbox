@@ -47,7 +47,7 @@ func TestRemoteWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &worker.Worker{Name: "remote-1", Queue: work, Ledger: work, Runner: stepRunner, Dir: t.TempDir(), Heartbeat: time.Millisecond}
+	w := &worker.Worker{Name: "remote-1", Labels: []string{"x"}, Queue: work, Ledger: work, Runner: stepRunner, Dir: t.TempDir(), Heartbeat: time.Millisecond}
 	if ran, err := w.Once(bg); !ran || err != nil {
 		t.Fatal(ran, err)
 	}
@@ -76,7 +76,7 @@ func TestRemoteCancel(t *testing.T) {
 			return exec.Outcome{Result: exec.Cancelled}
 		}), nil
 	}
-	w := &worker.Worker{Name: "remote-1", Queue: work, Ledger: work, Runner: runner, Dir: t.TempDir(), Heartbeat: time.Millisecond}
+	w := &worker.Worker{Name: "remote-1", Labels: []string{"x"}, Queue: work, Ledger: work, Runner: runner, Dir: t.TempDir(), Heartbeat: time.Millisecond}
 	go func() { <-started; _, _ = user.Cancel(bg, run.ID) }()
 	if _, err := w.Once(bg); err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestRemoteCancel(t *testing.T) {
 func TestWorkerCallErrors(t *testing.T) {
 	user, work, srv := remote(t)
 	_, _ = user.Submit(bg, api.SubmitRequest{Workflow: "ci", Source: wf})
-	l, ok, err := work.Lease(bg, "w", nil)
+	l, ok, err := work.Lease(bg, "w", []string{sched.AnyLabel})
 	if !ok || err != nil {
 		t.Fatal(ok, err)
 	}

@@ -21,9 +21,12 @@ import (
 
 // Config is a server.
 type Config struct {
-	Store   store.Store
-	Queue   *sched.Queue
-	Auth    api.Auth
+	Store store.Store
+	Queue *sched.Queue
+	Auth  api.Auth
+	// Runners keeps pools' runner registrations (nil: kept in memory); their
+	// tokens authenticate after Auth's.
+	Runners api.Runners
 	Workers []*worker.Worker // in-process workers (their Queue and Ledger are set here)
 	// TLS: both or neither (plain HTTP; keep it on loopback).
 	CertFile, KeyFile string
@@ -44,7 +47,8 @@ func Recover(ctx context.Context, st store.Store, q *sched.Queue) error {
 	}
 	sort.SliceStable(runs, func(i, j int) bool { return runs[i].Created.Before(runs[j].Created) })
 	for _, r := range runs {
-		cancelled, err := q.Enqueue(sched.Item{ID: r.ID, Priority: r.Priority, Group: r.Group, CancelInProgress: r.CancelInProgress})
+		cancelled, err := q.Enqueue(sched.Item{ID: r.ID, Priority: r.Priority, Group: r.Group, CancelInProgress: r.CancelInProgress,
+			Labels: r.Labels})
 		if err != nil {
 			return err
 		}
@@ -88,7 +92,11 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 	if (cfg.CertFile == "") != (cfg.KeyFile == "") {
 		return errors.New("server: TLS needs both a certificate and a key")
 	}
-	srv := &http.Server{Handler: (&api.Server{Store: cfg.Store, Queue: cfg.Queue, Auth: cfg.Auth}).Handler(),
+	if cfg.Runners == nil {
+		cfg.Runners = &api.MemRunners{}
+	}
+	srv := &http.Server{Handler: (&api.Server{Store: cfg.Store, Queue: cfg.Queue, Auth: api.Chain{cfg.Auth, cfg.Runners},
+		Runners: cfg.Runners}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second}
 	var wg sync.WaitGroup
 	wctx, stopWorkers := context.WithCancel(ctx)

@@ -85,7 +85,11 @@ func (s *Server) lease(w http.ResponseWriter, r *http.Request) error {
 		return &badRequest{msg: "worker: required"}
 	}
 	var out LeaseReply
-	if l, ok, _ := s.ledger().Lease(r.Context(), req.Worker, req.Labels); ok {
+	l, ok, err := s.leaseAs(r, req)
+	if err != nil {
+		return err
+	}
+	if ok {
 		j := LeaseOf(l)
 		out.Lease = &j
 	}
@@ -97,6 +101,9 @@ func (s *Server) lease(w http.ResponseWriter, r *http.Request) error {
 func withLease(w http.ResponseWriter, r *http.Request, fn func(sched.Lease) (any, error)) error {
 	var req LeaseJSON
 	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	if err := mayUse(r, req.Lease()); err != nil {
 		return err
 	}
 	out, err := fn(req.Lease())
@@ -137,6 +144,9 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(w, r, &req); err != nil {
 		return err
 	}
+	if err := mayUse(r, req.Lease.Lease()); err != nil {
+		return err
+	}
 	recs := make([]ledger.Record, len(req.Events))
 	for i, e := range req.Events {
 		recs[i] = ledger.Record{Job: e.Job, At: e.At, Type: e.Type, Data: e.Data}
@@ -151,6 +161,9 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) finish(w http.ResponseWriter, r *http.Request) error {
 	var req FinishRequest
 	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	if err := mayUse(r, req.Lease.Lease()); err != nil {
 		return err
 	}
 	end := ledger.End{State: store.State(req.State), Error: req.Error, Jobs: map[string]store.State{}}

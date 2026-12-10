@@ -17,6 +17,9 @@ const (
 	// ScopeWork lets a remote worker lease runs and write what it holds
 	// (state, events); give it to worker hosts only.
 	ScopeWork Scope = "workers:run"
+	// ScopePool lets a runner pool (the host daemon's runbox driver)
+	// register and revoke single-use runners and read its demand.
+	ScopePool Scope = "pools:run"
 )
 
 var (
@@ -28,6 +31,10 @@ var (
 type Principal struct {
 	Name   string
 	Scopes []Scope
+	// Runner: a pool's single-use runner; it leases as Name with Labels
+	// only, once (Runners.Bind).
+	Runner bool
+	Labels []string
 }
 
 // Has reports whether p carries s.

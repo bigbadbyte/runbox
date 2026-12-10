@@ -187,6 +187,48 @@
         ],
         "type": "object"
       },
+      "PoolRunner": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "run": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "workflow": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "PoolStatus": {
+        "properties": {
+          "demand": {
+            "type": "integer"
+          },
+          "runners": {
+            "items": {
+              "$ref": "#/components/schemas/PoolRunner"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "demand",
+          "runners"
+        ],
+        "type": "object"
+      },
       "RecordJSON": {
         "properties": {
           "at": {
@@ -225,6 +267,38 @@
         ],
         "type": "object"
       },
+      "RegisterRequest": {
+        "properties": {
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "Registration": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "token"
+        ],
+        "type": "object"
+      },
       "RunJSON": {
         "properties": {
           "created": {
@@ -245,6 +319,12 @@
           "jobs": {
             "items": {
               "$ref": "#/components/schemas/JobJSON"
+            },
+            "type": "array"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -352,6 +432,120 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/pool/runners": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registration"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Register a single-use runner of this pool; its token (shown once) may lease one run",
+        "x-scope": "pools:run"
+      }
+    },
+    "/api/v1/pool/runners/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ack"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Revoke a runner of this pool",
+        "x-scope": "pools:run"
+      }
+    },
+    "/api/v1/pool/status": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "labels",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolStatus"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "This pool's demand (queued runs its comma-separated labels can serve) and runners",
+        "x-scope": "pools:run"
+      }
+    },
     "/api/v1/runs": {
       "get": {
         "parameters": [

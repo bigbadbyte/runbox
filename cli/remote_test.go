@@ -40,7 +40,7 @@ func newAPI(t *testing.T, withWorker bool) *apiFixture {
 	if withWorker {
 		ctx, cancel := context.WithCancel(context.Background())
 		loc := ledger.Local{Store: st, Queue: q}
-		w := &worker.Worker{Name: "w", Queue: loc, Ledger: loc, Dir: t.TempDir(), Poll: time.Millisecond, Runner: fakeRunner}
+		w := &worker.Worker{Name: "w", Labels: []string{sched.AnyLabel}, Queue: loc, Ledger: loc, Dir: t.TempDir(), Poll: time.Millisecond, Runner: fakeRunner}
 		done := make(chan struct{})
 		go func() { w.Serve(ctx, nil); close(done) }()
 		t.Cleanup(func() { cancel(); <-done })

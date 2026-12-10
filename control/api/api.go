@@ -4,8 +4,7 @@
 package api
 
 import (
-	"crypto/rand"
-	"encoding/hex"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -20,8 +19,11 @@ type Server struct {
 	Store store.Store
 	Queue *sched.Queue
 	Auth  Auth
-	Now   func() time.Time // nil: time.Now
-	NewID func() string    // run IDs; nil: 16 random hex bytes
+	// Runners keeps pools' runner registrations (nil: no pool endpoints
+	// work); put it in Auth too (Chain) so runner tokens authenticate.
+	Runners Runners
+	Now     func() time.Time // nil: time.Now
+	NewID   func() string    // run IDs; nil: 16 random hex bytes
 	// StreamPoll is how often an event stream checks for news (0: 500ms).
 	StreamPoll time.Duration
 }
@@ -58,7 +60,7 @@ func (s *Server) wrap(rt route) http.HandlerFunc {
 			err = ErrForbidden
 		}
 		if err == nil {
-			err = rt.handle(s, w, r)
+			err = rt.handle(s, w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
 		}
 		if err != nil {
 			writeErr(w, err)
@@ -77,9 +79,7 @@ func (s *Server) newID() string {
 	if s.NewID != nil {
 		return s.NewID()
 	}
-	b := make([]byte, 16)
-	_, _ = rand.Read(b) // never fails (crypto/rand)
-	return hex.EncodeToString(b)
+	return randHex(16)
 }
 
 // Error is the body of every error reply.
@@ -112,6 +112,8 @@ var Codes = []struct {
 	{sched.ErrFinished, "finished", http.StatusConflict},
 	{sched.ErrStale, "stale", http.StatusConflict},
 	{store.ErrExists, "exists", http.StatusConflict},
+	{ErrRunnerExists, "runner-exists", http.StatusConflict},
+	{ErrNoPools, "no-pools", http.StatusNotFound},
 }
 
 func writeErr(w http.ResponseWriter, err error) {

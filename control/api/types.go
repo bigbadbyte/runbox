@@ -36,6 +36,7 @@ type (
 		Created  time.Time      `json:"created"`
 		Finished *time.Time     `json:"finished,omitempty"`
 		Jobs     []JobJSON      `json:"jobs"`
+		Labels   []string       `json:"labels,omitempty"` // runs-on labels a worker needs
 	}
 	// RunList is a page of runs, newest first.
 	RunList struct {
@@ -58,7 +59,7 @@ type (
 
 func runJSON(r store.Run) RunJSON {
 	out := RunJSON{ID: r.ID, Workflow: r.Workflow, Version: r.Version, Inputs: r.Inputs, State: string(r.State),
-		Created: r.Created, Jobs: []JobJSON{}}
+		Created: r.Created, Jobs: []JobJSON{}, Labels: r.Labels}
 	if !r.Finished.IsZero() {
 		f := r.Finished
 		out.Finished = &f

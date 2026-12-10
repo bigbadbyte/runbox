@@ -86,3 +86,69 @@ func TestWorkerCmdErrors(t *testing.T) {
 		t.Fatal(code, errb.String())
 	}
 }
+
+// A pool's runner: `runbox worker -once` with its registration token and
+// name runs one run and exits; a second start is refused.
+func TestWorkerCmdOnce(t *testing.T) {
+	oncePoll = time.Millisecond
+	rs := &api.MemRunners{}
+	toks := api.Tokens{api.HashToken("tok"): {Scopes: []api.Scope{api.ScopeRead, api.ScopeWrite}},
+		api.HashToken("pool"): {Name: "daemon", Scopes: []api.Scope{api.ScopePool}}}
+	srv := &api.Server{Store: store.NewMemory(), Queue: sched.New(wallClock{}, time.Minute), Auth: api.Chain{toks, rs}, Runners: rs}
+	hs := httptest.NewServer(srv.Handler())
+	t.Cleanup(hs.Close)
+	pool := &client.Client{Base: hs.URL, Token: "pool"}
+	reg, err := pool.Register(context.Background(), "r1", []string{"x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{EnvServer: hs.URL, EnvToken: reg.Token, EnvName: "r1"}
+	cmd := workerCmd{remote: remote{getenv: func(k string) string { return env[k] }}}
+	done := make(chan result, 1)
+	go func() {
+		var errb syncBuf
+		code := cmd.Run(context.Background(), []string{"-once", "-runner", "local", "-workdir", t.TempDir()}, IO{Stdout: io.Discard, Stderr: &errb})
+		done <- result{code, "", errb.String()}
+	}()
+	time.Sleep(20 * time.Millisecond) // it waits for a run
+	user := &client.Client{Base: hs.URL, Token: "tok"}
+	run, err := user.Submit(context.Background(), api.SubmitRequest{Workflow: "ci", Source: good})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := <-done; r.code != ExitOK || !strings.Contains(r.stderr, "r1 waiting for one run") {
+		t.Fatal(r)
+	}
+	if got, _ := user.Run(context.Background(), run.ID); got.State != "succeeded" {
+		t.Fatal(got.State)
+	}
+	var errb strings.Builder
+	if code := cmd.Run(context.Background(), []string{"-once", "-runner", "local"}, IO{Stdout: io.Discard, Stderr: &errb}); code != ExitFail ||
+		!strings.Contains(errb.String(), "403") {
+		t.Fatal("a used runner token leased again:", code, errb.String())
+	}
+}
+
+func TestWorkerCmdOnceStops(t *testing.T) {
+	oncePoll = time.Millisecond
+	env := map[string]string{EnvToken: "work", EnvServer: "http://127.0.0.1:1"}
+	cmd := workerCmd{remote: remote{getenv: func(k string) string { return env[k] }}}
+	for _, args := range [][]string{{"-once", "-runner", "local"}, {"-once", "-name", "a", "-workers", "2", "-runner", "local"},
+		{"-label", "", "-runner", "local"}} {
+		if code := cmd.Run(context.Background(), args, IO{Stdout: io.Discard, Stderr: io.Discard}); code != ExitUsage {
+			t.Fatal(args, code)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	errb := &syncBuf{}
+	go func() {
+		for !strings.Contains(errb.String(), "lease") {
+			time.Sleep(time.Millisecond)
+		}
+		cancel()
+	}()
+	args := []string{"-once", "-name", "r", "-label", "x", "-label", "y", "-runner", "local"}
+	if code := cmd.Run(ctx, args, IO{Stdout: io.Discard, Stderr: errb}); code != ExitOK {
+		t.Fatal(code, errb.String())
+	}
+}

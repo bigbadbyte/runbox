@@ -79,6 +79,7 @@ type Run struct {
 	Priority         int
 	Group            string // concurrency group ("": none)
 	CancelInProgress bool
+	Labels           []string // runs-on labels a worker needs
 }
 
 // Event is one entry of a run's log; Seq is assigned by the store (1, 2, …).

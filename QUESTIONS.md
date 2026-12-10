@@ -4,6 +4,26 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q28. `runbox` CI driver: how do runner containers join, and which runs may they take?
+
+- **RFC:** [005](rfc/wip/005-control-plane.md) (design 1, 4, 8).
+- **Blocking:** no.
+- **Context:** the host daemon's scaler starts one sandbox per job and gives it a single-use
+  registration (`ci.Pool.Register`). Job code runs in that sandbox, so whatever it gets must not
+  open other runs to it.
+- **Default used:**
+  1. The pool's token has a new scope `pools:run` (register/revoke runners, read demand). Each
+     `Register` gets a fresh `rbr_…` token from the server, bound to the runner's name, good for
+     **one** lease (then only that run's calls). They live in server memory: after a server
+     restart unused ones fail and the scaler replaces those runners.
+  2. A run's queue item carries the union of its jobs' literal `runs-on` labels (expressions
+     are skipped); a worker needs all of them. A worker without `-label` serves any run (`*`),
+     so `runbox server -runner local` and `runbox worker` keep working as before.
+  3. Demand = queued + leased runs this pool's labels can serve; the driver polls it (5 s) and
+     reports Started/Completed for its own runners from the server's view.
+- **Alternatives:** (1) persist registrations in the store; (2) runners share the pool token
+  (simpler, but a job could lease other runs); (3) per-job queue items (Q27) with exact labels.
+
 ## Q27. Control plane: queue whole runs or single jobs?
 
 - **RFC:** [005](rfc/wip/005-control-plane.md) (design 4).
