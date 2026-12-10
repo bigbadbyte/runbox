@@ -37,14 +37,9 @@ jobs:
         run: test "${{ needs.gen.outputs.v }}" = 2 && test ! -e /var/lib/gha-scaleset && echo ok
 `
 
-// TestLiveHubRun runs a workflow through run/hubrun on a real hub and the
-// live backend: the agent binary (SANDBOX_DOCKER_LIVE_AGENT, a host path the
-// daemon can mount) runs the steps in throwaway sandbox-live-* containers.
-func TestLiveHubRun(t *testing.T) {
-	agentPath := os.Getenv("SANDBOX_DOCKER_LIVE_AGENT")
-	if agentPath == "" {
-		t.Skip("set SANDBOX_DOCKER_LIVE_AGENT (scripts/test-docker-live.sh)")
-	}
+// liveHub is a hub on the live backend whose "ci" profile mounts the agent.
+func liveHub(t *testing.T, agentPath string) *hub.Hub {
+	t.Helper()
 	b := liveBackend(t, t.TempDir())
 	reg, err := sandbox.NewRegistry(b)
 	if err != nil {
@@ -60,13 +55,22 @@ func TestLiveHubRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(hb.Close)
-	w, ds := spec.Parse("w.yml", []byte(liveWorkflow))
-	if ds.HasErrors() {
-		t.Fatalf("%s", ds)
+	return hb
+}
+
+// TestLiveHubRun runs a workflow through run/hubrun on a real hub and the
+// live backend: the agent binary (SANDBOX_DOCKER_LIVE_AGENT, a host path the
+// daemon can mount) runs the steps in throwaway sandbox-live-* containers.
+func TestLiveHubRun(t *testing.T) {
+	agentPath := os.Getenv("SANDBOX_DOCKER_LIVE_AGENT")
+	if agentPath == "" {
+		t.Skip("set SANDBOX_DOCKER_LIVE_AGENT (scripts/test-docker-live.sh)")
 	}
+	hb := liveHub(t, agentPath)
+	w, ds := spec.Parse("w.yml", []byte(liveWorkflow))
 	p, err := plan.New(w)
-	if err != nil {
-		t.Fatal(err)
+	if ds.HasErrors() || err != nil {
+		t.Fatalf("%s %v", ds, err)
 	}
 	var mu sync.Mutex
 	var logs []string
