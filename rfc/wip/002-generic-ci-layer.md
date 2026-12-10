@@ -60,8 +60,15 @@ metrics and `GHA_SCALESET_*` env, or fork the adapter.
   `sandbox-adapter-gha` binary as a thin main that picks the GitHub **profile**.
 - A profile sets the **metric namespace**, **env prefix**, image label prefix, phases-file path
   and name defaults. Defaults for GitHub = today's values, **byte-identical**.
-- Out of scope: new drivers (step 4), custom job spec (step 3), renaming anything that the
-  GitHub binary exposes.
+- **Host-isolation names (added 2026-12-10, owner: mock the release locally without clashing
+  with the live runbox):** the profile also sets the host paths and ids that are hard-wired
+  today: stage dir `/run/gha-scaleset/stage`, state dir, `/etc/gha-scaleset/*` secret defaults,
+  systemd slices `gha-runners*.slice` / `gha-p.slice`, the subuid range name
+  `gha-host-runners`, and the network default `gha-ci`. GitHub defaults unchanged; a `dev`
+  config can move every one of them so a local install shares nothing with the host's runbox
+  (live on this host: `runbox.service`, mounts under `/run/gha-scaleset/stage`, network `gha-ci`).
+- Out of scope: new drivers (step 4), custom job spec (step 3: RFC 003–005), renaming anything
+  that the GitHub binary exposes.
 
 ## Design
 1. **Profile type** (`adapters/ci/profile`):

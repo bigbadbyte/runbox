@@ -1,0 +1,61 @@
+---
+id: "005"
+title: "runbox control plane: API server, job registry, scheduler, logs, vars and secrets"
+state: TODO
+owner: unassigned
+depends: ["004"]
+---
+
+# RFC 005 — runbox control plane
+
+## Status
+Proposed 2026-12-10 (owner: "we'll need a webserver, api and a registry for jobs, that's
+capable to schedule and control them, as well as track their progress, logs, push values
+[var/secret]"). Roadmap step 3c.
+
+## Problem
+`runbox run` (RFC 004) is one-shot and local. Teams need to submit workflows remotely, queue
+and schedule them, watch progress and logs live, cancel and re-run, and manage variables and
+secrets centrally, across one or more runbox hosts.
+
+## Design
+1. **Shape.** `runbox server` (control plane) + the existing daemon on each host as a worker.
+   The worker connects to the server through a new CI driver `runbox` behind the same
+   `ci.Driver`/`ci.Pool` interfaces as `github` (RFC 002): to the daemon the server is just
+   another CI system. One host can serve GitHub and runbox pools side by side.
+2. **API.** HTTP+JSON, versioned `/api/v1`, OpenAPI document generated and golden-tested.
+   Resources: `workflows` (registry: name, versions, source), `runs` (submit, list, get,
+   cancel, re-run failed), `jobs`, `steps`, `logs` (range read + live stream over SSE),
+   `artifacts`, `vars`, `secrets` (write-only values), `pools`/`workers`, `tokens`.
+   CLI: `runbox submit|runs|logs -f|cancel|vars set|secrets set` talks to the API.
+3. **Registry.** Workflows stored by name and version (content hash), from upload or a git
+   source; `uses: registry/name@version` resolves here (RFC 003).
+4. **Scheduler.** Queue with priorities and `concurrency` groups; matches jobs to pools by
+   `runs-on` labels and admission (capacity advertised by workers, as GHA-041 does for GitHub);
+   cron and webhook triggers (`Trigger` registry from RFC 003); retries; timeouts; leases with
+   heartbeat so a lost worker's jobs are re-queued, never run twice.
+5. **State.** Run/job/step state machine (queued → assigned → running → succeeded / failed /
+   cancelled / timed-out), events appended, progress = finished steps / total.
+6. **Ports** (one default each, others additive): `Store` (SQLite default; Postgres later),
+   `LogStore` (chunked files default; S3 later), `SecretStore` (age-encrypted local file default;
+   Vault / SOPS later), `ArtifactStore`, `Auth` (API tokens with scopes default; OIDC later),
+   `Notifier` (webhook).
+7. **Secrets.** Encrypted at rest, never returned by the API, only the job's declared secrets
+   are sent to its worker for that job (in memory, not in the container's env file), masked in
+   logs; scopes: global, project, environment. Variables are plain and readable.
+8. **Security.** TLS; worker auth by per-worker token; jobs from untrusted triggers (fork PRs)
+   get no secrets and the `untrusted` preset.
+
+## Acceptance criteria
+- [ ] OpenAPI golden; every endpoint has handler tests (httptest) and auth tests.
+- [ ] Scheduler: priority, concurrency groups, lease expiry → re-queue, no double run (tests with
+      a fake clock).
+- [ ] Driver `runbox` passes the same `ci.Pool` contract tests as `github`.
+- [ ] Secrets: never in API responses, logs (masked) or stored plaintext — tests.
+- [ ] End to end: `runbox server` + a local daemon (isolated names; RFC 002) run a submitted
+      workflow; `runbox logs -f` streams it; cancel stops the sandbox.
+- [ ] Gate green; caps; ≥ 90 % coverage.
+
+## Open questions
+- Q22: web UI in scope for v1? Default: API + CLI first; a small read-only UI later.
+- Q23: multi-tenant (projects/users) in v1? Default: one tenant, scoped tokens; projects later.

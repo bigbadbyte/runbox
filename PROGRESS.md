@@ -46,6 +46,11 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   regenerate with `UPDATE_GOLDEN=1` only for an intended change); package moves paused until Q20.
   `import` `de4f52c` fixed two parity bugs the goldens found (core help texts, `dns` /
   `registry_cache` segments).
+- **Owner, 2026-12-10:** do (1) RFC 002 incl. host-isolation names (needed for a local install
+  beside the live runbox) and (2) the job spec + invocator: drafted as RFC 003 (spec, GitHub
+  Actions syntax + extensions, Q21), 004 (`runbox run` + in-box agent), 005 (server: API,
+  registry, scheduler, logs, vars/secrets; Q22–Q23). Next: RFC 002 profile type and
+  host-isolation names; then RFC 003 once Q21 is confirmed.
 - AGENTS.md / DEVELOPMENT.md copied here unchanged (Q19 answered by doing it: main has them).
 - Next, once Q20 keeps this line (RFC 002 Design, in gated commits): a `Profile` type with the GitHub defaults; metrics
   namespace as a parameter (incl. `clonevol.go` `"gha_scaleset_volume_"` and perrun); env prefix

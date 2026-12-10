@@ -4,6 +4,26 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q21. Which CI syntax does the runbox job spec build on?
+
+- **Ticket:** [RFC 003](rfc/backlog/003-job-spec.md).
+- **Blocking:** yes for RFC 003 implementation; no for RFC 002.
+- **Default used:** GitHub Actions workflow syntax as is, plus typed runbox-only fields
+  (`resources`, `sandbox`, `volumes`, `caches`, `retry`, `secrets`, `queue`); v1 `uses:` covers
+  `run`, `docker://`, runbox workflows and composite actions; JavaScript actions later.
+- **Alternatives:** GitLab CI syntax; a runbox-only schema (Tekton-like); reuse nektos/act's
+  parser instead of our own.
+
+## Q22. Web UI in the control plane v1?
+
+- **Ticket:** [RFC 005](rfc/backlog/005-control-plane.md). **Blocking:** no.
+- **Default used:** API + CLI first, a small read-only UI later.
+
+## Q23. Multi-tenant control plane in v1?
+
+- **Ticket:** [RFC 005](rfc/backlog/005-control-plane.md). **Blocking:** no.
+- **Default used:** one tenant with scoped API tokens; projects/users later.
+
 ## Q20. Two runbox lineages: which one is runbox, and what happens to the other?
 
 - **Answered 2026-12-10 (owner):** "We ARE doing runbox. Same project, massive refactoring. Lets
