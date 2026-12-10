@@ -83,16 +83,16 @@ between GitHub and runbox, and `.github/workflows/*.yml` can be run locally unch
    its runtime; QUESTIONS Q21 alternative).
 
 ## Acceptance criteria
-- [ ] `spec.Parse` accepts a corpus of real GitHub workflows (this repo's `.github/workflows`,
+- [x] `spec.Parse` accepts a corpus of real GitHub workflows (this repo's `.github/workflows`,
       lib-devops' and actions/starter-workflows samples, checked into `spec/testdata/gha/`) with no
       errors for supported keys and a warning per unsupported one.
-- [ ] Every runbox extension has a schema entry, a parse test, a validation-error test.
-- [ ] Expressions: grammar and function tests from GitHub's documented examples; type errors
+- [x] Every runbox extension has a schema entry, a parse test, a validation-error test.
+- [x] Expressions: grammar and function tests from GitHub's documented examples; type errors
       reported with position.
-- [ ] `StepKind`, `Trigger`, expression function and context registries; a test registers a new
+- [x] `StepKind`, `Trigger`, expression function and context registries; a test registers a new
       kind without editing existing files.
-- [ ] `runbox spec validate <file>` and `runbox spec schema` (CLI); JSON Schema golden.
-- [ ] Gate green; caps; ≥ 90 % coverage.
+- [x] `runbox spec validate <file>` and `runbox spec schema` (CLI); JSON Schema golden.
+- [x] Gate green; caps; ≥ 90 % coverage.
 
 ## Open questions
 - Q21: base syntax (default GitHub Actions) and how far `uses:` GitHub actions go in v1
@@ -124,4 +124,15 @@ between GitHub and runbox, and `.github/workflows/*.yml` can be run locally unch
   Triggers add their own entry by implementing `SchemaTrigger` (optional); presets come from
   `sandbox.PresetNames`. Tests: the whole corpus and the extension examples validate; a bad
   value for each extension is rejected (small in-test validator, no new dependency).
-- Next: `runbox spec validate|schema` CLI (`cmd/runbox` in the core module).
+- CLI: package `cli` (command tree; commands are types added to a `Group`, no name switch) and
+  `cmd/runbox`. `runbox spec validate [-json] [-werror] <file>...|-` (exit 0 / 1 on errors /
+  2 on usage) and `runbox spec schema`.
+- Corpus also has `runbox-main/`: `origin/main`'s `.github/workflows` (10 files; this branch
+  has none of its own yet). No errors; warnings pinned.
+- Acceptance mapping: corpus → `TestCorpus`, `TestSchemaAcceptsCorpus`; extensions →
+  `TestExtensionsParse`, `TestExtensionErrors`, `TestSchemaRejectsBadExtensions`; expressions →
+  `spec/expr` `TestEvalGitHubExamples` (docs examples) and `TestExpressionsInWorkflow`
+  (positions); registries → `TestRegisterNewKinds`, `expr` `TestFuncRegistry`; CLI →
+  `cli` `TestValidate*`, `TestSchemaCommand`; schema golden → `TestSchemaGolden`.
+- Follow-ups: RFC 006 (run GitHub JavaScript and composite actions), RFC 007 (more triggers and
+  `environment`).

@@ -92,6 +92,29 @@ lib-devops/tools-j2-image.yaml:19:15: warning: uses: actions/checkout@v4: GitHub
 lib-devops/tools-j2-image.yaml:51:15: warning: uses: docker/setup-buildx-action@v3: GitHub actions are parsed but not run by runbox yet
 lib-devops/tools-j2-image.yaml:53:15: warning: uses: docker/login-action@v3: GitHub actions are parsed but not run by runbox yet
 lib-devops/tools-j2-image.yaml:59:15: warning: uses: docker/build-push-action@v6: GitHub actions are parsed but not run by runbox yet
+runbox-main/pr.yaml:15:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+runbox-main/pr.yaml:27:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+runbox-main/pr.yaml:55:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+runbox-main/pr.yaml:91:5: warning: jobs.image.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+runbox-main/pr.yaml:99:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+runbox-main/pr.yaml:100:15: warning: uses: docker/setup-qemu-action@v3: GitHub actions are parsed but not run by runbox yet
+runbox-main/pr.yaml:109:15: warning: uses: docker/setup-buildx-action@v3: GitHub actions are parsed but not run by runbox yet
+runbox-main/pr.yaml:115:15: warning: uses: docker/login-action@v3: GitHub actions are parsed but not run by runbox yet
+runbox-main/pr.yaml:120:15: warning: uses: docker/build-push-action@v6: GitHub actions are parsed but not run by runbox yet
+runbox-main/probe-admission.yaml:15:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+runbox-main/probe-bench.yaml:19:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+runbox-main/probe-containers.yaml:20:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+runbox-main/probe-logins.yaml:24:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+runbox-main/probe-runs.yaml:15:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+runbox-main/probe-runtimes.yaml:19:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+runbox-main/probe-sticky.yaml:16:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+runbox-main/probe-timeouts.yaml:15:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+runbox-main/release.yaml:35:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
+runbox-main/release.yaml:49:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
+runbox-main/release.yaml:94:15: warning: uses: docker/login-action@v3: GitHub actions are parsed but not run by runbox yet
+runbox-main/release.yaml:128:15: warning: uses: docker/setup-qemu-action@v3: GitHub actions are parsed but not run by runbox yet
+runbox-main/release.yaml:141:15: warning: uses: docker/setup-buildx-action@v3: GitHub actions are parsed but not run by runbox yet
+runbox-main/release.yaml:149:15: warning: uses: docker/build-push-action@v6: GitHub actions are parsed but not run by runbox yet
 starter/automation-greetings.yml:3:27: warning: on.issues: runbox accepts this event but never fires it (known: pull_request, pull_request_target, push, schedule, workflow_call, workflow_dispatch)
 starter/automation-greetings.yml:8:5: warning: jobs.greeting.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
 starter/automation-greetings.yml:12:13: warning: uses: actions/first-interaction@v1: GitHub actions are parsed but not run by runbox yet

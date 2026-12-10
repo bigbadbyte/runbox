@@ -24,6 +24,8 @@ tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md]
 | Host: profiles, `SandboxJob` v1, admission, quotas, lifetimes, adoption, events | `hub` | done (Phase 2) |
 | Engine port + engine driver; sysbox, gVisor, kata, confined runc | `engine`, `backends/*` | done (Phase 3) |
 | Docker Engine adapter | `engine/docker` (own module) | done (Phase 3); contract passes live |
+| Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr` | RFC 003 (WIP) |
+| Command line: `runbox spec validate\|schema` | `cli`, `cmd/runbox` | RFC 003 (WIP); `runbox run` is RFC 004 |
 
 ### Properties and presets (RFC 056)
 
@@ -215,6 +217,27 @@ res, err := sandbox.Run(ctx, sb, sandbox.ProcessSpec{Args: []string{"/bin/echo",
 
 `runc.Backend.Provision` builds a bundle without starting it (`Container.Start` starts it), for
 callers that want warm, lazily started sandboxes.
+
+### Workflows (`spec`, `runbox spec`)
+
+A runbox workflow is a GitHub Actions workflow file. runbox adds typed job keys of its own —
+`resources`, `sandbox` (a preset), `volumes`, `caches`, `retry` (also on steps), `secrets` (a
+list: only these reach the job), `queue` — and never changes what a GitHub key means. GitHub keys
+runbox does not act on (`permissions`, job `environment`) give a warning; a file that starts with
+`apiVersion: runbox/v1` and `kind: Workflow` is strict, and they become errors. Expressions are
+parsed and type-checked when the file is read (contexts per key as in GitHub; `needs`, `matrix`
+and `steps` narrowed to what the job declares).
+
+```
+$ runbox spec validate .github/workflows/*.yml   # file:line:col diagnostics; exit 1 on errors
+$ runbox spec validate -json -werror ci.yml      # JSON output; warnings fail too
+$ runbox spec schema > workflow.schema.json      # JSON Schema for editors
+```
+
+In Go: `spec.Parse(file, src)` returns the `*spec.Workflow` and its `Diagnostics`. Step kinds
+(`run`, `docker://`, `./local`, GitHub actions: parsed, not run yet) and triggers are registries:
+`spec.RegisterStepKind`, `spec.RegisterTrigger`. Expression functions and contexts:
+`expr.RegisterFunc`, `expr.RegisterContext`.
 
 ### Host layer (`hub`)
 
