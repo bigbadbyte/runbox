@@ -121,6 +121,7 @@ type Strategy struct {
 // combinations.
 type Matrix struct {
 	Dims    map[string]any // literal dimensions (JSON-shaped) or a String
+	Keys    []string       // the dimension names in document order
 	Include []any
 	Exclude []any
 	Expr    *String

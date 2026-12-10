@@ -1,8 +1,8 @@
 ---
 id: "004"
 title: "Run runbox workflows in sandboxes: in-box agent and `runbox run` (no server)"
-state: TODO
-owner: unassigned
+state: WIP
+owner: claude
 depends: ["003"]
 ---
 
@@ -41,3 +41,14 @@ cleanup, using the existing hub (profiles, admission, lifetimes) and backends.
       (throwaway names, never the live runbox's network or slices).
 - [ ] This repository's own test workflow runs with `runbox run` and passes.
 - [ ] Gate green; caps; ≥ 90 % coverage.
+
+## Progress
+- 2026-12-10 WIP on branch `job-spec` (→ `claude/job-spec`), after RFC 003 (`6a5709e`).
+- `run/plan` (pure): `New(w, jobs...)` → `Plan` (dependency order, ties in document order;
+  `-job` selection pulls in everything needed; unknown jobs and cycles as a safety net),
+  `Expand(strategy, eval)` → matrix combinations following GitHub's documented rules
+  (product, exclude, include extends or adds, include only, whole-matrix expression, `from:`,
+  expression dimensions; 256-combination limit) and GitHub's `(v1, v2)` names. Matrices are
+  expanded when the job is about to start (they may use `needs` outputs). `spec.Matrix.Keys`
+  added (dimension order). 100 % coverage.
+- Next: outputs between jobs and the `if:`/status model (`run/exec` state), then the agent.

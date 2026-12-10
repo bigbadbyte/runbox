@@ -127,6 +127,7 @@ jobs:
 		"continue":      b.ContinueOnError.Expr != nil,
 		"container":     b.Container.Image.Value == "golang" && b.Services["db"].Image.Value == "postgres",
 		"strategy":      !b.Strategy.FailFast.Value && b.Strategy.MaxParallel.Value == 2 && len(b.Strategy.Matrix.Exclude) == 1,
+		"matrix keys":   strings.Join(b.Strategy.Matrix.Keys, ",") == "go,os",
 		"job conc":      b.Concurrency.Group.Value == "ci",
 		"step kinds":    strings.Join(kinds, ",") == "action,run,docker,local",
 		"bare if":       b.Steps[2].If.Expr != nil,

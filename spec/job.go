@@ -147,6 +147,7 @@ func decodeMatrix(d *Decoder, n *yaml.Node) *Matrix {
 			m.From = &s
 		default:
 			m.Dims[k] = matrixDim(d, v, k)
+			m.Keys = append(m.Keys, k)
 		}
 	})
 	return m
