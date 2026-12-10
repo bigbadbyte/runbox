@@ -1,4 +1,4 @@
-FIRST: read /home/claude/workspace/ai-os/AGENTS.md in full and comply with it before anything else (runbox uses its process; see rfc/README.md).
+FIRST: read /home/claude/workspace/runbox/AGENTS.md in full and comply with it before anything else.
 
 # PROGRESS — runbox rolling handoff
 
@@ -29,14 +29,23 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 
 ## Now
 
-- **RFC 001 (step 1, WIP):** `claude/import` @ `f531761` pushed. Ready except supervisor
-  decisions in **Q18** (tags, live-check host, switch guard, root-test image). Nothing tagged.
-  `de4f52c` fixed two parity bugs found by the golden comparison: core help texts and the
-  `dns` / `registry_cache` metrics segments.
-- **RFC 002 (step 2, WIP on `ci-split`):** golden tests done and verified against lib-devops
-  `31d12c4`. Metrics: `metrics/testdata/*.golden`. Config: `config/testdata/{flags,env}.golden`
-  and `print-config/`. Regenerate with `UPDATE_GOLDEN=1` only for an intended change.
-- Next (RFC 002 Design, in gated commits): a `Profile` type with the GitHub defaults; metrics
+- **`origin/main` is a different lineage (found 2026-12-10).** It is gha-scaleset's own history
+  (lib-devops `tools/gha-scaleset`, filter-repo'd), renamed to runbox and released as **runbox
+  `v1.0.0`** (`fcd6468`, 2026-12-02; tickets RBX-001 rename, RBX-002). It runs on bbb-invoices.
+  It has no common commit with `claude/import`/`claude/ci-split`; its PROGRESS calls
+  `claude/import` "the other session's hub/engine rewrite (GHA-023)" and leaves the choice of
+  `main`/default branch to the owner. Main already did the renames (metrics `runbox_*`, labels
+  `io.github.bigbadbyte.runbox.*`, runner names `rbx-…`) and has its own `rfc/` (RBX/GHA ids),
+  PROJECT.md, LICENSE, CONTRIBUTING.md, SECURITY.md.
+- **Supersedes (pending owner, QUESTIONS Q20):** RFC 001's release plan (Q18 tags) — the GitHub
+  runners already run runbox 1.0.0, not the adapter. RFC 002's goldens pin the pre-1.0
+  `gha_scaleset_*` names and lib-devops `31d12c4`, not `v1.0.0`.
+- **RFC 002 (WIP, `ci-split`):** golden tests in (verified against lib-devops `31d12c4`;
+  regenerate with `UPDATE_GOLDEN=1` only for an intended change); package moves paused until Q20.
+  `import` `de4f52c` fixed two parity bugs the goldens found (core help texts, `dns` /
+  `registry_cache` segments).
+- AGENTS.md / DEVELOPMENT.md copied here unchanged (Q19 answered by doing it: main has them).
+- Next, once Q20 keeps this line (RFC 002 Design, in gated commits): a `Profile` type with the GitHub defaults; metrics
   namespace as a parameter (incl. `clonevol.go` `"gha_scaleset_volume_"` and perrun); env prefix
   in config (`EnvName`, `removed.go`, `deprecated.go`, `profiles_args.go`, `jobvol.EnvMounts`,
   `reloadwire.envDocFile`); driver-owned options; move to `adapters/ci`; a test-only second

@@ -10,8 +10,8 @@ ticket lives in is its state**; the `state:` front-matter field must match it.
 | `on_hold/` | `ON_HOLD` | Parked on purpose; the ticket says why. |
 | `archive/` | `DONE` | Acceptance criteria met; commit(s) and date recorded at the bottom. |
 
-Process and engineering rules are those of the ai-os repository's `AGENTS.md` and
-`DEVELOPMENT.md` (QUESTIONS Q19: copy them here or not). In short: change state by editing
+Process and engineering rules: [AGENTS.md](../AGENTS.md) and [DEVELOPMENT.md](../DEVELOPMENT.md)
+(unchanged copies of the shared manuals, as on `main`). In short: change state by editing
 `state:` **and** `git mv`-ing the file; respect `depends:`; TDD; gate (`scripts/gate.sh`) green
 before a ticket is done; docs move with code; follow-ups become new `backlog/` tickets.
 
