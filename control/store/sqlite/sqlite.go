@@ -26,6 +26,9 @@ var migrations = []string{
 	CREATE TABLE events (
 		run TEXT NOT NULL REFERENCES runs (id), seq INTEGER NOT NULL, at INTEGER NOT NULL,
 		job TEXT NOT NULL, type TEXT NOT NULL, data BLOB, PRIMARY KEY (run, seq));`,
+	`ALTER TABLE runs ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE runs ADD COLUMN grp TEXT NOT NULL DEFAULT '';
+	ALTER TABLE runs ADD COLUMN cancel_in_progress INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // Store is a store.Store in a SQLite database. One connection serialises

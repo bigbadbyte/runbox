@@ -75,6 +75,10 @@ type Run struct {
 	Created  time.Time
 	Finished time.Time
 	Jobs     []Job
+	// Queueing, kept so a restarted server can queue unfinished runs again.
+	Priority         int
+	Group            string // concurrency group ("": none)
+	CancelInProgress bool
 }
 
 // Event is one entry of a run's log; Seq is assigned by the store (1, 2, …).

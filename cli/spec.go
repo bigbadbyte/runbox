@@ -16,7 +16,10 @@ func Root() *Group {
 		Add(NewGroup("runbox spec", "Workflow files: check them, print their JSON Schema.").
 			Add(validateCmd{readFile: os.ReadFile}).
 			Add(schemaCmd{})).
-		Add(runCmd{})
+		Add(runCmd{}).
+		Add(NewGroup("runbox server", "The control plane: API and workers (RFC 005).").
+			Add(serverCmd{}).
+			Add(tokenCmd{}))
 }
 
 // validateCmd is `runbox spec validate [-json] [-werror] <file>...`.

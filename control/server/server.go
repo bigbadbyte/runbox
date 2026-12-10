@@ -1,0 +1,118 @@
+// Package server puts the control plane together (RFC 005 design 1): the
+// store, the queue rebuilt from it, the /api/v1 handler and in-process
+// workers, behind one HTTP server that shuts down with its context.
+package server
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/bigbadbyte/runbox/control/api"
+	"github.com/bigbadbyte/runbox/control/sched"
+	"github.com/bigbadbyte/runbox/control/store"
+	"github.com/bigbadbyte/runbox/control/worker"
+)
+
+// Config is a server.
+type Config struct {
+	Store   store.Store
+	Queue   *sched.Queue
+	Auth    api.Auth
+	Workers []*worker.Worker // in-process workers (their Queue and Store are set here)
+	// TLS: both or neither (plain HTTP; keep it on loopback).
+	CertFile, KeyFile string
+	Report            func(error) // worker errors (nil: dropped)
+}
+
+// Recover queues the store's unfinished runs again, oldest first, as a
+// restarted server must (the queue is memory only). Runs that their
+// concurrency group cancels on the way are cancelled in the store.
+func Recover(ctx context.Context, st store.Store, q *sched.Queue) error {
+	var runs []store.Run
+	for _, s := range []store.State{store.Queued, store.Assigned, store.Running} {
+		rs, err := st.ListRuns(ctx, store.Filter{State: s})
+		if err != nil {
+			return err
+		}
+		runs = append(runs, rs...)
+	}
+	sort.SliceStable(runs, func(i, j int) bool { return runs[i].Created.Before(runs[j].Created) })
+	for _, r := range runs {
+		cancelled, err := q.Enqueue(sched.Item{ID: r.ID, Priority: r.Priority, Group: r.Group, CancelInProgress: r.CancelInProgress})
+		if err != nil {
+			return err
+		}
+		for _, id := range cancelled {
+			if err := cancel(ctx, st, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func cancel(ctx context.Context, st store.Store, id string) error {
+	now := time.Now()
+	_, err := st.UpdateRun(ctx, id, func(r *store.Run) error {
+		r.State, r.Finished = store.Cancelled, now
+		for i := range r.Jobs {
+			if !r.Jobs[i].State.Final() {
+				r.Jobs[i].State, r.Jobs[i].Finished = store.Cancelled, now
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	_, err = st.AppendEvents(ctx, id, store.Event{At: now, Type: "state", Data: []byte(`{"state":"cancelled"}`)})
+	return err
+}
+
+// Serve recovers the queue, starts the workers and serves the API on ln
+// until ctx is done; then it stops accepting, lets requests finish (up to
+// 10s) and waits for the workers (their runs stop; their leases lapse).
+func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
+	if err := Recover(ctx, cfg.Store, cfg.Queue); err != nil {
+		if ctx.Err() != nil {
+			return nil // stopped while starting
+		}
+		return err
+	}
+	if (cfg.CertFile == "") != (cfg.KeyFile == "") {
+		return errors.New("server: TLS needs both a certificate and a key")
+	}
+	srv := &http.Server{Handler: (&api.Server{Store: cfg.Store, Queue: cfg.Queue, Auth: cfg.Auth}).Handler(),
+		ReadHeaderTimeout: 10 * time.Second}
+	var wg sync.WaitGroup
+	wctx, stopWorkers := context.WithCancel(ctx)
+	defer func() { stopWorkers(); wg.Wait() }()
+	for _, w := range cfg.Workers {
+		w.Queue, w.Store = cfg.Queue, cfg.Store
+		wg.Add(1)
+		go func() { defer wg.Done(); w.Serve(wctx, cfg.Report) }()
+	}
+	errc := make(chan error, 1)
+	go func() {
+		if cfg.CertFile != "" {
+			errc <- srv.ServeTLS(ln, cfg.CertFile, cfg.KeyFile)
+			return
+		}
+		errc <- srv.Serve(ln)
+	}()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(sctx) // streams still open after 10s are cut
+	<-errc
+	return nil
+}

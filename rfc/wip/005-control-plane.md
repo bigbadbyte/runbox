@@ -95,8 +95,19 @@ secrets centrally, across one or more runbox hosts.
 - `GET /api/v1/runs/{id}/stream`: Server-Sent Events (`id` = seq, `event` = type, `data` =
   `EventJSON`), resume with `?after` or `Last-Event-ID`, closes once the run is final and
   drained. OpenAPI marks the item schema with `x-item-schema` (3.1 has no `itemSchema`).
-- Next: `runbox server` wiring (store, queue, API, in-process worker; tokens file), then slice
-  5 (`runbox` CI driver: remote workers lease over the API), slice 6 (CLI).
+- `control/server` + `runbox server start|token` done: `server.Serve(ctx, ln, Config)` recovers
+  the queue from the store's unfinished runs (oldest first; `store.Run` keeps `Priority`,
+  `Group`, `CancelInProgress`; sqlite migration 2), runs in-process workers, serves the API
+  (optional TLS), shuts down gracefully. Tokens file: `<name> <sha256> <scopes>` lines (hashes
+  only); `runbox server token <name> <scope>...` prints a new `rbx_…` token and its line.
+  `-store` registry (`memory` built in; `sqlite:<path>` registered by
+  `control/store/sqlite`, whose `cmd/runbox` is the binary with it linked in), `-runner` (the
+  `runbox run` runners), `-workers`, `-listen` (default 127.0.0.1:8740). Smoke-tested: the
+  sqlite binary ran a submitted workflow, streamed its log over SSE, refused no token (401),
+  stopped cleanly on SIGTERM.
+- Next: slice 5 (`runbox` CI driver: remote workers lease over the API — needs worker
+  endpoints `lease/heartbeat/complete/events` and a worker token scope), slice 6 (CLI client:
+  `submit|runs|logs -f|cancel`), then secrets (`SecretStore`) and vars.
 
 ## Acceptance criteria
 - [x] OpenAPI golden; every endpoint has handler tests (httptest) and auth tests.

@@ -26,8 +26,8 @@ tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md]
 | Docker Engine adapter | `engine/docker` (own module) | done (Phase 3); contract passes live |
 | Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr`, `spec/inputs` | done (RFC 003) |
 | Running workflows: planner, executor, in-box agent, runners, ports | `run/plan`, `run/exec`, `run/agent`, `run/hubrun`, `run/local`, `run/logs`, `run/secrets`, `run/store`, `cmd/runbox-agent` | done (RFC 004) |
-| Control plane: queue (priority, concurrency groups, leases), state store, `/api/v1` (SSE event stream), worker | `control/sched`, `control/store`, `control/api`, `control/worker` | RFC 005 (WIP) |
-| Command line: `runbox spec validate\|schema`, `runbox run` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
+| Control plane: queue (priority, concurrency groups, leases), state store, `/api/v1` (SSE event stream), worker | `control/sched`, `control/store`, `control/api`, `control/worker`, `control/server` | RFC 005 (WIP) |
+| Command line: `runbox spec validate\|schema`, `runbox run`, `runbox server start\|token` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
 
 ### Properties and presets (RFC 056)
 
@@ -280,6 +280,22 @@ instance in its own exec-mode hub sandbox, the agent bind-mounted by the profile
 it can't honour yet (`services`, container keys other than `image`, `volumes`, `caches`,
 `sandbox.preset`, reusable workflows) instead of ignoring them. Step kinds other than `run:`
 fail with "not run by runbox yet" (RFC 006).
+
+### Control plane (`runbox server`, RFC 005, WIP)
+
+```sh
+runbox server token me runs:read runs:write   # prints the token, then its tokens-file line
+echo '<that line>' > tokens                   # the file holds only a SHA-256 of the token
+runbox server start -tokens tokens -store sqlite:state.db -runner local
+curl -H "Authorization: Bearer $TOKEN" -d '{"workflow":"ci","source":"…"}' http://127.0.0.1:8740/api/v1/runs
+curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8740/api/v1/runs/<id>/stream   # live events (SSE)
+```
+
+The API is described by `GET /api/v1/openapi.json` (golden copy `control/api/testdata`).
+The server listens on loopback by default; give `-tls-cert`/`-tls-key` before exposing it.
+`-store sqlite:` needs the binary built from `control/store/sqlite/cmd/runbox` (that module holds
+the SQLite dependency); the core `cmd/runbox` has `-store memory` only. `-runner local` runs
+jobs **unboxed** on the server's host, as with `runbox run`.
 
 ### Host layer (`hub`)
 

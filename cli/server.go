@@ -1,0 +1,194 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bigbadbyte/runbox/control/api"
+	"github.com/bigbadbyte/runbox/control/sched"
+	"github.com/bigbadbyte/runbox/control/server"
+	"github.com/bigbadbyte/runbox/control/store"
+	"github.com/bigbadbyte/runbox/control/worker"
+	"github.com/bigbadbyte/runbox/run/exec"
+)
+
+// StoreOpener opens the store of `runbox server -store <name>:<arg>`
+// (add a store: register an opener). close releases it.
+type StoreOpener func(ctx context.Context, arg string) (st store.Store, close func() error, err error)
+
+var (
+	storesMu sync.RWMutex
+	stores   = map[string]StoreOpener{
+		"memory": func(context.Context, string) (store.Store, func() error, error) {
+			return store.NewMemory(), func() error { return nil }, nil
+		},
+	}
+)
+
+// RegisterStore adds a store by name (control/store/sqlite registers
+// "sqlite" from its own module); duplicates panic.
+func RegisterStore(name string, f StoreOpener) {
+	storesMu.Lock()
+	defer storesMu.Unlock()
+	if _, dup := stores[name]; dup {
+		panic("cli: duplicate store " + name)
+	}
+	stores[name] = f
+}
+
+func storeNames() string {
+	storesMu.RLock()
+	defer storesMu.RUnlock()
+	return strings.Join(sortedNames(stores), ", ")
+}
+
+// serverCmd is `runbox server start`.
+type serverCmd struct {
+	readFile func(string) ([]byte, error)
+	listen   func(network, addr string) (net.Listener, error)
+}
+
+func (serverCmd) Name() string { return "start" }
+func (serverCmd) Summary() string {
+	return "serve the control plane API (/api/v1) and run submitted workflows"
+}
+
+type serverFlags struct {
+	addr, store, tokens, cert, key, runner, workdir string
+	workers                                         int
+}
+
+func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
+	if c.readFile == nil {
+		c.readFile = os.ReadFile
+	}
+	if c.listen == nil {
+		c.listen = net.Listen
+	}
+	fs := flags("runbox server start", "[flags]", io)
+	var f serverFlags
+	fs.StringVar(&f.addr, "listen", "127.0.0.1:8740", "address to serve on (plain HTTP: keep it on loopback, or set -tls-cert/-tls-key)")
+	fs.StringVar(&f.store, "store", "memory", "state store, <name>[:<arg>]: "+storeNames())
+	fs.StringVar(&f.tokens, "tokens", "", "tokens file: <name> <sha256> <scopes> lines (runbox server token makes one) (required)")
+	fs.StringVar(&f.cert, "tls-cert", "", "TLS certificate file")
+	fs.StringVar(&f.key, "tls-key", "", "TLS key file")
+	fs.StringVar(&f.runner, "runner", "", "where in-process workers run jobs: "+runnerNames()+" (\"\": no workers)")
+	fs.StringVar(&f.workdir, "workdir", "", "where run workspaces go (default: the system temp directory)")
+	fs.IntVar(&f.workers, "workers", 1, "in-process workers (with -runner)")
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() != 0 || f.tokens == "" {
+		fs.Usage()
+		return ExitUsage
+	}
+	if err := c.serve(ctx, f, io); err != nil {
+		fmt.Fprintf(io.Stderr, "runbox server: %v\n", err)
+		return ExitFail
+	}
+	return ExitOK
+}
+
+func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
+	raw, err := c.readFile(f.tokens)
+	if err != nil {
+		return err
+	}
+	toks, err := server.ReadTokens(strings.NewReader(string(raw)))
+	if err != nil {
+		return fmt.Errorf("-tokens: %w", err)
+	}
+	st, closeStore, err := openStore(ctx, f.store)
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	workers, err := serverWorkers(f)
+	if err != nil {
+		return err
+	}
+	ln, err := c.listen("tcp", f.addr)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(io.Stderr, "runbox server: serving on %s (store %s, %d workers)\n", ln.Addr(), f.store, len(workers))
+	report := func(err error) { fmt.Fprintf(io.Stderr, "runbox server: %v\n", err) }
+	return server.Serve(ctx, ln, server.Config{Store: st, Queue: sched.New(wallClock{}, time.Minute), Auth: toks,
+		Workers: workers, CertFile: f.cert, KeyFile: f.key, Report: report})
+}
+
+type wallClock struct{}
+
+func (wallClock) Now() time.Time { return time.Now() }
+
+func openStore(ctx context.Context, spec string) (store.Store, func() error, error) {
+	name, arg, _ := strings.Cut(spec, ":")
+	storesMu.RLock()
+	open, ok := stores[name]
+	storesMu.RUnlock()
+	if !ok {
+		return nil, nil, fmt.Errorf("-store %q: want one of %s", name, storeNames())
+	}
+	st, closeFn, err := open(ctx, arg)
+	if err != nil {
+		return nil, nil, fmt.Errorf("-store %s: %w", name, err)
+	}
+	return st, closeFn, nil
+}
+
+// serverWorkers are the in-process workers; each run gets the -runner's
+// runner with the run's workspace and an event sink into the store.
+func serverWorkers(f serverFlags) ([]*worker.Worker, error) {
+	if f.runner == "" {
+		return nil, nil
+	}
+	runnersMu.RLock()
+	factory, ok := runners[f.runner]
+	runnersMu.RUnlock()
+	if !ok {
+		return nil, fmt.Errorf("-runner %q: want one of %s", f.runner, runnerNames())
+	}
+	runner := func(j worker.Job) (exec.Runner, error) {
+		return factory(RunContext{File: j.Run.Workflow, Source: j.Run.Source, Workdir: j.Workdir, Env: map[string]string{}, Events: j.Events})
+	}
+	var out []*worker.Worker
+	for i := range f.workers {
+		out = append(out, &worker.Worker{Name: fmt.Sprint("local-", i+1), Runner: runner, Dir: f.workdir, Heartbeat: 10 * time.Second})
+	}
+	return out, nil
+}
+
+// tokenCmd is `runbox server token <name> <scope>...`.
+type tokenCmd struct{}
+
+func (tokenCmd) Name() string { return "token" }
+func (tokenCmd) Summary() string {
+	return "make an API token: prints the token, then its tokens-file line (keep the token secret)"
+}
+
+func (tokenCmd) Run(_ context.Context, args []string, io IO) int {
+	fs := flags("runbox server token", "<name> <scope>... (scopes: runs:read, runs:write)", io)
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() < 2 {
+		fs.Usage()
+		return ExitUsage
+	}
+	var scopes []api.Scope
+	for _, s := range fs.Args()[1:] {
+		scopes = append(scopes, api.Scope(s))
+	}
+	tok, line, err := server.NewToken(fs.Arg(0), scopes)
+	if err != nil {
+		fmt.Fprintf(io.Stderr, "runbox server token: %v\n", err)
+		return ExitFail
+	}
+	fmt.Fprintf(io.Stdout, "%s\n%s\n", tok, line)
+	return ExitOK
+}

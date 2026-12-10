@@ -9,7 +9,7 @@ import (
 	"github.com/bigbadbyte/runbox/control/store"
 )
 
-const runCols = "id, workflow, version, source, inputs, state, created, finished, jobs"
+const runCols = "id, workflow, version, source, inputs, state, created, finished, jobs, priority, grp, cancel_in_progress"
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -19,7 +19,8 @@ func scanRun(sc scanner) (store.Run, error) {
 		inputs, jobs      []byte
 		created, finished int64
 	)
-	if err := sc.Scan(&r.ID, &r.Workflow, &r.Version, &r.Source, &inputs, &r.State, &created, &finished, &jobs); err != nil {
+	if err := sc.Scan(&r.ID, &r.Workflow, &r.Version, &r.Source, &inputs, &r.State, &created, &finished, &jobs, &r.Priority, &r.Group,
+		&r.CancelInProgress); err != nil {
 		return store.Run{}, err
 	}
 	r.Created, r.Finished = fromNanos(created), fromNanos(finished)
@@ -34,8 +35,8 @@ func (s *Store) CreateRun(ctx context.Context, r store.Run) error {
 	if err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, "INSERT INTO runs ("+runCols+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
-		r.ID, r.Workflow, r.Version, r.Source, inputs, r.State, nanos(r.Created), nanos(r.Finished), jobs)
+	res, err := s.db.ExecContext(ctx, "INSERT INTO runs ("+runCols+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
+		r.ID, r.Workflow, r.Version, r.Source, inputs, r.State, nanos(r.Created), nanos(r.Finished), jobs, r.Priority, r.Group, r.CancelInProgress)
 	if err != nil {
 		return err
 	}
@@ -108,8 +109,9 @@ func (s *Store) UpdateRun(ctx context.Context, id string, fn func(*store.Run) er
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE runs SET workflow = ?, version = ?, source = ?, inputs = ?, state = ?,
-			created = ?, finished = ?, jobs = ? WHERE id = ?`,
-			r.Workflow, r.Version, r.Source, inputs, r.State, nanos(r.Created), nanos(r.Finished), jobs, id)
+			created = ?, finished = ?, jobs = ?, priority = ?, grp = ?, cancel_in_progress = ? WHERE id = ?`,
+			r.Workflow, r.Version, r.Source, inputs, r.State, nanos(r.Created), nanos(r.Finished), jobs, r.Priority, r.Group,
+			r.CancelInProgress, id)
 		out = r
 		return err
 	})

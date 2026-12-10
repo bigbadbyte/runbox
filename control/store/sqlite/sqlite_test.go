@@ -3,12 +3,15 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"io"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/bigbadbyte/runbox/cli"
 	"github.com/bigbadbyte/runbox/control/store"
 	"github.com/bigbadbyte/runbox/control/store/storetest"
 )
@@ -124,4 +127,34 @@ func TestClosed(t *testing.T) {
 			t.Errorf("call %d: %v", i, err)
 		}
 	}
+}
+
+func TestRegistered(t *testing.T) {
+	tokens := filepath.Join(t.TempDir(), "tokens")
+	_ = os.WriteFile(tokens, nil, 0o600)
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errb := &stopOnServe{cancel: cancel} // stops the server once it serves
+	code := cli.Root().Run(sctx, []string{"server", "start", "-listen", "127.0.0.1:0", "-tokens", tokens,
+		"-store", "sqlite:" + filepath.Join(t.TempDir(), "s.db")}, cli.IO{Stdout: io.Discard, Stderr: errb})
+	if code != 0 || !strings.Contains(errb.String(), "store sqlite:") {
+		t.Fatal(code, errb.String())
+	}
+	code = cli.Root().Run(ctx, []string{"server", "start", "-tokens", tokens, "-store", "sqlite:/nonexistent/x/s.db"},
+		cli.IO{Stdout: io.Discard, Stderr: io.Discard})
+	if code != 1 {
+		t.Fatal(code)
+	}
+}
+
+type stopOnServe struct {
+	strings.Builder
+	cancel func()
+}
+
+func (w *stopOnServe) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), "serving on") {
+		w.cancel()
+	}
+	return w.Builder.Write(p)
 }

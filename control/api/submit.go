@@ -74,6 +74,7 @@ func (s *Server) newRun(req SubmitRequest) (store.Run, sched.Item, error) {
 		run.Jobs = append(run.Jobs, store.Job{Name: n.ID(), State: store.Queued, Steps: len(n.Job.Steps)})
 	}
 	item.ID, item.Priority = run.ID, req.Priority
+	run.Priority, run.Group, run.CancelInProgress = item.Priority, item.Group, item.CancelInProgress
 	return run, item, nil
 }
 
