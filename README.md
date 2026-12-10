@@ -25,7 +25,7 @@ tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md]
 | Engine port + engine driver; sysbox, gVisor, kata, confined runc | `engine`, `backends/*` | done (Phase 3) |
 | Docker Engine adapter | `engine/docker` (own module) | done (Phase 3); contract passes live |
 | Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr` | done (RFC 003) |
-| Running workflows: planner, executor, in-box agent, runners | `run/plan`, `run/exec`, `run/agent`, `run/hubrun`, `run/local`, `cmd/runbox-agent` | RFC 004 (WIP) |
+| Running workflows: planner, executor, in-box agent, runners, ports | `run/plan`, `run/exec`, `run/agent`, `run/hubrun`, `run/local`, `run/logs`, `run/secrets`, `run/store`, `cmd/runbox-agent` | RFC 004 (WIP) |
 | Command line: `runbox spec validate\|schema`, `runbox run` | `cli`, `cmd/runbox` | `spec`: done; `run`: RFC 004 (WIP) |
 
 ### Properties and presets (RFC 056)
@@ -250,9 +250,13 @@ $ runbox run -runner local -input n=3 -var ENV=dev -secret-file secrets.env ci.y
 
 `-input` values are typed by the `workflow_dispatch`/`workflow_call` declarations (defaults
 filled; undeclared or missing required inputs are errors). A secret file holds `NAME=value`
-lines; secret values are masked in every log line, annotation and output (also their base64
+lines (`-secret-env NAME` takes one from the environment); secret values are masked in every log line, annotation and output (also their base64
 forms), and a job output that contains a secret is dropped with a warning. `-q` prints only
-annotations and job results.
+annotations and job results; `-log-dir DIR` also keeps each job's events (JSON lines) and
+`report.json`.
+
+Ports with local defaults: `run/logs.Sink` (`Console`, `Dir`), `run/secrets.Source` (`File`,
+`Env`), `run/store.Caches` (`CacheDir`) and `run/store.Artifacts` (`ArtifactDir`).
 
 The pieces: `plan.New` builds the job graph; `exec.Run` walks it through a `Runner` port
 (`needs`, `if:` status functions, matrix, fail-fast, `max-parallel`, `timeout-minutes`,

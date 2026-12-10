@@ -3,10 +3,10 @@ package cli
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/bigbadbyte/runbox/run/agent"
 	"github.com/bigbadbyte/runbox/run/exec"
 )
 
@@ -63,6 +63,36 @@ func TestRunLocal(t *testing.T) {
 	}
 }
 
+func TestRunLogDirAndSecretEnv(t *testing.T) {
+	files := map[string]string{"w.yml": runWF}
+	dir := filepath.Join(t.TempDir(), "logs")
+	r := run(t, runRoot(files), "", "run", "-runner", "local", "-q", "-job", "build", "-secret-env", "USER", "-log-dir", dir, "w.yml")
+	if r.code != ExitOK {
+		t.Fatalf("%+v", r)
+	}
+	ev, _ := os.ReadFile(filepath.Join(dir, "build.jsonl"))
+	rep, _ := os.ReadFile(filepath.Join(dir, "report.json"))
+	if !strings.Contains(string(ev), "n=1 color=") || !strings.Contains(string(rep), `"result": "success"`) {
+		t.Fatalf("%s\n%s", ev, rep)
+	}
+	file := filepath.Join(t.TempDir(), "f")
+	_ = os.WriteFile(file, nil, 0o600)
+	r = run(t, runRoot(files), "", "run", "-runner", "local", "-log-dir", filepath.Join(file, "x"), "w.yml")
+	if r.code != ExitFail || !strings.Contains(r.stderr, "-log-dir") {
+		t.Fatalf("%+v", r)
+	}
+	bad := t.TempDir()
+	_ = os.Mkdir(filepath.Join(bad, "build.jsonl"), 0o700)
+	r = run(t, runRoot(files), "", "run", "-runner", "local", "-job", "build", "-log-dir", bad, "w.yml")
+	if r.code != ExitFail || !strings.Contains(r.stderr, "-log-dir") {
+		t.Fatalf("%+v", r)
+	}
+	r = run(t, runRoot(files), "", "run", "-runner", "local", "-secret-env", "NOPE", "w.yml")
+	if r.code != ExitFail || !strings.Contains(r.stderr, "secret NOPE") {
+		t.Fatalf("%+v", r)
+	}
+}
+
 func TestRunFailure(t *testing.T) {
 	files := map[string]string{"w.yml": "on: push\njobs:\n  a:\n    runs-on: x\n    steps: [{shell: sh, run: 'echo hi; exit 3'}]\n"}
 	r := run(t, runRoot(files), "", "run", "-runner", "local", "w.yml")
@@ -93,7 +123,7 @@ func TestRunErrors(t *testing.T) {
 		"invalid":     {[]string{"run", "bad.yml"}, ExitFail, "error"},
 		"unknown job": {[]string{"run", "-job", "zz", "w.yml"}, ExitFail, "zz"},
 		"runner":      {[]string{"run", "w.yml"}, ExitFail, "-runner \"\""},
-		"secret file": {[]string{"run", "-runner", "local", "-secret-file", "nofile", "w.yml"}, ExitFail, "-secret-file"},
+		"secret file": {[]string{"run", "-runner", "local", "-secret-file", "nofile", "w.yml"}, ExitFail, "secret file"},
 		"secret line": {[]string{"run", "-runner", "local", "-secret-file", "bad.env", "w.yml"}, ExitFail, "bad.env:1"},
 		"input pair":  {[]string{"run", "-runner", "local", "-input", "x", "w.yml"}, ExitFail, "name=value"},
 		"undeclared":  {[]string{"run", "-runner", "local", "-input", "x=1", "w.yml"}, ExitFail, "no such input"},
@@ -133,18 +163,10 @@ func TestRunWorkdirErrors(t *testing.T) {
 	RegisterRunner("local", nil)
 }
 
-func TestRunDefaultsAndPrinter(t *testing.T) {
+func TestRunDefaults(t *testing.T) {
 	c := runCmd{}.withDefaults()
 	if c.readFile == nil || c.getwd == nil || c.environ == nil {
 		t.Fatal("defaults")
-	}
-	var b strings.Builder
-	p := newPrinter(&b, false)
-	p.event("a", agent.Event{Type: agent.EvAnnot, Level: "warning", Text: "w"})
-	p.report(&exec.Report{Result: exec.Failure, Jobs: []*exec.JobReport{{ID: "a", Result: exec.Failure, Err: errors.New("e"),
-		Instances: []exec.InstanceReport{{Name: "a", Err: errors.New("ie")}}}}})
-	if got := b.String(); !strings.Contains(got, "[a] warning: w") || !strings.Contains(got, "a: e") || !strings.Contains(got, "  a: ie") {
-		t.Fatal(got)
 	}
 	var m multiFlag
 	_ = m.Set("x")

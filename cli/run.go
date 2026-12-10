@@ -11,7 +11,9 @@ import (
 
 	"github.com/bigbadbyte/runbox/run/agent"
 	"github.com/bigbadbyte/runbox/run/exec"
+	"github.com/bigbadbyte/runbox/run/logs"
 	"github.com/bigbadbyte/runbox/run/plan"
+	"github.com/bigbadbyte/runbox/run/secrets"
 	"github.com/bigbadbyte/runbox/spec"
 )
 
@@ -62,9 +64,9 @@ func (runCmd) Summary() string { return "run a workflow's jobs; exit 0 if it suc
 
 // runFlags are the parsed flags of `runbox run`.
 type runFlags struct {
-	jobs, inputs, vars, secretFiles multiFlag
-	runner, workdir                 string
-	dryRun, quiet                   bool
+	jobs, inputs, vars, secretFiles, secretEnvs multiFlag
+	runner, workdir, logDir                     string
+	dryRun, quiet                               bool
 }
 
 func (c runCmd) Run(ctx context.Context, args []string, io IO) int {
@@ -75,6 +77,8 @@ func (c runCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.Var(&f.inputs, "input", "an input, name=value (repeatable)")
 	fs.Var(&f.vars, "var", "a configuration variable, name=value (repeatable)")
 	fs.Var(&f.secretFiles, "secret-file", "a file of NAME=value secret lines (repeatable)")
+	fs.Var(&f.secretEnvs, "secret-env", "a secret taken from the environment variable NAME (repeatable)")
+	fs.StringVar(&f.logDir, "log-dir", "", "also keep each job's events (JSON lines) and report.json here")
 	fs.StringVar(&f.runner, "runner", "", "where jobs run: "+runnerNames()+" (required unless -dry-run)")
 	fs.StringVar(&f.workdir, "workdir", "", "the workspace (default: the current directory)")
 	fs.BoolVar(&f.dryRun, "dry-run", false, "print the plan and exit")
@@ -126,22 +130,41 @@ func (c runCmd) run(ctx context.Context, file string, f runFlags, io IO) int {
 		printPlan(io.Stdout, p)
 		return ExitOK
 	}
-	rc, ctxs, err := c.prepare(file, src, w, f)
+	rc, ctxs, err := c.prepare(ctx, file, src, w, f)
 	if err != nil {
 		return fail(err)
 	}
-	out := newPrinter(io.Stdout, f.quiet)
-	rc.Events = out.event
+	sink, dir, err := sinkOf(f, io)
+	if err != nil {
+		return fail(err)
+	}
+	rc.Events = sink.Event
 	runner, err := newRunner(f.runner, rc)
 	if err != nil {
 		return fail(err)
 	}
 	rep := exec.Run(ctx, p, exec.Config{Runner: runner, Contexts: ctxs})
-	out.report(rep)
+	sink.Report(rep)
+	if dir != nil && dir.Err() != nil {
+		return fail(fmt.Errorf("-log-dir: %w", dir.Err()))
+	}
 	if rep.Result != exec.Success {
 		return ExitFail
 	}
 	return ExitOK
+}
+
+// sinkOf is the console, plus a log directory with -log-dir.
+func sinkOf(f runFlags, io IO) (logs.Sink, *logs.Dir, error) {
+	console := logs.NewConsole(io.Stdout, f.quiet)
+	if f.logDir == "" {
+		return console, nil, nil
+	}
+	d, err := logs.NewDir(f.logDir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("-log-dir: %w", err)
+	}
+	return logs.Multi{d, console}, d, nil
 }
 
 func newRunner(name string, rc RunContext) (exec.Runner, error) {
@@ -155,8 +178,8 @@ func newRunner(name string, rc RunContext) (exec.Runner, error) {
 }
 
 // prepare reads secrets, inputs and vars and builds the run contexts.
-func (c runCmd) prepare(file string, src []byte, w *spec.Workflow, f runFlags) (RunContext, map[string]any, error) {
-	rc := RunContext{File: file, Source: src, Workdir: f.workdir, Secrets: map[string]string{}, Env: envMap(c.environ())}
+func (c runCmd) prepare(ctx context.Context, file string, src []byte, w *spec.Workflow, f runFlags) (RunContext, map[string]any, error) {
+	rc := RunContext{File: file, Source: src, Workdir: f.workdir, Env: envMap(c.environ())}
 	if rc.Workdir == "" {
 		wd, err := c.getwd()
 		if err != nil {
@@ -169,10 +192,8 @@ func (c runCmd) prepare(file string, src []byte, w *spec.Workflow, f runFlags) (
 		return rc, nil, err
 	}
 	rc.Workdir = abs
-	for _, sf := range f.secretFiles {
-		if err := c.readSecrets(sf, rc.Secrets); err != nil {
-			return rc, nil, err
-		}
+	if rc.Secrets, err = secrets.Load(ctx, c.secretSources(f, rc.Env)...); err != nil {
+		return rc, nil, err
 	}
 	inputs, err := inputsOf(w, f.inputs)
 	if err != nil {
@@ -187,23 +208,13 @@ func (c runCmd) prepare(file string, src []byte, w *spec.Workflow, f runFlags) (
 	return rc, ctxs, nil
 }
 
-func (c runCmd) readSecrets(file string, into map[string]string) error {
-	b, err := c.readFile(file)
-	if err != nil {
-		return fmt.Errorf("-secret-file: %w", err)
+// secretSources are the -secret-file files in order, then -secret-env.
+func (c runCmd) secretSources(f runFlags, env map[string]string) []secrets.Source {
+	var out []secrets.Source
+	for _, p := range f.secretFiles {
+		out = append(out, secrets.File{Path: p, Read: c.readFile})
 	}
-	for i, l := range strings.Split(string(b), "\n") {
-		l = strings.TrimSpace(l)
-		if l == "" || strings.HasPrefix(l, "#") {
-			continue
-		}
-		k, v, ok := strings.Cut(l, "=")
-		if !ok || k == "" {
-			return fmt.Errorf("-secret-file %s:%d: want NAME=value", file, i+1)
-		}
-		into[k] = v
-	}
-	return nil
+	return append(out, secrets.Env{Names: f.secretEnvs, Env: env})
 }
 
 // printPlan is the -dry-run output: jobs in order with what they need.

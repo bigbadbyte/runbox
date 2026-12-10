@@ -81,9 +81,16 @@ cleanup, using the existing hub (profiles, admission, lifetimes) and backends.
 - CLI `runbox run` (`-job -input -var -secret-file -runner -workdir -dry-run -q`), runner
   registry `cli.RegisterRunner` (built in: `local`); typed inputs. 98.6 %. Hub runner config:
   QUESTIONS.md Q25.
-- Not done: ports `LogSink`/`SecretSource`/`ArtifactStore`/`CacheStore` (design 4; the CLI
-  printer and secret file are the local defaults today), services, volumes, caches, live sysbox
-  test.
+- Design-4 ports, each with a local default (100 % / 100 % / 95 %):
+  - `run/logs.Sink` (`Event`, `Report`): `Console` (text, `-q`), `Dir` (`<instance>.jsonl` of
+    masked `agent/v1` events + `report.json`, 0600), `Multi`. CLI `-log-dir`.
+  - `run/secrets.Source` (`Load(ctx, into)`): `File` (NAME=value), `Env` (named variables;
+    missing is an error). CLI `-secret-file`, `-secret-env`.
+  - `run/store.Caches` (`Restore(key, restoreKeys)` → newest prefix match, `Save` write-once)
+    and `run/store.Artifacts` (`Put`/`Get`/`List` per run): `CacheDir`, `ArtifactDir` (opaque
+    streams, temp file + hard link, 0600, names checked). Using them from a job (`caches:`,
+    upload/download steps) needs packing in the box: follow-up, runners still refuse `caches`.
+- Not done: services, volumes, caches in runners; live sysbox test.
 - `scripts/ci.yml`: the repository's own CI as a runbox workflow (line cap, then the gate per
   module as a matrix with `max-parallel`, `timeout-minutes`, `retry`); `scripts/gate.sh` takes
   module arguments. Run: `runbox run -runner local scripts/ci.yml`.
