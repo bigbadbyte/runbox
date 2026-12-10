@@ -11,8 +11,9 @@ import (
 	"github.com/bigbadbyte/runbox/uidslots"
 )
 
-// HostUnitPrefix names host runners' systemd units (gha-scaleset's).
-const HostUnitPrefix = "gha-host-runner-"
+// HostUnitPrefix names host runners' systemd units (gha-scaleset's; a named
+// install sets its own, RFC 002).
+var HostUnitPrefix = "gha-host-runner-"
 
 // HostUsernsBlock is gha-scaleset's reserved id block of host runners in a
 // user namespace (runner.sandbox.host.userns; /etc/subuid and /etc/subgid

@@ -19,7 +19,8 @@ import (
 )
 
 // Dir holds the adapter's staging mounts (gha-scaleset: /run/gha-scaleset/stage).
-const Dir = "/run/sandbox-adapter-gha/stage"
+// A named install sets its own (RFC 002).
+var Dir = "/run/sandbox-adapter-gha/stage"
 
 // ErrUnsupported is returned by host mount operations on operating systems
 // other than Linux.

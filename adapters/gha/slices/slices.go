@@ -17,8 +17,17 @@ import (
 	"strings"
 )
 
+// base names the runner slices: <base>-runners.slice and
+// <base>-runners-<profile>.slice (SetBase; "gha" = gha-scaleset's).
+var base = "gha"
+
 // Root is the slice holding all runners.
-const Root = "gha-runners.slice"
+var Root = "gha-runners.slice"
+
+// SetBase renames the runner slices (a named install, RFC 002).
+func SetBase(b string) {
+	base, Root = b, b+"-runners.slice"
+}
 
 // Limits for one slice (0 = none).
 type Limits struct {
@@ -40,7 +49,7 @@ var reSafe = regexp.MustCompile(`[^a-zA-Z0-9_]`)
 // gha-runners-<x>.slice is a child of gha-runners.slice, so the profile
 // part must contain no dashes ("-" -> "_").
 func ProfileSlice(profile string) string {
-	return "gha-runners-" + reSafe.ReplaceAllString(profile, "_") + ".slice"
+	return base + "-runners-" + reSafe.ReplaceAllString(profile, "_") + ".slice"
 }
 
 // Dir is where unit files go (overridable in tests).

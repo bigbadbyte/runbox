@@ -23,7 +23,7 @@ func TestDefaultIsGHAScaleset(t *testing.T) {
 		"Name": "", "EnginePrefix": "", "KeepPrefix": "gha-sticky", "SliceBase": "gha", "HostUnitPrefix": "gha-host-runner-",
 		"HostDir": "/var/lib/gha-host-runners", "StageDir": "/run/sandbox-adapter-gha/stage",
 		"StateDir": "/var/lib/sandbox-adapter-gha", "RunDir": "/run/sandbox-adapter-gha", "Chain": "GHA-CI", "Network": "gha-ci",
-		"DNSControl": "/run/gha-dns/control.sock", "CacheControl": "/run/gha-registry-cache/control.sock",
+		"NetLabel": "io.bbb.gha-scaleset.managed", "DNSControl": "/run/gha-dns/control.sock", "CacheControl": "/run/gha-registry-cache/control.sock",
 		"CacheDir": "/srv/gha/registry-cache", "SwitchGuard": true,
 	})
 	if l := Default.UsernsBlock.Line(); l != "gha-host-runners:1879048192:4194304" {
@@ -40,7 +40,8 @@ func TestNamedSharesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want(t, n, map[string]any{"Name": "rbxdev", "EnginePrefix": "rbxdev-", "Chain": "RBXDEV-CI", "Network": "rbxdev-ci", "SwitchGuard": false})
+	want(t, n, map[string]any{"Name": "rbxdev", "EnginePrefix": "rbxdev-", "Chain": "RBXDEV-CI", "Network": "rbxdev-ci",
+		"NetLabel": "io.bbb.rbxdev.managed", "SwitchGuard": false})
 	if l := n.UsernsBlock.Line(); l != "rbxdev-host-runners:1912602624:1048576" {
 		t.Fatal(l)
 	}

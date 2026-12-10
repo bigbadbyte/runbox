@@ -66,6 +66,30 @@ registryCache: {enabled: true}
 container gha-scaleset started is running (label `io.bbb.gha-scaleset.managed=true`): it can't
 adopt them, and they share its name prefix, volume slots and clone pools. See SWITCH.md.
 
+**A second install on one host** (`-instance <name>` or env `GHA_SCALESET_INSTANCE`; RFC 002).
+It runs a dev or test install next to the production one, and the two share no host-wide
+name. With no instance, the names are gha-scaleset's. With `-instance dev`, every name
+changes:
+
+| What | Default | `-instance dev` |
+|---|---|---|
+| Container prefix | `sandbox-` | `dev-` |
+| Sticky state | `gha-sticky` | `dev-sticky` |
+| Slices | `gha-runners*.slice` | `dev-runners*.slice` |
+| Host runner units | `gha-host-runner-*` | `dev-host-runner-*` |
+| User ids (subuid) | `gha-host-runners`, `0x70000000` × 64 | `dev-host-runners`, `0x72000000` × 16 |
+| Firewall chains | `GHA-CI`, `GHA-CI-IN` | `DEV-CI`, `DEV-CI-IN` |
+| Network, label | `gha-ci`, `io.bbb.gha-scaleset.managed` | `dev-ci`, `io.bbb.dev.managed` |
+| Stage, state, run dirs | `/run/sandbox-adapter-gha/stage`, `/var/lib/sandbox-adapter-gha`, `/run/sandbox-adapter-gha` | `/run/dev/stage`, `/var/lib/dev`, `/run/dev` |
+| Host runner dir | `/var/lib/gha-host-runners` | `/var/lib/dev-host-runners` |
+| DNS, registry cache | `/run/gha-dns/…`, `/run/gha-registry-cache/…`, `/srv/gha/registry-cache` | `/run/dev-dns/…`, `/run/dev-registry-cache/…`, `/srv/dev/registry-cache` |
+
+A name is 1–12 lower-case letters and digits, starting with a letter. The names `gha`,
+`runbox`, `rbx`, `sandbox` and `default` are reserved. A named install skips the
+gha-scaleset switch check below, because it shares nothing with gha-scaleset. Every named
+install uses the same user id block, so only one of them per host may use
+`runner.sandbox.host.userns`. Give it its own systemd unit, with its own `StateDirectory`.
+
 **Fail closed.** A key whose feature isn't ported yet (`config.Unported`, empty today: every
 gha-scaleset 0.23.0 key is ported) must stay at its default, in every profile.
 Otherwise load fails and names the key. The same goes for features the runtime registration

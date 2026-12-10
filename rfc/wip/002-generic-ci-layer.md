@@ -31,8 +31,18 @@ guards. Branch now based on `claude/import` @ `f531761`.
 examples). Each was checked byte for byte against the same output from lib-devops `31d12c4`.
 The check found two parity bugs, fixed on `claude/import` (`de4f52c`): eleven core help texts
 had been reworded, and the `dns` / `registry_cache` segments were missing. Schema: the existing
-`TestCommittedSchemaUpToDate`. Next: the profile type, then the namespace and env prefix as
-parameters.
+`TestCommittedSchemaUpToDate`.
+
+**Progress 2026-12-10 (host isolation, done):** package `adapters/gha/instance`.
+`instance.Default` holds today's names exactly (tested field by field). `instance.Named(name)`,
+chosen by `-instance <name>` or env `GHA_SCALESET_INSTANCE`, moves every host-wide name. That
+covers the container prefix, sticky prefix, slices, host runner units, user id block
+(`0x72000000`, 16 slots) and firewall chains. It also covers the network and its label, the
+stage, state and run dirs, and the DNS and registry cache sockets and dirs. The gha-scaleset
+switch guard is off for a named instance. The `-instance` flag is part of the command, not
+the config, so the config goldens are unchanged. `depends: ["001"]` is still open: the owner
+said on 2026-12-10 "stay in our branch", so this work proceeds on the branch, and nothing is
+released before 001. Next: the profile type, then the namespace and env prefix as parameters.
 
 ## Problem
 `adapters/gha` (the `sandbox-adapter-gha` binary) is gha-scaleset's successor. Most of it is not
@@ -62,9 +72,10 @@ metrics and `GHA_SCALESET_*` env, or fork the adapter.
   and name defaults. Defaults for GitHub = today's values, **byte-identical**.
 - **Host-isolation names (added 2026-12-10, owner: mock the release locally without clashing
   with the live runbox):** the profile also sets the host paths and ids that are hard-wired
-  today: stage dir `/run/gha-scaleset/stage`, state dir, `/etc/gha-scaleset/*` secret defaults,
-  systemd slices `gha-runners*.slice` / `gha-p.slice`, the subuid range name
-  `gha-host-runners`, and the network default `gha-ci`. GitHub defaults unchanged; a `dev`
+  today: stage, state and run dirs, systemd slices `gha-runners*.slice`, host runner units,
+  the subuid block `gha-host-runners` (`0x70000000`), firewall chains `GHA-CI`, the network
+  default `gha-ci` and its label, container and sticky prefixes, and the DNS and registry cache
+  sockets and dirs (implemented: `adapters/gha/instance`, `-instance <name>`). GitHub defaults unchanged; a `dev`
   config can move every one of them so a local install shares nothing with the host's runbox
   (live on this host: `runbox.service`, mounts under `/run/gha-scaleset/stage`, network `gha-ci`).
 - Out of scope: new drivers (step 4), custom job spec (step 3: RFC 003–005), renaming anything
@@ -108,6 +119,9 @@ metrics and `GHA_SCALESET_*` env, or fork the adapter.
       `config.schema.json`; `-print-config` of the examples. All unchanged after the split.
 - [ ] `sandbox-adapter-gha` behaviour unchanged: existing tests pass without edits to their
       expectations; gate green (≥ 90 % coverage per package, size caps).
+- [x] Host isolation: `-instance <name>` gives every host-wide name its own value and shares
+      none with the default; with no instance, names are unchanged (`instance` and
+      `cmd/.../instance_test.go`).
 - [ ] A second, test-only profile (`MetricNS: "ci_test"`, `EnvPrefix: "CITEST_"`) runs the scaler
       end to end against a fake driver, and its metrics/env carry only its own prefixes (no
       `gha_scaleset` / `GHA_SCALESET` anywhere in its output).

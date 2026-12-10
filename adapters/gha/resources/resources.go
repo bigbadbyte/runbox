@@ -51,6 +51,22 @@ type Reader struct {
 	dirs map[string]string
 }
 
+// Names of the runner slices and host runner units (SetNames; gha-scaleset's
+// by default).
+var (
+	sliceBase      = "gha"
+	hostUnitPrefix = "gha-host-runner-"
+)
+
+// SetNames sets the runner slice base and host runner unit prefix (a named
+// install, RFC 002).
+func SetNames(slice, unitPrefix string) { sliceBase, hostUnitPrefix = slice, unitPrefix }
+
+// sliceDirs are the runner slices' cgroup dirs: <base>.slice/<base>-runners.slice.
+func (r *Reader) sliceDirs() []string {
+	return []string{r.Root, sliceBase + ".slice", sliceBase + "-runners.slice"}
+}
+
 // NewReader returns a reader for the host.
 func NewReader() *Reader { return &Reader{Root: "/sys/fs/cgroup", Proc: "/proc"} }
 
@@ -82,8 +98,8 @@ func (r *Reader) CgroupDir(containerID string) string {
 	for _, unit := range []string{HostUnit(containerID) + ".service", scope} { // a host runner's unit before its holder's scope
 		for _, pat := range []string{
 			filepath.Join(r.Root, "system.slice", unit),
-			filepath.Join(r.Root, "gha.slice", "gha-runners.slice", unit),
-			filepath.Join(r.Root, "gha.slice", "gha-runners.slice", "gha-runners-*.slice", unit),
+			filepath.Join(append(r.sliceDirs(), unit)...),
+			filepath.Join(append(r.sliceDirs(), sliceBase+"-runners-*.slice", unit)...),
 		} {
 			m, _ := filepath.Glob(pat)
 			matches = append(matches, m...)
@@ -105,8 +121,8 @@ func (r *Reader) CgroupDir(containerID string) string {
 // somewhere); its own scope is idle, the runner's processes are the unit's.
 func (r *Reader) isHostRunner(containerID string) bool {
 	unit := HostUnit(containerID) + ".service"
-	for _, pat := range []string{filepath.Join(r.Root, "system.slice", unit), filepath.Join(r.Root, "gha.slice", "gha-runners.slice", "*", unit),
-		filepath.Join(r.Root, "gha.slice", "gha-runners.slice", unit)} {
+	for _, pat := range []string{filepath.Join(r.Root, "system.slice", unit), filepath.Join(append(r.sliceDirs(), "*", unit)...),
+		filepath.Join(append(r.sliceDirs(), unit)...)} {
 		if m, _ := filepath.Glob(pat); len(m) > 0 {
 			return true
 		}
@@ -120,7 +136,7 @@ func HostUnit(containerID string) string {
 	if len(containerID) > 12 {
 		containerID = containerID[:12]
 	}
-	return "gha-host-runner-" + containerID
+	return hostUnitPrefix + containerID
 }
 
 // Read samples a container by its cgroup dir and init pid (pid 0 = no net).

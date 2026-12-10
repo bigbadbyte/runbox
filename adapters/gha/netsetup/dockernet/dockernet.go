@@ -18,7 +18,8 @@ import (
 
 // LabelManaged marks networks gha-scaleset (and this adapter) created; the
 // same label, so either tool adopts the other's network.
-const LabelManaged = "io.bbb.gha-scaleset.managed"
+// A named install sets its own (RFC 002).
+var LabelManaged = "io.bbb.gha-scaleset.managed"
 
 // Docker is netsetup.Networks over a Docker client.
 type Docker struct{ c *dockerclient.Client }

@@ -32,6 +32,7 @@ type Instance struct {
 	RunDir         string         // runtime files when there is no state dir
 	Chain          string         // firewall chains <Chain> and <Chain>-IN
 	Network        string         // runner.network default
+	NetLabel       string         // label on the runner network this install creates
 	DNSControl     string         // dns.control default
 	CacheControl   string         // registryCache.control default
 	CacheDir       string         // registryCache.dir default
@@ -53,6 +54,7 @@ var Default = Instance{
 	RunDir:         "/run/sandbox-adapter-gha",
 	Chain:          "GHA-CI",
 	Network:        "gha-ci",
+	NetLabel:       "io.bbb.gha-scaleset.managed",
 	DNSControl:     "/run/gha-dns/control.sock",
 	CacheControl:   "/run/gha-registry-cache/control.sock",
 	CacheDir:       "/srv/gha/registry-cache",
@@ -99,6 +101,7 @@ func Named(name string) (Instance, error) {
 		RunDir:         "/run/" + name,
 		Chain:          strings.ToUpper(name) + "-CI",
 		Network:        name + "-ci",
+		NetLabel:       "io.bbb." + name + ".managed",
 		DNSControl:     "/run/" + name + "-dns/control.sock",
 		CacheControl:   "/run/" + name + "-registry-cache/control.sock",
 		CacheDir:       "/srv/" + name + "/registry-cache",

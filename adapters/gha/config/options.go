@@ -189,6 +189,37 @@ func buildOptions() []option {
 	return o
 }
 
+// SetDefaults replaces option defaults (key -> value in flag syntax) for
+// this process: Default, help and schema all use them. For a named install
+// (RFC 002), set before anything reads the config. An unknown key or a
+// value the option refuses is an error, and nothing is changed.
+func SetDefaults(defs map[string]string) error {
+	idx := map[string]int{}
+	for k, v := range defs {
+		i := optionIndex(k)
+		if i < 0 {
+			return fmt.Errorf("default for unknown key %q", k)
+		}
+		if err := options[i].set(&Config{}, v); err != nil {
+			return fmt.Errorf("default for %s: %w", k, err)
+		}
+		idx[k] = i
+	}
+	for k, i := range idx {
+		options[i].def = defs[k]
+	}
+	return nil
+}
+
+func optionIndex(key string) int {
+	for i, o := range options {
+		if o.key == key {
+			return i
+		}
+	}
+	return -1
+}
+
 // Attribute modifiers for option entries.
 
 func (o option) root() option               { o.rootOnly = true; return o }

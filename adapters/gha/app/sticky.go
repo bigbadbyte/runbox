@@ -10,7 +10,8 @@ import (
 
 // KeepPrefix names the kept runner state (runner.sticky), as gha-scaleset:
 // image gha-sticky/<owner>.<key>:latest, volumes gha-sticky-<owner>.<key>-<name>.
-const KeepPrefix = "gha-sticky"
+// A named install sets its own (RFC 002).
+var KeepPrefix = "gha-sticky"
 
 // StickyKey is gha-scaleset's sticky key of the profile's scale set
 // (runtime.OwnerKey, then StickyName): "<profile>_<name>", lowercase.

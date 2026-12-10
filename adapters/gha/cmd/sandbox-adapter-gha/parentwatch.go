@@ -39,7 +39,7 @@ func docFileFor(state string) string {
 	if state != "" {
 		return filepath.Join(state, "config-document.yaml")
 	}
-	return filepath.Join("/run/sandbox-adapter-gha", "config-document.yaml")
+	return filepath.Join(runDir, "config-document.yaml")
 }
 
 // watchSpec: what the parent watcher needs.

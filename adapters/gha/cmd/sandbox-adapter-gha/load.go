@@ -15,6 +15,7 @@ import (
 type cliFlags struct {
 	printCfg, showVersion, printSchema *bool
 	path, volumeRollback, only         *string
+	instance                           *string
 	check, setupNet, stickyReset       *bool
 	killBusy, deleteSet                *bool
 	apply                              func(*config.Config) error
@@ -38,6 +39,8 @@ func newFlagSet(stderr io.Writer) (*flag.FlagSet, *cliFlags) {
 		printCfg:    fs.Bool("print-config", false, "print the effective config and exit"),
 		printSchema: fs.Bool("print-schema", false, "print the config JSON Schema and exit"),
 		showVersion: fs.Bool("version", false, "print version and exit"),
+		instance: fs.String(instanceFlag, "", "install name: a second install on this host (dev, test) with its own containers, slices, "+
+			"firewall chains, network, user ids and directories; default gha-scaleset's names (env "+instanceEnv+"; RFC 002)"),
 	}
 	f.apply = config.Flags(fs)
 	return fs, f
@@ -159,9 +162,8 @@ func stateDir(env envSource, mkdir func(string, os.FileMode) error) string {
 	if d, ok := env.lookup("STATE_DIRECTORY"); ok && d != "" {
 		return d
 	}
-	const def = "/var/lib/sandbox-adapter-gha"
-	if mkdir(def, 0o700) == nil {
-		return def
+	if mkdir(defaultStateDir, 0o700) == nil {
+		return defaultStateDir
 	}
 	return ""
 }
