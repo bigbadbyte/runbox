@@ -75,7 +75,7 @@ func TestLifecycle(t *testing.T) {
 	}
 	err := l.Record(bg, lease, Record{Job: "build (1, a)", Type: stepStart}, Record{Job: "build (1, b)", Type: stepStart},
 		Record{Job: "build (1, a)", Type: "log", Data: []byte(`{}`)}, Record{Job: "build (1, a)", Type: stepEnd},
-		Record{Job: "build (1, b)", Type: stepEnd})
+		Record{Job: "build (1, b)", Type: stepEnd}, Record{Job: "build (1, a)", Type: stepEnd, Data: []byte(`{"phase":"post"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func checkEnd(t *testing.T, l Local, lease sched.Lease) {
 		t.Fatal(st, err)
 	}
 	evs := events(t, l)
-	if len(evs) != 8 || evs[0] != `:state:{"state":"running"}` || evs[7] != `:state:{"state":"failed"}` {
+	if len(evs) != 9 || evs[0] != `:state:{"state":"running"}` || evs[8] != `:state:{"state":"failed"}` {
 		t.Fatal(evs)
 	}
 	if err := l.Complete(bg, lease); err != nil {
@@ -232,5 +232,18 @@ func TestHelpers(t *testing.T) {
 	}
 	if time.Since((Local{}).now()) > time.Minute || !strings.Contains(sched.ErrStale.Error(), "lease") {
 		t.Fatal("now")
+	}
+}
+
+// An action's pre/post step events don't count as the job's steps.
+func TestHookEvents(t *testing.T) {
+	if !hook([]byte(`{"phase":"post"}`)) || hook([]byte(`{}`)) || hook(nil) {
+		t.Fatal("hook")
+	}
+	run := &store.Run{Jobs: []store.Job{{Name: "b", State: store.Running, Steps: 2}}}
+	progress(run, Record{Job: "b", Type: stepEnd, Data: []byte(`{"phase":"pre"}`)}, time.Now())
+	progress(run, Record{Job: "b", Type: stepEnd, Data: []byte(`{}`)}, time.Now())
+	if run.Jobs[0].Done != 1 {
+		t.Fatal(run.Jobs[0].Done)
 	}
 }

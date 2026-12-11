@@ -83,7 +83,7 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   Open: Q24–Q39 (non-blocking).
 - **RFC 006 WIP** ([ticket](rfc/wip/006-github-actions-steps.md)): run GitHub actions. Slice
   plan in the ticket's Design (1 metadata+sources, 2 composite, 3 node pre/main/post, 4 docker,
-  5 native checkout, 6 end to end). Defaults Q40. Slices 1–2 done; next: slice 3 (node).
+  5 native checkout, 6 end to end). Defaults Q40. Slices 1–3 done; next: slice 4 (docker actions).
 - Then: backlog RFC 008 (services, volumes, caches; Q26).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

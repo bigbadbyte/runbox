@@ -70,9 +70,11 @@ func Run(ctx context.Context, cfg Config, req Request) Result {
 		j.annotate(0, "error", err.Error())
 		j.top.status = Failure
 	} else {
+		j.pre(ctx)
 		for i, s := range req.Job.Steps {
 			j.top.step(ctx, i+1, s)
 		}
+		j.post(ctx)
 	}
 	return j.finish(ctx)
 }
@@ -80,15 +82,18 @@ func Run(ctx context.Context, cfg Config, req Request) Result {
 // jobRun is one Run's state. Steps run one at a time; only send and the
 // masker are used from the output goroutines.
 type jobRun struct {
-	cfg     Config
-	req     Request
-	masker  *Masker
-	env     map[string]string // workflow env, job env, then GITHUB_ENV
-	paths   []string          // GITHUB_PATH entries, newest first
-	top     *frame            // the job's own steps
-	actions actions.Source    // cfg.Actions, each ref fetched once
-	mu      sync.Mutex
-	sendErr error
+	cfg       Config
+	req       Request
+	masker    *Masker
+	env       map[string]string      // workflow env, job env, then GITHUB_ENV
+	paths     []string               // GITHUB_PATH entries, newest first
+	top       *frame                 // the job's own steps
+	actions   actions.Source         // cfg.Actions, each ref fetched once
+	acts      map[*spec.Step]*action // the job's own action steps, loaded once
+	posts     []hook                 // post hooks, in queue order
+	eventPath string                 // GITHUB_EVENT_PATH
+	mu        sync.Mutex
+	sendErr   error
 }
 
 func newJobRun(cfg Config, req Request) *jobRun {
@@ -99,7 +104,7 @@ func newJobRun(cfg Config, req Request) *jobRun {
 	for _, v := range cfg.Mask {
 		m.Add(v)
 	}
-	j := &jobRun{cfg: cfg, req: req, masker: m, env: map[string]string{}}
+	j := &jobRun{cfg: cfg, req: req, masker: m, env: map[string]string{}, acts: map[*spec.Step]*action{}}
 	j.top = newFrame(j)
 	if cfg.Actions != nil {
 		j.actions = &actions.Memo{Source: cfg.Actions}
@@ -111,6 +116,9 @@ func newJobRun(cfg Config, req Request) *jobRun {
 func (j *jobRun) setup() error {
 	if err := j.cfg.Host.MkdirAll(j.cfg.Workdir); err != nil {
 		return fmt.Errorf("workspace: %w", err)
+	}
+	if err := j.writeEvent(); err != nil {
+		return err
 	}
 	for _, layer := range []struct {
 		what string
@@ -162,6 +170,9 @@ func (j *jobRun) finish(ctx context.Context) Result {
 		default:
 			res.Outputs[k] = v
 		}
+	}
+	if j.eventPath != "" {
+		j.cfg.Host.Remove(j.eventPath) //nolint:errcheck // best effort
 	}
 	j.send(Event{Type: EvJobEnd, Conclusion: res.Conclusion, ExitCode: res.ExitCode, Outputs: res.Outputs})
 	res.Err = j.sendErr

@@ -61,13 +61,19 @@ func TestServerStart(t *testing.T) {
 	defer cancel()
 	var state string
 	var noRun api.Error
+	signed := make(chan bool, 1)
+	notified := make(chan bool, 1)
 	errb := &syncBuf{onServe: func(addr string) {
 		defer cancel()
 		state = submitAndWait(t, "http://"+addr, tok)
 		_ = httpJSON("GET http://"+addr+"/api/v1/runs/x/artifacts", tok, nil, &noRun)
+		select { // stopping the server first would cancel the delivery
+		case ok := <-signed:
+			notified <- ok
+		case <-time.After(30 * time.Second):
+		}
 	}}
 	logs := t.TempDir()
-	signed := make(chan bool, 1)
 	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		signed <- r.Header.Get(notify.SignatureHeader) == notify.Sign([]byte("k"), body)
@@ -85,11 +91,11 @@ func TestServerStart(t *testing.T) {
 		t.Fatal("-artifacts: an unknown run's artifacts:", noRun)
 	}
 	select {
-	case ok := <-signed:
+	case ok := <-notified:
 		if !ok {
 			t.Fatal("notification not signed")
 		}
-	case <-time.After(30 * time.Second):
+	default:
 		t.Fatal("no notification (delivery failed?):", errb.String())
 	}
 	if runs, _ := os.ReadDir(logs); len(runs) != 1 {

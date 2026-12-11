@@ -54,7 +54,7 @@ func runScript(ctx context.Context, r *stepRun) (int, error) {
 // exec starts p with the step's environment and its output split in
 // lines: stdout lines may be workflow commands; the rest are logged.
 func (r *stepRun) exec(ctx context.Context, p Proc) (int, error) {
-	env := r.j.processEnv(merged(r.f.env, r.env))
+	env := r.j.processEnv(merged(r.f.githubEnv(), r.f.env, r.env, r.extra))
 	for k, v := range r.files {
 		env[k] = v
 	}
@@ -75,13 +75,22 @@ func (r *stepRun) exec(ctx context.Context, p Proc) (int, error) {
 	p.Stdout, p.Stderr = out, errw
 	proc, err := r.j.cfg.Host.Start(ctx, p)
 	if err != nil {
-		return 0, fmt.Errorf("start %s: %w", p.Args[0], err)
+		return 0, &startError{p.Args[0], err}
 	}
 	code, err := proc.Wait()
 	out.Flush()
 	errw.Flush()
 	return code, err
 }
+
+// startError: a process could not be started.
+type startError struct {
+	name string
+	err  error
+}
+
+func (e *startError) Error() string { return fmt.Sprintf("start %s: %v", e.name, e.err) }
+func (e *startError) Unwrap() error { return e.err }
 
 // openFiles creates the file command files (GITHUB_* and RUNBOX_* name
 // the same file).
@@ -115,6 +124,7 @@ var fileAppliers = map[string]fileApplier{
 	"GITHUB_ENV":          applyEnv,
 	"GITHUB_PATH":         applyPath,
 	"GITHUB_STEP_SUMMARY": applySummary,
+	"GITHUB_STATE":        applyState,
 }
 
 // applyFiles reads the file commands the step wrote.

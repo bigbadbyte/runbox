@@ -39,7 +39,10 @@ type stepRun struct {
 	files     map[string]string // file command variable -> path
 	masker    *Masker
 	stopToken string
-	try       int // the current retry attempt
+	try       int               // the current retry attempt
+	phase     string            // PhasePre / PhasePost: an action's hook
+	act       *action           // the action being run (its state)
+	extra     map[string]string // the action's env (INPUT_*, ...)
 }
 
 func (r *stepRun) send(e Event) {
@@ -47,7 +50,7 @@ func (r *stepRun) send(e Event) {
 		r.f.outer.send(e) // a composite's step reports on the action's step
 		return
 	}
-	e.Step = r.index
+	e.Step, e.Phase = r.index, r.phase
 	if r.try > 1 {
 		e.Attempt = r.try
 	}
@@ -185,20 +188,25 @@ func (r *stepRun) attempt(ctx context.Context, timeout time.Duration) (string, i
 		defer cancel()
 	}
 	code, err := run(ctx, r)
+	return r.conclude(ctx, code, err), code
+}
+
+// conclude is how a run ended: its outcome (a failure is annotated).
+func (r *stepRun) conclude(ctx context.Context, code int, err error) string {
 	switch {
 	case errors.Is(context.Cause(ctx), ErrStepTimeout):
 		r.fail("the step ran past timeout-minutes")
-		return Failure, code
+		return Failure
 	case ctx.Err() != nil:
-		return Cancelled, code
+		return Cancelled
 	case err != nil:
 		r.fail("%v", err)
-		return Failure, code
+		return Failure
 	case code != 0:
 		r.fail("process exited with code %d", code)
-		return Failure, code
+		return Failure
 	}
-	return Success, 0
+	return Success
 }
 
 // exprEnv is the step's expression environment.

@@ -138,9 +138,7 @@ func TestGit(t *testing.T) {
 	if _, _, err := Load(os.ReadFile, filepath.Join(g.Cache, "o", "r", v1, "sub")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(g.Cache, "o", "r", v1, ".git")); err == nil {
-		t.Fatal("the cache keeps .git")
-	}
+	checkCache(t, filepath.Join(g.Cache, "o", "r", v1))
 	if _, err := g.Fetch(bg, Ref{Owner: "o", Repo: "r", Version: "v9"}); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
@@ -150,6 +148,17 @@ func TestGit(t *testing.T) {
 	bad := "0123456789012345678901234567890123456789"
 	if _, err := g.Fetch(bg, Ref{Owner: "o", Repo: "r", Version: bad}); err == nil || !strings.Contains(err.Error(), "git fetch") {
 		t.Fatal(err)
+	}
+}
+
+// checkCache: no .git; readable by the box's other users.
+func checkCache(t *testing.T, dir string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		t.Fatal("the cache keeps .git")
+	}
+	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Fatal(fi.Mode(), err)
 	}
 }
 

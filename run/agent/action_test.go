@@ -156,7 +156,7 @@ func TestActionErrors(t *testing.T) {
 		"no source":    {uses: "o/greet@v1", want: "no action source"},
 		"fetch":        {uses: "o/greet@v1", src: fakeSource{err: errBoom}, want: "boom"},
 		"no metadata":  {uses: "./none", want: "no action.yml or action.yaml"},
-		"node":         {uses: "./n", files: map[string]string{"/w/n/action.yml": "runs: {using: node20, main: x}"}, want: `using "node20" are not run`},
+		"docker":       {uses: "./n", files: map[string]string{"/w/n/action.yml": "runs: {using: docker, image: x}"}, want: `using "docker" are not run`},
 		"with":         {uses: "./n", with: "{a: \"${{ fromJSON('{') }}\"}", files: compositeOf("x"), want: "with:"},
 		"default":      {uses: "./n", files: compositeOf("x", "inputs: {a: {default: \"${{ fromJSON('{') }}\"}}"), want: "inputs.a: default"},
 		"output":       {uses: "./n", files: compositeOf("x", "outputs: {o: {value: \"${{ fromJSON('{') }}\"}}"), want: "outputs.o"},

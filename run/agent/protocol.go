@@ -43,6 +43,7 @@ type Event struct {
 	Outputs    map[string]string `json:"outputs,omitempty"`
 	Attempt    int               `json:"attempt,omitempty"`    // a retried step's attempt (2, 3, …)
 	JobAttempt int               `json:"jobAttempt,omitempty"` // a retried job's attempt, set by the runner
+	Phase      string            `json:"phase,omitempty"`      // an action's pre or post hook on Step ("": the step)
 }
 
 // MarkAttempt stamps e with a retried job's attempt (the first attempt's

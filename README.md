@@ -287,9 +287,14 @@ Actions (RFC 006, WIP): `uses: ./path` and `uses: owner/repo[/path]@ref` steps r
 `action.yml`. The agent fetches remote actions where it runs (`run/actions.Git`: a shallow fetch
 cached by commit in `RUNBOX_ACTIONS_CACHE`, default `~/.cache/runbox/actions`; forge
 `RUNBOX_ACTIONS_URL`, default GitHub; token `RUNBOX_ACTIONS_TOKEN`, masked and never given to
-steps). Composite actions run now: `with:` over input defaults, nested steps logged on the
-action's step with their own `steps`/`inputs`/`github.action_path`, `outputs.*.value` mapped.
-Node and Docker actions and `docker://` steps fail with "not run by runbox yet" for now.
+steps). Composite actions: `with:` over input defaults, nested steps logged on the action's
+step with their own `steps`/`inputs`/`github.action_path`, `outputs.*.value` mapped.
+JavaScript actions (`node12`–`node24`): `RUNBOX_NODE`, else `node` on the box's PATH, runs
+`main` with `INPUT_<NAME>`; `pre` runs before the first step (events with `"phase":"pre"`),
+`post` after the last one in reverse order (`"phase":"post"`), with `GITHUB_STATE` as
+`STATE_*`; `pre-if`/`post-if` default to `always()`. Every step gets the `GITHUB_*` variables
+of the `github` context and `GITHUB_EVENT_PATH`. Docker actions and `docker://` steps fail with
+"not run by runbox yet" for now.
 
 ### Control plane (`runbox server`, RFC 005, WIP)
 

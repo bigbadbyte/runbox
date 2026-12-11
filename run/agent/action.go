@@ -26,6 +26,9 @@ type action struct {
 	repo   string // owner/repo ("": a local action)
 	ref    string // the version asked for
 	inputs map[string]string
+	state  map[string]string // GITHUB_STATE, for its later scripts
+	// postQueued: its post is queued (once, however often main is tried).
+	postQueued bool
 }
 
 // usingRunner runs an action of one runs.using.
@@ -66,10 +69,22 @@ func runAction(ctx context.Context, r *stepRun) (int, error) {
 	return run(ctx, r, a)
 }
 
-// loadAction fetches the step's action (a local one: under the workspace).
+// loadAction fetches the step's action (a local one: under the
+// workspace). A job step's is loaded once: its pre, main and post share it.
 func (r *stepRun) loadAction(ctx context.Context) (*action, error) {
+	if a, ok := r.j.acts[r.step]; ok && r.f == r.j.top {
+		return a, nil
+	}
+	a, err := r.fetchAction(ctx)
+	if err == nil && r.f == r.j.top {
+		r.j.acts[r.step] = a
+	}
+	return a, err
+}
+
+func (r *stepRun) fetchAction(ctx context.Context) (*action, error) {
 	uses := r.step.Uses.Value
-	a := &action{}
+	a := &action{state: map[string]string{}}
 	if r.step.Kind == "local" {
 		a.dir = path.Join(r.j.cfg.Workdir, uses)
 	} else {

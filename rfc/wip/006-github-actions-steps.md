@@ -21,6 +21,13 @@ JavaScript actions in a later ticket). Defaults: Q40 (non-blocking).
   input, a deprecated one and an unexpected one are warnings. `agent.Config.Actions` (a
   per-job `Memo`) and `Config.Mask`; `actions.FromEnv` (`RUNBOX_ACTIONS_TOKEN|URL|CACHE`) wired
   in `cmd/runbox-agent` and `run/local` (hubrun runs the agent binary, so it gets it there).
+- Slice 3 done 2026-12-11: JavaScript actions (`run/agent/node.go`, `hook.go`): `pre` hooks of
+  the job's own action steps before step 1, `post` hooks queued when `main` runs and run in
+  reverse after the last step; hook events carry `phase` (`pre`/`post`) and the ledger does
+  not count them as steps. `GITHUB_STATE` → `STATE_*`; `GITHUB_*` default variables from the
+  `github` context and `GITHUB_EVENT_PATH` (`githubenv.go`). Git cache dirs are 0755 (found
+  live: 0700 hid them from a box's other users). Checked live: `actions/github-script@v7`
+  with Node 20 (container wrapper as `RUNBOX_NODE`) sets outputs and state.
 
 ## Problem
 RFC 003 parses `uses: owner/repo[/path]@ref` steps (step kind `action`) but warns "GitHub

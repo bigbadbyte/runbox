@@ -99,6 +99,10 @@ func (g Git) clone(ctx context.Context, url, commit, dir string) error {
 	if err := os.RemoveAll(filepath.Join(tmp, ".git")); err != nil {
 		return err
 	}
+	// MkdirTemp's 0700 would hide the action from a box's other users.
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		return err
+	}
 	if err := os.Rename(tmp, dir); err != nil && !exists(dir) {
 		return err
 	}

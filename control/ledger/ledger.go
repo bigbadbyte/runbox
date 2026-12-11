@@ -149,10 +149,18 @@ func progress(run *store.Run, r Record, now time.Time) {
 		if r.Type == stepStart && j.State != store.Running && Reach(j.State, store.Running) == nil {
 			j.State, j.Started = store.Running, now
 		}
-		if r.Type == stepEnd && j.Done < j.Steps {
+		if r.Type == stepEnd && j.Done < j.Steps && !hook(r.Data) {
 			j.Done++
 		}
 	}
+}
+
+// hook: an event of an action's pre or post (not one of the job's steps).
+func hook(data []byte) bool {
+	var e struct {
+		Phase string `json:"phase"`
+	}
+	return json.Unmarshal(data, &e) == nil && e.Phase != ""
 }
 
 // Finish stores the run's end and logs it. A run that isn't running any
