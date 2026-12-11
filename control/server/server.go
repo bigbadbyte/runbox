@@ -69,7 +69,7 @@ func Recover(ctx context.Context, st store.Store, q *sched.Queue) error {
 	sort.SliceStable(runs, func(i, j int) bool { return runs[i].Created.Before(runs[j].Created) })
 	for _, r := range runs {
 		cancelled, err := q.Enqueue(sched.Item{ID: r.ID, Priority: r.Priority, Group: r.Group, CancelInProgress: r.CancelInProgress,
-			Labels: r.Labels, Untrusted: r.Untrusted})
+			Labels: r.Labels, Untrusted: r.Untrusted, Needs: r.Needs})
 		if err != nil {
 			return err
 		}

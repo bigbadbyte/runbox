@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+
+	"github.com/bigbadbyte/runbox/control/sched"
 )
 
 // Scope is a permission a token carries.
@@ -37,9 +39,10 @@ type Principal struct {
 	Name   string
 	Scopes []Scope
 	// Runner: a pool's single-use runner; it leases as Name with Labels
-	// only, once (Runners.Bind).
-	Runner bool
-	Labels []string
+	// and Capacity only, once (Runners.Bind).
+	Runner   bool
+	Labels   []string
+	Capacity sched.Resources
 }
 
 // Has reports whether p carries s.

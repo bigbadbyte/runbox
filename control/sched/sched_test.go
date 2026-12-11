@@ -93,6 +93,46 @@ func TestUntrusted(t *testing.T) {
 	}
 }
 
+// A job goes only to a worker whose capacity fits its needs (0: no limit,
+// or nothing needed); Pending counts the same way.
+func TestAdmission(t *testing.T) {
+	q, _ := newQ()
+	enq(t, q, Item{ID: "big", Priority: 1, Needs: Resources{CPUs: 4, MemoryMB: 8192}})
+	enq(t, q, Item{ID: "small", Needs: Resources{CPUs: 1}})
+	small := Resources{CPUs: 2, MemoryMB: 4096, DiskMB: 100}
+	if n := q.PendingWithin([]string{AnyLabel}, small); n != 1 {
+		t.Fatal("pending:", n)
+	}
+	if l, ok := q.Offer(Offer{Worker: "w", Labels: []string{AnyLabel}, Capacity: small}); !ok || l.ID != "small" || l.Worker != "w" {
+		t.Fatal(l, ok)
+	}
+	if _, ok := q.LeaseWithin("w", []string{AnyLabel}, Resources{CPUs: 8, MemoryMB: 4096}); ok {
+		t.Fatal("leased past memory")
+	}
+	if l, ok := q.LeaseWithin("w", []string{AnyLabel}, Resources{CPUs: 4}); !ok || l.ID != "big" {
+		t.Fatal("unlimited memory:", l, ok)
+	}
+}
+
+func TestResourcesFit(t *testing.T) {
+	need := Resources{CPUs: 1.5, MemoryMB: 10, DiskMB: 5}
+	for c, want := range map[Resources]bool{
+		{}:                                   true,
+		{CPUs: 1.5, MemoryMB: 10, DiskMB: 5}: true,
+		{CPUs: 1}:                            false,
+		{MemoryMB: 9}:                        false,
+		{DiskMB: 4}:                          false,
+		{CPUs: 2, MemoryMB: 99, DiskMB: 99}:  true,
+	} {
+		if got := need.Fits(c); got != want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+	if m := need.Max(Resources{CPUs: 1, MemoryMB: 20}); m != (Resources{CPUs: 1.5, MemoryMB: 20, DiskMB: 5}) || need.IsZero() || !(Resources{}).IsZero() {
+		t.Fatal(m)
+	}
+}
+
 func TestPending(t *testing.T) {
 	q, c := newQ()
 	enq(t, q, Item{ID: "a", Labels: []string{"linux"}})

@@ -91,14 +91,15 @@ func TestRunnerDNS(t *testing.T) {
 }
 
 func TestPoolSpec(t *testing.T) {
-	c := mustParse(t, "labels: [gpu]\nrunnerGroup: ci\n")
+	c := mustParse(t, "labels: [gpu]\nrunnerGroup: ci\nrunner: {resources: {max: {cpus: 2, memoryMB: 4096, diskMB: 9000}}}\n")
 	want := ci.PoolSpec{
 		Profile: "root", Name: "acme", Labels: c.AllLabels(), MaxRunners: c.MaxRunners, Group: "ci",
 		URL: "https://github.com/acme", Version: "1.0", Credentials: ci.Credentials{Token: "tok"},
 	}
 	got := c.PoolSpec("root", "1.0")
 	if got.Name != want.Name || got.Group != want.Group || got.URL != want.URL || got.Credentials != want.Credentials ||
-		!slices.Equal(got.Labels, want.Labels) || got.Profile != "root" || got.Version != "1.0" || got.MaxRunners != want.MaxRunners {
+		!slices.Equal(got.Labels, want.Labels) || got.Profile != "root" || got.Version != "1.0" || got.MaxRunners != want.MaxRunners ||
+		got.Capacity != (ci.Capacity{CPUs: 2, MemoryMB: 4096, DiskMB: 9000}) {
 		t.Fatalf("%+v", got)
 	}
 }

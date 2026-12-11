@@ -110,6 +110,19 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
   `TestFireRefusals`, `sched` `TestUntrusted`, `ledger` `TestValuesUntrusted`, `worker`
   `TestGithubContext`, `server` `TestServeTriggers`, `spec` `TestCronMatches`. Forges other
   than GitHub-style and more events: RFC 007 (Q33).
+- Slice 6 (admission) done 2026-12-11. `sched.Resources` (`cpus`, `memoryMB`, `diskMB`; zero
+  field: needs nothing / no limit; `Fits`, `Max`) and `sched.Offer` (worker, labels, capacity);
+  `Item.Needs`; `Queue.LeaseWithin`/`Offer`/`PendingWithin` lease and count only jobs whose
+  needs fit. A run's needs: the most any planned job asks in literal `resources:` (expressions
+  are left out; Q34); `store.Run.Needs` (sqlite migration 7), kept by `Recover`, shown as
+  `RunJSON.needs`. Port `worker.Queue.Lease(ctx, sched.Offer)`; `LeaseRequest.capacity`,
+  `RegisterRequest.capacity` (a runner leases within its registered capacity),
+  `GET /api/v1/pool/status?cpus=&memoryMB=&diskMB=`. CLI `runbox worker -cpus/-memory-mb/
+  -disk-mb`. CI: `ci.PoolSpec.Capacity` from `runner.resources.max`; the `runbox` driver
+  registers and reads demand with it. Tests: `sched` `TestAdmission`/`TestResourcesFit`,
+  storetest contract, sqlite bad `needs`, `api` `TestRunNeeds`/`TestLeaseCapacity`/
+  `TestPoolCapacity`, `server` `TestRecover`, `client` `TestCapacity`, `cli` `TestWorkerCmd`,
+  `adapters/ci` `TestPoolSpec` and driver `TestCapacity`.
 
 ## Design
 - Everything stays behind the RFC 005 ports (`store.Store`, `sched.Queue`, `kv.Store`,
@@ -126,6 +139,8 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
       RFC 006).
 - [x] Cron fires at most once per slot across a server restart; webhook signature checked;
       untrusted events get no secrets — tests (isolating untrusted runs: Q32).
+- [x] Admission: a run is leased (and counted as demand) only by a worker or pool whose
+      capacity fits its jobs' resources — tests (capacity as a per-run ceiling: Q34).
 - [ ] Each new port has a default implementation and contract tests.
 - [ ] Gate green; caps; ≥ 90 % coverage.
 

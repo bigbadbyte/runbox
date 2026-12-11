@@ -33,7 +33,7 @@ func TestRecover(t *testing.T) {
 	t0 := time.Unix(100, 0)
 	for i, r := range []store.Run{
 		{ID: "done", State: store.Succeeded},
-		{ID: "old", State: store.Running, Group: "g", Priority: 1},
+		{ID: "old", State: store.Running, Group: "g", Priority: 1, Needs: sched.Resources{MemoryMB: 64}},
 		{ID: "mid", State: store.Queued, Group: "g", Jobs: []store.Job{{Name: "a", State: store.Queued}, {Name: "b", State: store.Skipped}}},
 		{ID: "new", State: store.Assigned, Group: "g"},
 	} {
@@ -53,6 +53,9 @@ func TestRecover(t *testing.T) {
 	evs, _ := st.Events(bg, "mid", 0, 0)
 	if mid.State != store.Cancelled || mid.Jobs[0].State != store.Cancelled || mid.Jobs[1].State != store.Skipped || len(evs) != 1 {
 		t.Fatalf("%+v %v", mid, evs)
+	}
+	if _, ok := q.LeaseWithin("w", nil, sched.Resources{MemoryMB: 32}); ok {
+		t.Fatal("needs lost")
 	}
 	if l, ok := q.Lease("w", nil); !ok || l.ID != "old" {
 		t.Fatal("group's active run first:", l)

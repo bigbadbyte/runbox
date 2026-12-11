@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/bigbadbyte/runbox/control/api"
@@ -16,9 +17,13 @@ import (
 // the workers:run scope.
 
 // Lease leases a run for worker, if one is queued for its labels.
-func (c *Client) Lease(ctx context.Context, worker string, labels []string) (sched.Lease, bool, error) {
+func (c *Client) Lease(ctx context.Context, o sched.Offer) (sched.Lease, bool, error) {
 	var out api.LeaseReply
-	if err := c.json(ctx, "POST /api/v1/worker/lease", api.LeaseRequest{Worker: worker, Labels: labels}, &out); err != nil {
+	req := api.LeaseRequest{Worker: o.Worker, Labels: o.Labels}
+	if !o.Capacity.IsZero() {
+		req.Capacity = &o.Capacity
+	}
+	if err := c.json(ctx, "POST /api/v1/worker/lease", req, &out); err != nil {
 		return sched.Lease{}, false, err
 	}
 	if out.Lease == nil {
@@ -99,10 +104,15 @@ func (c *Client) Finish(ctx context.Context, l sched.Lease, e ledger.End) error 
 // The pool calls (RFC 005 slice 5b): a pool token (scope pools:run)
 // registers single-use runners and reads its demand.
 
-// Register registers a runner of this pool; labels nil: any.
-func (c *Client) Register(ctx context.Context, name string, labels []string) (api.Registration, error) {
+// Register registers runner o.Worker of this pool, serving o.Labels (nil:
+// any) within o.Capacity (zero: any run).
+func (c *Client) Register(ctx context.Context, o sched.Offer) (api.Registration, error) {
 	var out api.Registration
-	err := c.json(ctx, "POST /api/v1/pool/runners", api.RegisterRequest{Name: name, Labels: labels}, &out)
+	req := api.RegisterRequest{Name: o.Worker, Labels: o.Labels}
+	if !o.Capacity.IsZero() {
+		req.Capacity = &o.Capacity
+	}
+	err := c.json(ctx, "POST /api/v1/pool/runners", req, &out)
 	return out, err
 }
 
@@ -111,13 +121,23 @@ func (c *Client) Revoke(ctx context.Context, id string) error {
 	return c.json(ctx, "DELETE /api/v1/pool/runners/"+url.PathEscape(id), nil, &api.Ack{})
 }
 
-// PoolStatus is this pool's demand for labels and its runners.
-func (c *Client) PoolStatus(ctx context.Context, labels []string) (api.PoolStatus, error) {
+// PoolStatus is this pool's demand for runners like o (labels nil: any;
+// capacity zero: any run) and its runners.
+func (c *Client) PoolStatus(ctx context.Context, o sched.Offer) (api.PoolStatus, error) {
 	var out api.PoolStatus
-	q := ""
-	if len(labels) > 0 {
-		q = "?labels=" + url.QueryEscape(strings.Join(labels, ","))
+	q := url.Values{}
+	if len(o.Labels) > 0 {
+		q.Set("labels", strings.Join(o.Labels, ","))
 	}
-	err := c.json(ctx, "GET /api/v1/pool/status"+q, nil, &out)
+	for name, v := range map[string]float64{"cpus": o.Capacity.CPUs, "memoryMB": float64(o.Capacity.MemoryMB), "diskMB": float64(o.Capacity.DiskMB)} {
+		if v > 0 {
+			q.Set(name, strconv.FormatFloat(v, 'f', -1, 64))
+		}
+	}
+	path := "GET /api/v1/pool/status"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	err := c.json(ctx, path, nil, &out)
 	return out, err
 }

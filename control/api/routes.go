@@ -74,8 +74,8 @@ var routes = []route{
 	{Method: "DELETE", Path: "/api/v1/pool/runners/{id}", Scope: ScopePool, Summary: "Revoke a runner of this pool",
 		Response: Ack{}, Status: http.StatusOK, handle: (*Server).revoke},
 	{Method: "GET", Path: "/api/v1/pool/status", Scope: ScopePool,
-		Summary: "This pool's demand (queued runs its comma-separated labels can serve) and runners",
-		Query:   []string{"labels"}, Response: PoolStatus{}, Status: http.StatusOK, handle: (*Server).poolStatus},
+		Summary: "This pool's demand (queued runs its comma-separated labels and runner capacity cpus, memoryMB, diskMB can serve) and runners",
+		Query:   []string{"labels", "cpus", "memoryMB", "diskMB"}, Response: PoolStatus{}, Status: http.StatusOK, handle: (*Server).poolStatus},
 }
 
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) error {

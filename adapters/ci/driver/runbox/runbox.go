@@ -16,6 +16,7 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/ci"
 	"github.com/bigbadbyte/runbox/control/api"
 	"github.com/bigbadbyte/runbox/control/client"
+	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
 )
 
@@ -73,8 +74,15 @@ func (p *Pool) Info() ci.PoolInfo {
 	return ci.PoolInfo{Driver: Name, Name: p.spec.Name, Labels: p.spec.Labels}
 }
 
+// offer is what each of the pool's runners serves: its labels, within its
+// sandbox's limits (runs needing more never go to this pool).
+func (p *Pool) offer(name string) sched.Offer {
+	c := p.spec.Capacity
+	return sched.Offer{Worker: name, Labels: p.spec.Labels, Capacity: sched.Resources{CPUs: c.CPUs, MemoryMB: c.MemoryMB, DiskMB: c.DiskMB}}
+}
+
 func (p *Pool) status(ctx context.Context) (api.PoolStatus, error) {
-	return p.client.PoolStatus(ctx, p.spec.Labels)
+	return p.client.PoolStatus(ctx, p.offer(""))
 }
 
 // Run reports the pool's demand and its runners' runs every Poll until ctx
@@ -167,7 +175,7 @@ func (p *Pool) Accept(context.Context, []string) error { return nil }
 // Register registers a single-use runner; its sandbox gets the server URL,
 // the runner's own token and name.
 func (p *Pool) Register(ctx context.Context, name string) (ci.Registration, error) {
-	reg, err := p.client.Register(ctx, name, p.spec.Labels)
+	reg, err := p.client.Register(ctx, p.offer(name))
 	if err != nil {
 		return ci.Registration{}, err
 	}

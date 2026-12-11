@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/bigbadbyte/runbox/control/sched"
 )
 
 // Runners keeps the single-use runner registrations of pools (RFC 005
@@ -18,7 +20,9 @@ import (
 // replace it.
 type Runners interface {
 	Auth
-	Register(pool, name string, labels []string) (Registration, error)
+	// Register registers runner o.Worker of pool, which serves o.Labels
+	// within o.Capacity.
+	Register(pool string, o sched.Offer) (Registration, error)
 	Revoke(pool, id string) error
 	// Bind runs lease for runner's one lease: ok false if no run was
 	// leased (it may try again); ErrForbidden once it has had its run.
@@ -42,9 +46,9 @@ type RunnerInfo struct {
 
 type runnerEntry struct {
 	RunnerInfo
-	pool   string
-	labels []string
-	hash   string
+	pool  string
+	offer sched.Offer
+	hash  string
 }
 
 // MemRunners keeps registrations in memory: a restarted server forgets
@@ -64,16 +68,16 @@ func (m *MemRunners) init() {
 	}
 }
 
-func (m *MemRunners) Register(pool, name string, labels []string) (Registration, error) {
+func (m *MemRunners) Register(pool string, o sched.Offer) (Registration, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.init()
-	if _, dup := m.byName[name]; dup {
+	if _, dup := m.byName[o.Worker]; dup {
 		return Registration{}, ErrRunnerExists
 	}
 	tok := RunnerTokenPrefix + randHex(32)
-	e := &runnerEntry{RunnerInfo: RunnerInfo{ID: randHex(8), Name: name}, pool: pool, labels: labels, hash: HashToken(tok)}
-	m.byName[name], m.byHash[e.hash] = e, e
+	e := &runnerEntry{RunnerInfo: RunnerInfo{ID: randHex(8), Name: o.Worker}, pool: pool, offer: o, hash: HashToken(tok)}
+	m.byName[o.Worker], m.byHash[e.hash] = e, e
 	return Registration{ID: e.ID, Token: tok}, nil
 }
 
@@ -113,7 +117,7 @@ func (m *MemRunners) Authenticate(r *http.Request) (Principal, error) {
 	if !ok || e == nil {
 		return Principal{}, ErrUnauthenticated
 	}
-	return Principal{Name: e.Name, Scopes: []Scope{ScopeWork}, Runner: true, Labels: e.labels}, nil
+	return Principal{Name: e.Name, Scopes: []Scope{ScopeWork}, Runner: true, Labels: e.offer.Labels, Capacity: e.offer.Capacity}, nil
 }
 
 func (m *MemRunners) Bind(runner string, lease func() (string, bool)) (bool, error) {

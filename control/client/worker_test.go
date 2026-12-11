@@ -90,7 +90,7 @@ func TestRemoteCancel(t *testing.T) {
 func TestWorkerCallErrors(t *testing.T) {
 	user, work, srv := remote(t)
 	_, _ = user.Submit(bg, api.SubmitRequest{Workflow: "ci", Source: wf})
-	l, ok, err := work.Lease(bg, "w", []string{sched.AnyLabel})
+	l, ok, err := work.Lease(bg, sched.Offer{Worker: "w", Labels: []string{sched.AnyLabel}})
 	if !ok || err != nil {
 		t.Fatal(ok, err)
 	}
@@ -112,7 +112,7 @@ func TestWorkerCallErrors(t *testing.T) {
 	if err := work.Complete(bg, l); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := user.Lease(bg, "w", nil); ok || !errors.Is(err, api.ErrForbidden) {
+	if _, ok, err := user.Lease(bg, sched.Offer{Worker: "w"}); ok || !errors.Is(err, api.ErrForbidden) {
 		t.Fatal(err)
 	}
 	if (&Error{Code: "unknown"}).Unwrap() != nil {

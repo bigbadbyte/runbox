@@ -18,6 +18,8 @@ type (
 	LeaseRequest struct {
 		Worker string   `json:"worker"`
 		Labels []string `json:"labels,omitempty"`
+		// Capacity is what the worker can admit (none: any run).
+		Capacity *sched.Resources `json:"capacity,omitempty"`
 	}
 	// LeaseJSON is a worker's hold on a run.
 	LeaseJSON struct {

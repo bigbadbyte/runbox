@@ -186,6 +186,20 @@
       },
       "LeaseRequest": {
         "properties": {
+          "capacity": {
+            "properties": {
+              "cpus": {
+                "type": "number"
+              },
+              "diskMB": {
+                "type": "integer"
+              },
+              "memoryMB": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
           "labels": {
             "items": {
               "type": "string"
@@ -297,6 +311,20 @@
       },
       "RegisterRequest": {
         "properties": {
+          "capacity": {
+            "properties": {
+              "cpus": {
+                "type": "number"
+              },
+              "diskMB": {
+                "type": "integer"
+              },
+              "memoryMB": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
           "labels": {
             "items": {
               "type": "string"
@@ -366,6 +394,20 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "needs": {
+            "properties": {
+              "cpus": {
+                "type": "number"
+              },
+              "diskMB": {
+                "type": "integer"
+              },
+              "memoryMB": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
           },
           "rerunOf": {
             "type": "string"
@@ -701,6 +743,30 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "cpus",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "memoryMB",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "diskMB",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -725,7 +791,7 @@
             "description": "error"
           }
         },
-        "summary": "This pool's demand (queued runs its comma-separated labels can serve) and runners",
+        "summary": "This pool's demand (queued runs its comma-separated labels and runner capacity cpus, memoryMB, diskMB can serve) and runners",
         "x-scope": "pools:run"
       }
     },

@@ -26,7 +26,7 @@ import (
 
 // Queue hands out and keeps leases.
 type Queue interface {
-	Lease(ctx context.Context, worker string, labels []string) (sched.Lease, bool, error)
+	Lease(ctx context.Context, o sched.Offer) (sched.Lease, bool, error)
 	Heartbeat(ctx context.Context, l sched.Lease) (sched.Lease, error)
 	Complete(ctx context.Context, l sched.Lease) error
 }
@@ -56,8 +56,10 @@ type RunnerFactory func(j Job) (exec.Runner, error)
 
 // Worker leases and runs runs.
 type Worker struct {
-	Name      string
-	Labels    []string
+	Name   string
+	Labels []string
+	// Capacity is what this worker's host can admit per run (zero: any).
+	Capacity  sched.Resources
 	Queue     Queue
 	Ledger    Ledger
 	Runner    RunnerFactory
@@ -109,7 +111,7 @@ func (w *Worker) Serve(ctx context.Context, report func(error)) {
 // Once leases one run and runs it; false if the queue had none for this
 // worker (or couldn't be asked).
 func (w *Worker) Once(ctx context.Context) (bool, error) {
-	l, ok, err := w.Queue.Lease(ctx, w.Name, w.Labels)
+	l, ok, err := w.Queue.Lease(ctx, sched.Offer{Worker: w.Name, Labels: w.Labels, Capacity: w.Capacity})
 	if err != nil {
 		return false, fmt.Errorf("worker: lease: %w", err)
 	}

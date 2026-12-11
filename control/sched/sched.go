@@ -54,7 +54,8 @@ type Item struct {
 	Labels           []string // runs-on: a worker needs all of them
 	Group            string   // concurrency group ("": none)
 	CancelInProgress bool
-	Untrusted        bool // only workers with UntrustedLabel lease it
+	Untrusted        bool      // only workers with UntrustedLabel lease it
+	Needs            Resources // only workers whose capacity fits lease it
 }
 
 // Lease is a worker's hold on a job.
@@ -102,15 +103,25 @@ func (q *Queue) State(id string) (State, bool) {
 	return e.state, true
 }
 
-// Lease gives worker the first job it can run, if any.
+// Lease gives worker the first job it can run, if any (whatever the job
+// needs).
 func (q *Queue) Lease(worker string, labels []string) (Lease, bool) {
+	return q.LeaseWithin(worker, labels, Resources{})
+}
+
+// Offer leases for o: LeaseWithin(o.Worker, o.Labels, o.Capacity).
+func (q *Queue) Offer(o Offer) (Lease, bool) { return q.LeaseWithin(o.Worker, o.Labels, o.Capacity) }
+
+// LeaseWithin gives worker the first job it can run whose needs fit
+// capacity, if any.
+func (q *Queue) LeaseWithin(worker string, labels []string, capacity Resources) (Lease, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.expire()
 	have := set(labels)
 	var best *entry
 	for _, e := range q.items {
-		if q.leasable(e, have) && (best == nil || before(e, best)) {
+		if q.leasable(e, have) && e.Needs.Fits(capacity) && (best == nil || before(e, best)) {
 			best = e
 		}
 	}
@@ -160,13 +171,17 @@ func serves(have map[string]bool, need []string) bool {
 
 // Pending counts the jobs a worker with labels could lease now (demand for
 // a pool of such workers).
-func (q *Queue) Pending(labels []string) int {
+func (q *Queue) Pending(labels []string) int { return q.PendingWithin(labels, Resources{}) }
+
+// PendingWithin counts the jobs a worker with labels and capacity could
+// lease now.
+func (q *Queue) PendingWithin(labels []string, capacity Resources) int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.expire()
 	n := 0
 	for _, e := range q.items {
-		if q.leasable(e, set(labels)) {
+		if q.leasable(e, set(labels)) && e.Needs.Fits(capacity) {
 			n++
 		}
 	}

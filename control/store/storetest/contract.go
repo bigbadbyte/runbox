@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
 )
 
@@ -45,7 +46,7 @@ var (
 func run(id, wf string, s store.State, at time.Time) store.Run {
 	return store.Run{ID: id, Workflow: wf, State: s, Created: at, Inputs: map[string]any{"n": 1.0}, Source: []byte("on: push"),
 		Priority: 2, Group: "g-" + wf, CancelInProgress: true, Labels: []string{"linux", "x64"}, RerunOf: "r0",
-		Event: "push", Untrusted: true, Payload: []byte(`{"ref":"main"}`),
+		Event: "push", Untrusted: true, Payload: []byte(`{"ref":"main"}`), Needs: sched.Resources{CPUs: 1.5, MemoryMB: 512, DiskMB: 9},
 		Jobs: []store.Job{{Name: "build", State: s, Steps: 3}}}
 }
 
@@ -78,7 +79,7 @@ func asCreated(r store.Run) bool {
 }
 
 func triggered(r store.Run) bool {
-	return r.Event == "push" && r.Untrusted && string(r.Payload) == `{"ref":"main"}`
+	return r.Event == "push" && r.Untrusted && string(r.Payload) == `{"ref":"main"}` && r.Needs == sched.Resources{CPUs: 1.5, MemoryMB: 512, DiskMB: 9}
 }
 
 func list(t T, s store.Store) {

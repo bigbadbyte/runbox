@@ -4,6 +4,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/bigbadbyte/runbox/control/sched"
 )
 
 const poolTok = "pool-token"
@@ -168,8 +170,8 @@ func TestPoolStatusStoreError(t *testing.T) {
 
 func TestMemRunnersPerPool(t *testing.T) {
 	rs := &MemRunners{}
-	a, _ := rs.Register("p1", "r1", nil)
-	if _, err := rs.Register("p2", "r1", nil); err != ErrRunnerExists {
+	a, _ := rs.Register("p1", sched.Offer{Worker: "r1"})
+	if _, err := rs.Register("p2", sched.Offer{Worker: "r1"}); err != ErrRunnerExists {
 		t.Fatal(err)
 	}
 	_ = rs.Revoke("p2", a.ID) // not p2's

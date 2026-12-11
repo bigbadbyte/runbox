@@ -4,6 +4,20 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q34. Admission: capacity as a per-run ceiling
+
+- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 6).
+- **Blocking:** no.
+- **Context:** workers and pools should lease only runs a host can admit.
+- **Default used:** a worker's or pool runner's capacity (`-cpus/-memory-mb/-disk-mb`; a pool's
+  `runner.resources.max`) is a ceiling per run: a run is leased only if the most any of its
+  jobs asks in literal `resources:` fits. Nothing is booked across a worker's parallel runs,
+  and `resources:` given by an expression count as nothing (they're known only at run time).
+  The server's in-process workers have no limit.
+- **Alternatives:** (1) live free room: workers report what they can admit now (as GHA-041
+  `advertise: admittable`) and the queue books it per lease; (2) refuse expression
+  `resources:` at submit, or evaluate them against inputs; (3) a server-wide default capacity.
+
 ## Q33. Webhooks: which forges, and where hooks are configured
 
 - **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 5), [007](rfc/backlog/007-more-triggers-and-environments.md).

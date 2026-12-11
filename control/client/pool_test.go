@@ -2,7 +2,10 @@ package client
 
 import (
 	"errors"
+	"io"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,25 +30,25 @@ func TestPoolRunner(t *testing.T) {
 	if _, err := user.Submit(bg, api.SubmitRequest{Workflow: "ci", Source: wf}); err != nil {
 		t.Fatal(err)
 	}
-	if st, err := pool.PoolStatus(bg, []string{"x"}); err != nil || st.Demand != 1 {
+	if st, err := pool.PoolStatus(bg, sched.Offer{Labels: []string{"x"}}); err != nil || st.Demand != 1 {
 		t.Fatal(st, err)
 	}
-	reg, err := pool.Register(bg, "r1", []string{"x"})
+	reg, err := pool.Register(bg, sched.Offer{Worker: "r1", Labels: []string{"x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Register(bg, "r1", nil); !errors.Is(err, api.ErrRunnerExists) {
+	if _, err := pool.Register(bg, sched.Offer{Worker: "r1"}); !errors.Is(err, api.ErrRunnerExists) {
 		t.Fatal(err)
 	}
 	runOnly(t, &Client{Base: hs.URL, Token: reg.Token})
-	st, err := pool.PoolStatus(bg, nil)
+	st, err := pool.PoolStatus(bg, sched.Offer{})
 	if err != nil || st.Demand != 0 || len(st.Runners) != 1 || st.Runners[0].State != "succeeded" {
 		t.Fatalf("%+v %v", st, err)
 	}
 	if err := pool.Revoke(bg, reg.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := (&Client{Base: hs.URL, Token: reg.Token}).Lease(bg, "r1", nil); !errors.Is(err, api.ErrUnauthenticated) {
+	if _, _, err := (&Client{Base: hs.URL, Token: reg.Token}).Lease(bg, sched.Offer{Worker: "r1"}); !errors.Is(err, api.ErrUnauthenticated) {
 		t.Fatal(err)
 	}
 }
@@ -60,5 +63,28 @@ func runOnly(t *testing.T, runner *Client) {
 	}
 	if _, err := w.Once(bg); !errors.Is(err, api.ErrForbidden) {
 		t.Fatal("a runner leased twice:", err)
+	}
+}
+
+// Capacity goes along: PoolStatus as a query, Register and Lease in the body.
+func TestCapacity(t *testing.T) {
+	var got []string
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, r.URL.RawQuery+string(b))
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(hs.Close)
+	c := &Client{Base: hs.URL, Token: "t"}
+	o := sched.Offer{Worker: "r", Labels: []string{"x", "y"}, Capacity: sched.Resources{CPUs: 1.5, MemoryMB: 512}}
+	_, err := c.PoolStatus(bg, o)
+	_, regErr := c.Register(bg, o)
+	_, _, leaseErr := c.Lease(bg, o)
+	if err := errors.Join(err, regErr, leaseErr); err != nil {
+		t.Fatal(err)
+	}
+	capJSON := `"capacity":{"cpus":1.5,"memoryMB":512}`
+	if len(got) != 3 || got[0] != "cpus=1.5&labels=x%2Cy&memoryMB=512" || !strings.Contains(got[1], capJSON) || !strings.Contains(got[2], capJSON) {
+		t.Fatal(got)
 	}
 }

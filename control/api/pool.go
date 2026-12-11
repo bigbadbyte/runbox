@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/bigbadbyte/runbox/control/sched"
@@ -16,6 +17,8 @@ type (
 	RegisterRequest struct {
 		Name   string   `json:"name"`
 		Labels []string `json:"labels,omitempty"` // the runs-on labels it serves (none: any)
+		// Capacity is what its sandbox can admit (none: any run).
+		Capacity *sched.Resources `json:"capacity,omitempty"`
 	}
 	// PoolRunner is a registered runner and the state of its run.
 	PoolRunner struct {
@@ -57,7 +60,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) error {
 	if len(req.Labels) == 0 {
 		req.Labels = []string{sched.AnyLabel}
 	}
-	reg, err := rs.Register(principalOf(r.Context()).Name, req.Name, req.Labels)
+	reg, err := rs.Register(principalOf(r.Context()).Name, sched.Offer{Worker: req.Name, Labels: req.Labels, Capacity: capacityOf(req.Capacity)})
 	if err != nil {
 		return err
 	}
@@ -86,7 +89,11 @@ func (s *Server) poolStatus(w http.ResponseWriter, r *http.Request) error {
 	if l := r.URL.Query().Get("labels"); l != "" {
 		labels = strings.Split(l, ",")
 	}
-	out := PoolStatus{Demand: s.Queue.Pending(labels), Runners: []PoolRunner{}}
+	capacity, err := capacityQuery(r)
+	if err != nil {
+		return err
+	}
+	out := PoolStatus{Demand: s.Queue.PendingWithin(labels, capacity), Runners: []PoolRunner{}}
 	for _, ri := range rs.List(principalOf(r.Context()).Name) {
 		pr := PoolRunner{ID: ri.ID, Name: ri.Name, Run: ri.Run}
 		if ri.Run != "" {
@@ -106,11 +113,11 @@ func (s *Server) poolStatus(w http.ResponseWriter, r *http.Request) error {
 }
 
 // leaseAs leases for a worker: a pool's runner leases once, as itself, with
-// its registered labels.
+// its registered labels and capacity.
 func (s *Server) leaseAs(r *http.Request, req LeaseRequest) (sched.Lease, bool, error) {
 	p := principalOf(r.Context())
 	if !p.Runner {
-		return s.ledger().Lease(r.Context(), req.Worker, req.Labels)
+		return s.ledger().Lease(r.Context(), sched.Offer{Worker: req.Worker, Labels: req.Labels, Capacity: capacityOf(req.Capacity)})
 	}
 	if req.Worker != p.Name {
 		return sched.Lease{}, false, ErrForbidden
@@ -118,7 +125,7 @@ func (s *Server) leaseAs(r *http.Request, req LeaseRequest) (sched.Lease, bool, 
 	var l sched.Lease
 	ok, err := s.Runners.Bind(p.Name, func() (string, bool) {
 		var ok bool
-		l, ok, _ = s.ledger().Lease(r.Context(), p.Name, p.Labels)
+		l, ok, _ = s.ledger().Lease(r.Context(), sched.Offer{Worker: p.Name, Labels: p.Labels, Capacity: p.Capacity})
 		return l.ID, ok
 	})
 	return l, ok, err
@@ -130,4 +137,34 @@ func mayUse(r *http.Request, l sched.Lease) error {
 		return ErrForbidden
 	}
 	return nil
+}
+
+func capacityOf(c *sched.Resources) sched.Resources {
+	if c == nil {
+		return sched.Resources{}
+	}
+	return *c
+}
+
+// capacityQuery reads ?cpus=&memoryMB=&diskMB= (absent: no limit).
+func capacityQuery(r *http.Request) (sched.Resources, error) {
+	var c sched.Resources
+	q := r.URL.Query()
+	for _, f := range []struct {
+		name string
+		set  func(float64)
+	}{
+		{"cpus", func(v float64) { c.CPUs = v }},
+		{"memoryMB", func(v float64) { c.MemoryMB = int64(v) }},
+		{"diskMB", func(v float64) { c.DiskMB = int64(v) }},
+	} {
+		if s := q.Get(f.name); s != "" {
+			v, err := strconv.ParseFloat(s, 64)
+			if err != nil || v < 0 {
+				return c, &badRequest{msg: f.name + ": want a number >= 0"}
+			}
+			f.set(v)
+		}
+	}
+	return c, nil
 }

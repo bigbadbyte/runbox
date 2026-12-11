@@ -103,6 +103,10 @@ func TestBadValues(t *testing.T) {
 	if _, err := s.ListRuns(ctx, store.Filter{}); err == nil {
 		t.Fatal("bad inputs listed")
 	}
+	_, _ = s.db.Exec("UPDATE runs SET inputs = '{}', needs = 'x' WHERE id = 'r2'")
+	if _, err := s.GetRun(ctx, "r2"); err == nil {
+		t.Fatal("bad needs read")
+	}
 	_ = s.CreateRun(ctx, store.Run{ID: "r3"})
 	_, _ = s.db.Exec("INSERT INTO events (run, seq, at, job, type) VALUES ('r3', 1, 'x', '', '')")
 	if _, err := s.Events(ctx, "r3", 0, 0); err == nil {

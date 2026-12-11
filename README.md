@@ -320,6 +320,7 @@ runbox server start -tokens tokens -store sqlite:state.db -runner local -hooks h
 # remote workers: another host runs the server's queued runs over the API
 runbox server token host1 workers:run          # a worker-only token (can't submit or read runs)
 RUNBOX_TOKEN=… runbox worker -server https://ctl:8740 -runner local -workers 2 [-label linux …] [-run-timeout 2h]
+#   [-cpus 4 -memory-mb 8192 -disk-mb 20000]: lease only runs whose jobs' resources fit
 
 # sandbox pools: the host daemon (driver: runbox) starts one sandbox per queued run
 runbox server token host1-pool pools:run       # the daemon's token: register runners, read demand
@@ -345,6 +346,11 @@ A run's queue item carries its jobs' literal `runs-on` labels; a worker needs al
 (`-label`, repeatable; without it a worker serves any run). A pool's runner token can lease
 exactly one run, as its registered name and with its pool's labels, and then act only on
 that run: job code in the sandbox can't reach other runs.
+Admission: a run's `needs` is the most any of its jobs asks for in literal `resources:`
+(`cpus`, `memoryMB`, `diskMB`; an expression counts as nothing). A worker given `-cpus`,
+`-memory-mb` or `-disk-mb` leases only runs that fit (0: no limit; each value is a per-run
+ceiling, not free room booked across runs). A `runbox` CI pool sends its runners'
+`runner.resources.max` the same way, so its demand counts only runs its sandboxes can hold.
 A job that runs past its `timeout-minutes` (default 360) is stopped and ends `timed-out`; the run
 ends `timed-out` when every failed job timed out (else `failed`), and its last event names the
 jobs. `-run-timeout` on `runbox worker` / `runbox server start` caps a whole run the same way.

@@ -24,6 +24,11 @@ func TestWorkerCmd(t *testing.T) {
 	hs := httptest.NewServer(srv.Handler())
 	t.Cleanup(hs.Close)
 	user := &client.Client{Base: hs.URL, Token: "tok"}
+	bigSrc := strings.Replace(good, "runs-on:", "resources: {memoryMB: 8192}\n    runs-on:", 1)
+	big, err := user.Submit(context.Background(), api.SubmitRequest{Workflow: "big", Source: bigSrc, Priority: 9})
+	if err != nil {
+		t.Fatal(err)
+	}
 	run, err := user.Submit(context.Background(), api.SubmitRequest{Workflow: "ci", Source: good})
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +40,7 @@ func TestWorkerCmd(t *testing.T) {
 	}}, hostname: func() (string, error) { return "host1", nil }}
 	go func() {
 		var out, errb syncBuf
-		code := cmd.Run(ctx, []string{"-runner", "local", "-workdir", t.TempDir(), "-workers", "2"}, IO{Stdout: &out, Stderr: &errb})
+		code := cmd.Run(ctx, []string{"-runner", "local", "-workdir", t.TempDir(), "-workers", "2", "-memory-mb", "1024"}, IO{Stdout: &out, Stderr: &errb})
 		done <- result{code, out.String(), errb.String()}
 	}()
 	var state string
@@ -47,6 +52,9 @@ func TestWorkerCmd(t *testing.T) {
 	r := <-done
 	if r.code != ExitOK || state != "succeeded" || !strings.Contains(r.stderr, "2 workers serving "+hs.URL) {
 		t.Fatal(r, state)
+	}
+	if b, _ := user.Run(context.Background(), big.ID); b.State != "queued" || b.Needs == nil || b.Needs.MemoryMB != 8192 {
+		t.Fatalf("a run too big for the workers: %+v", b)
 	}
 }
 
@@ -63,6 +71,7 @@ func TestWorkerCmdErrors(t *testing.T) {
 		{[]string{"-runner", "local", "x"}, ExitUsage, ""},
 		{[]string{"-runner", "local", "-workers", "0"}, ExitUsage, ""},
 		{[]string{"-runner", "local", "-run-timeout", "-1s"}, ExitUsage, ""},
+		{[]string{"-runner", "local", "-memory-mb", "-1"}, ExitUsage, ""},
 		{[]string{"-bogus"}, ExitUsage, ""},
 		{[]string{"-runner", "local"}, ExitFail, "no hostname"},
 		{[]string{"-runner", "nope", "-name", "h"}, ExitFail, "-runner"},
@@ -99,7 +108,7 @@ func TestWorkerCmdOnce(t *testing.T) {
 	hs := httptest.NewServer(srv.Handler())
 	t.Cleanup(hs.Close)
 	pool := &client.Client{Base: hs.URL, Token: "pool"}
-	reg, err := pool.Register(context.Background(), "r1", []string{"x"})
+	reg, err := pool.Register(context.Background(), sched.Offer{Worker: "r1", Labels: []string{"x"}})
 	if err != nil {
 		t.Fatal(err)
 	}

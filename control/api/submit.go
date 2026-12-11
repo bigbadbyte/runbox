@@ -99,8 +99,9 @@ func (s *Server) planned(base store.Run, p *plan.Plan) (store.Run, sched.Item, e
 	for _, n := range p.Nodes {
 		run.Jobs = append(run.Jobs, store.Job{Name: n.ID(), State: store.Queued, Steps: len(n.Job.Steps)})
 	}
-	item.ID, item.Priority, item.Labels, item.Untrusted = run.ID, base.Priority, labelsOf(p), run.Untrusted
+	item.ID, item.Priority, item.Labels, item.Untrusted, item.Needs = run.ID, base.Priority, labelsOf(p), run.Untrusted, needsOf(p)
 	run.Priority, run.Group, run.CancelInProgress, run.Labels = item.Priority, item.Group, item.CancelInProgress, item.Labels
+	run.Needs = item.Needs
 	return run, item, nil
 }
 
@@ -120,6 +121,27 @@ func labelsOf(p *plan.Plan) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// needsOf is the most any planned job asks of a host in its literal
+// resources (one worker runs them all); expressions are left out.
+func needsOf(p *plan.Plan) sched.Resources {
+	var out sched.Resources
+	for _, n := range p.Nodes {
+		r := n.Job.Ext.Resources
+		if r == nil {
+			continue
+		}
+		out = out.Max(sched.Resources{CPUs: literal(r.CPUs), MemoryMB: int64(literal(r.MemoryMB)), DiskMB: int64(literal(r.DiskMB))})
+	}
+	return out
+}
+
+func literal(n *spec.Number) float64 {
+	if n == nil || n.Expr != nil {
+		return 0
+	}
+	return n.Value
 }
 
 // queueItem fills the workflow's concurrency group (it may use inputs).

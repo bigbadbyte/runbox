@@ -48,10 +48,10 @@ func setup(t *testing.T) (Local, sched.Lease) {
 		t.Fatal(err)
 	}
 	_, _ = l.Queue.Enqueue(sched.Item{ID: "r1", Labels: []string{"x"}})
-	if _, ok, _ := l.Lease(bg, "w", nil); ok {
+	if _, ok, _ := l.Lease(bg, sched.Offer{Worker: "w"}); ok {
 		t.Fatal("leased without the label")
 	}
-	lease, ok, err := l.Lease(bg, "w", []string{"x"})
+	lease, ok, err := l.Lease(bg, sched.Offer{Worker: "w", Labels: []string{"x"}})
 	if !ok || err != nil {
 		t.Fatal(ok, err)
 	}

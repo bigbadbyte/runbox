@@ -137,7 +137,7 @@ type downQueue struct {
 	mu    sync.Mutex
 }
 
-func (q *downQueue) Lease(context.Context, string, []string) (sched.Lease, bool, error) {
+func (q *downQueue) Lease(context.Context, sched.Offer) (sched.Lease, bool, error) {
 	return sched.Lease{}, false, errDisk
 }
 

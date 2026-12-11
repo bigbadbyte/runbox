@@ -38,6 +38,7 @@ var migrations = []string{
 	`ALTER TABLE runs ADD COLUMN event TEXT NOT NULL DEFAULT '';
 	ALTER TABLE runs ADD COLUMN untrusted INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE runs ADD COLUMN payload BLOB;`,
+	`ALTER TABLE runs ADD COLUMN needs TEXT NOT NULL DEFAULT '{}';`,
 }
 
 // Store is a store.Store in a SQLite database. One connection serialises
@@ -128,7 +129,7 @@ func errNoRun(err error) error {
 }
 
 // encoded are a run's JSON columns.
-type encoded struct{ inputs, jobs, labels []byte }
+type encoded struct{ inputs, jobs, labels, needs []byte }
 
 func encode(r store.Run) (encoded, error) {
 	var e encoded
@@ -140,6 +141,7 @@ func encode(r store.Run) (encoded, error) {
 		r.Labels = []string{}
 	}
 	e.labels, _ = json.Marshal(r.Labels) // strings always marshal
+	e.needs, _ = json.Marshal(r.Needs)   // numbers always marshal
 	e.jobs, err = json.Marshal(r.Jobs)
 	return e, err
 }

@@ -3,6 +3,7 @@ package runbox
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -136,11 +137,38 @@ func TestRunnerLifecycle(t *testing.T) {
 	}
 }
 
+// A pool whose runners are smaller than a run needs sees no demand for it,
+// and its runner can't lease it; a big enough pool can.
+func TestCapacity(t *testing.T) {
+	s := newServer(t)
+	big := "on: push\njobs:\n  build: {runs-on: linux, resources: {memoryMB: 8192}, steps: [{run: \"true\"}]}\n"
+	if _, err := s.user.Submit(context.Background(), api.SubmitRequest{Workflow: "big", Source: big}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for mem, want := range map[int64]int{4096: 0, 8192: 1} {
+		d, _ := ci.Get(Name)
+		p, err := d.Open(ctx, ci.PoolSpec{Name: "p", URL: s.url, Labels: []string{"linux"}, Credentials: ci.Credentials{Token: "pool"},
+			Capacity: ci.Capacity{MemoryMB: mem}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool := p.(*Pool)
+		st, _ := pool.status(ctx)
+		name := fmt.Sprint("r", mem)
+		reg, _ := pool.Register(ctx, name)
+		_, ok, err := (&client.Client{Base: s.url, Token: reg.Env[EnvToken]}).Lease(ctx, sched.Offer{Worker: name})
+		if st.Demand != want || ok != (want == 1) || err != nil {
+			t.Fatal(mem, st.Demand, ok, err)
+		}
+	}
+}
+
 // runRemotely leases, starts and ends a run as runner name would.
 func runRemotely(t *testing.T, c *client.Client, name string, end store.State) {
 	t.Helper()
 	ctx := context.Background()
-	l, ok, err := c.Lease(ctx, name, nil)
+	l, ok, err := c.Lease(ctx, sched.Offer{Worker: name})
 	if !ok || err != nil {
 		t.Fatal(ok, err)
 	}
@@ -162,7 +190,7 @@ func TestRunStartedOnce(t *testing.T) {
 	s.submit(t)
 	reg, _ := p.Register(context.Background(), "r1")
 	c := &client.Client{Base: s.url, Token: reg.Env[EnvToken]}
-	l, _, _ := c.Lease(context.Background(), "r1", nil)
+	l, _, _ := c.Lease(context.Background(), sched.Offer{Worker: "r1"})
 	if _, err := c.Start(context.Background(), l); err != nil {
 		t.Fatal(err)
 	}

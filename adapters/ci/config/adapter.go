@@ -129,6 +129,7 @@ func (c *Config) PoolSpec(profile, version string) ci.PoolSpec {
 		Profile: profile, Name: c.Name, Labels: c.AllLabels(), MaxRunners: c.MaxRunners,
 		Group: c.RunnerGroup, URL: c.URL, Version: version,
 		Credentials: c.credentials(),
+		Capacity:    ci.Capacity{CPUs: c.Run.Resources.Max.CPUs, MemoryMB: c.Run.Resources.Max.MemoryMB, DiskMB: c.Run.Resources.Max.DiskMB},
 	}
 }
 

@@ -168,9 +168,20 @@ type PoolSpec struct {
 	URL         string
 	Credentials Credentials
 	Version     string // daemon version (user agents)
+	// Capacity is what each runner's sandbox can hold (its limits; zero
+	// fields: no limit). Drivers whose CI system routes by it (runbox) pass
+	// it on; others ignore it.
+	Capacity Capacity
 	// Inspect lets the driver check for live runners of this pool before
 	// destructive changes (e.g. recreating a GitHub scale set).
 	LiveRunners func(ctx context.Context) (int, error)
+}
+
+// Capacity is a runner's room: cores, MiB of memory and of disk.
+type Capacity struct {
+	CPUs     float64
+	MemoryMB int64
+	DiskMB   int64
 }
 
 // Credentials are driver-agnostic secrets; each driver documents which it uses.

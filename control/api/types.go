@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
 )
 
@@ -43,6 +44,9 @@ type (
 		Event string `json:"event,omitempty"`
 		// Untrusted: a fork pull request's run (no secrets, isolating workers only).
 		Untrusted bool `json:"untrusted,omitempty"`
+		// Needs: the most any of its jobs asks of a host (only workers whose
+		// capacity fits lease it).
+		Needs *sched.Resources `json:"needs,omitempty"`
 	}
 	// RerunRequest re-runs a finished run; Failed: only its jobs that didn't
 	// succeed (and the jobs they need).
@@ -72,6 +76,10 @@ func runJSON(r store.Run) RunJSON {
 	out := RunJSON{ID: r.ID, Workflow: r.Workflow, Version: r.Version, Inputs: r.Inputs, State: string(r.State),
 		Created: r.Created, Jobs: []JobJSON{}, Labels: r.Labels, RerunOf: r.RerunOf,
 		Event: r.Event, Untrusted: r.Untrusted}
+	if !r.Needs.IsZero() {
+		n := r.Needs
+		out.Needs = &n
+	}
 	if !r.Finished.IsZero() {
 		f := r.Finished
 		out.Finished = &f

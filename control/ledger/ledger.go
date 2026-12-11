@@ -58,9 +58,10 @@ func (s Local) now() time.Time {
 	return time.Now()
 }
 
-// Lease leases a run for worker, if one is queued for its labels.
-func (s Local) Lease(_ context.Context, worker string, labels []string) (sched.Lease, bool, error) {
-	l, ok := s.Queue.Lease(worker, labels)
+// Lease leases a run for o's worker, if one is queued for its labels and
+// fits its capacity.
+func (s Local) Lease(_ context.Context, o sched.Offer) (sched.Lease, bool, error) {
+	l, ok := s.Queue.Offer(o)
 	return l, ok, nil
 }
 

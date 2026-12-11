@@ -11,6 +11,7 @@ import (
 
 	"github.com/bigbadbyte/runbox/control/api"
 	"github.com/bigbadbyte/runbox/control/client"
+	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/worker"
 )
 
@@ -35,6 +36,7 @@ type workerFlags struct {
 	name, runner, workdir string
 	workers               int
 	labels                labelList
+	capacity              sched.Resources
 	once                  bool
 	runTimeout            time.Duration
 }
@@ -42,7 +44,7 @@ type workerFlags struct {
 // valid: a runner, at least one worker, no negative timeout; -once is one
 // named worker.
 func (f workerFlags) valid() bool {
-	if f.runner == "" || f.workers < 1 || f.runTimeout < 0 {
+	if f.runner == "" || f.workers < 1 || f.runTimeout < 0 || f.capacity.CPUs < 0 || f.capacity.MemoryMB < 0 || f.capacity.DiskMB < 0 {
 		return false
 	}
 	return !f.once || f.name != "" && f.workers == 1
@@ -73,6 +75,9 @@ func (c workerCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.workdir, "workdir", "", "where run workspaces go (default: the system temp directory)")
 	fs.IntVar(&f.workers, "workers", 1, "runs at a time")
 	fs.Var(&f.labels, "label", "a runs-on label these workers serve (repeat it; default: any run)")
+	fs.Float64Var(&f.capacity.CPUs, "cpus", 0, "the most cores a run may ask for (resources.cpus) to be leased here (0: no limit)")
+	fs.Int64Var(&f.capacity.MemoryMB, "memory-mb", 0, "the most memory in MiB a run may ask for (resources.memoryMB) (0: no limit)")
+	fs.Int64Var(&f.capacity.DiskMB, "disk-mb", 0, "the most disk in MiB a run may ask for (resources.diskMB) (0: no limit)")
 	fs.DurationVar(&f.runTimeout, "run-timeout", 0, "stop a run that takes longer and end it timed-out (default: only its jobs' timeout-minutes)")
 	fs.BoolVar(&f.once, "once", false, "run one run as exactly -name (default $"+EnvName+"), then exit: a pool's runner")
 	if code, ok := parse(fs, args); !ok {
@@ -109,7 +114,7 @@ func (c workerCmd) serve(ctx context.Context, rf *remoteFlags, f workerFlags, io
 		return err
 	}
 	for _, w := range ws {
-		w.Queue, w.Ledger, w.RunTimeout = cl, cl, f.runTimeout
+		w.Queue, w.Ledger, w.RunTimeout, w.Capacity = cl, cl, f.runTimeout, f.capacity
 		if len(f.labels) > 0 {
 			w.Labels = f.labels
 		}

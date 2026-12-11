@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/bigbadbyte/runbox/control/sched"
 )
 
 var (
@@ -80,7 +82,9 @@ type Run struct {
 	Group            string // concurrency group ("": none)
 	CancelInProgress bool
 	Labels           []string // runs-on labels a worker needs
-	RerunOf          string   // the run this one re-runs ("": a fresh submit)
+	// Needs is the most any of its jobs asks of a host (resources:).
+	Needs   sched.Resources
+	RerunOf string // the run this one re-runs ("": a fresh submit)
 	// Event is what started the run (github.event_name; "": workflow_dispatch).
 	Event string
 	// Untrusted runs (fork pull requests) get no secrets.
