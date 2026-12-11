@@ -1,7 +1,7 @@
 ---
 id: "006"
 title: "Run GitHub actions (`uses: owner/repo@ref`): composite and JavaScript actions"
-state: WIP
+state: DONE
 owner: claude
 depends: ["003", "004"]
 ---
@@ -9,7 +9,8 @@ depends: ["003", "004"]
 # RFC 006 — run GitHub actions
 
 ## Status
-WIP since 2026-12-11 (owner claude). Proposed 2026-12-10 as an RFC 003 follow-up (Q21:
+DONE 2026-12-11 at commit `COMMIT` (branch `claude/job-spec`): all six slices and every
+acceptance box. WIP since 2026-12-11 (owner claude). Proposed 2026-12-10 as an RFC 003 follow-up (Q21:
 JavaScript actions in a later ticket). Defaults: Q40 (non-blocking).
 - Slice 1 done 2026-12-11: `spec.ParseAction` (`spec/action.go`; `RegisterActionRuntime`,
   built-ins composite/node12–24/docker in `spec/runtimes.go`; an action's expressions may
@@ -43,6 +44,16 @@ JavaScript actions in a later ticket). Defaults: Q40 (non-blocking).
   `pull_request_target`/`workflow_run` events; `-native=false` (run, server, worker) →
   `Input.NoNative` → `Config.NoNative` keeps every action real. Checked live: a tag, the
   default branch with fetch-depth 3, a SHA, no repository; `-native=false` runs the real action.
+- Slice 6 done 2026-12-11: end to end. Added for real actions: `RUNNER_OS`/`RUNNER_ARCH`/
+  `RUNNER_TEMP`/`RUNNER_TOOL_CACHE` in every step (box values win; `runner.tool_cache`),
+  `github.token` from `secrets.GITHUB_TOKEN` when unset, `hubrun.Config.AgentEnv` (the agent's
+  `RUNBOX_NODE`/`RUNBOX_ACTIONS_*` in a box). Tests: `run/hubrun` `TestEndToEndActions`
+  (`sandboxtest.Fake`; native checkout of a local forge repo, a node20 setup-go stand-in fetched
+  by `actions.Git` with output, `GITHUB_PATH`, state and post, a composite from the checkout);
+  live `engine/docker` `TestLiveHubActions` (`scripts/test-docker-live.sh runc
+  TestLiveHubActions`: boxes of the gha-runner image on a private dockerd, real
+  `actions/checkout@v4` native and real, `actions/setup-go@v5` with Node 20, a composite);
+  and `runbox run -runner local` with the same three actions.
 
 ## Problem
 RFC 003 parses `uses: owner/repo[/path]@ref` steps (step kind `action`) but warns "GitHub
@@ -102,10 +113,13 @@ Slices (each TDD, gated, committed and pushed):
    `runbox run` with `sandboxtest.Fake` and live (hub with a node image).
 
 ## Acceptance criteria
-- [ ] `actions/checkout@v4`, `actions/setup-go@v5` and one composite action run under
-      `runbox run` against `sandboxtest.Fake` and live.
-- [ ] `pre`/`post` ordering, `INPUT_*`, outputs and state (`GITHUB_STATE`) tests.
-- [ ] Gate green; caps; ≥ 90 % coverage.
+- [x] `actions/checkout@v4`, `actions/setup-go@v5` and one composite action run under
+      `runbox run` against `sandboxtest.Fake` and live: `run/hubrun` `TestEndToEndActions`,
+      `engine/docker` `TestLiveHubActions`, `runbox run -runner local` (slice 6 above).
+- [x] `pre`/`post` ordering, `INPUT_*`, outputs and state (`GITHUB_STATE`) tests
+      (`run/agent` `node_test.go`, `docker_test.go`, `checkout_test.go`).
+- [x] Gate green; caps; ≥ 90 % coverage (`scripts/gate.sh` OK, see the commit below).
 
 ## Open questions
-- Where the Node runtime comes from (job image vs a runbox-provided read-only mount).
+- Where the Node runtime comes from (job image vs a runbox-provided read-only mount): the box's
+  (`RUNBOX_NODE`, else `node` on PATH), Q40.

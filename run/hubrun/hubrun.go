@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -45,6 +47,10 @@ type Config struct {
 	Workdir string // the workspace inside the box
 	// NoNative runs every action as it is (agent.Config.NoNative).
 	NoNative bool
+	// AgentEnv is more of the agent's environment, over PATH and HOME: such
+	// as RUNBOX_NODE (the box's Node) and RUNBOX_ACTIONS_* (where actions
+	// come from).
+	AgentEnv map[string]string
 	// Events receives every agent event of an instance (nil: dropped).
 	Events func(instance string, e agent.Event)
 }
@@ -89,7 +95,7 @@ func (r *Runner) runAgent(ctx context.Context, h hub.Handle, in exec.Instance) e
 	pr, pw := io.Pipe()
 	var stderr bytes.Buffer
 	proc, err := r.cfg.Hub.Exec(context.WithoutCancel(ctx), r.cfg.Client, h, sandbox.ProcessSpec{
-		Args: []string{r.cfg.Agent}, Env: []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root"},
+		Args: []string{r.cfg.Agent}, Env: r.agentEnv(),
 		Stdin: bytes.NewReader(input), Stdout: pw, Stderr: &stderr,
 	})
 	if err != nil {
@@ -121,6 +127,19 @@ func (r *Runner) event(name string, e agent.Event, end **agent.Event) error {
 		r.cfg.Events(name, e)
 	}
 	return nil
+}
+
+// agentEnv is the agent's environment: PATH, HOME, then AgentEnv.
+func (r *Runner) agentEnv() []string {
+	env := map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root"}
+	for k, v := range r.cfg.AgentEnv {
+		env[k] = v
+	}
+	out := make([]string, 0, len(env))
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		out = append(out, k+"="+env[k])
+	}
+	return out
 }
 
 // outcome reads the job-end event; without one the instance failed.

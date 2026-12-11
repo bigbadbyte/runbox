@@ -14,6 +14,10 @@
 #   scripts/test-docker-live.sh sysbox TestLiveHubRun
 #                                          a workflow through run/hubrun and the
 #                                          in-box agent (RFC 004), sysbox boxes
+#   scripts/test-docker-live.sh runc TestLiveHubActions
+#                                          GitHub actions (checkout, setup-go, a
+#                                          composite) in boxes of the outer image
+#                                          (git, Node) on the private dockerd
 #
 # Host mode: the test container gets the
 # host Docker socket. The driver only touches containers carrying its own
@@ -38,14 +42,24 @@ chmod 0755 "$bin" "$bin/docker.test" "$bin/runbox-agent"
 
 case "$mode" in
 runc | confined)
+  # TestLiveHubActions: the private dockerd gets the outer image (git and
+  # Node 20) from the host's image store; the agent is mounted from /t.
+  actions=()
+  if [[ "$run" == *Actions* ]]; then
+    sudo -n docker save "$outer" > "$bin/outer.tar"
+    actions=(-e SANDBOX_DOCKER_LIVE_AGENT=/t/runbox-agent -e SANDBOX_DOCKER_LIVE_ACTIONS_IMAGE="$outer"
+      -e SANDBOX_DOCKER_LIVE_NODE=/home/runner/externals/node20/bin/node -e SANDBOX_DOCKER_LIVE_OUTER_TAR=/t/outer.tar
+      -e SANDBOX_DOCKER_LIVE_GITHUB_TOKEN)
+  fi
   sudo -n docker run --rm --runtime=sysbox-runc \
     -e SANDBOX_DOCKER_LIVE=1 -e SANDBOX_DOCKER_LIVE_IMAGE="${SANDBOX_DOCKER_LIVE_IMAGE:-busybox:1}" \
     -e SANDBOX_DOCKER_LIVE_BACKEND="$mode" -e SANDBOX_DOCKER_LIVE_NESTED_IMAGE="${SANDBOX_DOCKER_LIVE_NESTED_IMAGE:-docker:28-dind}" \
-    -v "$bin":/t:ro --entrypoint bash "$outer" -c '
+    "${actions[@]}" -v "$bin":/t:ro --entrypoint bash "$outer" -c '
       set -e
       (dockerd >/tmp/dockerd.log 2>&1 &)
       for i in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
       docker info >/dev/null || { tail -20 /tmp/dockerd.log; exit 1; }
+      [ -z "${SANDBOX_DOCKER_LIVE_OUTER_TAR:-}" ] || docker load -q < "$SANDBOX_DOCKER_LIVE_OUTER_TAR"
       /t/docker.test -test.v -test.count=1 -test.run "$0"
     ' "$run"
   ;;

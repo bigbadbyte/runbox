@@ -6,7 +6,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q40. Running GitHub actions: where they are fetched, where Node comes from
 
-- **RFC:** [006](rfc/wip/006-github-actions-steps.md).
+- **RFC:** [006](rfc/archive/006-github-actions-steps.md).
 - **Blocking:** no.
 - **Context:** an action step needs the action's files and, for JavaScript actions, a Node
   runtime; Docker actions need a container engine. The agent runs inside the box (hub runner)

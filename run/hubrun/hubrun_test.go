@@ -116,7 +116,7 @@ func TestNoNativeInput(t *testing.T) {
 	hb := newHub(t, func(ctx context.Context, p sandbox.ProcessSpec) (sandbox.ExitStatus, error) {
 		in, _, err := agent.ReadInput(p.Stdin)
 		mu.Lock()
-		got = append(got, err == nil && in.NoNative)
+		got = append(got, err == nil && in.NoNative && strings.Join(p.Env, " ") == "HOME=/root PATH=/p RUNBOX_NODE=/n")
 		mu.Unlock()
 		return sandbox.ExitStatus{}, nil
 	})
@@ -127,7 +127,7 @@ func TestNoNativeInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := New(Config{Hub: hb, Client: "cli", Profile: "ci", Agent: "/a", Prefix: "t", File: "w.yml", Source: []byte(src),
-		Workdir: t.TempDir(), NoNative: true})
+		Workdir: t.TempDir(), NoNative: true, AgentEnv: map[string]string{"RUNBOX_NODE": "/n", "PATH": "/p"}})
 	exec.Run(context.Background(), p, exec.Config{Runner: r})
 	if len(got) != 1 || !got[0] {
 		t.Fatal(got)

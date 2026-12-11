@@ -283,7 +283,7 @@ instance in its own exec-mode hub sandbox, the agent bind-mounted by the profile
 it can't honour yet (`services`, container keys other than `image`, `volumes`, `caches`,
 `sandbox.preset`, reusable workflows) instead of ignoring them.
 
-Actions (RFC 006, WIP): `uses: ./path` and `uses: owner/repo[/path]@ref` steps run their
+Actions (RFC 006): `uses: ./path` and `uses: owner/repo[/path]@ref` steps run their
 `action.yml`. The agent fetches remote actions where it runs (`run/actions.Git`: a shallow fetch
 cached by commit in `RUNBOX_ACTIONS_CACHE`, default `~/.cache/runbox/actions`; forge
 `RUNBOX_ACTIONS_URL`, default GitHub; token `RUNBOX_ACTIONS_TOKEN`, masked and never given to
@@ -308,6 +308,14 @@ workspace is used as it is. When a step asks for what the native one doesn't do 
 `sparse-checkout`, `filter`, `lfs`, `submodules`, or the `pull_request_target`/`workflow_run`
 events), the real action runs. `-native=false` on `runbox run`, `server start` and `worker` runs
 every action as it is.
+
+Like GitHub's runner, every step also gets `RUNNER_OS`, `RUNNER_ARCH`, `RUNNER_TEMP` (the box's,
+else `TMPDIR`, else `/tmp`) and `RUNNER_TOOL_CACHE` (the box's, else `<RUNNER_TEMP>/runbox-toolcache`;
+also `runner.tool_cache`), and `github.token` is `secrets.GITHUB_TOKEN` when the context has no
+token. Actions run in a hub box get the agent's environment from `hubrun.Config.AgentEnv`
+(`RUNBOX_NODE`, `RUNBOX_ACTIONS_*`). Checked end to end: `actions/checkout@v4`,
+`actions/setup-go@v5` and a composite action (`run/hubrun` with `sandboxtest.Fake`; live with
+`runbox run -runner local` and `scripts/test-docker-live.sh runc TestLiveHubActions`).
 
 ### Control plane (`runbox server`, RFC 005, WIP)
 

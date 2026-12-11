@@ -50,7 +50,8 @@ func (f *frame) exprEnv(extra map[string]string, status string) *expr.Env {
 	}
 	ctx["steps"] = steps
 	ctx["job"] = map[string]any{"status": jobStatus(status)}
-	ctx["runner"] = map[string]any{"os": "Linux", "arch": runnerArch(), "temp": j.cfg.BaseEnv["TMPDIR"]}
+	re := j.runnerEnv()
+	ctx["runner"] = map[string]any{"os": "Linux", "arch": runnerArch(), "temp": re["RUNNER_TEMP"], "tool_cache": re["RUNNER_TOOL_CACHE"]}
 	return &expr.Env{Contexts: ctx, Status: status}
 }
 

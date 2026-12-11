@@ -35,6 +35,11 @@ func (j *jobRun) processEnv(step map[string]string) map[string]string {
 	for k, v := range j.cfg.BaseEnv {
 		out[k] = v
 	}
+	for k, v := range j.runnerEnv() {
+		if out[k] == "" {
+			out[k] = v
+		}
+	}
 	out["CI"], out["RUNBOX"] = "true", "true"
 	out["GITHUB_WORKSPACE"], out["RUNBOX_WORKSPACE"] = j.cfg.Workdir, j.cfg.Workdir
 	for _, layer := range []map[string]string{j.env, step} {
@@ -50,6 +55,23 @@ func (j *jobRun) processEnv(step map[string]string) map[string]string {
 		out["PATH"] = p
 	}
 	return out
+}
+
+// runnerEnv is GitHub's RUNNER_* variables (actions such as setup-go need
+// RUNNER_TEMP and RUNNER_TOOL_CACHE); the box's own values win.
+func (j *jobRun) runnerEnv() map[string]string {
+	temp := j.cfg.BaseEnv["RUNNER_TEMP"]
+	if temp == "" {
+		temp = j.cfg.BaseEnv["TMPDIR"]
+	}
+	if temp == "" {
+		temp = "/tmp"
+	}
+	tools := j.cfg.BaseEnv["RUNNER_TOOL_CACHE"]
+	if tools == "" {
+		tools = filepath.Join(temp, "runbox-toolcache")
+	}
+	return map[string]string{"RUNNER_OS": "Linux", "RUNNER_ARCH": runnerArch(), "RUNNER_TEMP": temp, "RUNNER_TOOL_CACHE": tools}
 }
 
 func envList(m map[string]string) []string {

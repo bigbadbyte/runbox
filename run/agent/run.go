@@ -108,12 +108,33 @@ func newJobRun(cfg Config, req Request) *jobRun {
 	for _, v := range cfg.Mask {
 		m.Add(v)
 	}
+	req.Contexts = withToken(req.Contexts, cfg.Secrets["GITHUB_TOKEN"])
 	j := &jobRun{cfg: cfg, req: req, masker: m, env: map[string]string{}, acts: map[*spec.Step]*action{}, built: map[string]bool{}}
 	j.top = newFrame(j)
 	if cfg.Actions != nil {
 		j.actions = &actions.Memo{Source: cfg.Actions}
 	}
 	return j
+}
+
+// withToken sets github.token to tok (secrets.GITHUB_TOKEN, as on GitHub)
+// when the github context has none; the contexts are copied, not changed.
+func withToken(ctxs map[string]any, tok string) map[string]any {
+	gh, _ := ctxs["github"].(map[string]any)
+	if tok == "" || gh["token"] != nil {
+		return ctxs
+	}
+	out := make(map[string]any, len(ctxs)+1)
+	for k, v := range ctxs {
+		out[k] = v
+	}
+	g := make(map[string]any, len(gh)+1)
+	for k, v := range gh {
+		g[k] = v
+	}
+	g["token"] = tok
+	out["github"] = g
+	return out
 }
 
 // setup evaluates the workflow's and the job's env:.
