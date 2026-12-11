@@ -293,8 +293,12 @@ JavaScript actions (`node12`–`node24`): `RUNBOX_NODE`, else `node` on the box'
 `main` with `INPUT_<NAME>`; `pre` runs before the first step (events with `"phase":"pre"`),
 `post` after the last one in reverse order (`"phase":"post"`), with `GITHUB_STATE` as
 `STATE_*`; `pre-if`/`post-if` default to `always()`. Every step gets the `GITHUB_*` variables
-of the `github` context and `GITHUB_EVENT_PATH`. Docker actions and `docker://` steps fail with
-"not run by runbox yet" for now.
+of the `github` context and `GITHUB_EVENT_PATH`. Docker actions (`RUNBOX_DOCKER`, else `docker`
+on the box's PATH): a `Dockerfile` image is built once per job (`runbox-action-<hash>`), a
+`docker://` image used as is; `runs.args`/`runs.env` see the inputs; the workspace is mounted
+at `/github/workspace`, the file-command files at their own paths, and the env passed by name
+only; `pre-entrypoint`/`post-entrypoint` are hooks. `uses: docker://image` steps take
+`with.args` (split on blanks, quotes group) and `with.entrypoint`.
 
 ### Control plane (`runbox server`, RFC 005, WIP)
 

@@ -92,6 +92,7 @@ type jobRun struct {
 	acts      map[*spec.Step]*action // the job's own action steps, loaded once
 	posts     []hook                 // post hooks, in queue order
 	eventPath string                 // GITHUB_EVENT_PATH
+	built     map[string]bool        // Docker actions' images built by this job
 	mu        sync.Mutex
 	sendErr   error
 }
@@ -104,7 +105,7 @@ func newJobRun(cfg Config, req Request) *jobRun {
 	for _, v := range cfg.Mask {
 		m.Add(v)
 	}
-	j := &jobRun{cfg: cfg, req: req, masker: m, env: map[string]string{}, acts: map[*spec.Step]*action{}}
+	j := &jobRun{cfg: cfg, req: req, masker: m, env: map[string]string{}, acts: map[*spec.Step]*action{}, built: map[string]bool{}}
 	j.top = newFrame(j)
 	if cfg.Actions != nil {
 		j.actions = &actions.Memo{Source: cfg.Actions}

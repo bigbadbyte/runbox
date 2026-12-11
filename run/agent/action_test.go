@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/bigbadbyte/runbox/run/actions"
+	"github.com/bigbadbyte/runbox/spec"
 )
 
 // fakeSource serves actions under /acts/<owner>/<repo>@<version> of a
@@ -156,7 +157,7 @@ func TestActionErrors(t *testing.T) {
 		"no source":    {uses: "o/greet@v1", want: "no action source"},
 		"fetch":        {uses: "o/greet@v1", src: fakeSource{err: errBoom}, want: "boom"},
 		"no metadata":  {uses: "./none", want: "no action.yml or action.yaml"},
-		"docker":       {uses: "./n", files: map[string]string{"/w/n/action.yml": "runs: {using: docker, image: x}"}, want: `using "docker" are not run`},
+		"wasm":         {uses: "./n", files: map[string]string{"/w/n/action.yml": "runs: {using: wasm}"}, want: `using "wasm" are not run`},
 		"with":         {uses: "./n", with: "{a: \"${{ fromJSON('{') }}\"}", files: compositeOf("x"), want: "with:"},
 		"default":      {uses: "./n", files: compositeOf("x", "inputs: {a: {default: \"${{ fromJSON('{') }}\"}}"), want: "inputs.a: default"},
 		"output":       {uses: "./n", files: compositeOf("x", "outputs: {o: {value: \"${{ fromJSON('{') }}\"}}"), want: "outputs.o"},
@@ -195,6 +196,23 @@ func annots(rec *recorder) string {
 		out = append(out, e.Text)
 	}
 	return strings.Join(out, "|")
+}
+
+type wasmRuntime struct{}
+
+func (wasmRuntime) Using() []string                       { return []string{"wasm"} }
+func (wasmRuntime) Check(spec.Reporter, *spec.ActionRuns) {}
+
+func init() { spec.RegisterActionRuntime(wasmRuntime{}) } // parsed, but the agent has no runner
+
+func TestUnknownStepKind(t *testing.T) {
+	w := mustParse(t, "on: push\njobs:\n  a:\n    runs-on: x\n    steps: [{run: x}]\n")
+	w.Jobs[0].Steps[0].Kind = "wasm"
+	rec := &recorder{}
+	res := Run(context.Background(), Config{Host: newHost(), Sink: rec, Workdir: "/w"}, Request{Workflow: w, Job: w.Jobs[0]})
+	if res.Conclusion != Failure || !strings.Contains(annots(rec), `kind "wasm"`) {
+		t.Fatal(annots(rec))
+	}
 }
 
 func TestRegisterUsingTwice(t *testing.T) {

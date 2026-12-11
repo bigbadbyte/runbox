@@ -285,7 +285,6 @@ func TestStepErrors(t *testing.T) {
 		"shell":     {"{shell: " + bad + ", run: ok}", nil, "shell: "},
 		"shell bad": {"{shell: zsh, run: ok}", nil, "unknown shell"},
 		"workdir":   {"{working-directory: " + bad + ", run: ok}", nil, "working-directory"},
-		"kind":      {"{uses: docker://alpine}", nil, `kind "docker"`},
 		"temp":      {"{run: ok}", func(h *fakeHost) { h.tempErr = errBoom }, "boom"},
 		"write":     {"{run: ok}", func(h *fakeHost) { h.writeErr = errBoom }, "boom"},
 		"start":     {"{run: ok}", func(h *fakeHost) { h.startErr = errBoom }, "start bash: boom"},

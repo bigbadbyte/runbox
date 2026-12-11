@@ -28,6 +28,12 @@ JavaScript actions in a later ticket). Defaults: Q40 (non-blocking).
   `github` context and `GITHUB_EVENT_PATH` (`githubenv.go`). Git cache dirs are 0755 (found
   live: 0700 hid them from a box's other users). Checked live: `actions/github-script@v7`
   with Node 20 (container wrapper as `RUNBOX_NODE`) sets outputs and state.
+- Slice 4 done 2026-12-11: Docker actions and `docker://` steps (`run/agent/docker.go`):
+  Dockerfile built once per job, `runs.args`/`runs.env` against the inputs, workspace at
+  `/github/workspace`, file-command and event files mounted at their paths, env by name
+  only (values never on the command line), `pre-entrypoint`/`post-entrypoint` as hooks,
+  `with.args`/`with.entrypoint` for `docker://`. Checked live: a Dockerfile action (outputs,
+  state, post) and `docker://alpine:3`.
 
 ## Problem
 RFC 003 parses `uses: owner/repo[/path]@ref` steps (step kind `action`) but warns "GitHub

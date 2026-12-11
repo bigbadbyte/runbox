@@ -2,8 +2,6 @@ package agent
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"path"
 	"strings"
 
@@ -54,10 +52,7 @@ func runNodeScript(ctx context.Context, r *stepRun, a *action, script string) (i
 		node = "node"
 	}
 	code, err := r.exec(ctx, Proc{Args: []string{node, path.Join(a.dir, script)}, Dir: r.j.cfg.Workdir})
-	var se *startError
-	if errors.As(err, &se) {
-		err = fmt.Errorf("%w (JavaScript actions need Node: set %s or put node on the box's PATH)", err, EnvNode)
-	}
+	err = hint(err, "JavaScript actions need Node: set "+EnvNode+" or put node on the box's PATH")
 	if ferr := r.applyFiles(); ferr != nil && err == nil {
 		err = ferr
 	}

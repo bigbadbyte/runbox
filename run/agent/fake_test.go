@@ -18,7 +18,8 @@ import (
 type script func(ctx context.Context, p Proc, h *fakeHost) (int, error)
 
 // fakeHost keeps files in memory; a process runs the script registered
-// under the text of the file it was given (the last argument).
+// under the text of the file it was given (the last argument), or under
+// that argument when it names no file.
 type fakeHost struct {
 	mu       sync.Mutex
 	files    map[string]string
@@ -47,7 +48,10 @@ func (h *fakeHost) Start(ctx context.Context, p Proc) (Process, error) {
 	h.mu.Lock()
 	h.started = append(h.started, p)
 	path := p.Args[len(p.Args)-1]
-	text := h.files[path]
+	text, isFile := h.files[path]
+	if !isFile {
+		text = path // e.g. docker run's image
+	}
 	h.mu.Unlock()
 	s, ok := h.scripts[strings.TrimSpace(text)]
 	if !ok {
