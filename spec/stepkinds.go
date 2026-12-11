@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// Built-in step kinds (RFC 003 design 3). GitHub actions (owner/repo@ref)
-// are accepted and warned: running them is a later ticket (Q21).
+// Built-in step kinds (RFC 003 design 3). The agent runs actions
+// (owner/repo@ref, ./path) by their action.yml (RFC 006).
 func init() {
 	for _, k := range []StepKind{runKind{}, dockerKind{}, localKind{}, actionKind{}} {
 		RegisterStepKind(k)
@@ -69,7 +69,5 @@ func (actionKind) Claims(s *Step) bool {
 func (actionKind) Validate(r Reporter, s *Step) {
 	if !actionRef.MatchString(s.Uses.Value) {
 		r.Errorf(s.Uses.At, "uses: %q is not owner/repo[/path]@ref, ./path or docker://image", s.Uses.Value)
-		return
 	}
-	r.Warnf(s.Uses.At, "uses: %s: GitHub actions are parsed but not run by runbox yet", s.Uses.Value)
 }

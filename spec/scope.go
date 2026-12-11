@@ -43,8 +43,12 @@ func (d *Decoder) checkPending() {
 		if p.scope == scJobOutputs {
 			steps = stepIDs(p.job)
 		}
+		allowed := scopeContexts[p.scope]
+		if d.scopes != nil {
+			allowed = d.scopes[p.scope]
+		}
 		sc := &expr.Scope{
-			Allowed: scopeContexts[p.scope],
+			Allowed: allowed,
 			Status:  p.scope == scJobIf || p.scope == scStepIf,
 			Types:   jobTypes(p.job, steps),
 		}

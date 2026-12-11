@@ -11,6 +11,10 @@ depends: ["003", "004"]
 ## Status
 WIP since 2026-12-11 (owner claude). Proposed 2026-12-10 as an RFC 003 follow-up (Q21:
 JavaScript actions in a later ticket). Defaults: Q40 (non-blocking).
+- Slice 1 done 2026-12-11: `spec.ParseAction` (`spec/action.go`; `RegisterActionRuntime`,
+  built-ins composite/node12–24/docker in `spec/runtimes.go`; an action's expressions may
+  not use `secrets`), `run/actions` (`Ref`, `Source`, `Dir`, `Git`, `Memo`, `Load`); the
+  `action` step kind no longer warns.
 
 ## Problem
 RFC 003 parses `uses: owner/repo[/path]@ref` steps (step kind `action`) but warns "GitHub

@@ -21,6 +21,8 @@ type Decoder struct {
 	job     *Job      // the job being decoded (nil: workflow level)
 	steps   []string  // ids of the job's steps decoded so far
 	pending []pending // expressions checked once their job is known
+	// scopes overrides scopeContexts (action.yml: no secrets).
+	scopes *[len(scopeContexts)][]string
 }
 
 // pending is an expression waiting for its scope's types.
