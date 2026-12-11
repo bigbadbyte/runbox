@@ -6,7 +6,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q37. Management endpoints: how far admin reaches, where API-issued tokens live
 
-- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 8).
+- **RFC:** [009](rfc/archive/009-control-plane-follow-ups.md) (slice 8).
 - **Blocking:** no.
 - **Context:** slice 8 asks for `pools`, `workers` and `tokens` endpoints. Tokens issued over
   the API must outlive a restart; who may call these endpoints is open.
@@ -27,7 +27,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q36. OIDC sign-in: which issuer, claims and scope mapping
 
-- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 7).
+- **RFC:** [009](rfc/archive/009-control-plane-follow-ups.md) (slice 7).
 - **Blocking:** no (static tokens keep working; OIDC is off unless `-oidc` is given).
 - **Context:** RFC 009 asks for an OIDC `Auth`. Which issuer the owner will use (GitHub Actions
   tokens, Google, Keycloak, Dex…), and which claims carry group membership, is unknown.
@@ -46,7 +46,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q35. Secret and variable scopes: which layers, and where they live
 
-- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 7); environments: RFC 007.
+- **RFC:** [009](rfc/archive/009-control-plane-follow-ups.md) (slice 7); environments: RFC 007.
 - **Blocking:** no.
 - **Context:** RFC 009 asks for scopes "global / project / environment". runbox is single
   tenant (Q23) and has no project object; job `environment` isn't decoded yet (RFC 007).
@@ -64,7 +64,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q34. Admission: capacity as a per-run ceiling
 
-- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 6).
+- **RFC:** [009](rfc/archive/009-control-plane-follow-ups.md) (slice 6).
 - **Blocking:** no.
 - **Context:** workers and pools should lease only runs a host can admit.
 - **Default used:** a worker's or pool runner's capacity (`-cpus/-memory-mb/-disk-mb`; a pool's
@@ -78,7 +78,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q33. Webhooks: which forges, and where hooks are configured
 
-- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 5), [007](rfc/backlog/007-more-triggers-and-environments.md).
+- **RFC:** [009](rfc/archive/009-control-plane-follow-ups.md) (slice 5), [007](rfc/backlog/007-more-triggers-and-environments.md).
 - **Blocking:** no.
 - **Context:** `POST /api/v1/hooks/{forge}` needs a forge format and per-hook secrets.
 - **Default used:** one forge, `github` (GitHub's `X-Hub-Signature-256` HMAC-SHA256; Gitea and
@@ -91,7 +91,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q32. How untrusted runs (fork pull requests) are isolated
 
-- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 5), RFC 005 design 8.
+- **RFC:** [009](rfc/archive/009-control-plane-follow-ups.md) (slice 5), RFC 005 design 8.
 - **Blocking:** no.
 - **Context:** RFC 009 says untrusted events run "with the `untrusted` sandbox preset". The
   local runner isolates nothing, and today's runners don't pick a preset per run.
@@ -105,7 +105,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q31. Workflow registry: name rules and how `runbox submit` names a registered workflow
 
-- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 4).
+- **RFC:** [009](rfc/archive/009-control-plane-follow-ups.md) (slice 4).
 - **Blocking:** no.
 - **Context:** registered workflows need names safe in URLs and files; the CLI must tell a file
   argument from a registered name.
@@ -118,7 +118,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q30. Re-run failed jobs: run their succeeded `needs` again?
 
-- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 2).
+- **RFC:** [009](rfc/archive/009-control-plane-follow-ups.md) (slice 2).
 - **Blocking:** no.
 - **Context:** GitHub's "re-run failed jobs" keeps the succeeded jobs and reuses their outputs.
   The run store keeps job states but not job outputs, so a re-run can't feed a failed job the

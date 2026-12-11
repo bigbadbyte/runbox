@@ -73,15 +73,10 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   `scripts/ci.yml`; live `TestLiveHubRun` on sysbox. Follow-up RFC 008 (backlog; Q26).
 - **RFC 005 DONE** (`rfc/archive/`, `cb696dd`): control plane (`control/*`, `runbox server|
   submit|runs|logs|cancel|worker|vars|secrets`), CI driver `runbox`, live
-  `scripts/test-runbox-live.sh`. Follow-up: [RFC 009](rfc/wip/009-control-plane-follow-ups.md).
-- **RFC 009 WIP** ([wip](rfc/wip/009-control-plane-follow-ups.md)), branch `job-spec`: slices 1
-  (timeouts → `timed-out`, `-run-timeout`) 2 (`runbox rerun [-failed]`, API `/rerun`), 3 (retry attempts in
-  events), 4 (registry: `runbox workflows push|list|show`, `submit -registered`) and 5
-  (triggers: cron, `POST /api/v1/hooks/{forge}`, `-hooks`, untrusted runs) and 6 (admission:
-  run `needs`, worker `-cpus/-memory-mb/-disk-mb`, pool capacity) done; 7 (ports) done:
-  LogStore (`-logs`), Notifier (`-notify-url/-notify-key`), artifact endpoints (`-artifacts`,
-  `runbox artifacts`), secret scopes (`-scope workflow:<name>`, Q35), OIDC (`-oidc`, Q36);
-  8 (management: `runbox admin`, scope `admin`, Q37) done. RFC 009 complete. Other backlog: RFC 006, 007, 008.
-  Open: Q24–Q37 (non-blocking).
+  `scripts/test-runbox-live.sh`.
+- **RFC 009 DONE** ([archive](rfc/archive/009-control-plane-follow-ups.md), `cf62d10`):
+  timeouts, re-runs, retries, registry, triggers, admission, ports (logs, notifier, artifacts,
+  secret scopes, OIDC), management (`runbox admin`). Open defaults Q30–Q37 (non-blocking).
+- Next: backlog RFC 006, 007 or 008 (none in WIP). Open: Q24–Q37 (non-blocking).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

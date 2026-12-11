@@ -1,7 +1,7 @@
 ---
 id: "009"
 title: "Control plane follow-ups: workflow registry, re-runs, retries and timeouts, triggers, more ports"
-state: WIP
+state: DONE
 owner: claude
 depends: ["005"]
 ---
@@ -9,7 +9,10 @@ depends: ["005"]
 # RFC 009 — control plane follow-ups
 
 ## Status
-Proposed 2026-12-11, split from RFC 005 when it closed. RFC 005's acceptance criteria were met
+DONE 2026-12-11 at commit `cf62d10` (branch `claude/job-spec`): all eight slices and every
+acceptance box; gate green. Left to other tickets: `uses: registry/…` (RFC 006), environment
+scopes and job `environment` (RFC 007), artifact steps in runners (RFC 008); open defaults
+Q30–Q37. Proposed 2026-12-11, split from RFC 005 when it closed. RFC 005's acceptance criteria were met
 (API, scheduler, store, workers, `runbox` CI driver, vars and secrets, the end-to-end test with
 a local daemon), but parts of its design were not built. They are listed here so nothing is
 lost. Questions already open: QUESTIONS.md Q22 (web UI), Q23 (tenancy), Q24 (GitHub
