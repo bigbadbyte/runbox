@@ -1,7 +1,7 @@
 ---
 id: "007"
 title: "More `on:` events and deployment `environment`"
-state: WIP
+state: DONE
 owner: claude
 depends: ["003", "005"]
 ---
@@ -9,7 +9,9 @@ depends: ["003", "005"]
 # RFC 007 — more triggers and environments
 
 ## Status
-WIP since 2026-12-11 (owner claude). Proposed 2026-12-10 as an RFC 003 follow-up.
+DONE 2026-12-11 at commit `8cfcfe0` (branch `claude/job-spec`): both slices and every
+acceptance box; gate green there. Proposed 2026-12-10 as an RFC 003 follow-up. Open defaults
+Q38, Q39 (non-blocking).
 - Slice 1 (triggers) done 2026-12-11 (Q38): `spec/events.go` (`Activity`, registered
   `activityTrigger`s with schemas), `trigger.Filter`/`RegisterFilter` (per-event matching;
   `control/trigger/activity.go`), GitHub parsers per event (`github_events.go`), recorded
@@ -72,7 +74,7 @@ from an `ignored` key-table entry to a decoded `Job.Environment`.
 - [x] `environment` with an approval rule blocks the job until approved (RFC 005 API):
   `control/api/environments_test.go` `TestApprove`, `control/client` `TestRemoteEnvironment`,
   `cli` `TestApproveReject`.
-- [ ] Gate green; caps; ≥ 90 % coverage.
+- [x] Gate green; caps; ≥ 90 % coverage (`scripts/gate.sh` OK at `8cfcfe0`).
 
 ## Open questions
 - Which forge webhooks come first (GitHub, Gitea/Forgejo): GitHub's format, which Gitea and

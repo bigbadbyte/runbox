@@ -77,8 +77,10 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 - **RFC 009 DONE** ([archive](rfc/archive/009-control-plane-follow-ups.md), `cf62d10`):
   timeouts, re-runs, retries, registry, triggers, admission, ports (logs, notifier, artifacts,
   secret scopes, OIDC), management (`runbox admin`). Open defaults Q30–Q37 (non-blocking).
-- **RFC 007 WIP** ([ticket](rfc/wip/007-more-triggers-and-environments.md)): slice 1
-  (release, issues, issue_comment, merge_group, workflow_run; runbox runs chain, Q38) done.
-  Next: slice 2, job `environment` (design in the ticket). Open: Q24–Q38 (non-blocking).
+- **RFC 007 DONE** ([archive](rfc/archive/007-more-triggers-and-environments.md), `8cfcfe0`):
+  more `on:` events and `workflow_run` chaining (Q38); deployment environments (rules file,
+  `environment:` value scope, waiting runs with `runbox approve|reject`, Q39).
+  Open: Q24–Q39 (non-blocking).
+- **Next:** backlog RFC 006 (run GitHub actions) or RFC 008 (artifact runner steps; Q26).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

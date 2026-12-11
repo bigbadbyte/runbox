@@ -6,7 +6,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q39. Deployment environments: what approval holds, what a refusal fails
 
-- **RFC:** [007](rfc/wip/007-more-triggers-and-environments.md) (slice 2).
+- **RFC:** [007](rfc/archive/007-more-triggers-and-environments.md) (slice 2).
 - **Blocking:** no.
 - **Context:** one queue item runs all of a run's jobs on one worker (Q27/Q28), so runbox
   can't hold a single job of a running run the way GitHub does.
@@ -26,7 +26,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q38. More `on:` events: what fires, and how `workflow_run` follows runs
 
-- **RFC:** [007](rfc/wip/007-more-triggers-and-environments.md) (slice 1).
+- **RFC:** [007](rfc/archive/007-more-triggers-and-environments.md) (slice 1).
 - **Blocking:** no.
 - **Context:** RFC 007 adds `release`, `issues`, `issue_comment`, `merge_group` and
   `workflow_run`. GitHub runs some of these from the default branch, and `workflow_run` can
