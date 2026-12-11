@@ -55,7 +55,10 @@ func operation(rt route, schemas map[string]any) map[string]any {
 	if params != nil {
 		op["parameters"] = params
 	}
-	if rt.Request != nil {
+	switch {
+	case rt.Upload:
+		op["requestBody"] = map[string]any{"required": true, "content": bytesOf()}
+	case rt.Request != nil:
 		op["requestBody"] = map[string]any{"required": true, "content": jsonOf(named(rt.Request, schemas))}
 	}
 	return op
@@ -68,6 +71,9 @@ func param(name, in string, required bool) map[string]any {
 // contentOf is the success reply: JSON, or a stream of events each holding
 // one JSON value.
 func contentOf(rt route, schemas map[string]any) map[string]any {
+	if rt.Download {
+		return bytesOf()
+	}
 	if rt.Stream {
 		// OpenAPI 3.1 can't type stream items (3.2's itemSchema): an extension says it.
 		return map[string]any{"text/event-stream": map[string]any{"schema": map[string]any{"type": "string"},
@@ -78,6 +84,10 @@ func contentOf(rt route, schemas map[string]any) map[string]any {
 
 func jsonOf(schema any) map[string]any {
 	return map[string]any{"application/json": map[string]any{"schema": schema}}
+}
+
+func bytesOf() map[string]any {
+	return map[string]any{"application/octet-stream": map[string]any{"schema": map[string]any{"type": "string", "format": "binary"}}}
 }
 
 func ref(name string) map[string]any { return map[string]any{"$ref": "#/components/schemas/" + name} }

@@ -21,6 +21,7 @@ import (
 	"github.com/bigbadbyte/runbox/control/trigger"
 	"github.com/bigbadbyte/runbox/control/worker"
 	"github.com/bigbadbyte/runbox/run/exec"
+	rstore "github.com/bigbadbyte/runbox/run/store"
 )
 
 // StoreOpener opens the store of `runbox server -store <name>:<arg>`
@@ -67,7 +68,7 @@ func (serverCmd) Summary() string {
 type serverFlags struct {
 	addr, store, tokens, cert, key, runner, workdir string
 	vars, secrets, secretsKey, hooks, logs          string
-	notifyURL, notifyKey                            string
+	notifyURL, notifyKey, artifacts                 string
 	workers                                         int
 	runTimeout                                      time.Duration
 }
@@ -94,6 +95,7 @@ func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.secrets, "secrets", "", "secrets file, sealed with -secrets-key (\"\": no secrets)")
 	fs.StringVar(&f.secretsKey, "secrets-key", "", "the secrets file's key file (runbox server key makes one)")
 	fs.StringVar(&f.logs, "logs", "", "keep run logs in files under this directory, not in the store (\"\": in the store)")
+	fs.StringVar(&f.artifacts, "artifacts", "", "keep run artifacts in files under this directory (\"\": no artifacts)")
 	fs.StringVar(&f.notifyURL, "notify-url", "", "POST each ended run to this URL as JSON (\"\": no notifications)")
 	fs.StringVar(&f.notifyKey, "notify-key", "", "a key file: sign notifications with its contents (header "+notify.SignatureHeader+")")
 	fs.StringVar(&f.hooks, "hooks", "", "webhooks file (JSON: {\"<name>\": {\"forge\": \"github\", \"secret\": …, \"workflows\": […]}}; \"\": none)")
@@ -155,7 +157,15 @@ func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
 	report := func(err error) { fmt.Fprintf(io.Stderr, "runbox server: %v\n", err) }
 	return server.Serve(ctx, ln, server.Config{Store: st, Queue: sched.New(wallClock{}, time.Minute), Auth: toks,
 		Workers: workers, CertFile: f.cert, KeyFile: f.key, Report: report, Vars: vars, Secrets: secrets,
-		Hooks: hooks, Notifier: notifier})
+		Hooks: hooks, Notifier: notifier, Artifacts: artifactStore(f.artifacts)})
+}
+
+// artifactStore is the -artifacts directory (nil: none).
+func artifactStore(dir string) rstore.Artifacts {
+	if dir == "" {
+		return nil
+	}
+	return rstore.ArtifactDir{Dir: dir}
 }
 
 // notifier is the -notify-url webhook, signed with -notify-key's contents.

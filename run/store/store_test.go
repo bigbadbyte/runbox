@@ -115,7 +115,7 @@ func TestArtifactNames(t *testing.T) {
 	a := ArtifactDir{Dir: t.TempDir()}
 	long := strings.Repeat("x", 600)
 	for _, c := range [][2]string{{"", "n"}, {"..", "n"}, {"r", "a/b"}, {"r", "."}, {"r", ".tmp-1"}, {"r", long}, {"r/x", "n"}} {
-		if err := a.Put(ctx, c[0], c[1], strings.NewReader("")); err == nil || !strings.Contains(err.Error(), "store: bad") {
+		if err := a.Put(ctx, c[0], c[1], strings.NewReader("")); !errors.Is(err, ErrName) || !strings.Contains(err.Error(), "store: bad") {
 			t.Errorf("%q: %v", c, err)
 		}
 		if _, err := a.Get(ctx, c[0], c[1]); err == nil {

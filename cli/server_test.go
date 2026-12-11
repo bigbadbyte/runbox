@@ -60,9 +60,11 @@ func TestServerStart(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var state string
+	var noRun api.Error
 	errb := &syncBuf{onServe: func(addr string) {
 		defer cancel()
 		state = submitAndWait(t, "http://"+addr, tok)
+		_ = httpJSON("GET http://"+addr+"/api/v1/runs/x/artifacts", tok, nil, &noRun)
 	}}
 	logs := t.TempDir()
 	signed := make(chan bool, 1)
@@ -74,10 +76,13 @@ func TestServerStart(t *testing.T) {
 	key := t.TempDir() + "/notify.key"
 	_ = os.WriteFile(key, []byte("k\n"), 0o600)
 	code := Root().Run(ctx, []string{"server", "start", "-listen", "127.0.0.1:0", "-tokens", tokens, "-runner", "local",
-		"-workdir", t.TempDir(), "-run-timeout", "1m", "-hooks", hooksFile(t), "-logs", logs,
+		"-workdir", t.TempDir(), "-run-timeout", "1m", "-hooks", hooksFile(t), "-logs", logs, "-artifacts", t.TempDir(),
 		"-notify-url", hook.URL, "-notify-key", key}, IO{Stdout: io.Discard, Stderr: errb})
 	if code != ExitOK || state != "succeeded" || !strings.Contains(errb.String(), "1 workers") {
 		t.Fatal(code, state, errb.String())
+	}
+	if noRun.Code != "not-found" {
+		t.Fatal("-artifacts: an unknown run's artifacts:", noRun)
 	}
 	if !<-signed {
 		t.Fatal("notification not signed")

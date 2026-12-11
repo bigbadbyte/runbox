@@ -148,7 +148,7 @@ func validNames(run, name string) error {
 		return err
 	}
 	if strings.HasPrefix(name, ".tmp-") {
-		return errors.New("store: bad artifact " + quote(name))
+		return fmt.Errorf("%w artifact %s", ErrName, quote(name))
 	}
 	return validName("artifact", name)
 }

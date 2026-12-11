@@ -14,6 +14,7 @@ import (
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
 	"github.com/bigbadbyte/runbox/control/trigger"
+	rstore "github.com/bigbadbyte/runbox/run/store"
 )
 
 // Server serves the API.
@@ -30,6 +31,10 @@ type Server struct {
 	// Workflows is the workflow registry (nil: none; its endpoints answer
 	// 404 no-store and runs must carry their source).
 	Workflows store.Workflows
+	// Artifacts keep the runs' artifacts (nil: none; their endpoints
+	// answer 404 no-store). MaxArtifact caps an upload (0: 1 GiB).
+	Artifacts   rstore.Artifacts
+	MaxArtifact int64
 	// Hooks are the forge webhooks whose signed deliveries fire registered
 	// workflows (nil, or no Workflows: /api/v1/hooks answers 404 no-store).
 	Hooks trigger.Hooks
@@ -49,6 +54,9 @@ type route struct {
 	Response     any      // a sample of the JSON reply (OpenAPI)
 	Status       int      // the success status
 	Stream       bool     // the reply is text/event-stream of Response
+	// Upload and Download: the request body or the reply is raw bytes
+	// (application/octet-stream), not JSON.
+	Upload, Download bool
 	// Public routes take no token: the handler authenticates the request
 	// itself (a webhook's signature).
 	Public bool
@@ -138,6 +146,9 @@ var Codes = []struct {
 	{ErrNoPools, "no-pools", http.StatusNotFound},
 	{ErrNoStore, "no-store", http.StatusNotFound},
 	{kv.ErrName, "bad-name", http.StatusBadRequest},
+	{rstore.ErrNotFound, "no-artifact", http.StatusNotFound},
+	{rstore.ErrExists, "artifact-exists", http.StatusConflict},
+	{rstore.ErrName, "bad-artifact-name", http.StatusBadRequest},
 }
 
 func writeErr(w http.ResponseWriter, err error) {

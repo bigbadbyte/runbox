@@ -27,7 +27,7 @@ tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md]
 | Workflow spec: GitHub Actions syntax + runbox extensions, expressions, JSON Schema | `spec`, `spec/expr`, `spec/inputs` | done (RFC 003) |
 | Running workflows: planner, executor, in-box agent, runners, ports | `run/plan`, `run/exec`, `run/agent`, `run/hubrun`, `run/local`, `run/logs`, `run/secrets`, `run/store`, `cmd/runbox-agent` | done (RFC 004) |
 | Control plane: queue (priority, concurrency groups, leases), state store, `/api/v1` (SSE event stream), workers (in process or remote) | `control/sched`, `control/store`, `control/api`, `control/ledger`, `control/worker`, `control/server` | RFC 005 done; follow-ups RFC 009 (WIP) |
-| Command line: `runbox spec validate\|schema`, `runbox run`, `runbox server start\|token\|key`, `runbox submit\|runs\|logs\|cancel\|rerun`, `runbox workflows push\|list\|show`, `runbox vars\|secrets`, `runbox worker` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
+| Command line: `runbox spec validate\|schema`, `runbox run`, `runbox server start\|token\|key`, `runbox submit\|runs\|logs\|cancel\|rerun`, `runbox workflows push\|list\|show`, `runbox artifacts list\|get`, `runbox vars\|secrets`, `runbox worker` | `cli`, `cmd/runbox` | `spec`: done; `run`: done (RFC 004) |
 
 ### Properties and presets (RFC 056)
 
@@ -331,6 +331,11 @@ runbox server start -tokens tokens -store sqlite:state.db -logs /var/lib/runbox/
 # a JSON POST to a URL when a run ends (event run.ended; with -notify-key, signed:
 # X-Runbox-Signature-256: sha256=<HMAC-SHA256 of the body>); 3 tries, sent in the background
 runbox server start -tokens tokens -notify-url https://chat.example/hook -notify-key notify.key …
+
+# artifacts: workers store their leased run's files (PUT /api/v1/worker/artifacts/{name}?<lease>,
+# names written once, 1 GiB cap); readers list and download them
+runbox server start -tokens tokens -artifacts /var/lib/runbox/artifacts …
+runbox artifacts list <run-id>                 # runbox artifacts get [-o file] <run-id> <name>
 
 # vars and secrets (vars.NAME, secrets.NAME in workflows)
 runbox server key > secrets.key && chmod 600 secrets.key

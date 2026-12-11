@@ -20,6 +20,7 @@ import (
 	"github.com/bigbadbyte/runbox/control/store"
 	"github.com/bigbadbyte/runbox/control/trigger"
 	"github.com/bigbadbyte/runbox/control/worker"
+	rstore "github.com/bigbadbyte/runbox/run/store"
 )
 
 // Config is a server.
@@ -43,6 +44,8 @@ type Config struct {
 	// Notifier is told of each run that ends, in the background (nil: no
 	// one); its failures go to Report.
 	Notifier notify.Notifier
+	// Artifacts keep the runs' artifacts (nil: none).
+	Artifacts rstore.Artifacts
 	// TLS: both or neither (plain HTTP; keep it on loopback).
 	CertFile, KeyFile string
 	Report            func(error) // worker errors (nil: dropped)
@@ -130,7 +133,8 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 		go func() { defer wg.Done(); s.Run(wctx, 5*time.Second) }()
 	}
 	a := &api.Server{Store: cfg.Store, Queue: cfg.Queue, Auth: api.Chain{cfg.Auth, cfg.Runners},
-		Runners: cfg.Runners, Vars: cfg.Vars, Secrets: cfg.Secrets, Workflows: registry(cfg), Hooks: cfg.Hooks}
+		Runners: cfg.Runners, Vars: cfg.Vars, Secrets: cfg.Secrets, Workflows: registry(cfg), Hooks: cfg.Hooks,
+		Artifacts: cfg.Artifacts}
 	srv := &http.Server{Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	if a.Workflows != nil {
 		c := &trigger.Cron{Registry: a.Workflows, Submit: a, Every: cfg.CronEvery, Report: cfg.Report}

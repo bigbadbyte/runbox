@@ -7,6 +7,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 )
@@ -17,6 +18,10 @@ var ErrNotFound = errors.New("store: not found")
 // ErrExists: the entry is already there (cache keys and artifact names are
 // written once, as on GitHub).
 var ErrExists = errors.New("store: already exists")
+
+// ErrName: a run, key or artifact name can't be stored (empty, too long,
+// or holding a path separator).
+var ErrName = errors.New("store: bad")
 
 // Caches keep job caches by key (the `caches:` key of a job).
 type Caches interface {
@@ -37,7 +42,7 @@ type Artifacts interface {
 // validName refuses names that could leave the store's directory.
 func validName(what, s string) error {
 	if s == "" || len(s) > 512 || strings.ContainsAny(s, "/\\\x00") || s == "." || s == ".." {
-		return errors.New("store: bad " + what + " " + quote(s))
+		return fmt.Errorf("%w %s %s", ErrName, what, quote(s))
 	}
 	return nil
 }

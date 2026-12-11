@@ -131,7 +131,15 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
   `notify.Notifier`, default `notify.Webhook` (JSON `run.ended`, HMAC header
   `X-Runbox-Signature-256`), `notify.Sender` (background, in order, retries with back-off, bounded
   queue, drains on stop), contract `notifytest`; `server.Config.Notifier`, CLI `-notify-url`,
-  `-notify-key <file>`. Next: artifacts, secret scopes, OIDC.
+  `-notify-key <file>`. Artifacts (port `run/store.Artifacts`, default `ArtifactDir`, now with
+  `ErrName`): `api.Server.Artifacts`/`MaxArtifact` (1 GiB), worker routes
+  `PUT|GET /api/v1/worker/artifacts/{name}` and `GET /api/v1/worker/artifacts` with the lease in
+  the query (`api.LeaseQuery`; only the current lease, a runner only its own), reader routes
+  `GET /api/v1/runs/{id}/artifacts[/{name}]`; raw bodies in the route table (`Upload`,
+  `Download`: `application/octet-stream` in OpenAPI); codes `no-artifact`, `artifact-exists`,
+  `bad-artifact-name`; client `PutArtifact`/`LeaseArtifact(s)`/`Artifact(s)`; CLI
+  `runbox server start -artifacts <dir>`, `runbox artifacts list|get`. Runner steps that upload
+  and download: RFC 008. Next: secret scopes, OIDC.
 
 ## Design
 - Everything stays behind the RFC 005 ports (`store.Store`, `sched.Queue`, `kv.Store`,

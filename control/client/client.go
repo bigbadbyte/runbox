@@ -60,22 +60,26 @@ func (c *Client) http() *http.Client {
 // do sends "METHOD path" with an optional JSON body and returns the
 // response; error statuses become *Error.
 func (c *Client) do(ctx context.Context, call string, body any) (*http.Response, error) {
-	method, path, _ := strings.Cut(call, " ")
-	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		rd = bytes.NewReader(b)
+	if body == nil {
+		return c.send(ctx, call, "", nil)
 	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	return c.send(ctx, call, "application/json", bytes.NewReader(b))
+}
+
+// send sends "METHOD path" with an optional body of type ct.
+func (c *Client) send(ctx context.Context, call, ct string, rd io.Reader) (*http.Response, error) {
+	method, path, _ := strings.Cut(call, " ")
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.Base, "/")+path, rd)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if ct != "" {
+		req.Header.Set("Content-Type", ct)
 	}
 	resp, err := c.http().Do(req)
 	if err != nil {
