@@ -36,8 +36,12 @@ func operation(rt route, schemas map[string]any) map[string]any {
 	errRef := map[string]any{"description": "error", "content": jsonOf(ref("Error"))}
 	op := map[string]any{
 		"summary":   rt.Summary,
-		"x-scope":   string(rt.Scope),
 		"responses": map[string]any{strconv.Itoa(rt.Status): map[string]any{"description": "ok", "content": contentOf(rt, schemas)}, "default": errRef},
+	}
+	if rt.Public {
+		op["security"] = []any{} // authenticated by the handler (a signature)
+	} else {
+		op["x-scope"] = string(rt.Scope)
 	}
 	var params []any
 	for _, seg := range strings.Split(rt.Path, "/") {

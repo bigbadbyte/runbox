@@ -81,6 +81,13 @@ type Run struct {
 	CancelInProgress bool
 	Labels           []string // runs-on labels a worker needs
 	RerunOf          string   // the run this one re-runs ("": a fresh submit)
+	// Event is what started the run (github.event_name; "": workflow_dispatch).
+	Event string
+	// Untrusted runs (fork pull requests) get no secrets.
+	Untrusted bool
+	// Payload is a JSON object merged into the github context (a trigger's
+	// event, ref, sha; nil: none).
+	Payload []byte
 }
 
 // Event is one entry of a run's log; Seq is assigned by the store (1, 2, …).

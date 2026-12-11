@@ -15,6 +15,7 @@ import (
 	"github.com/bigbadbyte/runbox/control/api"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
+	"github.com/bigbadbyte/runbox/control/trigger"
 	"github.com/bigbadbyte/runbox/control/worker"
 	"github.com/bigbadbyte/runbox/run/exec"
 )
@@ -150,6 +151,39 @@ func TestServe(t *testing.T) {
 	if run.State != "succeeded" {
 		t.Fatal(run)
 	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A registered workflow's schedule fires (each minute: at once), and a
+// signed webhook reaches the API without a token.
+func TestServeTriggers(t *testing.T) {
+	st := store.NewMemory()
+	src := "on: {schedule: [{cron: '* * * * *'}]}\njobs:\n  a: {runs-on: x, steps: [{run: \"true\"}]}\n"
+	_, _ = st.PutWorkflow(bg, store.Workflow{Name: "tick", Version: "v", Source: []byte(src), Created: time.Now()})
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	ctx, cancel := context.WithCancel(bg)
+	done := make(chan error, 1)
+	go func() {
+		done <- Serve(ctx, ln, Config{Store: st, Queue: newQueue(), Auth: api.Tokens{}, CronEvery: time.Millisecond,
+			Hooks: trigger.StaticHooks{}})
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	var runs []store.Run
+	for len(runs) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+		runs, _ = st.ListRuns(bg, store.Filter{})
+	}
+	if len(runs) == 0 || runs[0].Event != "schedule" || !strings.HasPrefix(runs[0].ID, "cron-") {
+		t.Fatalf("%+v", runs)
+	}
+	resp, err := http.Post("http://"+ln.Addr().String()+"/api/v1/hooks/github", "application/json", strings.NewReader("{}"))
+	if err != nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatal(resp, err)
+	}
+	resp.Body.Close()
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)

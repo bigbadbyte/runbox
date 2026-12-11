@@ -29,7 +29,7 @@ func (s *Server) rerun(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	run, item, err := s.planned(store.Run{Workflow: old.Workflow, Source: old.Source, Inputs: old.Inputs, Priority: old.Priority,
-		RerunOf: old.ID}, p)
+		RerunOf: old.ID, Event: old.Event, Untrusted: old.Untrusted, Payload: old.Payload}, p)
 	if err != nil {
 		return err
 	}

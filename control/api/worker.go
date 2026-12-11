@@ -34,6 +34,8 @@ type (
 	WorkJSON struct {
 		Run    RunJSON `json:"run"`
 		Source string  `json:"source"`
+		// Payload is the trigger's github context (event, ref, sha, …).
+		Payload json.RawMessage `json:"payload,omitempty"`
 	}
 	// RecordJSON is an event of a job instance.
 	RecordJSON struct {
@@ -134,7 +136,7 @@ func (s *Server) complete(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) start(w http.ResponseWriter, r *http.Request) error {
 	return withLease(w, r, func(l sched.Lease) (any, error) {
 		run, err := s.ledger().Start(r.Context(), l)
-		return WorkJSON{Run: runJSON(run), Source: string(run.Source)}, err
+		return WorkJSON{Run: runJSON(run), Source: string(run.Source), Payload: run.Payload}, err
 	})
 }
 

@@ -35,16 +35,38 @@ func (w *Worker) execute(ctx context.Context, l sched.Lease, run store.Run, dir 
 	if err != nil {
 		return nil, fmt.Errorf("vars and secrets: %w", err)
 	}
+	gh, err := githubContext(run, wf, dir)
+	if err != nil {
+		return nil, err
+	}
 	rec := &recorder{w: w, ctx: context.WithoutCancel(ctx), lease: l} // a cancelled run's last events count too
 	runner, err := w.Runner(Job{Run: run, Workdir: dir, Events: rec.event, Secrets: vals.Secrets})
 	if err != nil {
 		return nil, err
 	}
 	ctxs := map[string]any{"inputs": orEmpty(run.Inputs), "vars": anyMap(vals.Vars), "runbox": map[string]any{"workflow": run.Workflow,
-		"workspace": dir}, "github": map[string]any{"event_name": "workflow_dispatch", "workspace": dir, "run_id": run.ID,
-		"workflow": wf.Name.Value, "event": map[string]any{}}}
+		"workspace": dir}, "github": gh}
 	rep := exec.Run(ctx, p, exec.Config{Runner: runner, Contexts: ctxs})
 	return rep, rec.err()
+}
+
+// githubContext is the run's github context: its trigger's payload, then
+// what the worker sets (the payload can't override those).
+func githubContext(run store.Run, wf *spec.Workflow, dir string) (map[string]any, error) {
+	gh := map[string]any{"event": map[string]any{}}
+	if len(run.Payload) > 0 {
+		if err := json.Unmarshal(run.Payload, &gh); err != nil {
+			return nil, fmt.Errorf("trigger payload: %w", err)
+		}
+	}
+	event := run.Event
+	if event == "" {
+		event = "workflow_dispatch"
+	}
+	for k, v := range map[string]any{"event_name": event, "workspace": dir, "run_id": run.ID, "workflow": wf.Name.Value} {
+		gh[k] = v
+	}
+	return gh, nil
 }
 
 func anyMap(m map[string]string) map[string]any {

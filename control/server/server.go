@@ -17,6 +17,7 @@ import (
 	"github.com/bigbadbyte/runbox/control/ledger"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
+	"github.com/bigbadbyte/runbox/control/trigger"
 	"github.com/bigbadbyte/runbox/control/worker"
 )
 
@@ -32,8 +33,12 @@ type Config struct {
 	// Vars and Secrets keep the runs' variables and secrets (nil: none, and
 	// their endpoints answer 404 no-store).
 	Vars, Secrets kv.Store
-	// Workflows is the workflow registry (nil: Store, when it is one).
+	// Workflows is the workflow registry (nil: Store, when it is one). With
+	// one, its workflows' on.schedule fires (checked every CronEvery; 0: 10s).
 	Workflows store.Workflows
+	CronEvery time.Duration
+	// Hooks are the forge webhooks (nil: /api/v1/hooks answers 404).
+	Hooks trigger.Hooks
 	// TLS: both or neither (plain HTTP; keep it on loopback).
 	CertFile, KeyFile string
 	Report            func(error) // worker errors (nil: dropped)
@@ -64,7 +69,7 @@ func Recover(ctx context.Context, st store.Store, q *sched.Queue) error {
 	sort.SliceStable(runs, func(i, j int) bool { return runs[i].Created.Before(runs[j].Created) })
 	for _, r := range runs {
 		cancelled, err := q.Enqueue(sched.Item{ID: r.ID, Priority: r.Priority, Group: r.Group, CancelInProgress: r.CancelInProgress,
-			Labels: r.Labels})
+			Labels: r.Labels, Untrusted: r.Untrusted})
 		if err != nil {
 			return err
 		}
@@ -111,12 +116,17 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 	if cfg.Runners == nil {
 		cfg.Runners = &api.MemRunners{}
 	}
-	srv := &http.Server{Handler: (&api.Server{Store: cfg.Store, Queue: cfg.Queue, Auth: api.Chain{cfg.Auth, cfg.Runners},
-		Runners: cfg.Runners, Vars: cfg.Vars, Secrets: cfg.Secrets, Workflows: registry(cfg)}).Handler(),
-		ReadHeaderTimeout: 10 * time.Second}
+	a := &api.Server{Store: cfg.Store, Queue: cfg.Queue, Auth: api.Chain{cfg.Auth, cfg.Runners},
+		Runners: cfg.Runners, Vars: cfg.Vars, Secrets: cfg.Secrets, Workflows: registry(cfg), Hooks: cfg.Hooks}
+	srv := &http.Server{Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	var wg sync.WaitGroup
 	wctx, stopWorkers := context.WithCancel(ctx)
 	defer func() { stopWorkers(); wg.Wait() }()
+	if a.Workflows != nil {
+		c := &trigger.Cron{Registry: a.Workflows, Submit: a, Every: cfg.CronEvery, Report: cfg.Report}
+		wg.Add(1)
+		go func() { defer wg.Done(); c.Run(wctx) }()
+	}
 	for _, w := range cfg.Workers {
 		loc := ledger.Local{Store: cfg.Store, Queue: cfg.Queue, Vars: cfg.Vars, Secrets: cfg.Secrets}
 		w.Queue, w.Ledger = loc, loc

@@ -125,6 +125,9 @@ func TestOpenAPIGolden(t *testing.T) {
 func TestAuth(t *testing.T) {
 	f := newFixture(t)
 	for _, rt := range routes {
+		if rt.Public {
+			continue // TestHook*: a signature instead
+		}
 		path := strings.ReplaceAll(rt.Path, "{id}", "x")
 		var e Error
 		if code := f.do(t, "", rt.Method+" "+path, nil, &e); code != http.StatusUnauthorized || e.Error == "" {

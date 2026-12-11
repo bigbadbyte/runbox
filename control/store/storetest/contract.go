@@ -45,6 +45,7 @@ var (
 func run(id, wf string, s store.State, at time.Time) store.Run {
 	return store.Run{ID: id, Workflow: wf, State: s, Created: at, Inputs: map[string]any{"n": 1.0}, Source: []byte("on: push"),
 		Priority: 2, Group: "g-" + wf, CancelInProgress: true, Labels: []string{"linux", "x64"}, RerunOf: "r0",
+		Event: "push", Untrusted: true, Payload: []byte(`{"ref":"main"}`),
 		Jobs: []store.Job{{Name: "build", State: s, Steps: 3}}}
 }
 
@@ -72,8 +73,12 @@ func createGet(t T, s store.Store) {
 // asCreated: r is run("r1", "ci", …) as stored.
 func asCreated(r store.Run) bool {
 	queue := r.Priority == 2 && r.Group == "g-ci" && r.CancelInProgress && len(r.Labels) == 2 && r.Labels[1] == "x64" && r.RerunOf == "r0"
-	return queue && r.Workflow == "ci" && r.Jobs[0].Steps == 3 && r.Inputs["n"] == 1.0 && r.Created.Equal(t0) &&
+	return queue && triggered(r) && r.Workflow == "ci" && r.Jobs[0].Steps == 3 && r.Inputs["n"] == 1.0 && r.Created.Equal(t0) &&
 		string(r.Source) == "on: push"
+}
+
+func triggered(r store.Run) bool {
+	return r.Event == "push" && r.Untrusted && string(r.Payload) == `{"ref":"main"}`
 }
 
 func list(t T, s store.Store) {
@@ -178,7 +183,7 @@ func eventReads(t T, s store.Store) {
 func isolation(t T, s store.Store) {
 	r := run("r1", "ci", store.Queued, t0)
 	check(t, s.CreateRun(ctx, r))
-	r.Jobs[0].Name, r.Inputs["n"], r.Source[0] = "changed", 2.0, 'X'
+	r.Jobs[0].Name, r.Inputs["n"], r.Source[0], r.Payload[0] = "changed", 2.0, 'X', 'X'
 	got, _ := s.GetRun(ctx, "r1")
 	got.Jobs[0].Name = "changed"
 	data := []byte("x")
@@ -186,7 +191,7 @@ func isolation(t T, s store.Store) {
 	data[0] = 'y'
 	again, _ := s.GetRun(ctx, "r1")
 	evs, _ := s.Events(ctx, "r1", 0, 0)
-	if again.Jobs[0].Name != "build" || again.Inputs["n"] != 1.0 || string(evs[0].Data) != "x" || again.Source[0] != 'o' {
+	if again.Jobs[0].Name != "build" || again.Inputs["n"] != 1.0 || string(evs[0].Data) != "x" || again.Source[0] != 'o' || again.Payload[0] != '{' {
 		t.Fatal(again, evs)
 	}
 }

@@ -26,8 +26,13 @@ var (
 	ErrFinished  = errors.New("sched: job already finished")
 )
 
-// AnyLabel in a worker's labels serves every job, whatever its labels.
+// AnyLabel in a worker's labels serves every job, whatever its labels,
+// except untrusted ones.
 const AnyLabel = "*"
+
+// UntrustedLabel in a worker's labels lets it lease untrusted jobs (fork
+// pull requests); give it only to workers that isolate them (QUESTIONS.md Q32).
+const UntrustedLabel = "untrusted"
 
 // Clock is the queue's time (a fake in tests).
 type Clock interface{ Now() time.Time }
@@ -49,6 +54,7 @@ type Item struct {
 	Labels           []string // runs-on: a worker needs all of them
 	Group            string   // concurrency group ("": none)
 	CancelInProgress bool
+	Untrusted        bool // only workers with UntrustedLabel lease it
 }
 
 // Lease is a worker's hold on a job.
@@ -132,6 +138,9 @@ func (q *Queue) leasable(e *entry, have map[string]bool) bool {
 		return false
 	}
 	if e.Group != "" && q.groups[e.Group].active != e.ID {
+		return false
+	}
+	if e.Untrusted && !have[UntrustedLabel] {
 		return false
 	}
 	return serves(have, e.Labels)

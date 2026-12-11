@@ -73,6 +73,26 @@ func TestLabels(t *testing.T) {
 	}
 }
 
+// An untrusted job goes only to a worker that lists UntrustedLabel itself
+// (AnyLabel isn't enough: such a worker may give no isolation).
+func TestUntrusted(t *testing.T) {
+	q, _ := newQ()
+	enq(t, q, Item{ID: "fork", Labels: []string{"linux"}, Untrusted: true})
+	if id := leaseID(t, q, AnyLabel); id != "" {
+		t.Fatal("any:", id)
+	}
+	if n := q.Pending([]string{AnyLabel, "linux"}); n != 0 {
+		t.Fatal("pending:", n)
+	}
+	if id := leaseID(t, q, "linux", UntrustedLabel); id != "fork" {
+		t.Fatal(id)
+	}
+	enq(t, q, Item{ID: "fork2", Untrusted: true})
+	if id := leaseID(t, q, AnyLabel, UntrustedLabel); id != "fork2" {
+		t.Fatal("any+untrusted:", id)
+	}
+}
+
 func TestPending(t *testing.T) {
 	q, c := newQ()
 	enq(t, q, Item{ID: "a", Labels: []string{"linux"}})

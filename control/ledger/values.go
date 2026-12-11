@@ -19,7 +19,8 @@ type Values struct {
 
 // Values reads the leased run's vars (all of them) and secrets: those its
 // jobs declare (secrets:), or all of them if a job declares none (GitHub's
-// rule; the agent narrows them per job). Only the lease holder gets them.
+// rule; the agent narrows them per job); an untrusted run gets none. Only
+// the lease holder gets them.
 func (s Local) Values(ctx context.Context, l sched.Lease) (Values, error) {
 	if err := s.Queue.Holds(l); err != nil {
 		return Values{}, err
@@ -35,6 +36,9 @@ func (s Local) Values(ctx context.Context, l sched.Lease) (Values, error) {
 	names, err := secretNames(run)
 	if err != nil {
 		return Values{}, err
+	}
+	if run.Untrusted {
+		names = []string{}
 	}
 	if out.Secrets, err = read(ctx, s.Secrets, names); err != nil {
 		return Values{}, err

@@ -31,9 +31,18 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) error {
 	return s.enqueue(w, r.Context(), run, item)
 }
 
-// enqueue stores a new run, queues it (cancelling what its concurrency
-// group says) and replies with it.
+// enqueue stores and queues a new run and replies with it.
 func (s *Server) enqueue(w http.ResponseWriter, ctx context.Context, run store.Run, item sched.Item) error {
+	if err := s.queueRun(ctx, run, item); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusCreated, runJSON(run))
+	return nil
+}
+
+// queueRun stores a new run and queues it, cancelling what its concurrency
+// group says.
+func (s *Server) queueRun(ctx context.Context, run store.Run, item sched.Item) error {
 	if err := s.Store.CreateRun(ctx, run); err != nil {
 		return err
 	}
@@ -46,11 +55,7 @@ func (s *Server) enqueue(w http.ResponseWriter, ctx context.Context, run store.R
 			return err
 		}
 	}
-	if err := s.stateEvent(ctx, run.ID, store.Queued); err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusCreated, runJSON(run))
-	return nil
+	return s.stateEvent(ctx, run.ID, store.Queued)
 }
 
 func (s *Server) newRun(ctx context.Context, req SubmitRequest) (store.Run, sched.Item, error) {
@@ -75,21 +80,26 @@ func (s *Server) newRun(ctx context.Context, req SubmitRequest) (store.Run, sche
 	return s.planned(store.Run{Workflow: req.Workflow, Source: []byte(req.Source), Inputs: in, Priority: req.Priority}, p)
 }
 
-// planned is a new queued run of plan p: base's workflow name, source,
-// typed inputs, priority and RerunOf, with its jobs, version, concurrency
-// group and labels filled in.
+// planned is a new queued run of plan p: base's ID ("": a new one),
+// workflow name, source, typed inputs, priority, RerunOf and trigger
+// (Event, Untrusted, Payload), with its jobs, version, concurrency group
+// and labels filled in.
 func (s *Server) planned(base store.Run, p *plan.Plan) (store.Run, sched.Item, error) {
 	item, err := queueItem(p.Workflow, base.Inputs)
 	if err != nil {
 		return store.Run{}, sched.Item{}, &badRequest{msg: err.Error()}
 	}
 	sum := sha256.Sum256(base.Source)
-	run := store.Run{ID: s.newID(), Workflow: base.Workflow, Version: hex.EncodeToString(sum[:]), Source: base.Source,
-		Inputs: base.Inputs, State: store.Queued, Created: s.now(), RerunOf: base.RerunOf}
+	run := store.Run{ID: base.ID, Workflow: base.Workflow, Version: hex.EncodeToString(sum[:]), Source: base.Source,
+		Inputs: base.Inputs, State: store.Queued, Created: s.now(), RerunOf: base.RerunOf, Event: base.Event,
+		Untrusted: base.Untrusted, Payload: base.Payload}
+	if run.ID == "" {
+		run.ID = s.newID()
+	}
 	for _, n := range p.Nodes {
 		run.Jobs = append(run.Jobs, store.Job{Name: n.ID(), State: store.Queued, Steps: len(n.Job.Steps)})
 	}
-	item.ID, item.Priority, item.Labels = run.ID, base.Priority, labelsOf(p)
+	item.ID, item.Priority, item.Labels, item.Untrusted = run.ID, base.Priority, labelsOf(p), run.Untrusted
 	run.Priority, run.Group, run.CancelInProgress, run.Labels = item.Priority, item.Group, item.CancelInProgress, item.Labels
 	return run, item, nil
 }

@@ -308,6 +308,15 @@ runbox submit -registered ci                   # run the newest version (-versio
 curl -X PUT -H "Authorization: Bearer $TOKEN" -d '{"source":"…"}' http://127.0.0.1:8740/api/v1/workflows/ci
 curl -H "Authorization: Bearer $TOKEN" -d '{"workflow":"ci","version":"<v>"}' http://127.0.0.1:8740/api/v1/runs
 
+# triggers: the newest registered version of each workflow fires on its on.schedule (UTC, once
+# per minute slot, also across restarts) and on signed forge webhooks (-hooks file, keep it 0600)
+echo '{"gh": {"forge": "github", "secret": "<random>", "workflows": ["ci"]}}' > hooks.json
+runbox server start -tokens tokens -store sqlite:state.db -runner local -hooks hooks.json
+# forge webhook URL: https://<server>/api/v1/hooks/github (no token: the X-Hub-Signature-256 HMAC)
+# push, pull_request and pull_request_target fire (branches/tags/paths/types filters as GitHub's).
+# A fork pull request runs untrusted: no secrets, and only workers started with -label untrusted
+# lease it (give that label only to isolating workers; in-process workers never take it).
+
 # remote workers: another host runs the server's queued runs over the API
 runbox server token host1 workers:run          # a worker-only token (can't submit or read runs)
 RUNBOX_TOKEN=… runbox worker -server https://ctl:8740 -runner local -workers 2 [-label linux …] [-run-timeout 2h]

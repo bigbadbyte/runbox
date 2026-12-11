@@ -4,6 +4,33 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q33. Webhooks: which forges, and where hooks are configured
+
+- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 5), [007](rfc/backlog/007-more-triggers-and-environments.md).
+- **Blocking:** no.
+- **Context:** `POST /api/v1/hooks/{forge}` needs a forge format and per-hook secrets.
+- **Default used:** one forge, `github` (GitHub's `X-Hub-Signature-256` HMAC-SHA256; Gitea and
+  Forgejo send the same header). Hooks live in a JSON file (`runbox server start -hooks`,
+  re-read per delivery): name → forge, secret, optional workflow list. Events: push,
+  pull_request, pull_request_target. Each forge is a `trigger.Forge` (add one: a type plus
+  `RegisterForge`); hook storage is the `trigger.Hooks` port.
+- **Alternatives:** (1) hooks managed over the API (scope `admin`, with slice 8); (2) GitLab's
+  `X-Gitlab-Token` format next; (3) one secret for the whole server.
+
+## Q32. How untrusted runs (fork pull requests) are isolated
+
+- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 5), RFC 005 design 8.
+- **Blocking:** no.
+- **Context:** RFC 009 says untrusted events run "with the `untrusted` sandbox preset". The
+  local runner isolates nothing, and today's runners don't pick a preset per run.
+- **Default used:** untrusted runs get no secrets (ledger) and are leased only by workers that
+  list the label `untrusted` themselves (`runbox worker -label untrusted …`); `AnyLabel`
+  workers, including the server's in-process ones, never take them. Whoever gives a worker
+  that label vouches that it isolates (e.g. a hub runner with the `untrusted` preset).
+- **Alternatives:** (1) the worker applies the `untrusted` preset itself when `run.Untrusted`
+  (needs per-run presets in `run/hubrun`); (2) refuse untrusted events outright until (1)
+  exists; (3) require owner approval per fork run (GitHub's "approve and run").
+
 ## Q31. Workflow registry: name rules and how `runbox submit` names a registered workflow
 
 - **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 4).

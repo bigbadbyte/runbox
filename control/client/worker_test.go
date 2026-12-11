@@ -122,9 +122,10 @@ func TestWorkerCallErrors(t *testing.T) {
 
 func TestRunOf(t *testing.T) {
 	fin := time.Unix(9, 0)
-	r := runOf(api.WorkJSON{Run: api.RunJSON{ID: "r", State: "running", Finished: &fin, Jobs: []api.JobJSON{{Name: "a", Steps: 2}}},
-		Source: "x"})
-	if r.ID != "r" || !r.Finished.Equal(fin) || string(r.Source) != "x" || r.Jobs[0].Steps != 2 {
+	r := runOf(api.WorkJSON{Run: api.RunJSON{ID: "r", State: "running", Finished: &fin, Jobs: []api.JobJSON{{Name: "a", Steps: 2}},
+		Event: "push", Untrusted: true}, Source: "x", Payload: []byte(`{"ref":"r"}`)})
+	if r.ID != "r" || !r.Finished.Equal(fin) || string(r.Source) != "x" || r.Jobs[0].Steps != 2 || r.Event != "push" || !r.Untrusted ||
+		string(r.Payload) != `{"ref":"r"}` {
 		t.Fatalf("%+v", r)
 	}
 	// Record and Finish carry what they're given.

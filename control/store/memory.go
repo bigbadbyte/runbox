@@ -23,6 +23,7 @@ func NewMemory() *Memory {
 func clone(r Run) Run {
 	r.Jobs = append([]Job(nil), r.Jobs...)
 	r.Source = append([]byte(nil), r.Source...)
+	r.Payload = append([]byte(nil), r.Payload...)
 	r.Labels = append([]string(nil), r.Labels...)
 	if r.Inputs != nil {
 		in := make(map[string]any, len(r.Inputs))

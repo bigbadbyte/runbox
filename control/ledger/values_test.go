@@ -62,6 +62,17 @@ func TestValuesNone(t *testing.T) {
 	}
 }
 
+// An untrusted run (a fork pull request) gets the variables but no secrets,
+// and the secret store isn't read.
+func TestValuesUntrusted(t *testing.T) {
+	l, lease := valuesSetup(t, declared)
+	_, _ = l.Store.UpdateRun(bg, "r1", func(r *store.Run) error { r.Untrusted = true; return nil })
+	l.Secrets = broken{}
+	if v, err := l.Values(bg, lease); err != nil || len(v.Secrets) != 0 || v.Secrets == nil || v.Vars["REGION"] != "eu" {
+		t.Fatalf("%+v %v", v, err)
+	}
+}
+
 type broken struct{ *kv.Memory }
 
 var errVault = errors.New("vault sealed")

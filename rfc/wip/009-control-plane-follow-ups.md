@@ -89,6 +89,27 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
   Tests: `storetest` `TestWorkflow*`, sqlite `TestWorkflowsContract`, `control/api`
   `TestWorkflow*`, `server` `TestServe`/`TestRegistry`, `client` `TestWorkflows`, `cli`
   `TestWorkflowsCmd*`.
+- Slice 5 (triggers) done 2026-12-11. Package `control/trigger`: `Cron` (checks every 10s;
+  fires each matching UTC minute of each registered workflow's newest version; catches up at
+  most 60 minutes; run ID derived from workflow, cron line and minute, so `store.ErrExists`
+  makes a slot fire at most once, across restarts too), `spec.ParseCron`/`Cron.Matches`
+  (POSIX day rule). Webhooks: port `Forge` (`Verify`, `Parse`; registry `RegisterForge`),
+  default `GitHub` (`X-Hub-Signature-256` HMAC-SHA256, push and pull_request; a pull request
+  also fires `pull_request_target`, trusted), port `Hooks` (default `HookFile`, `-hooks`;
+  per-hook secret and optional workflow list). `Matches` applies branches/tags/paths/types
+  filters as GitHub does (`Glob`). Run ID from hook, delivery, event and workflow: a
+  redelivery fires nothing new. `POST /api/v1/hooks/{forge}` is a public route (no token;
+  OpenAPI `security: []`): bad signature 401 `bad-signature`, unknown forge 404
+  `unknown-forge`. `store.Run` gets `Event`, `Untrusted`, `Payload` (sqlite migration 6);
+  the worker sets `github.event_name` from `Event` and merges `Payload` into the github
+  context (the worker's own keys win). Untrusted runs (fork pull requests): the ledger gives
+  no secrets; the queue leases them only to workers listing `untrusted` (`AnyLabel` isn't
+  enough; Q32). `RunJSON` shows `event`, `untrusted`; remote workers get `payload` in `WorkJSON`;
+  re-runs keep the trigger. Tests:
+  `trigger` `TestCron*`/`TestMatches`/`TestGlob`/`TestDeliver*`, `api` `TestHook*`/
+  `TestFireRefusals`, `sched` `TestUntrusted`, `ledger` `TestValuesUntrusted`, `worker`
+  `TestGithubContext`, `server` `TestServeTriggers`, `spec` `TestCronMatches`. Forges other
+  than GitHub-style and more events: RFC 007 (Q33).
 
 ## Design
 - Everything stays behind the RFC 005 ports (`store.Store`, `sched.Queue`, `kv.Store`,
@@ -103,8 +124,8 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
 - [x] Retries: attempts recorded, final state from the last attempt, tests.
 - [x] Registry: submit by name and version; versions immutable; tests (`uses: registry/…`:
       RFC 006).
-- [ ] Cron fires at most once per slot across a server restart; webhook signature checked;
-      untrusted events get no secrets — tests.
+- [x] Cron fires at most once per slot across a server restart; webhook signature checked;
+      untrusted events get no secrets — tests (isolating untrusted runs: Q32).
 - [ ] Each new port has a default implementation and contract tests.
 - [ ] Gate green; caps; ≥ 90 % coverage.
 

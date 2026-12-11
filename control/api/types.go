@@ -39,6 +39,10 @@ type (
 		Jobs     []JobJSON      `json:"jobs"`
 		Labels   []string       `json:"labels,omitempty"`  // runs-on labels a worker needs
 		RerunOf  string         `json:"rerunOf,omitempty"` // the run this one re-runs
+		// Event started the run (github.event_name; "": workflow_dispatch).
+		Event string `json:"event,omitempty"`
+		// Untrusted: a fork pull request's run (no secrets, isolating workers only).
+		Untrusted bool `json:"untrusted,omitempty"`
 	}
 	// RerunRequest re-runs a finished run; Failed: only its jobs that didn't
 	// succeed (and the jobs they need).
@@ -66,7 +70,8 @@ type (
 
 func runJSON(r store.Run) RunJSON {
 	out := RunJSON{ID: r.ID, Workflow: r.Workflow, Version: r.Version, Inputs: r.Inputs, State: string(r.State),
-		Created: r.Created, Jobs: []JobJSON{}, Labels: r.Labels, RerunOf: r.RerunOf}
+		Created: r.Created, Jobs: []JobJSON{}, Labels: r.Labels, RerunOf: r.RerunOf,
+		Event: r.Event, Untrusted: r.Untrusted}
 	if !r.Finished.IsZero() {
 		f := r.Finished
 		out.Finished = &f

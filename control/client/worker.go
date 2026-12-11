@@ -53,7 +53,8 @@ func (c *Client) Start(ctx context.Context, l sched.Lease) (store.Run, error) {
 func runOf(w api.WorkJSON) store.Run {
 	r := w.Run
 	run := store.Run{ID: r.ID, Workflow: r.Workflow, Version: r.Version, Source: []byte(w.Source), Inputs: r.Inputs,
-		State: store.State(r.State), Created: r.Created, Labels: r.Labels}
+		State: store.State(r.State), Created: r.Created, Labels: r.Labels, Event: r.Event, Untrusted: r.Untrusted,
+		Payload: []byte(w.Payload)}
 	if r.Finished != nil {
 		run.Finished = *r.Finished
 	}

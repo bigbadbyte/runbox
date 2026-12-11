@@ -35,6 +35,9 @@ var migrations = []string{
 		name TEXT NOT NULL, version TEXT NOT NULL, source BLOB, created INTEGER NOT NULL,
 		PRIMARY KEY (name, version));
 	CREATE INDEX workflows_created ON workflows (created DESC);`,
+	`ALTER TABLE runs ADD COLUMN event TEXT NOT NULL DEFAULT '';
+	ALTER TABLE runs ADD COLUMN untrusted INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE runs ADD COLUMN payload BLOB;`,
 }
 
 // Store is a store.Store in a SQLite database. One connection serialises

@@ -91,6 +91,20 @@
         ],
         "type": "object"
       },
+      "HookReply": {
+        "properties": {
+          "runs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "type": "object"
+      },
       "JobJSON": {
         "properties": {
           "done": {
@@ -327,6 +341,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "event": {
+            "type": "string"
+          },
           "finished": {
             "format": "date-time",
             "type": "string"
@@ -355,6 +372,9 @@
           },
           "state": {
             "type": "string"
+          },
+          "untrusted": {
+            "type": "boolean"
           },
           "version": {
             "type": "string"
@@ -478,6 +498,7 @@
       },
       "WorkJSON": {
         "properties": {
+          "payload": {},
           "run": {
             "$ref": "#/components/schemas/RunJSON"
           },
@@ -556,6 +577,44 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/hooks/{forge}": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "forge",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HookReply"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "security": [],
+        "summary": "A forge webhook (no token: its signature, made with a configured hook's secret); fires the matching registered workflows"
+      }
+    },
     "/api/v1/pool/runners": {
       "post": {
         "requestBody": {

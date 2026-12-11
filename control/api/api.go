@@ -13,6 +13,7 @@ import (
 	"github.com/bigbadbyte/runbox/control/kv"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
+	"github.com/bigbadbyte/runbox/control/trigger"
 )
 
 // Server serves the API.
@@ -29,8 +30,11 @@ type Server struct {
 	// Workflows is the workflow registry (nil: none; its endpoints answer
 	// 404 no-store and runs must carry their source).
 	Workflows store.Workflows
-	Now       func() time.Time // nil: time.Now
-	NewID     func() string    // run IDs; nil: 16 random hex bytes
+	// Hooks are the forge webhooks whose signed deliveries fire registered
+	// workflows (nil, or no Workflows: /api/v1/hooks answers 404 no-store).
+	Hooks trigger.Hooks
+	Now   func() time.Time // nil: time.Now
+	NewID func() string    // run IDs; nil: 16 random hex bytes
 	// StreamPoll is how often an event stream checks for news (0: 500ms).
 	StreamPoll time.Duration
 }
@@ -45,7 +49,10 @@ type route struct {
 	Response     any      // a sample of the JSON reply (OpenAPI)
 	Status       int      // the success status
 	Stream       bool     // the reply is text/event-stream of Response
-	handle       func(s *Server, w http.ResponseWriter, r *http.Request) error
+	// Public routes take no token: the handler authenticates the request
+	// itself (a webhook's signature).
+	Public bool
+	handle func(s *Server, w http.ResponseWriter, r *http.Request) error
 }
 
 // Handler returns the API's http.Handler.
@@ -62,6 +69,12 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) wrap(rt route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if rt.Public {
+			if err := rt.handle(s, w, r); err != nil {
+				writeErr(w, err)
+			}
+			return
+		}
 		p, err := s.Auth.Authenticate(r)
 		if err == nil && !p.Has(rt.Scope) {
 			err = ErrForbidden
@@ -112,6 +125,8 @@ var Codes = []struct {
 	Status int
 }{
 	{ErrUnauthenticated, "unauthenticated", http.StatusUnauthorized},
+	{trigger.ErrSignature, "bad-signature", http.StatusUnauthorized},
+	{trigger.ErrUnknownForge, "unknown-forge", http.StatusNotFound},
 	{ErrForbidden, "forbidden", http.StatusForbidden},
 	{store.ErrNotFound, "not-found", http.StatusNotFound},
 	{sched.ErrNotFound, "not-queued", http.StatusNotFound},

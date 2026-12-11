@@ -55,3 +55,31 @@ func TestValuesFault(t *testing.T) {
 		t.Fatal(r.State, evs)
 	}
 }
+
+// A triggered run's event and payload reach the github context; the
+// payload can't override what the worker sets.
+func TestGithubContext(t *testing.T) {
+	var gh map[string]any
+	f := newFixture(t, func(_ context.Context, in exec.Instance) exec.Outcome {
+		gh = in.Contexts["github"].(map[string]any)
+		return exec.Outcome{Result: exec.Success}
+	})
+	f.submit(t, "r1", wf)
+	_, _ = f.st.UpdateRun(bg, "r1", func(r *store.Run) error {
+		r.Event, r.Payload = "schedule", []byte(`{"schedule":"0 * * * *","run_id":"evil","ref":"refs/heads/main"}`)
+		return nil
+	})
+	if _, err := f.w.Once(bg); err != nil || gh["event_name"] != "schedule" || gh["schedule"] != "0 * * * *" ||
+		gh["run_id"] != "r1" || gh["ref"] != "refs/heads/main" {
+		t.Fatal(err, gh)
+	}
+	f.submit(t, "r2", wf)
+	_, _ = f.st.UpdateRun(bg, "r2", func(r *store.Run) error { r.Payload = []byte(`[1]`); return nil })
+	if _, err := f.w.Once(bg); err == nil || gh["event_name"] != "schedule" {
+		t.Fatal("a bad payload ran:", err)
+	}
+	f.submit(t, "r3", wf)
+	if _, err := f.w.Once(bg); err != nil || gh["event_name"] != "workflow_dispatch" {
+		t.Fatal(err, gh)
+	}
+}

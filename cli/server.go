@@ -15,6 +15,7 @@ import (
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/server"
 	"github.com/bigbadbyte/runbox/control/store"
+	"github.com/bigbadbyte/runbox/control/trigger"
 	"github.com/bigbadbyte/runbox/control/worker"
 	"github.com/bigbadbyte/runbox/run/exec"
 )
@@ -62,7 +63,7 @@ func (serverCmd) Summary() string {
 
 type serverFlags struct {
 	addr, store, tokens, cert, key, runner, workdir string
-	vars, secrets, secretsKey                       string
+	vars, secrets, secretsKey, hooks                string
 	workers                                         int
 	runTimeout                                      time.Duration
 }
@@ -88,6 +89,7 @@ func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.vars, "vars", "", "variables file (JSON, kept by the server; \"\": no variables)")
 	fs.StringVar(&f.secrets, "secrets", "", "secrets file, sealed with -secrets-key (\"\": no secrets)")
 	fs.StringVar(&f.secretsKey, "secrets-key", "", "the secrets file's key file (runbox server key makes one)")
+	fs.StringVar(&f.hooks, "hooks", "", "webhooks file (JSON: {\"<name>\": {\"forge\": \"github\", \"secret\": …, \"workflows\": […]}}; \"\": none)")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
@@ -124,6 +126,13 @@ func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
 	if err != nil {
 		return err
 	}
+	var hooks trigger.Hooks
+	if f.hooks != "" {
+		hooks = trigger.HookFile{Path: f.hooks}
+		if _, err := hooks.Hooks(ctx); err != nil {
+			return fmt.Errorf("-hooks: %w", err)
+		}
+	}
 	ln, err := c.listen("tcp", f.addr)
 	if err != nil {
 		return err
@@ -131,7 +140,8 @@ func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
 	fmt.Fprintf(io.Stderr, "runbox server: serving on %s (store %s, %d workers)\n", ln.Addr(), f.store, len(workers))
 	report := func(err error) { fmt.Fprintf(io.Stderr, "runbox server: %v\n", err) }
 	return server.Serve(ctx, ln, server.Config{Store: st, Queue: sched.New(wallClock{}, time.Minute), Auth: toks,
-		Workers: workers, CertFile: f.cert, KeyFile: f.key, Report: report, Vars: vars, Secrets: secrets})
+		Workers: workers, CertFile: f.cert, KeyFile: f.key, Report: report, Vars: vars, Secrets: secrets,
+		Hooks: hooks})
 }
 
 // valueStores are the -vars and -secrets files (QUESTIONS.md Q29).

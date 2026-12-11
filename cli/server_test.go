@@ -63,10 +63,16 @@ func TestServerStart(t *testing.T) {
 		state = submitAndWait(t, "http://"+addr, tok)
 	}}
 	code := Root().Run(ctx, []string{"server", "start", "-listen", "127.0.0.1:0", "-tokens", tokens, "-runner", "local",
-		"-workdir", t.TempDir(), "-run-timeout", "1m"}, IO{Stdout: io.Discard, Stderr: errb})
+		"-workdir", t.TempDir(), "-run-timeout", "1m", "-hooks", hooksFile(t)}, IO{Stdout: io.Discard, Stderr: errb})
 	if code != ExitOK || state != "succeeded" || !strings.Contains(errb.String(), "1 workers") {
 		t.Fatal(code, state, errb.String())
 	}
+}
+
+func hooksFile(t *testing.T) string {
+	p := t.TempDir() + "/hooks.json"
+	_ = os.WriteFile(p, []byte(`{"gh": {"forge": "github", "secret": "s"}}`), 0o600)
+	return p
 }
 
 func submitAndWait(t *testing.T, base, tok string) string {
@@ -114,6 +120,7 @@ func TestServerStartErrors(t *testing.T) {
 		"tokens parse": {[]string{"-tokens", bad}, ExitFail, "-tokens: tokens line 1"},
 		"store":        {[]string{"-tokens", tokens, "-store", "nope"}, ExitFail, `-store "nope"`},
 		"runner":       {[]string{"-tokens", tokens, "-runner", "nope"}, ExitFail, `-runner "nope"`},
+		"hooks":        {[]string{"-tokens", tokens, "-hooks", bad}, ExitFail, "-hooks: hooks file"},
 		"listen":       {[]string{"-tokens", tokens, "-listen", "256.0.0.1:1"}, ExitFail, "256.0.0.1"},
 	} {
 		var errb bytes.Buffer
