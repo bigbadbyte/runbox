@@ -313,7 +313,10 @@ curl -H "Authorization: Bearer $TOKEN" -d '{"workflow":"ci","version":"<v>"}' ht
 echo '{"gh": {"forge": "github", "secret": "<random>", "workflows": ["ci"]}}' > hooks.json
 runbox server start -tokens tokens -store sqlite:state.db -runner local -hooks hooks.json
 # forge webhook URL: https://<server>/api/v1/hooks/github (no token: the X-Hub-Signature-256 HMAC)
-# push, pull_request and pull_request_target fire (branches/tags/paths/types filters as GitHub's).
+# push, pull_request and pull_request_target fire (branches/tags/paths/types filters as GitHub's);
+# so do release, issues, issue_comment, merge_group and workflow_run (types:; workflow_run also
+# workflows: and branches:). A runbox run that ends fires on.workflow_run of the registered
+# workflows naming it (at most 3 in a chain), as a forge's workflow_run delivery does.
 # A fork pull request runs untrusted: no secrets, and only workers started with -label untrusted
 # lease it (give that label only to isolating workers; in-process workers never take it).
 

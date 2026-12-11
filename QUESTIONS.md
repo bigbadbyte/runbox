@@ -4,6 +4,28 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q38. More `on:` events: what fires, and how `workflow_run` follows runs
+
+- **RFC:** [007](rfc/wip/007-more-triggers-and-environments.md) (slice 1).
+- **Blocking:** no.
+- **Context:** RFC 007 adds `release`, `issues`, `issue_comment`, `merge_group` and
+  `workflow_run`. GitHub runs some of these from the default branch, and `workflow_run` can
+  follow workflows on the forge or runbox's own runs.
+- **Default used:** filters as GitHub's: `types:` (none: every type, unlike pull requests);
+  a type GitHub never sends is a warning. `workflow_run` needs `workflows:` (globs) and takes
+  `branches`/`branches-ignore` on the followed run's head branch. The github context's `ref` is
+  the release tag (`refs/tags/<tag>`), the merge queue branch, or the repository's default
+  branch (issues, comments, workflow_run). runbox always runs the newest registered version
+  (it has no per-branch workflow files). An `issue_comment` on a fork's pull request runs
+  trusted, as on GitHub. `workflow_run` fires both from forge deliveries and when a runbox run
+  ends (type `completed`; `github.event.workflow_run` with `name`, `conclusion`,
+  `head_branch`); a chain stops after 3 (`trigger.MaxChain`, as GitHub). Followers run trusted
+  even after an untrusted run, as on GitHub. Gitea/Forgejo send the same headers and payloads
+  for these events, so the `github` forge reads them.
+- **Alternatives:** (1) `issue_comment` on fork pull requests untrusted (safer than GitHub);
+  (2) followers of untrusted runs untrusted; (3) only forge `workflow_run`, not runbox's own;
+  (4) a separate `gitea` forge.
+
 ## Q37. Management endpoints: how far admin reaches, where API-issued tokens live
 
 - **RFC:** [009](rfc/archive/009-control-plane-follow-ups.md) (slice 8).

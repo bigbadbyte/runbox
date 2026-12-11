@@ -64,6 +64,19 @@ func registry(cfg Config) store.Workflows {
 	return reg
 }
 
+// startTriggers runs on.schedule (Cron) and on.workflow_run (chain) for
+// the registered workflows, if there is a registry.
+func startTriggers(ctx context.Context, wg *sync.WaitGroup, a *api.Server, chain *trigger.Chain, cfg Config) {
+	if a.Workflows == nil {
+		return
+	}
+	c := &trigger.Cron{Registry: a.Workflows, Submit: a, Every: cfg.CronEvery, Report: cfg.Report}
+	chain.Submit = a
+	wg.Add(2)
+	go func() { defer wg.Done(); c.Run(ctx) }()
+	go func() { defer wg.Done(); chain.Run(ctx) }()
+}
+
 // Recover queues the store's unfinished runs again, oldest first, as a
 // restarted server must (the queue is memory only). Runs that their
 // concurrency group cancels on the way are cancelled in the store.
@@ -135,15 +148,16 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 		wg.Add(1)
 		go func() { defer wg.Done(); s.Run(wctx, 5*time.Second) }()
 	}
+	reg := registry(cfg)
+	chain := &trigger.Chain{Registry: reg, Report: cfg.Report}
+	if reg != nil {
+		cfg.Store = store.OnEnd(cfg.Store, chain.Ended)
+	}
 	a := &api.Server{Store: cfg.Store, Queue: cfg.Queue, Auth: api.Chain{cfg.Auth, cfg.Runners},
-		Runners: cfg.Runners, Vars: cfg.Vars, Secrets: cfg.Secrets, Workflows: registry(cfg), Hooks: cfg.Hooks,
+		Runners: cfg.Runners, Vars: cfg.Vars, Secrets: cfg.Secrets, Workflows: reg, Hooks: cfg.Hooks,
 		Artifacts: cfg.Artifacts, Tokens: cfg.Tokens}
 	srv := &http.Server{Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	if a.Workflows != nil {
-		c := &trigger.Cron{Registry: a.Workflows, Submit: a, Every: cfg.CronEvery, Report: cfg.Report}
-		wg.Add(1)
-		go func() { defer wg.Done(); c.Run(wctx) }()
-	}
+	startTriggers(wctx, &wg, a, chain, cfg)
 	for _, w := range cfg.Workers {
 		loc := ledger.Local{Store: cfg.Store, Queue: cfg.Queue, Vars: cfg.Vars, Secrets: cfg.Secrets}
 		w.Queue, w.Ledger = loc, loc

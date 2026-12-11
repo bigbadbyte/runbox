@@ -17,40 +17,67 @@ type Event struct {
 	Ref   string
 	Paths []string // changed files; nil: unknown (a paths filter then doesn't match)
 	// Fork: the change comes from another repository (a fork pull request).
-	Fork    bool
-	Payload map[string]any // the github context: event, ref, sha, …
+	Fork bool
+	// workflow_run: the forge workflow that ran, and its head branch.
+	Workflow, HeadBranch string
+	Payload              map[string]any // the github context: event, ref, sha, …
 }
 
-// defaultTypes are the pull request actions that fire without `types:`.
-var defaultTypes = []string{"opened", "synchronize", "reopened"}
+// Filter reports whether an event's `on:` configuration (what its
+// spec.TriggerKind decoded) lets e fire.
+type Filter func(config any, e Event) bool
 
-// Matches reports whether the workflow's `on:` fires for e.
+var filters = map[string]Filter{
+	"push":                refFilter(nil),
+	"pull_request":        refFilter(prTypes),
+	"pull_request_target": refFilter(prTypes),
+}
+
+// RegisterFilter sets how the events named event match (add an event: a
+// spec trigger kind, a Forge that parses it, and a Filter).
+func RegisterFilter(event string, f Filter) { filters[event] = f }
+
+// prTypes are the pull request actions that fire without `types:`.
+var prTypes = []string{"opened", "synchronize", "reopened"}
+
+// Matches reports whether the workflow's `on:` fires for e. Events with no
+// Filter never fire from a forge.
 func Matches(wf *spec.Workflow, e Event) bool {
+	f, ok := filters[e.Name]
+	if !ok {
+		return false
+	}
 	for _, t := range wf.On {
-		if t.Event != e.Name || !t.Known {
-			continue
-		}
-		f, _ := t.Config.(*spec.RefFilter)
-		if f == nil || filterMatches(f, e) {
+		if t.Event == e.Name && t.Known && f(t.Config, e) {
 			return true
 		}
 	}
 	return false
 }
 
-func filterMatches(f *spec.RefFilter, e Event) bool {
-	if e.Name != "push" && !actionMatches(values(f.Types), e.Action) {
-		return false
+// refFilter matches push and pull requests: actions (none: no action
+// check), branches, tags and paths.
+func refFilter(defaultTypes []string) Filter {
+	return func(config any, e Event) bool {
+		f, _ := config.(*spec.RefFilter)
+		if f == nil {
+			f = &spec.RefFilter{}
+		}
+		if defaultTypes != nil && !actionMatches(values(f.Types), defaultTypes, e.Action) {
+			return false
+		}
+		return refMatches(f, e.Ref) && pathsMatch(values(f.Paths), values(f.PathsIgnore), e.Paths)
 	}
-	if !refMatches(f, e.Ref) {
-		return false
-	}
-	return pathsMatch(values(f.Paths), values(f.PathsIgnore), e.Paths)
 }
 
-func actionMatches(types []string, action string) bool {
+// actionMatches: action is one of types (none given: of defaults; nil
+// defaults: any action).
+func actionMatches(types, defaults []string, action string) bool {
 	if len(types) == 0 {
-		types = defaultTypes
+		if defaults == nil {
+			return true
+		}
+		types = defaults
 	}
 	for _, t := range types {
 		if t == action {

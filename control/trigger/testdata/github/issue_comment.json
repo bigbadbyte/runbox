@@ -1,0 +1,3 @@
+{"action":"created","issue":{"number":7,"title":"Spelling error","pull_request":{"url":"https://api.github.com/repos/o/r/pulls/7"}},
+"comment":{"id":3,"body":"/deploy","user":{"login":"stranger"}},"repository":{"id":2,"full_name":"o/r","default_branch":"trunk"},
+"sender":{"login":"stranger"}}

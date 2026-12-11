@@ -172,6 +172,8 @@ func (f notifyFunc) Notify(_ context.Context, m notify.Message) error { return f
 
 // A registered workflow's schedule fires (each minute: at once), and a
 // signed webhook reaches the API without a token.
+var writeToken = api.Tokens{api.HashToken("w"): {Name: "u", Scopes: []api.Scope{api.ScopeWrite}}}
+
 func TestServeTriggers(t *testing.T) {
 	st := store.NewMemory()
 	src := "on: {schedule: [{cron: '* * * * *'}]}\njobs:\n  a: {runs-on: x, steps: [{run: \"true\"}]}\n"
@@ -180,7 +182,7 @@ func TestServeTriggers(t *testing.T) {
 	ctx, cancel := context.WithCancel(bg)
 	done := make(chan error, 1)
 	go func() {
-		done <- Serve(ctx, ln, Config{Store: st, Queue: newQueue(), Auth: api.Tokens{}, CronEvery: time.Millisecond,
+		done <- Serve(ctx, ln, Config{Store: st, Queue: newQueue(), Auth: writeToken, CronEvery: time.Millisecond,
 			Hooks: trigger.StaticHooks{}})
 	}()
 	deadline := time.Now().Add(5 * time.Second)
@@ -197,10 +199,32 @@ func TestServeTriggers(t *testing.T) {
 		t.Fatal(resp, err)
 	}
 	resp.Body.Close()
+	checkChain(t, st, "http://"+ln.Addr().String(), runs[len(runs)-1].ID)
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// checkChain: when run id (of tick) ends, a workflow following tick
+// (on.workflow_run) fires.
+func checkChain(t *testing.T, st *store.Memory, base, id string) {
+	t.Helper()
+	src := "on: {workflow_run: {workflows: [tick]}}\njobs:\n  a: {runs-on: x, steps: [{run: \"true\"}]}\n"
+	_, _ = st.PutWorkflow(bg, store.Workflow{Name: "after", Version: "v", Source: []byte(src), Created: time.Now()})
+	var out map[string]any
+	call(t, "w", "POST "+base+"/api/v1/runs/"+id+"/cancel", nil, &out)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if runs, _ := st.ListRuns(bg, store.Filter{Workflow: "after"}); len(runs) > 0 {
+			if runs[0].Event != "workflow_run" {
+				t.Fatalf("%+v", runs[0])
+			}
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("workflow_run did not fire")
 }
 
 // An explicit registry wins over the store's; a store that isn't one gives

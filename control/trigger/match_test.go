@@ -18,6 +18,9 @@ func parse(t *testing.T, on string) *spec.Workflow {
 func TestMatches(t *testing.T) {
 	push := func(ref string, paths ...string) Event { return Event{Name: "push", Ref: ref, Paths: paths} }
 	pr := func(action string) Event { return Event{Name: "pull_request", Action: action, Ref: "refs/heads/main"} }
+	run := func(wf, branch string) Event {
+		return Event{Name: "workflow_run", Action: "completed", Workflow: wf, HeadBranch: branch}
+	}
 	for _, c := range []struct {
 		on   string
 		e    Event
@@ -43,11 +46,32 @@ func TestMatches(t *testing.T) {
 		{"  pull_request: {types: [closed]}", pr("closed"), true},
 		{"  pull_request: {branches: [dev]}", pr("opened"), false},
 		{"  workflow_dispatch:", push("refs/heads/main"), false},
-		{"  issues:", Event{Name: "issues"}, false}, // known to GitHub, never fired by runbox
+		{"  discussion:", Event{Name: "discussion"}, false}, // known to GitHub, never fired by runbox
+		{"  push:", Event{Name: "discussion"}, false},
+		{"  issues:", Event{Name: "issues", Action: "opened"}, true},
+		{"  issues: {types: [labeled]}", Event{Name: "issues", Action: "opened"}, false},
+		{"  issues: {types: [labeled, opened]}", Event{Name: "issues", Action: "opened"}, true},
+		{"  release: {types: published}", Event{Name: "release", Action: "published"}, true},
+		{"  merge_group:", Event{Name: "merge_group", Action: "checks_requested"}, true},
+		{"  workflow_run: {workflows: [ci]}", run("ci", "main"), true},
+		{"  workflow_run: {workflows: [ci]}", run("lint", "main"), false},
+		{"  workflow_run: {workflows: ['c*']}", run("ci", "main"), true},
+		{"  workflow_run: {workflows: [ci], types: [requested]}", run("ci", "main"), false},
+		{"  workflow_run: {workflows: [ci], branches: [main]}", run("ci", "main"), true},
+		{"  workflow_run: {workflows: [ci], branches: [main]}", run("ci", "dev"), false},
+		{"  workflow_run: {workflows: [ci], branches-ignore: [dev]}", run("ci", "dev"), false},
 	} {
 		if got := Matches(parse(t, c.on), c.e); got != c.want {
 			t.Errorf("%s / %+v: %v", c.on, c.e, got)
 		}
+	}
+}
+
+// A filter that gets no configuration (a hand-built Trigger) matches as an
+// empty one.
+func TestFilterNilConfig(t *testing.T) {
+	if !refFilter(nil)(nil, Event{Ref: "refs/heads/x"}) || !activityFilter(nil, Event{Action: "opened"}) {
+		t.Fatal("nil config")
 	}
 }
 

@@ -599,6 +599,57 @@
         },
         {
           "properties": {
+            "issue_comment": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "types": {
+                      "$ref": "#/$defs/stringOrList",
+                      "description": "activity types (none: every type): created, edited, deleted"
+                    }
+                  },
+                  "type": "object"
+                }
+              ]
+            },
+            "issues": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "types": {
+                      "$ref": "#/$defs/stringOrList",
+                      "description": "activity types (none: every type): opened, edited, deleted, transferred, pinned, unpinned, closed, reopened, assigned, unassigned, labeled, unlabeled, locked, unlocked, milestoned, demilestoned, typed, untyped"
+                    }
+                  },
+                  "type": "object"
+                }
+              ]
+            },
+            "merge_group": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "types": {
+                      "$ref": "#/$defs/stringOrList",
+                      "description": "activity types (none: every type): checks_requested"
+                    }
+                  },
+                  "type": "object"
+                }
+              ]
+            },
             "pull_request": {
               "anyOf": [
                 {
@@ -695,6 +746,23 @@
                     },
                     "types": {
                       "$ref": "#/$defs/stringOrList"
+                    }
+                  },
+                  "type": "object"
+                }
+              ]
+            },
+            "release": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "types": {
+                      "$ref": "#/$defs/stringOrList",
+                      "description": "activity types (none: every type): published, unpublished, created, edited, deleted, prereleased, released"
                     }
                   },
                   "type": "object"
@@ -799,6 +867,35 @@
                       "type": "object"
                     }
                   },
+                  "type": "object"
+                }
+              ]
+            },
+            "workflow_run": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "branches": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "branches-ignore": {
+                      "$ref": "#/$defs/stringOrList"
+                    },
+                    "types": {
+                      "$ref": "#/$defs/stringOrList",
+                      "description": "activity types (none: every type): completed, requested, in_progress"
+                    },
+                    "workflows": {
+                      "$ref": "#/$defs/stringOrList"
+                    }
+                  },
+                  "required": [
+                    "workflows"
+                  ],
                   "type": "object"
                 }
               ]

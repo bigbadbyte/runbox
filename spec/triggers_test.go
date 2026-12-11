@@ -27,8 +27,8 @@ func TestOnForms(t *testing.T) {
 	if len(call.Inputs) != 1 || call.Outputs["o"].Value == "" || call.Secrets[0] != "token" {
 		t.Fatalf("%+v", call)
 	}
-	_, ds := diagsOf(t, withOn("on: issues"))
-	if len(ds) != 1 || !strings.Contains(ds[0], "1:5: warning: on.issues: runbox accepts this event but never fires it") {
+	_, ds := diagsOf(t, withOn("on: discussion"))
+	if len(ds) != 1 || !strings.Contains(ds[0], "1:5: warning: on.discussion: runbox accepts this event but never fires it") {
 		t.Fatalf("%v", ds)
 	}
 }

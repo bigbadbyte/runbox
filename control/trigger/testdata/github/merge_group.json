@@ -1,0 +1,4 @@
+{"action":"checks_requested","merge_group":{"head_sha":"ec26c3e57ca3a959ca5aad62de7213c562f8c821",
+"head_ref":"refs/heads/gh-readonly-queue/main/pr-7-0d1a8a1b","base_sha":"2f8e3e1","base_ref":"refs/heads/main",
+"head_commit":{"id":"ec26c3e57ca3a959ca5aad62de7213c562f8c821","message":"Merge pull request #7"}},
+"repository":{"id":2,"full_name":"o/r","default_branch":"main"},"sender":{"login":"octocat"}}

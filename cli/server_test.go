@@ -84,8 +84,13 @@ func TestServerStart(t *testing.T) {
 	if noRun.Code != "not-found" {
 		t.Fatal("-artifacts: an unknown run's artifacts:", noRun)
 	}
-	if !<-signed {
-		t.Fatal("notification not signed")
+	select {
+	case ok := <-signed:
+		if !ok {
+			t.Fatal("notification not signed")
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("no notification (delivery failed?):", errb.String())
 	}
 	if runs, _ := os.ReadDir(logs); len(runs) != 1 {
 		t.Fatal("no log files:", runs)
