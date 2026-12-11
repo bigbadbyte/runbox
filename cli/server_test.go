@@ -76,7 +76,7 @@ func TestServerStart(t *testing.T) {
 	key := t.TempDir() + "/notify.key"
 	_ = os.WriteFile(key, []byte("k\n"), 0o600)
 	code := Root().Run(ctx, []string{"server", "start", "-listen", "127.0.0.1:0", "-tokens", tokens, "-runner", "local",
-		"-workdir", t.TempDir(), "-run-timeout", "1m", "-hooks", hooksFile(t), "-logs", logs, "-artifacts", t.TempDir(),
+		"-workdir", t.TempDir(), "-run-timeout", "1m", "-hooks", hooksFile(t), "-logs", logs, "-artifacts", t.TempDir(), "-oidc", oidcFile(t),
 		"-notify-url", hook.URL, "-notify-key", key}, IO{Stdout: io.Discard, Stderr: errb})
 	if code != ExitOK || state != "succeeded" || !strings.Contains(errb.String(), "1 workers") {
 		t.Fatal(code, state, errb.String())
@@ -90,6 +90,13 @@ func TestServerStart(t *testing.T) {
 	if runs, _ := os.ReadDir(logs); len(runs) != 1 {
 		t.Fatal("no log files:", runs)
 	}
+}
+
+func oidcFile(t *testing.T) string {
+	p := t.TempDir() + "/oidc.json"
+	_ = os.WriteFile(p, []byte(`{"issuer": "https://id.example", "audience": "runbox",
+		"rules": [{"claim": "groups", "value": "ci", "scopes": ["runs:read"]}]}`), 0o600)
+	return p
 }
 
 func hooksFile(t *testing.T) string {
@@ -148,6 +155,8 @@ func TestServerStartErrors(t *testing.T) {
 		"notify url":   {[]string{"-tokens", tokens, "-notify-url", "ftp://x"}, ExitFail, `-notify-url "ftp://x"`},
 		"notify file":  {[]string{"-tokens", tokens, "-notify-url", "http://x", "-notify-key", "/nonexistent"}, ExitFail, "-notify-key: "},
 		"listen":       {[]string{"-tokens", tokens, "-listen", "256.0.0.1:1"}, ExitFail, "256.0.0.1"},
+		"oidc file":    {[]string{"-tokens", tokens, "-oidc", "/nonexistent"}, ExitFail, "nonexistent"},
+		"oidc config":  {[]string{"-tokens", tokens, "-oidc", bad}, ExitFail, "-oidc: oidc config"},
 	} {
 		var errb bytes.Buffer
 		code := Root().Run(context.Background(), append([]string{"server", "start"}, c.args...), IO{Stdout: io.Discard, Stderr: &errb})

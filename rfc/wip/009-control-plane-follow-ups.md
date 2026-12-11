@@ -143,7 +143,11 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
   `kv.Layered`, files `kv.FileScopes` (`<file>.workflow.<name>`, same key), `kv.Merged`; the
   ledger reads global values with the run's workflow scope on top; API `?scope=workflow:<name>`
   on the vars/secrets routes (codes `bad-scope`, `no-scopes`); client `Values{Store, Scope}`;
-  CLI `-scope`. Environment scope waits for RFC 007. Next: OIDC.
+  CLI `-scope`. Environment scope waits for RFC 007. OIDC (Q36): `control/oidc.Verifier` (an
+  `api.Auth`: RS256/ES256 JWTs, keys by `kid` from the issuer's JWKS via port `oidc.Keys`,
+  default `oidc.Remote` with discovery and rate-limited refetch; `iss`/`aud`/`exp`/`nbf`
+  checks; claim rules → scopes), `runbox server start -oidc <file>` chained after `-tokens`.
+  Slice 7 done. Next: slice 8.
 
 ## Design
 - Everything stays behind the RFC 005 ports (`store.Store`, `sched.Queue`, `kv.Store`,
@@ -162,7 +166,7 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
       untrusted events get no secrets — tests (isolating untrusted runs: Q32).
 - [x] Admission: a run is leased (and counted as demand) only by a worker or pool whose
       capacity fits its jobs' resources — tests (capacity as a per-run ceiling: Q34).
-- [ ] Each new port has a default implementation and contract tests.
+- [x] Each new port has a default implementation and contract tests.
 - [ ] Gate green; caps; ≥ 90 % coverage.
 
 ## Open questions

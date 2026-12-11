@@ -15,6 +15,7 @@ import (
 	"github.com/bigbadbyte/runbox/control/kv"
 	"github.com/bigbadbyte/runbox/control/logfile"
 	"github.com/bigbadbyte/runbox/control/notify"
+	"github.com/bigbadbyte/runbox/control/oidc"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/server"
 	"github.com/bigbadbyte/runbox/control/store"
@@ -68,7 +69,7 @@ func (serverCmd) Summary() string {
 type serverFlags struct {
 	addr, store, tokens, cert, key, runner, workdir string
 	vars, secrets, secretsKey, hooks, logs          string
-	notifyURL, notifyKey, artifacts                 string
+	notifyURL, notifyKey, artifacts, oidc           string
 	workers                                         int
 	runTimeout                                      time.Duration
 }
@@ -96,6 +97,7 @@ func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.secretsKey, "secrets-key", "", "the secrets file's key file (runbox server key makes one)")
 	fs.StringVar(&f.logs, "logs", "", "keep run logs in files under this directory, not in the store (\"\": in the store)")
 	fs.StringVar(&f.artifacts, "artifacts", "", "keep run artifacts in files under this directory (\"\": no artifacts)")
+	fs.StringVar(&f.oidc, "oidc", "", "also accept OpenID Connect ID tokens as this JSON file says (issuer, audience, rules; \"\": none)")
 	fs.StringVar(&f.notifyURL, "notify-url", "", "POST each ended run to this URL as JSON (\"\": no notifications)")
 	fs.StringVar(&f.notifyKey, "notify-key", "", "a key file: sign notifications with its contents (header "+notify.SignatureHeader+")")
 	fs.StringVar(&f.hooks, "hooks", "", "webhooks file (JSON: {\"<name>\": {\"forge\": \"github\", \"secret\": …, \"workflows\": […]}}; \"\": none)")
@@ -114,13 +116,9 @@ func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
 }
 
 func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
-	raw, err := c.readFile(f.tokens)
+	auth, err := c.auth(f)
 	if err != nil {
 		return err
-	}
-	toks, err := server.ReadTokens(strings.NewReader(string(raw)))
-	if err != nil {
-		return fmt.Errorf("-tokens: %w", err)
 	}
 	st, closeStore, err := openStore(ctx, f.store)
 	if err != nil {
@@ -155,9 +153,33 @@ func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
 	}
 	fmt.Fprintf(io.Stderr, "runbox server: serving on %s (store %s, %d workers)\n", ln.Addr(), f.store, len(workers))
 	report := func(err error) { fmt.Fprintf(io.Stderr, "runbox server: %v\n", err) }
-	return server.Serve(ctx, ln, server.Config{Store: st, Queue: sched.New(wallClock{}, time.Minute), Auth: toks,
+	return server.Serve(ctx, ln, server.Config{Store: st, Queue: sched.New(wallClock{}, time.Minute), Auth: auth,
 		Workers: workers, CertFile: f.cert, KeyFile: f.key, Report: report, Vars: vars, Secrets: secrets,
 		Hooks: hooks, Notifier: notifier, Artifacts: artifactStore(f.artifacts)})
+}
+
+// auth is the -tokens file, then the -oidc issuer's ID tokens if given.
+func (c serverCmd) auth(f serverFlags) (api.Auth, error) {
+	raw, err := c.readFile(f.tokens)
+	if err != nil {
+		return nil, err
+	}
+	toks, err := server.ReadTokens(strings.NewReader(string(raw)))
+	if err != nil {
+		return nil, fmt.Errorf("-tokens: %w", err)
+	}
+	if f.oidc == "" {
+		return toks, nil
+	}
+	raw, err = c.readFile(f.oidc)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := oidc.ReadConfig(raw, func(s api.Scope) bool { return server.Scopes[s] })
+	if err != nil {
+		return nil, fmt.Errorf("-oidc: %w", err)
+	}
+	return api.Chain{toks, oidc.New(cfg, nil)}, nil
 }
 
 // artifactStore is the -artifacts directory (nil: none).

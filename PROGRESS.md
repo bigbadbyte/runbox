@@ -78,9 +78,10 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   (timeouts → `timed-out`, `-run-timeout`) 2 (`runbox rerun [-failed]`, API `/rerun`), 3 (retry attempts in
   events), 4 (registry: `runbox workflows push|list|show`, `submit -registered`) and 5
   (triggers: cron, `POST /api/v1/hooks/{forge}`, `-hooks`, untrusted runs) and 6 (admission:
-  run `needs`, worker `-cpus/-memory-mb/-disk-mb`, pool capacity) done; 7 (ports) in progress:
-  LogStore (`-logs`), Notifier (`-notify-url/-notify-key`) and artifact endpoints (`-artifacts`,
-  `runbox artifacts`) and secret scopes (`-scope workflow:<name>`, Q35) done; next OIDC; then 8. Other backlog: RFC 006, 007, 008.
-  Open: Q24–Q35 (non-blocking).
+  run `needs`, worker `-cpus/-memory-mb/-disk-mb`, pool capacity) done; 7 (ports) done:
+  LogStore (`-logs`), Notifier (`-notify-url/-notify-key`), artifact endpoints (`-artifacts`,
+  `runbox artifacts`), secret scopes (`-scope workflow:<name>`, Q35), OIDC (`-oidc`, Q36);
+  next 8 (management endpoints for pools, workers, tokens; scope `admin`). Other backlog: RFC 006, 007, 008.
+  Open: Q24–Q36 (non-blocking).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

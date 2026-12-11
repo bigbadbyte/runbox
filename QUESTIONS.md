@@ -4,6 +4,25 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q36. OIDC sign-in: which issuer, claims and scope mapping
+
+- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 7).
+- **Blocking:** no (static tokens keep working; OIDC is off unless `-oidc` is given).
+- **Context:** RFC 009 asks for an OIDC `Auth`. Which issuer the owner will use (GitHub Actions
+  tokens, Google, Keycloak, Dex…), and which claims carry group membership, is unknown.
+- **Default used:** `control/oidc.Verifier` checks a bearer JWT: RS256 or ES256 only (no
+  `none`, no HMAC), key by `kid` from the issuer's JWKS (discovery `jwks_uri` or `jwks_url`;
+  https, plain http only on loopback; keys kept, refetched for an unknown `kid` at most every
+  30 s), `iss` equal, `aud` holding the audience, `exp` required, `nbf` honoured, 1 min clock
+  skew. The principal is `oidc:<sub>` (or `name_claim`); its scopes are those of every rule
+  whose claim equals, or is a list holding, the rule's value. No rule matched: no scopes.
+  `runbox server start -oidc oidc.json` chains it after the `-tokens` file. Example:
+  `{"issuer": "https://token.actions.githubusercontent.com", "audience": "runbox", "rules":
+  [{"claim": "repository_owner", "value": "bigbadbyte", "scopes": ["runs:write"]}]}`.
+- **Alternatives:** (1) the CLI signs in (device flow) and stores the ID token; (2) rules with
+  all-of conditions (claim A and claim B) instead of any-rule-adds-scopes; (3) more algorithms
+  (PS256, EdDSA); (4) several issuers.
+
 ## Q35. Secret and variable scopes: which layers, and where they live
 
 - **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 7); environments: RFC 007.
