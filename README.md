@@ -326,6 +326,12 @@ RUNBOX_TOKEN=… runbox worker -server https://ctl:8740 -runner local -workers 2
 runbox server token host1-pool pools:run       # the daemon's token: register runners, read demand
 #   each sandbox gets its own single-use token and runs: runbox worker -once -runner local
 
+# run logs in files (<dir>/<run>/<first seq>.jsonl chunks of 1000 events; the store keeps state)
+runbox server start -tokens tokens -store sqlite:state.db -logs /var/lib/runbox/logs …
+# a JSON POST to a URL when a run ends (event run.ended; with -notify-key, signed:
+# X-Runbox-Signature-256: sha256=<HMAC-SHA256 of the body>); 3 tries, sent in the background
+runbox server start -tokens tokens -notify-url https://chat.example/hook -notify-key notify.key …
+
 # vars and secrets (vars.NAME, secrets.NAME in workflows)
 runbox server key > secrets.key && chmod 600 secrets.key
 runbox server start -tokens tokens -vars vars.json -secrets secrets.db -secrets-key secrets.key …

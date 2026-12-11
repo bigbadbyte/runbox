@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/bigbadbyte/runbox/control/api"
 	"github.com/bigbadbyte/runbox/control/kv"
+	"github.com/bigbadbyte/runbox/control/logfile"
+	"github.com/bigbadbyte/runbox/control/notify"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/server"
 	"github.com/bigbadbyte/runbox/control/store"
@@ -63,7 +66,8 @@ func (serverCmd) Summary() string {
 
 type serverFlags struct {
 	addr, store, tokens, cert, key, runner, workdir string
-	vars, secrets, secretsKey, hooks                string
+	vars, secrets, secretsKey, hooks, logs          string
+	notifyURL, notifyKey                            string
 	workers                                         int
 	runTimeout                                      time.Duration
 }
@@ -89,6 +93,9 @@ func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.vars, "vars", "", "variables file (JSON, kept by the server; \"\": no variables)")
 	fs.StringVar(&f.secrets, "secrets", "", "secrets file, sealed with -secrets-key (\"\": no secrets)")
 	fs.StringVar(&f.secretsKey, "secrets-key", "", "the secrets file's key file (runbox server key makes one)")
+	fs.StringVar(&f.logs, "logs", "", "keep run logs in files under this directory, not in the store (\"\": in the store)")
+	fs.StringVar(&f.notifyURL, "notify-url", "", "POST each ended run to this URL as JSON (\"\": no notifications)")
+	fs.StringVar(&f.notifyKey, "notify-key", "", "a key file: sign notifications with its contents (header "+notify.SignatureHeader+")")
 	fs.StringVar(&f.hooks, "hooks", "", "webhooks file (JSON: {\"<name>\": {\"forge\": \"github\", \"secret\": …, \"workflows\": […]}}; \"\": none)")
 	if code, ok := parse(fs, args); !ok {
 		return code
@@ -118,6 +125,9 @@ func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
 		return err
 	}
 	defer closeStore()
+	if f.logs != "" {
+		st = store.WithLogs(st, &logfile.Files{Dir: f.logs})
+	}
 	vars, secrets, err := c.valueStores(f)
 	if err != nil {
 		return err
@@ -133,6 +143,10 @@ func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
 			return fmt.Errorf("-hooks: %w", err)
 		}
 	}
+	notifier, err := c.notifier(f)
+	if err != nil {
+		return err
+	}
 	ln, err := c.listen("tcp", f.addr)
 	if err != nil {
 		return err
@@ -141,7 +155,29 @@ func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
 	report := func(err error) { fmt.Fprintf(io.Stderr, "runbox server: %v\n", err) }
 	return server.Serve(ctx, ln, server.Config{Store: st, Queue: sched.New(wallClock{}, time.Minute), Auth: toks,
 		Workers: workers, CertFile: f.cert, KeyFile: f.key, Report: report, Vars: vars, Secrets: secrets,
-		Hooks: hooks})
+		Hooks: hooks, Notifier: notifier})
+}
+
+// notifier is the -notify-url webhook, signed with -notify-key's contents.
+func (c serverCmd) notifier(f serverFlags) (notify.Notifier, error) {
+	if f.notifyURL == "" {
+		if f.notifyKey != "" {
+			return nil, errors.New("-notify-key needs -notify-url")
+		}
+		return nil, nil
+	}
+	if u, err := url.Parse(f.notifyURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, fmt.Errorf("-notify-url %q: want an http(s) URL", f.notifyURL)
+	}
+	w := notify.Webhook{URL: f.notifyURL}
+	if f.notifyKey != "" {
+		key, err := c.readFile(f.notifyKey)
+		if err != nil {
+			return nil, fmt.Errorf("-notify-key: %w", err)
+		}
+		w.Key = []byte(strings.TrimSpace(string(key)))
+	}
+	return w, nil
 }
 
 // valueStores are the -vars and -secrets files (QUESTIONS.md Q29).

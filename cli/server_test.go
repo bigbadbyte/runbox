@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/control/api"
+	"github.com/bigbadbyte/runbox/control/notify"
 	"github.com/bigbadbyte/runbox/control/store"
 )
 
@@ -62,10 +64,26 @@ func TestServerStart(t *testing.T) {
 		defer cancel()
 		state = submitAndWait(t, "http://"+addr, tok)
 	}}
+	logs := t.TempDir()
+	signed := make(chan bool, 1)
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		signed <- r.Header.Get(notify.SignatureHeader) == notify.Sign([]byte("k"), body)
+	}))
+	defer hook.Close()
+	key := t.TempDir() + "/notify.key"
+	_ = os.WriteFile(key, []byte("k\n"), 0o600)
 	code := Root().Run(ctx, []string{"server", "start", "-listen", "127.0.0.1:0", "-tokens", tokens, "-runner", "local",
-		"-workdir", t.TempDir(), "-run-timeout", "1m", "-hooks", hooksFile(t)}, IO{Stdout: io.Discard, Stderr: errb})
+		"-workdir", t.TempDir(), "-run-timeout", "1m", "-hooks", hooksFile(t), "-logs", logs,
+		"-notify-url", hook.URL, "-notify-key", key}, IO{Stdout: io.Discard, Stderr: errb})
 	if code != ExitOK || state != "succeeded" || !strings.Contains(errb.String(), "1 workers") {
 		t.Fatal(code, state, errb.String())
+	}
+	if !<-signed {
+		t.Fatal("notification not signed")
+	}
+	if runs, _ := os.ReadDir(logs); len(runs) != 1 {
+		t.Fatal("no log files:", runs)
 	}
 }
 
@@ -121,6 +139,9 @@ func TestServerStartErrors(t *testing.T) {
 		"store":        {[]string{"-tokens", tokens, "-store", "nope"}, ExitFail, `-store "nope"`},
 		"runner":       {[]string{"-tokens", tokens, "-runner", "nope"}, ExitFail, `-runner "nope"`},
 		"hooks":        {[]string{"-tokens", tokens, "-hooks", bad}, ExitFail, "-hooks: hooks file"},
+		"notify key":   {[]string{"-tokens", tokens, "-notify-key", bad}, ExitFail, "-notify-key needs -notify-url"},
+		"notify url":   {[]string{"-tokens", tokens, "-notify-url", "ftp://x"}, ExitFail, `-notify-url "ftp://x"`},
+		"notify file":  {[]string{"-tokens", tokens, "-notify-url", "http://x", "-notify-key", "/nonexistent"}, ExitFail, "-notify-key: "},
 		"listen":       {[]string{"-tokens", tokens, "-listen", "256.0.0.1:1"}, ExitFail, "256.0.0.1"},
 	} {
 		var errb bytes.Buffer

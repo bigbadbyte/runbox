@@ -126,5 +126,9 @@ func (m *Memory) Events(_ context.Context, run string, after int64, limit int) (
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}
-	return append([]Event(nil), out...), nil
+	out = append([]Event(nil), out...)
+	for i := range out {
+		out[i].Data = append([]byte(nil), out[i].Data...)
+	}
+	return out, nil
 }

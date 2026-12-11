@@ -123,6 +123,15 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
   storetest contract, sqlite bad `needs`, `api` `TestRunNeeds`/`TestLeaseCapacity`/
   `TestPoolCapacity`, `server` `TestRecover`, `client` `TestCapacity`, `cli` `TestWorkerCmd`,
   `adapters/ci` `TestPoolSpec` and driver `TestCapacity`.
+- Slice 7 (ports), in progress. LogStore: port `store.Logs` (embedded in `store.Store`),
+  `store.WithLogs(s, logs)` (events only for runs `s` has; keeps the registry), default
+  `control/logfile.Files` (chunked JSON lines, cut-short line dropped on reopen), CLI
+  `runbox server start -logs <dir>`; contract `storetest.LogsContract` (Memory, sqlite, files),
+  which caught `Memory.Events` sharing its `Data`. Notifier: `store.OnEnd` hook, port
+  `notify.Notifier`, default `notify.Webhook` (JSON `run.ended`, HMAC header
+  `X-Runbox-Signature-256`), `notify.Sender` (background, in order, retries with back-off, bounded
+  queue, drains on stop), contract `notifytest`; `server.Config.Notifier`, CLI `-notify-url`,
+  `-notify-key <file>`. Next: artifacts, secret scopes, OIDC.
 
 ## Design
 - Everything stays behind the RFC 005 ports (`store.Store`, `sched.Queue`, `kv.Store`,

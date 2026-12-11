@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/control/api"
+	"github.com/bigbadbyte/runbox/control/notify"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
 	"github.com/bigbadbyte/runbox/control/trigger"
@@ -136,8 +137,10 @@ func TestServe(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	ctx, cancel := context.WithCancel(bg)
 	done := make(chan error, 1)
+	ended := make(chan notify.Message, 1)
+	n := notifyFunc(func(m notify.Message) error { ended <- m; return nil })
 	go func() {
-		done <- Serve(ctx, ln, Config{Store: store.NewMemory(), Queue: newQueue(), Auth: toks, Workers: []*worker.Worker{w}})
+		done <- Serve(ctx, ln, Config{Store: store.NewMemory(), Queue: newQueue(), Auth: toks, Workers: []*worker.Worker{w}, Notifier: n})
 	}()
 	base := "http://" + ln.Addr().String()
 	push, _ := json.Marshal(api.WorkflowRequest{Source: wf})
@@ -154,11 +157,18 @@ func TestServe(t *testing.T) {
 	if run.State != "succeeded" {
 		t.Fatal(run)
 	}
+	if m := <-ended; m.ID != run.ID || m.State != "succeeded" {
+		t.Fatalf("%+v", m)
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 }
+
+type notifyFunc func(notify.Message) error
+
+func (f notifyFunc) Notify(_ context.Context, m notify.Message) error { return f(m) }
 
 // A registered workflow's schedule fires (each minute: at once), and a
 // signed webhook reaches the API without a token.

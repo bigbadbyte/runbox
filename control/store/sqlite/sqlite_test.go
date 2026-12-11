@@ -30,6 +30,7 @@ func open(t *testing.T, path string) *Store {
 
 func TestContract(t *testing.T) {
 	storetest.Contract(t, func(t *testing.T) store.Store { return open(t, ":memory:") })
+	storetest.LogsContract(t, func(t *testing.T) store.Logs { return storetest.WithRuns(t, open(t, ":memory:")) })
 }
 
 func TestWorkflowsContract(t *testing.T) {

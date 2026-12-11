@@ -131,6 +131,16 @@ type Workflows interface {
 	ListWorkflows(ctx context.Context, name string) ([]Workflow, error)
 }
 
+// Logs is the run-log port (RFC 009 slice 7): each run's events, in
+// order. A Store keeps logs too; control/logs keeps them in files, so the
+// store holds only state.
+type Logs interface {
+	// AppendEvents stores events of a run and returns the last Seq.
+	AppendEvents(ctx context.Context, run string, evs ...Event) (int64, error)
+	// Events returns up to limit events with Seq > after (limit ≤ 0: all).
+	Events(ctx context.Context, run string, after int64, limit int) ([]Event, error)
+}
+
 // Store is the state port.
 type Store interface {
 	CreateRun(ctx context.Context, r Run) error
@@ -138,8 +148,5 @@ type Store interface {
 	ListRuns(ctx context.Context, f Filter) ([]Run, error)
 	// UpdateRun applies fn to the stored run atomically; fn's error aborts.
 	UpdateRun(ctx context.Context, id string, fn func(*Run) error) (Run, error)
-	// AppendEvents stores events of a run and returns the last Seq.
-	AppendEvents(ctx context.Context, run string, evs ...Event) (int64, error)
-	// Events returns up to limit events with Seq > after (limit ≤ 0: all).
-	Events(ctx context.Context, run string, after int64, limit int) ([]Event, error)
+	Logs
 }

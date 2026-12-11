@@ -15,6 +15,7 @@ import (
 	"github.com/bigbadbyte/runbox/control/api"
 	"github.com/bigbadbyte/runbox/control/kv"
 	"github.com/bigbadbyte/runbox/control/ledger"
+	"github.com/bigbadbyte/runbox/control/notify"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
 	"github.com/bigbadbyte/runbox/control/trigger"
@@ -39,6 +40,9 @@ type Config struct {
 	CronEvery time.Duration
 	// Hooks are the forge webhooks (nil: /api/v1/hooks answers 404).
 	Hooks trigger.Hooks
+	// Notifier is told of each run that ends, in the background (nil: no
+	// one); its failures go to Report.
+	Notifier notify.Notifier
 	// TLS: both or neither (plain HTTP; keep it on loopback).
 	CertFile, KeyFile string
 	Report            func(error) // worker errors (nil: dropped)
@@ -116,12 +120,18 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 	if cfg.Runners == nil {
 		cfg.Runners = &api.MemRunners{}
 	}
-	a := &api.Server{Store: cfg.Store, Queue: cfg.Queue, Auth: api.Chain{cfg.Auth, cfg.Runners},
-		Runners: cfg.Runners, Vars: cfg.Vars, Secrets: cfg.Secrets, Workflows: registry(cfg), Hooks: cfg.Hooks}
-	srv := &http.Server{Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	var wg sync.WaitGroup
 	wctx, stopWorkers := context.WithCancel(ctx)
 	defer func() { stopWorkers(); wg.Wait() }()
+	if cfg.Notifier != nil {
+		s := &notify.Sender{N: cfg.Notifier, Report: cfg.Report}
+		cfg.Store = store.OnEnd(cfg.Store, s.Ended)
+		wg.Add(1)
+		go func() { defer wg.Done(); s.Run(wctx, 5*time.Second) }()
+	}
+	a := &api.Server{Store: cfg.Store, Queue: cfg.Queue, Auth: api.Chain{cfg.Auth, cfg.Runners},
+		Runners: cfg.Runners, Vars: cfg.Vars, Secrets: cfg.Secrets, Workflows: registry(cfg), Hooks: cfg.Hooks}
+	srv := &http.Server{Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	if a.Workflows != nil {
 		c := &trigger.Cron{Registry: a.Workflows, Submit: a, Every: cfg.CronEvery, Report: cfg.Report}
 		wg.Add(1)
