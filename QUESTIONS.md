@@ -4,6 +4,24 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q35. Secret and variable scopes: which layers, and where they live
+
+- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 7); environments: RFC 007.
+- **Blocking:** no.
+- **Context:** RFC 009 asks for scopes "global / project / environment". runbox is single
+  tenant (Q23) and has no project object; job `environment` isn't decoded yet (RFC 007).
+- **Default used:** a "project" is a workflow name. Port `kv.Scopes` (a `kv.Store` with
+  `In(Scope)`), default `kv.Layered` (global store plus one store per scope); `kv.FileScopes`
+  keeps each scope in a file beside the global one (`secrets.db.workflow.ci`, sealed with the
+  same key). A run reads the global values with its workflow's scope on top (the scope wins);
+  a run whose workflow name is a file path gets the global ones only. API: `?scope=workflow:<name>`
+  on `/api/v1/vars|secrets`; CLI: `runbox vars|secrets … -scope workflow:<name>`. The same
+  tokens (`vars:*`, `secrets:write`) cover every scope. Environment scope: a new `Kind` when
+  RFC 007 decodes `environment`, applied per job.
+- **Alternatives:** (1) a scope per repository (from the trigger payload) instead of per
+  workflow; (2) per-scope token restrictions (a token may write only `workflow:ci`); (3) one
+  file holding all scopes (fewer files, but every write rewrites all of them).
+
 ## Q34. Admission: capacity as a per-run ceiling
 
 - **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 6).

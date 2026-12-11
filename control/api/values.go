@@ -25,18 +25,31 @@ type (
 	}
 )
 
+// scopeQuery: scope=kind:name picks a scope's values (e.g. workflow:ci)
+// instead of the global ones.
+var scopeQuery = []string{"scope"}
+
 // ErrNoStore: the server keeps no variables (or no secrets).
 var ErrNoStore = errors.New("api: this server has no store for these values")
 
-func storeOf(st kv.Store) (kv.Store, error) {
+// storeOf is st, or its scope named by the query's scope=kind:name.
+func storeOf(st kv.Store, r *http.Request) (kv.Store, error) {
 	if st == nil {
 		return nil, ErrNoStore
 	}
-	return st, nil
+	q := r.URL.Query().Get("scope")
+	if q == "" {
+		return st, nil
+	}
+	sc, err := kv.ParseScope(q)
+	if err != nil {
+		return nil, err
+	}
+	return kv.In(st, sc)
 }
 
 func (s *Server) listVars(w http.ResponseWriter, r *http.Request) error {
-	st, err := storeOf(s.Vars)
+	st, err := storeOf(s.Vars, r)
 	if err != nil {
 		return err
 	}
@@ -49,7 +62,7 @@ func (s *Server) listVars(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) error {
-	st, err := storeOf(s.Secrets)
+	st, err := storeOf(s.Secrets, r)
 	if err != nil {
 		return err
 	}
@@ -71,7 +84,7 @@ func (s *Server) delSecret(w http.ResponseWriter, r *http.Request) error {
 }
 
 func setValue(w http.ResponseWriter, r *http.Request, st kv.Store) error {
-	st, err := storeOf(st)
+	st, err := storeOf(st, r)
 	if err != nil {
 		return err
 	}
@@ -87,7 +100,7 @@ func setValue(w http.ResponseWriter, r *http.Request, st kv.Store) error {
 }
 
 func delValue(w http.ResponseWriter, r *http.Request, st kv.Store) error {
-	st, err := storeOf(st)
+	st, err := storeOf(st, r)
 	if err != nil {
 		return err
 	}

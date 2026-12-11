@@ -72,8 +72,9 @@ func TestValuesEndToEnd(t *testing.T) {
 			return o.String() + e.String()
 		}
 		run(secretValue+"\n", "secrets", "set", "TOKEN")
-		run("", "vars", "set", "REGION", "eu-north")
-		list = run("", "secrets", "list") + run("", "vars", "list")
+		run("", "vars", "set", "REGION", "eu-west")
+		run("", "vars", "set", "-scope", "workflow:wf", "REGION", "eu-north")
+		list = run("", "secrets", "list") + run("", "vars", "list", "-scope", "workflow:wf")
 		logs = run("", "submit", "-f", filepath.Join(dir, "wf.yml"))
 	})
 	if !strings.Contains(logs, "token=*** region=eu-north") || strings.Contains(logs, secretValue) {
@@ -113,7 +114,7 @@ func TestValuesCmdErrors(t *testing.T) {
 		{[]string{"vars", "rm"}, ExitUsage, "usage"},
 		{[]string{"vars", "rm", "-bogus"}, ExitUsage, ""},
 		{[]string{"secrets", "rm", "A"}, ExitFail, "scope"},
-		{[]string{"secrets", "set", "-h"}, ExitOK, "-file"},
+		{[]string{"secrets", "set", "-h"}, ExitOK, "-scope"},
 	} {
 		var errb bytes.Buffer
 		if code := root.Run(context.Background(), c.args, IO{Stdout: io.Discard, Stderr: &errb}); code != c.code ||

@@ -108,3 +108,24 @@ func TestValuesRefused(t *testing.T) {
 type failingGet struct{ store.Store }
 
 func (failingGet) GetRun(context.Context, string) (store.Run, error) { return store.Run{}, errDisk }
+
+// A run reads its workflow's scope over the global values; a workflow
+// named by a file path has no scope.
+func TestValuesScoped(t *testing.T) {
+	l, lease := valuesSetup(t, declared)
+	vars, secrets := &kv.Layered{Store: l.Vars}, &kv.Layered{Store: l.Secrets}
+	ci, _ := secrets.In(kv.Scope{Kind: kv.KindWorkflow, Name: "ci"})
+	_ = ci.Set(bg, "A", "ci-A")
+	_ = ci.Set(bg, "C", "ci-C")
+	civ, _ := vars.In(kv.Scope{Kind: kv.KindWorkflow, Name: "ci"})
+	_ = civ.Set(bg, "REGION", "us")
+	l.Vars, l.Secrets = vars, secrets
+	v, err := l.Values(bg, lease)
+	if err != nil || v.Vars["REGION"] != "us" || !reflect.DeepEqual(v.Secrets, map[string]string{"A": "ci-A", "B": "s-B"}) {
+		t.Fatalf("%+v %v", v, err)
+	}
+	_, _ = l.Store.UpdateRun(bg, "r1", func(r *store.Run) error { r.Workflow = ".github/workflows/ci.yml"; return nil })
+	if v, err := l.Values(bg, lease); err != nil || v.Vars["REGION"] != "eu" || v.Secrets["A"] != "s-A" {
+		t.Fatalf("%+v %v", v, err)
+	}
+}

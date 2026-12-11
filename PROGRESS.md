@@ -80,7 +80,7 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   (triggers: cron, `POST /api/v1/hooks/{forge}`, `-hooks`, untrusted runs) and 6 (admission:
   run `needs`, worker `-cpus/-memory-mb/-disk-mb`, pool capacity) done; 7 (ports) in progress:
   LogStore (`-logs`), Notifier (`-notify-url/-notify-key`) and artifact endpoints (`-artifacts`,
-  `runbox artifacts`) done; next secret scopes, OIDC; then 8. Other backlog: RFC 006, 007, 008.
-  Open: Q24–Q34 (non-blocking).
+  `runbox artifacts`) and secret scopes (`-scope workflow:<name>`, Q35) done; next OIDC; then 8. Other backlog: RFC 006, 007, 008.
+  Open: Q24–Q35 (non-blocking).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

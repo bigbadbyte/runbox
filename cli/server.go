@@ -190,10 +190,11 @@ func (c serverCmd) notifier(f serverFlags) (notify.Notifier, error) {
 	return w, nil
 }
 
-// valueStores are the -vars and -secrets files (QUESTIONS.md Q29).
+// valueStores are the -vars and -secrets files (QUESTIONS.md Q29), each
+// scope in a file beside them (<file>.workflow.<name>, Q35).
 func (c serverCmd) valueStores(f serverFlags) (vars, secrets kv.Store, err error) {
 	if f.vars != "" {
-		vars = &kv.File{Path: f.vars}
+		vars = kv.FileScopes(f.vars, nil)
 	}
 	if (f.secrets == "") != (f.secretsKey == "") {
 		return nil, nil, errors.New("-secrets and -secrets-key go together")
@@ -209,7 +210,7 @@ func (c serverCmd) valueStores(f serverFlags) (vars, secrets kv.Store, err error
 	if err != nil {
 		return nil, nil, fmt.Errorf("-secrets-key: %w", err)
 	}
-	return vars, &kv.File{Path: f.secrets, Key: key}, nil
+	return vars, kv.FileScopes(f.secrets, key), nil
 }
 
 type wallClock struct{}

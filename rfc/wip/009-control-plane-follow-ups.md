@@ -139,7 +139,11 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
   `Download`: `application/octet-stream` in OpenAPI); codes `no-artifact`, `artifact-exists`,
   `bad-artifact-name`; client `PutArtifact`/`LeaseArtifact(s)`/`Artifact(s)`; CLI
   `runbox server start -artifacts <dir>`, `runbox artifacts list|get`. Runner steps that upload
-  and download: RFC 008. Next: secret scopes, OIDC.
+  and download: RFC 008. Secret scopes (Q35): port `kv.Scopes` (`In(Scope)`), default
+  `kv.Layered`, files `kv.FileScopes` (`<file>.workflow.<name>`, same key), `kv.Merged`; the
+  ledger reads global values with the run's workflow scope on top; API `?scope=workflow:<name>`
+  on the vars/secrets routes (codes `bad-scope`, `no-scopes`); client `Values{Store, Scope}`;
+  CLI `-scope`. Environment scope waits for RFC 007. Next: OIDC.
 
 ## Design
 - Everything stays behind the RFC 005 ports (`store.Store`, `sched.Queue`, `kv.Store`,

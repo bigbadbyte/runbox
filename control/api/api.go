@@ -146,6 +146,8 @@ var Codes = []struct {
 	{ErrNoPools, "no-pools", http.StatusNotFound},
 	{ErrNoStore, "no-store", http.StatusNotFound},
 	{kv.ErrName, "bad-name", http.StatusBadRequest},
+	{kv.ErrScope, "bad-scope", http.StatusBadRequest},
+	{kv.ErrNoScopes, "no-scopes", http.StatusNotFound},
 	{rstore.ErrNotFound, "no-artifact", http.StatusNotFound},
 	{rstore.ErrExists, "artifact-exists", http.StatusConflict},
 	{rstore.ErrName, "bad-artifact-name", http.StatusBadRequest},

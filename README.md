@@ -344,6 +344,9 @@ runbox server token ops vars:read vars:write secrets:write
 runbox vars set REGION eu-north                # runbox vars list | rm
 runbox secrets set DEPLOY_TOKEN < token.txt    # value from stdin or -file, never an argument
 runbox secrets list                            # names only: values never come back
+# per-workflow values: a run of workflow ci reads these over the global ones (kept in
+# vars.json.workflow.ci / secrets.db.workflow.ci beside the global files)
+runbox secrets set -scope workflow:ci DEPLOY_TOKEN < ci-token.txt
 ```
 
 The API is described by `GET /api/v1/openapi.json` (golden copy `control/api/testdata`).

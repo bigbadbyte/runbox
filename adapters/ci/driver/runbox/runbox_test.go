@@ -146,7 +146,12 @@ func TestCapacity(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	for mem, want := range map[int64]int{4096: 0, 8192: 1} {
+	// In this order: after the 8192 runner leases the run, the pool's demand counts it.
+	for _, c := range []struct {
+		mem  int64
+		want int
+	}{{4096, 0}, {8192, 1}} {
+		mem, want := c.mem, c.want
 		d, _ := ci.Get(Name)
 		p, err := d.Open(ctx, ci.PoolSpec{Name: "p", URL: s.url, Labels: []string{"linux"}, Credentials: ci.Credentials{Token: "pool"},
 			Capacity: ci.Capacity{MemoryMB: mem}})

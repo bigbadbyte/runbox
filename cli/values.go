@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"io"
 	"sort"
@@ -17,6 +18,11 @@ func valueGroup(st client.Store, summary string) *Group {
 		Add(valueSetCmd{st: st}).
 		Add(valueListCmd{st: st}).
 		Add(valueRmCmd{st: st})
+}
+
+// scopeFlag is -scope: values of one scope instead of the global ones.
+func scopeFlag(fs *flag.FlagSet) *string {
+	return fs.String("scope", "", "a scope's values (workflow:<name>: that workflow's runs read them over the global ones)")
 }
 
 // valueSetCmd is `runbox vars|secrets set <name> [value]`. A secret's value
@@ -44,6 +50,7 @@ func (c valueSetCmd) Run(ctx context.Context, args []string, io IO) int {
 	}
 	fs := flags(cmd, usage, io)
 	rf := c.flags(fs)
+	scope := scopeFlag(fs)
 	file := fs.String("file", "", "read the value from this file")
 	if code, ok := parse(fs, args); !ok {
 		return code
@@ -64,7 +71,7 @@ func (c valueSetCmd) Run(ctx context.Context, args []string, io IO) int {
 	if err != nil {
 		return failWith(io, cmd, err)
 	}
-	if err := cl.SetValue(ctx, c.st, fs.Arg(0), value); err != nil {
+	if err := cl.SetValue(ctx, client.Values{Store: c.st, Scope: *scope}, fs.Arg(0), value); err != nil {
 		return failWith(io, cmd, err)
 	}
 	return ExitOK
@@ -108,6 +115,7 @@ func (c valueListCmd) Run(ctx context.Context, args []string, io IO) int {
 	cmd := "runbox " + string(c.st) + " list"
 	fs := flags(cmd, "[flags]", io)
 	rf := c.flags(fs)
+	scope := scopeFlag(fs)
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
@@ -120,7 +128,7 @@ func (c valueListCmd) Run(ctx context.Context, args []string, io IO) int {
 		return failWith(io, cmd, err)
 	}
 	if c.st == client.Secrets {
-		names, err := cl.SecretNames(ctx)
+		names, err := cl.SecretNames(ctx, *scope)
 		if err != nil {
 			return failWith(io, cmd, err)
 		}
@@ -129,7 +137,7 @@ func (c valueListCmd) Run(ctx context.Context, args []string, io IO) int {
 		}
 		return ExitOK
 	}
-	vars, err := cl.Vars(ctx)
+	vars, err := cl.Vars(ctx, *scope)
 	if err != nil {
 		return failWith(io, cmd, err)
 	}
@@ -161,6 +169,7 @@ func (c valueRmCmd) Run(ctx context.Context, args []string, io IO) int {
 	cmd := "runbox " + string(c.st) + " rm"
 	fs := flags(cmd, "[flags] <name>...", io)
 	rf := c.flags(fs)
+	scope := scopeFlag(fs)
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
@@ -173,7 +182,7 @@ func (c valueRmCmd) Run(ctx context.Context, args []string, io IO) int {
 		return failWith(io, cmd, err)
 	}
 	for _, n := range fs.Args() {
-		if err := cl.DeleteValue(ctx, c.st, n); err != nil {
+		if err := cl.DeleteValue(ctx, client.Values{Store: c.st, Scope: *scope}, n); err != nil {
 			return failWith(io, cmd, err)
 		}
 	}

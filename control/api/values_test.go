@@ -154,3 +154,40 @@ func TestValuesNoStore(t *testing.T) {
 		}
 	}
 }
+
+// ?scope=workflow:<name> reaches that scope's values; the global ones stay
+// apart. Bad scopes are 400; a store without scopes answers 404 no-scopes.
+func TestValuesScoped(t *testing.T) {
+	f := valuesFixture(t)
+	f.srv.Secrets = &kv.Layered{Store: &kv.Memory{}}
+	if code := f.do(t, secretsTok, "PUT /api/v1/secrets/T?scope=workflow:ci", ValueRequest{Value: "x"}, &Ack{}); code != 200 {
+		t.Fatal(code)
+	}
+	var names NamesJSON
+	if f.do(t, secretsTok, "GET /api/v1/secrets?scope=workflow:ci", nil, &names); len(names.Names) != 1 {
+		t.Fatal(names)
+	}
+	if f.do(t, secretsTok, "GET /api/v1/secrets", nil, &names); len(names.Names) != 0 {
+		t.Fatal("scoped secret listed globally:", names)
+	}
+	if code := f.do(t, secretsTok, "DELETE /api/v1/secrets/T?scope=workflow:ci", nil, &Ack{}); code != 200 {
+		t.Fatal(code)
+	}
+	for call, want := range map[string]string{
+		"GET /api/v1/secrets?scope=team:x":   "bad-scope",
+		"GET /api/v1/secrets?scope=workflow": "bad-scope",
+		"GET /api/v1/vars?scope=workflow:ci": "no-scopes",
+	} {
+		var e Error
+		if f.do(t, varsTokFor(call), call, nil, &e); e.Code != want {
+			t.Error(call, e)
+		}
+	}
+}
+
+func varsTokFor(call string) string {
+	if strings.Contains(call, "/vars") {
+		return varsTok
+	}
+	return secretsTok
+}

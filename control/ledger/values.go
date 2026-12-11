@@ -20,7 +20,8 @@ type Values struct {
 // Values reads the leased run's vars (all of them) and secrets: those its
 // jobs declare (secrets:), or all of them if a job declares none (GitHub's
 // rule; the agent narrows them per job); an untrusted run gets none. Only
-// the lease holder gets them.
+// the lease holder gets them. A store with scopes (kv.Scopes) adds the
+// run's workflow scope on top of the global values (QUESTIONS.md Q35).
 func (s Local) Values(ctx context.Context, l sched.Lease) (Values, error) {
 	if err := s.Queue.Holds(l); err != nil {
 		return Values{}, err
@@ -30,7 +31,8 @@ func (s Local) Values(ctx context.Context, l sched.Lease) (Values, error) {
 		return Values{}, err
 	}
 	var out Values
-	if out.Vars, err = read(ctx, s.Vars, nil); err != nil {
+	scopes := runScopes(run)
+	if out.Vars, err = read(ctx, s.Vars, nil, scopes); err != nil {
 		return Values{}, err
 	}
 	names, err := secretNames(run)
@@ -40,17 +42,27 @@ func (s Local) Values(ctx context.Context, l sched.Lease) (Values, error) {
 	if run.Untrusted {
 		names = []string{}
 	}
-	if out.Secrets, err = read(ctx, s.Secrets, names); err != nil {
+	if out.Secrets, err = read(ctx, s.Secrets, names, scopes); err != nil {
 		return Values{}, err
 	}
 	return out, nil
 }
 
-func read(ctx context.Context, st kv.Store, names []string) (map[string]string, error) {
+func read(ctx context.Context, st kv.Store, names []string, scopes []kv.Scope) (map[string]string, error) {
 	if st == nil || (names != nil && len(names) == 0) {
 		return map[string]string{}, nil
 	}
-	return st.Get(ctx, names)
+	return kv.Merged(ctx, st, names, scopes...)
+}
+
+// runScopes are the scopes whose values the run reads over the global ones:
+// its workflow's (none if its name can't name a scope, e.g. a file path).
+func runScopes(run store.Run) []kv.Scope {
+	sc := kv.Scope{Kind: kv.KindWorkflow, Name: run.Workflow}
+	if kv.CheckScope(sc) != nil {
+		return nil
+	}
+	return []kv.Scope{sc}
 }
 
 // secretNames is the union of the run's jobs' declared secrets; nil: a job
