@@ -43,18 +43,7 @@ func TestRoundTrip(t *testing.T) {
 	if err := Unpack(bytes.NewReader(buf.Bytes()), []string{dst + "/b", dst + "/m", dst + "/new/g"}); err != nil {
 		t.Fatal(err)
 	}
-	if read(t, dst+"/b/x.txt") != "x" || read(t, dst+"/b/deep/y.txt") != "y" || read(t, dst+"/new/g") != "file" {
-		t.Fatal("content")
-	}
-	if l, _ := os.Readlink(dst + "/b/link"); l != "x.txt" {
-		t.Fatal("link", l)
-	}
-	if st, _ := os.Stat(dst + "/b/x.txt"); st.Mode().Perm() != 0o640 {
-		t.Fatal(st.Mode())
-	}
-	if _, err := os.Stat(dst + "/m"); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("missing path made")
-	}
+	checkUnpacked(t, dst)
 	// again over existing files and a link in the way
 	write(t, dst+"/b/x.txt", "old")
 	_ = os.Remove(dst + "/new/g")
@@ -157,5 +146,21 @@ func TestUnpackConfined(t *testing.T) {
 		if _, err := os.Stat(outside + "/escape"); err == nil {
 			t.Fatal(name, "escaped")
 		}
+	}
+}
+
+func checkUnpacked(t *testing.T, dst string) {
+	t.Helper()
+	if read(t, dst+"/b/x.txt") != "x" || read(t, dst+"/b/deep/y.txt") != "y" || read(t, dst+"/new/g") != "file" {
+		t.Fatal("content")
+	}
+	if l, _ := os.Readlink(dst + "/b/link"); l != "x.txt" {
+		t.Fatal("link", l)
+	}
+	if st, _ := os.Stat(dst + "/b/x.txt"); st.Mode().Perm() != 0o640 {
+		t.Fatal(st.Mode())
+	}
+	if _, err := os.Stat(dst + "/m"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("missing path made")
 	}
 }
