@@ -9,7 +9,7 @@ depends: ["003", "004"]
 # RFC 006 — run GitHub actions
 
 ## Status
-DONE 2026-12-11 at commit `COMMIT` (branch `claude/job-spec`): all six slices and every
+DONE 2026-12-11 at commit `5cfdcfb` (branch `claude/job-spec`): all six slices and every
 acceptance box. WIP since 2026-12-11 (owner claude). Proposed 2026-12-10 as an RFC 003 follow-up (Q21:
 JavaScript actions in a later ticket). Defaults: Q40 (non-blocking).
 - Slice 1 done 2026-12-11: `spec.ParseAction` (`spec/action.go`; `RegisterActionRuntime`,
