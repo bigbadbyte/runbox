@@ -27,6 +27,10 @@ type (
 		Worker string `json:"worker,omitempty"`
 		Steps  int    `json:"steps"`
 		Done   int    `json:"done"`
+		// Environment is the job's deployment environment; Refused says
+		// why its rules refused this run (the job fails without running).
+		Environment string `json:"environment,omitempty"`
+		Refused     string `json:"refused,omitempty"`
 	}
 	// RunJSON is a run.
 	RunJSON struct {
@@ -85,7 +89,8 @@ func runJSON(r store.Run) RunJSON {
 		out.Finished = &f
 	}
 	for _, j := range r.Jobs {
-		out.Jobs = append(out.Jobs, JobJSON{Name: j.Name, State: string(j.State), Worker: j.Worker, Steps: j.Steps, Done: j.Done})
+		out.Jobs = append(out.Jobs, JobJSON{Name: j.Name, State: string(j.State), Worker: j.Worker, Steps: j.Steps, Done: j.Done,
+			Environment: j.Environment, Refused: j.Refused})
 	}
 	return out
 }

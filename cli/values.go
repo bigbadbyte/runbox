@@ -22,7 +22,8 @@ func valueGroup(st client.Store, summary string) *Group {
 
 // scopeFlag is -scope: values of one scope instead of the global ones.
 func scopeFlag(fs *flag.FlagSet) *string {
-	return fs.String("scope", "", "a scope's values (workflow:<name>: that workflow's runs read them over the global ones)")
+	return fs.String("scope", "", "a scope's values (workflow:<name>: that workflow's runs read them over the global ones; "+
+		"environment:<name>: jobs in that deployment environment read them over those)")
 }
 
 // valueSetCmd is `runbox vars|secrets set <name> [value]`. A secret's value

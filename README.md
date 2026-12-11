@@ -357,6 +357,14 @@ runbox server start -tokens tokens -oidc oidc.json …
 # vars.json.workflow.ci / secrets.db.workflow.ci beside the global files)
 runbox secrets set -scope workflow:ci DEPLOY_TOKEN < ci-token.txt
 
+# deployment environments (jobs.<id>.environment): branches that may use each, and who must
+# approve runs that use it (principal names, or any admin); read on each use
+echo '{"prod": {"branches": ["main", "v*"], "reviewers": ["ops"]}}' > environments.json
+runbox server start -tokens tokens -environments environments.json …
+runbox secrets set -scope environment:prod DEPLOY_TOKEN < prod-token.txt   # over workflow:'s
+runbox runs -state waiting                     # runs held for a reviewer
+runbox approve <id>                            # or: runbox reject <id> (the run fails)
+
 # manage the server with an admin token (scope admin): tokens issued here are added to the
 # -tokens file (hashes only) and work at once; a revoked one stops at once
 runbox server token root admin
@@ -387,7 +395,10 @@ ends `timed-out` when every failed job timed out (else `failed`), and its last e
 jobs. `-run-timeout` on `runbox worker` / `runbox server start` caps a whole run the same way.
 Secrets are write-only: the API lists their names, and only the worker holding a run's lease
 gets that run's secrets (those its jobs declare with `secrets:`, or all if a job declares
-none); logs show them as `***`. The secrets file is encrypted (AES-256-GCM) with the key file;
+none); logs show them as `***`. A job in an environment reads that environment's scope over the
+workflow's; a job whose environment doesn't allow the run's ref (the trigger's; none: refused
+when `branches` is set) fails without running. A run that uses an environment with reviewers
+waits, unqueued, until one approves it (one approval for the whole run, QUESTIONS.md Q39). The secrets file is encrypted (AES-256-GCM) with the key file;
 without the key it reveals nothing but its size. Keep the key file readable by the server only.
 
 ### Host layer (`hub`)

@@ -20,7 +20,7 @@ func TestLayeredContract(t *testing.T) {
 }
 
 func TestCheckScope(t *testing.T) {
-	for _, good := range []string{"workflow:ci", "workflow:a.b-c_1"} {
+	for _, good := range []string{"workflow:ci", "workflow:a.b-c_1", "environment:prod"} {
 		if _, err := ParseScope(good); err != nil {
 			t.Error(good, err)
 		}

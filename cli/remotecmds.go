@@ -194,15 +194,36 @@ func printRuns(io IO, runs []api.RunJSON, asJSON bool) {
 	}
 }
 
-// cancelCmd is `runbox cancel`.
-type cancelCmd struct{ remote }
+// runAction is a client call that acts on one run.
+type runAction func(c *client.Client, ctx context.Context, id string) (api.RunJSON, error)
 
-func (cancelCmd) Name() string    { return "cancel" }
-func (cancelCmd) Summary() string { return "cancel a run on a runbox server" }
+// actionCmd is a command that acts on one run: `runbox cancel`,
+// `runbox approve`, `runbox reject`.
+type actionCmd struct {
+	remote
+	name, summary string
+	act           runAction
+}
 
-func (c cancelCmd) Run(ctx context.Context, args []string, io IO) int {
+func cancelCmd(r remote) actionCmd {
+	return actionCmd{r, "cancel", "cancel a run on a runbox server", (*client.Client).Cancel}
+}
+
+func approveCmd(r remote) actionCmd {
+	return actionCmd{r, "approve", "approve a run waiting for its environments' reviewers", (*client.Client).Approve}
+}
+
+func rejectCmd(r remote) actionCmd {
+	return actionCmd{r, "reject", "reject a run waiting for its environments' reviewers (it fails)", (*client.Client).Reject}
+}
+
+func (c actionCmd) Name() string    { return c.name }
+func (c actionCmd) Summary() string { return c.summary }
+
+func (c actionCmd) Run(ctx context.Context, args []string, io IO) int {
 	c.remote = c.withDefaults()
-	fs := flags("runbox cancel", "[flags] <run-id>", io)
+	what := "runbox " + c.name
+	fs := flags(what, "[flags] <run-id>", io)
 	rf := c.flags(fs)
 	if code, ok := parse(fs, args); !ok {
 		return code
@@ -213,11 +234,11 @@ func (c cancelCmd) Run(ctx context.Context, args []string, io IO) int {
 	}
 	cl, err := c.client(rf)
 	if err != nil {
-		return failWith(io, "runbox cancel", err)
+		return failWith(io, what, err)
 	}
-	run, err := cl.Cancel(ctx, fs.Arg(0))
+	run, err := c.act(cl, ctx, fs.Arg(0))
 	if err != nil {
-		return failWith(io, "runbox cancel", err)
+		return failWith(io, what, err)
 	}
 	printRun(io.Stdout, run)
 	return ExitOK

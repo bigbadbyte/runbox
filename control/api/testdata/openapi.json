@@ -124,7 +124,13 @@
           "done": {
             "type": "integer"
           },
+          "environment": {
+            "type": "string"
+          },
           "name": {
+            "type": "string"
+          },
+          "refused": {
             "type": "string"
           },
           "state": {
@@ -616,6 +622,30 @@
       },
       "ValuesJSON": {
         "properties": {
+          "environments": {
+            "additionalProperties": {
+              "properties": {
+                "secrets": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "vars": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "vars",
+                "secrets"
+              ],
+              "type": "object"
+            },
+            "type": "object"
+          },
           "secrets": {
             "additionalProperties": {
               "type": "string"
@@ -1279,6 +1309,44 @@
         "x-scope": "runs:read"
       }
     },
+    "/api/v1/runs/{id}/approve": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunJSON"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Approve a run waiting for its environments' reviewers (a reviewer or an admin)",
+        "x-scope": "runs:write"
+      }
+    },
     "/api/v1/runs/{id}/artifacts": {
       "get": {
         "parameters": [
@@ -1454,6 +1522,44 @@
         },
         "summary": "Read a run's events after a sequence number",
         "x-scope": "runs:read"
+      }
+    },
+    "/api/v1/runs/{id}/reject": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunJSON"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Reject a run waiting for its environments' reviewers: it fails (a reviewer or an admin)",
+        "x-scope": "runs:write"
       }
     },
     "/api/v1/runs/{id}/rerun": {

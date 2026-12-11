@@ -21,7 +21,9 @@ func Root() *Group {
 		Add(submitCmd{}).
 		Add(runsCmd{}).
 		Add(logsCmd{}).
-		Add(cancelCmd{}).
+		Add(cancelCmd(remote{})).
+		Add(approveCmd(remote{})).
+		Add(rejectCmd(remote{})).
 		Add(rerunCmd{}).
 		Add(workflowGroup(remote{})).
 		Add(artifactGroup(remote{})).

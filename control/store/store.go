@@ -25,6 +25,7 @@ type State string
 
 const (
 	Queued    State = "queued"
+	Waiting   State = "waiting" // a run held for an environment's reviewers (RFC 007)
 	Assigned  State = "assigned"
 	Running   State = "running"
 	Succeeded State = "succeeded"
@@ -37,6 +38,7 @@ const (
 // Transitions lists where each state may go (add a state: add its row).
 // Assigned → Queued is a lost worker's job going back to the queue.
 var Transitions = map[State][]State{
+	Waiting:  {Queued, Cancelled, Failed},
 	Queued:   {Assigned, Cancelled, Skipped},
 	Assigned: {Running, Queued, Cancelled},
 	Running:  {Succeeded, Failed, Cancelled, TimedOut, Queued},
@@ -64,6 +66,12 @@ type Job struct {
 	Finished time.Time
 	Steps    int // total steps
 	Done     int // finished steps (progress = Done/Steps)
+	// Environment is the deployment environment the job runs in ("": none),
+	// its name worked out when the run was queued. Refused says why the
+	// environment's rules don't let this run use it (the job fails
+	// without running; "": allowed).
+	Environment string
+	Refused     string
 }
 
 // Run is one submitted workflow.

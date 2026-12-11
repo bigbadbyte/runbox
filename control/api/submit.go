@@ -41,11 +41,19 @@ func (s *Server) enqueue(w http.ResponseWriter, ctx context.Context, run store.R
 }
 
 // queueRun stores a new run and queues it, cancelling what its concurrency
-// group says.
+// group says; a run waiting for approval is only stored.
 func (s *Server) queueRun(ctx context.Context, run store.Run, item sched.Item) error {
 	if err := s.Store.CreateRun(ctx, run); err != nil {
 		return err
 	}
+	if run.State == store.Waiting {
+		return s.stateEvent(ctx, run.ID, store.Waiting)
+	}
+	return s.push(ctx, item)
+}
+
+// push queues a stored run's item, cancelling what its concurrency group says.
+func (s *Server) push(ctx context.Context, item sched.Item) error {
 	cancelled, err := s.Queue.Enqueue(item)
 	if err != nil {
 		return err
@@ -55,7 +63,7 @@ func (s *Server) queueRun(ctx context.Context, run store.Run, item sched.Item) e
 			return err
 		}
 	}
-	return s.stateEvent(ctx, run.ID, store.Queued)
+	return s.stateEvent(ctx, item.ID, store.Queued)
 }
 
 func (s *Server) newRun(ctx context.Context, req SubmitRequest) (store.Run, sched.Item, error) {
@@ -77,14 +85,14 @@ func (s *Server) newRun(ctx context.Context, req SubmitRequest) (store.Run, sche
 	if err != nil {
 		return store.Run{}, sched.Item{}, &badRequest{msg: err.Error()}
 	}
-	return s.planned(store.Run{Workflow: req.Workflow, Source: []byte(req.Source), Inputs: in, Priority: req.Priority}, p)
+	return s.planned(ctx, store.Run{Workflow: req.Workflow, Source: []byte(req.Source), Inputs: in, Priority: req.Priority}, p)
 }
 
 // planned is a new queued run of plan p: base's ID ("": a new one),
 // workflow name, source, typed inputs, priority, RerunOf and trigger
 // (Event, Untrusted, Payload), with its jobs, version, concurrency group
-// and labels filled in.
-func (s *Server) planned(base store.Run, p *plan.Plan) (store.Run, sched.Item, error) {
+// and labels filled in, and its environments' rules applied (guard).
+func (s *Server) planned(ctx context.Context, base store.Run, p *plan.Plan) (store.Run, sched.Item, error) {
 	item, err := queueItem(p.Workflow, base.Inputs)
 	if err != nil {
 		return store.Run{}, sched.Item{}, &badRequest{msg: err.Error()}
@@ -102,7 +110,7 @@ func (s *Server) planned(base store.Run, p *plan.Plan) (store.Run, sched.Item, e
 	item.ID, item.Priority, item.Labels, item.Untrusted, item.Needs = run.ID, base.Priority, labelsOf(p), run.Untrusted, needsOf(p)
 	run.Priority, run.Group, run.CancelInProgress, run.Labels = item.Priority, item.Group, item.CancelInProgress, item.Labels
 	run.Needs = item.Needs
-	return run, item, nil
+	return run, item, s.guard(ctx, &run, p)
 }
 
 // labelsOf is the union of the planned jobs' literal runs-on labels (one
@@ -188,10 +196,12 @@ func lines(ds spec.Diagnostics) []string {
 // drops it from the queue; its unfinished jobs are cancelled too.
 func (s *Server) cancelRun(ctx context.Context, id string) (store.Run, error) {
 	now := s.now()
+	held := false // a waiting run isn't queued
 	run, err := s.Store.UpdateRun(ctx, id, func(r *store.Run) error {
 		if err := store.Move(r.State, store.Cancelled); err != nil {
 			return err
 		}
+		held = r.State == store.Waiting
 		r.State, r.Finished = store.Cancelled, now
 		for i := range r.Jobs {
 			if !r.Jobs[i].State.Final() {
@@ -203,7 +213,7 @@ func (s *Server) cancelRun(ctx context.Context, id string) (store.Run, error) {
 	if err != nil {
 		return store.Run{}, err
 	}
-	if err := s.Queue.Cancel(id); err != nil && !errors.Is(err, sched.ErrFinished) {
+	if err := s.Queue.Cancel(id); err != nil && !errors.Is(err, sched.ErrFinished) && !(held && errors.Is(err, sched.ErrNotFound)) {
 		return store.Run{}, err
 	}
 	return run, s.stateEvent(ctx, id, store.Cancelled)

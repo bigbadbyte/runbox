@@ -19,7 +19,6 @@ lib-devops/config-traverse-pr.yaml:24:15: warning: uses: actions/checkout@v4: Gi
 lib-devops/config-traverse-pr.yaml:26:15: warning: uses: actions/setup-python@v5: GitHub actions are parsed but not run by runbox yet
 lib-devops/config-traverse-pr.yaml:30:15: warning: uses: azure/setup-helm@v4: GitHub actions are parsed but not run by runbox yet
 lib-devops/devops-infra-apply.yml:34:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
-lib-devops/devops-infra-apply.yml:46:5: warning: jobs.apply.environment is ignored by runbox: deployment environments are not modelled yet
 lib-devops/devops-infra-apply.yml:49:15: warning: uses: actions/checkout@v6: GitHub actions are parsed but not run by runbox yet
 lib-devops/devops-infra-apply.yml:58:15: warning: uses: actions/checkout@v6: GitHub actions are parsed but not run by runbox yet
 lib-devops/devops-infra-apply.yml:65:15: warning: uses: bigbadbyte/lib-devops/actions/infra-auth@main: GitHub actions are parsed but not run by runbox yet
@@ -33,7 +32,6 @@ lib-devops/devops-render-pr.yml:29:1: warning: workflow.permissions is ignored b
 lib-devops/devops-render-pr.yml:48:15: warning: uses: actions/checkout@v6: GitHub actions are parsed but not run by runbox yet
 lib-devops/devops-render-pr.yml:79:15: warning: uses: actions/upload-artifact@v4: GitHub actions are parsed but not run by runbox yet
 lib-devops/devops-render-pr.yml:85:15: warning: uses: actions/upload-artifact@v4: GitHub actions are parsed but not run by runbox yet
-lib-devops/devops-render-pr.yml:99:5: warning: jobs.plan.environment is ignored by runbox: deployment environments are not modelled yet
 lib-devops/devops-render-pr.yml:105:15: warning: uses: actions/checkout@v6: GitHub actions are parsed but not run by runbox yet
 lib-devops/devops-render-pr.yml:108:15: warning: uses: actions/download-artifact@v4: GitHub actions are parsed but not run by runbox yet
 lib-devops/devops-render-pr.yml:114:15: warning: uses: bigbadbyte/lib-devops/actions/infra-auth@main: GitHub actions are parsed but not run by runbox yet
@@ -41,7 +39,6 @@ lib-devops/devops-render-pr.yml:148:15: warning: uses: actions/upload-artifact@v
 lib-devops/devops-render-pr.yml:159:15: warning: uses: actions/download-artifact@v4: GitHub actions are parsed but not run by runbox yet
 lib-devops/devops-render-pr.yml:169:15: warning: uses: marocchino/sticky-pull-request-comment@v2: GitHub actions are parsed but not run by runbox yet
 lib-devops/devops-render-publish.yml:26:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
-lib-devops/devops-render-publish.yml:37:5: warning: jobs.publish.environment is ignored by runbox: deployment environments are not modelled yet
 lib-devops/devops-render-publish.yml:38:5: warning: jobs.publish.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
 lib-devops/devops-render-publish.yml:44:15: warning: uses: actions/checkout@v6: GitHub actions are parsed but not run by runbox yet
 lib-devops/devops-render-publish.yml:63:15: warning: uses: actions/create-github-app-token@v2: GitHub actions are parsed but not run by runbox yet
@@ -184,7 +181,6 @@ starter/deployments-azure-webapps-node.yml:37:13: warning: uses: actions/checkou
 starter/deployments-azure-webapps-node.yml:40:13: warning: uses: actions/setup-node@v4: GitHub actions are parsed but not run by runbox yet
 starter/deployments-azure-webapps-node.yml:52:13: warning: uses: actions/upload-artifact@v4: GitHub actions are parsed but not run by runbox yet
 starter/deployments-azure-webapps-node.yml:58:5: warning: jobs.deploy.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
-starter/deployments-azure-webapps-node.yml:62:5: warning: jobs.deploy.environment is ignored by runbox: deployment environments are not modelled yet
 starter/deployments-azure-webapps-node.yml:68:13: warning: uses: actions/download-artifact@v4: GitHub actions are parsed but not run by runbox yet
 starter/deployments-azure-webapps-node.yml:74:13: warning: uses: azure/webapps-deploy@v2: GitHub actions are parsed but not run by runbox yet
 starter/pages-jekyll.yml:18:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
@@ -192,10 +188,8 @@ starter/pages-jekyll.yml:35:15: warning: uses: actions/checkout@v4: GitHub actio
 starter/pages-jekyll.yml:38:15: warning: uses: ruby/setup-ruby@4a9ddd6f338a97768b8006bf671dfbad383215f4: GitHub actions are parsed but not run by runbox yet
 starter/pages-jekyll.yml:45:15: warning: uses: actions/configure-pages@v5: GitHub actions are parsed but not run by runbox yet
 starter/pages-jekyll.yml:53:15: warning: uses: actions/upload-pages-artifact@v3: GitHub actions are parsed but not run by runbox yet
-starter/pages-jekyll.yml:57:5: warning: jobs.deploy.environment is ignored by runbox: deployment environments are not modelled yet
 starter/pages-jekyll.yml:65:15: warning: uses: actions/deploy-pages@v5: GitHub actions are parsed but not run by runbox yet
 starter/pages-static.yml:13:1: warning: workflow.permissions is ignored by runbox: the job token is runbox's own and has no GitHub scopes
-starter/pages-static.yml:27:5: warning: jobs.deploy.environment is ignored by runbox: deployment environments are not modelled yet
 starter/pages-static.yml:33:15: warning: uses: actions/checkout@v4: GitHub actions are parsed but not run by runbox yet
 starter/pages-static.yml:35:15: warning: uses: actions/configure-pages@v5: GitHub actions are parsed but not run by runbox yet
 starter/pages-static.yml:37:15: warning: uses: actions/upload-pages-artifact@v3: GitHub actions are parsed but not run by runbox yet

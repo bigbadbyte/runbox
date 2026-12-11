@@ -64,7 +64,8 @@ func runOf(w api.WorkJSON) store.Run {
 		run.Finished = *r.Finished
 	}
 	for _, j := range r.Jobs {
-		run.Jobs = append(run.Jobs, store.Job{Name: j.Name, State: store.State(j.State), Worker: j.Worker, Steps: j.Steps, Done: j.Done})
+		run.Jobs = append(run.Jobs, store.Job{Name: j.Name, State: store.State(j.State), Worker: j.Worker, Steps: j.Steps, Done: j.Done,
+			Environment: j.Environment, Refused: j.Refused})
 	}
 	return run
 }
@@ -73,7 +74,14 @@ func runOf(w api.WorkJSON) store.Run {
 func (c *Client) Values(ctx context.Context, l sched.Lease) (ledger.Values, error) {
 	var out api.ValuesJSON
 	err := c.json(ctx, "POST /api/v1/worker/values", api.LeaseOf(l), &out)
-	return ledger.Values{Vars: out.Vars, Secrets: out.Secrets}, err
+	v := ledger.Values{Vars: out.Vars, Secrets: out.Secrets}
+	for name, ev := range out.Environments {
+		if v.Environments == nil {
+			v.Environments = map[string]ledger.EnvValues{}
+		}
+		v.Environments[name] = ledger.EnvValues(ev)
+	}
+	return v, err
 }
 
 // State reads the leased run's state.

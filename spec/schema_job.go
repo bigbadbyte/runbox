@@ -26,13 +26,14 @@ func jobSchema() schema {
 			desc(enum("inherit"), "Pass all secrets to the reusable workflow in uses."),
 		), "A list is runbox's allow-list; a mapping or inherit goes with uses."),
 		"permissions": ignoredSchema(whyPermissions),
-		"environment": ignoredSchema(whyEnvironment),
-		"resources":   resourcesSchema(),
-		"sandbox":     sandboxSchema(),
-		"volumes":     desc(listOf(volumeSchema()), "runbox: named runbox volumes to mount."),
-		"caches":      desc(listOf(cacheSchema()), "runbox: keyed caches restored before and saved after the job."),
-		"retry":       ref("retry"),
-		"queue":       queueSchema(),
+		"environment": desc(anyOf(ref("scalar"), object(schema{"name": ref("scalar"), "url": ref("scalar")}, "name")),
+			"A deployment environment: its protection rules gate the job; its scoped vars and secrets apply to it."),
+		"resources": resourcesSchema(),
+		"sandbox":   sandboxSchema(),
+		"volumes":   desc(listOf(volumeSchema()), "runbox: named runbox volumes to mount."),
+		"caches":    desc(listOf(cacheSchema()), "runbox: keyed caches restored before and saved after the job."),
+		"retry":     ref("retry"),
+		"queue":     queueSchema(),
 	}
 }
 

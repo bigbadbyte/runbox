@@ -4,6 +4,26 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q39. Deployment environments: what approval holds, what a refusal fails
+
+- **RFC:** [007](rfc/wip/007-more-triggers-and-environments.md) (slice 2).
+- **Blocking:** no.
+- **Context:** one queue item runs all of a run's jobs on one worker (Q27/Q28), so runbox
+  can't hold a single job of a running run the way GitHub does.
+- **Default used:** approval holds the **whole run**: it is stored as `waiting` and not
+  queued until a reviewer (a principal named in the environment's `reviewers`, or an
+  `admin`) approves it; one approval covers every environment the run uses, and the
+  approver must review all of them. Reject fails the run and its jobs; cancel works too. A job
+  whose environment doesn't allow the run's ref (`branches`; no ref: refused) **fails
+  without running**, and the rest of the run goes on (jobs that need it are skipped). The
+  environment name is worked out when the run is queued, from `github` (the trigger payload)
+  and `inputs`; a name that can't be worked out refuses the job. No wait timer (`"wait"` is
+  rejected in the file) and no deployment records or `url` display yet. An environment that
+  isn't configured protects nothing (GitHub makes one on first use).
+- **Alternatives:** (1) per-job approval by splitting a run into one queue item per job
+  (bigger change to RFC 005's scheduling); (2) refuse the whole run on a branch mismatch;
+  (3) a `wait` timer; (4) names from `vars` too (needs the values at queue time).
+
 ## Q38. More `on:` events: what fires, and how `workflow_run` follows runs
 
 - **RFC:** [007](rfc/wip/007-more-triggers-and-environments.md) (slice 1).

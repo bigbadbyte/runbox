@@ -46,8 +46,33 @@ func (w *Worker) execute(ctx context.Context, l sched.Lease, run store.Run, dir 
 	}
 	ctxs := map[string]any{"inputs": orEmpty(run.Inputs), "vars": anyMap(vals.Vars), "runbox": map[string]any{"workflow": run.Workflow,
 		"workspace": dir}, "github": gh}
-	rep := exec.Run(ctx, p, exec.Config{Runner: runner, Contexts: ctxs})
+	rep := exec.Run(ctx, p, exec.Config{Runner: runner, Contexts: ctxs, Jobs: jobValues(run, vals)})
 	return rep, rec.err()
+}
+
+// jobValues are the values of the run's jobs in an environment (RFC 007):
+// its vars and secrets instead of the run's; a job its environment
+// refused fails.
+func jobValues(run store.Run, vals ledger.Values) map[string]exec.JobValues {
+	out := map[string]exec.JobValues{}
+	for _, j := range run.Jobs {
+		if j.Refused != "" {
+			out[j.Name] = exec.JobValues{Refuse: fmt.Errorf("environment %s: %s", j.Environment, j.Refused)}
+			continue
+		}
+		if ev, ok := vals.Environments[j.Environment]; ok && j.Environment != "" {
+			out[j.Name] = exec.JobValues{Contexts: map[string]any{"vars": anyMap(ev.Vars)}, Secrets: orNone(ev.Secrets)}
+		}
+	}
+	return out
+}
+
+// orNone is m, never nil (nil secrets would mean "the run's").
+func orNone(m map[string]string) map[string]string {
+	if m == nil {
+		return map[string]string{}
+	}
+	return m
 }
 
 // githubContext is the run's github context: its trigger's payload, then

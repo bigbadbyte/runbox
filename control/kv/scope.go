@@ -10,9 +10,8 @@ import (
 )
 
 // Scope is a layer of values narrower than the global one (RFC 009 slice
-// 7, QUESTIONS.md Q35): a workflow's. A run reads the global values with
-// its scopes' values on top (the narrower wins). RFC 007 adds environments
-// as a new Kind.
+// 7, QUESTIONS.md Q35): a workflow's or an environment's. A run reads the
+// global values with its scopes' values on top (the narrower wins).
 type Scope struct {
 	Kind string // e.g. KindWorkflow
 	Name string // e.g. the workflow's name
@@ -21,8 +20,12 @@ type Scope struct {
 // KindWorkflow scopes values to the runs of one workflow (store.Run.Workflow).
 const KindWorkflow = "workflow"
 
+// KindEnvironment scopes values to the jobs of one deployment environment
+// (jobs.<id>.environment, RFC 007); they apply over the workflow's.
+const KindEnvironment = "environment"
+
 // kinds are the scope kinds a Layered store accepts.
-var kinds = map[string]bool{KindWorkflow: true}
+var kinds = map[string]bool{KindWorkflow: true, KindEnvironment: true}
 
 // ErrScope: an unknown scope kind, or a name that can't name a scope.
 var ErrScope = errors.New("kv: a scope is a known kind and a name of letters, digits, '.', '_' or '-'")

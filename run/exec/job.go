@@ -19,7 +19,7 @@ const DefaultTimeout = 360 * time.Minute
 // runJob decides n's if:, expands its matrix and runs its instances.
 func (w *walker) runJob(ctx context.Context, n *plan.Node, rep *JobReport) {
 	needs, status := w.needsContext(ctx, n)
-	env := w.env(needs, nil, status)
+	env := w.env(n.Job, needs, nil, status)
 	run, err := eval.Cond(n.Job.If, env)
 	switch {
 	case err != nil:
@@ -30,6 +30,10 @@ func (w *walker) runJob(ctx context.Context, n *plan.Node, rep *JobReport) {
 		return
 	case !run:
 		rep.Result = Skipped
+		return
+	}
+	if err := w.cfg.Jobs[n.Job.ID].Refuse; err != nil {
+		rep.Result, rep.Err = Failure, err
 		return
 	}
 	if ctx.Err() != nil {
@@ -46,11 +50,14 @@ func (w *walker) runJob(ctx context.Context, n *plan.Node, rep *JobReport) {
 	rep.Outputs = mergeOutputs(rep.Instances)
 }
 
-// env builds an expression environment over the run contexts plus needs
-// and, for an instance, matrix and strategy.
-func (w *walker) env(needs map[string]any, extra map[string]any, status string) *expr.Env {
+// env builds an expression environment over the run contexts (with j's
+// own over them) plus needs and, for an instance, matrix and strategy.
+func (w *walker) env(j *spec.Job, needs map[string]any, extra map[string]any, status string) *expr.Env {
 	ctx := make(map[string]any, len(w.cfg.Contexts)+len(extra)+1)
 	for k, v := range w.cfg.Contexts {
+		ctx[k] = v
+	}
+	for k, v := range w.cfg.Jobs[j.ID].Contexts {
 		ctx[k] = v
 	}
 	ctx["needs"] = needs
@@ -85,7 +92,7 @@ func strategyOf(s *spec.Strategy, env *expr.Env) (failFast bool, maxPar int, err
 // with fail-fast, a failed instance cancels the others.
 func (w *walker) runInstances(ctx context.Context, j *spec.Job, combos []plan.Combo, needs map[string]any) []InstanceReport {
 	out := make([]InstanceReport, len(combos))
-	failFast, maxPar, err := strategyOf(j.Strategy, w.env(needs, nil, "success"))
+	failFast, maxPar, err := strategyOf(j.Strategy, w.env(j, needs, nil, "success"))
 	if err != nil {
 		for i, c := range combos {
 			out[i] = InstanceReport{Name: instanceName(j, c), Result: Failure, Err: err}
@@ -131,8 +138,9 @@ func (w *walker) instance(js jobState, c plan.Combo, i int) Instance {
 		maxPar = js.total
 	}
 	strategy := map[string]any{"fail-fast": js.failFast, "job-index": float64(i), "job-total": float64(js.total), "max-parallel": float64(maxPar)}
-	env := w.env(js.needs, map[string]any{"matrix": matrix, "strategy": strategy}, "")
-	return Instance{Workflow: w.wf, Job: js.job, Name: instanceName(js.job, c), Index: i, Total: js.total, Contexts: env.Contexts}
+	env := w.env(js.job, js.needs, map[string]any{"matrix": matrix, "strategy": strategy}, "")
+	return Instance{Workflow: w.wf, Job: js.job, Name: instanceName(js.job, c), Index: i, Total: js.total, Contexts: env.Contexts,
+		Secrets: w.cfg.Jobs[js.job.ID].Secrets}
 }
 
 func instanceName(j *spec.Job, c plan.Combo) string {

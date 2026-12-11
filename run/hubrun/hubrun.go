@@ -140,7 +140,7 @@ func outcome(end *agent.Event, st sandbox.ExitStatus, err error, stderr string) 
 func (r *Runner) input(in exec.Instance) ([]byte, error) {
 	b, err := json.Marshal(agent.Input{
 		Protocol: agent.Protocol, File: r.cfg.File, Source: string(r.cfg.Source), Job: in.Job.ID,
-		Contexts: in.Contexts, Secrets: agent.JobSecrets(in.Job, r.cfg.Secrets), Workdir: r.cfg.Workdir,
+		Contexts: in.Contexts, Secrets: agent.JobSecrets(in.Job, in.SecretsOr(r.cfg.Secrets)), Workdir: r.cfg.Workdir,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("agent input: %w", err)

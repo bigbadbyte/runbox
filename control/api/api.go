@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/bigbadbyte/runbox/control/env"
 	"github.com/bigbadbyte/runbox/control/kv"
 	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
@@ -41,8 +42,11 @@ type Server struct {
 	// Hooks are the forge webhooks whose signed deliveries fire registered
 	// workflows (nil, or no Workflows: /api/v1/hooks answers 404 no-store).
 	Hooks trigger.Hooks
-	Now   func() time.Time // nil: time.Now
-	NewID func() string    // run IDs; nil: 16 random hex bytes
+	// Environments are the deployment environments' protection rules
+	// (nil: none protected; RFC 007).
+	Environments env.Environments
+	Now          func() time.Time // nil: time.Now
+	NewID        func() string    // run IDs; nil: 16 random hex bytes
 	// StreamPoll is how often an event stream checks for news (0: 500ms).
 	StreamPoll time.Duration
 }
@@ -139,6 +143,7 @@ var Codes = []struct {
 	{trigger.ErrSignature, "bad-signature", http.StatusUnauthorized},
 	{trigger.ErrUnknownForge, "unknown-forge", http.StatusNotFound},
 	{ErrForbidden, "forbidden", http.StatusForbidden},
+	{ErrNotReviewer, "not-reviewer", http.StatusForbidden},
 	{store.ErrNotFound, "not-found", http.StatusNotFound},
 	{sched.ErrNotFound, "not-queued", http.StatusNotFound},
 	{store.ErrTransition, "transition", http.StatusConflict},

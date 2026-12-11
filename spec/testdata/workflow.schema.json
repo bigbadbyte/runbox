@@ -165,7 +165,27 @@
           "$ref": "#/$defs/stringMap"
         },
         "environment": {
-          "description": "Ignored by runbox (a warning; an error in strict mode): deployment environments are not modelled yet"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/scalar"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/scalar"
+                },
+                "url": {
+                  "$ref": "#/$defs/scalar"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "A deployment environment: its protection rules gate the job; its scoped vars and secrets apply to it."
         },
         "if": {
           "$ref": "#/$defs/scalar",

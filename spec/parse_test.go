@@ -179,14 +179,14 @@ func TestParseErrorsWithPositions(t *testing.T) {
 }
 
 func TestIgnoredKeys(t *testing.T) {
-	src := "permissions: {contents: read}\n" + strings.Replace(minimal, "runs-on: x", "runs-on: x\n    permissions: write-all\n    environment: prod", 1)
+	src := "permissions: {contents: read}\n" + strings.Replace(minimal, "runs-on: x", "runs-on: x\n    permissions: write-all", 1)
 	w, ds := Parse("w.yml", []byte(src))
-	if ds.HasErrors() || len(ds) != 3 || ds[0].Pos != (Pos{1, 1}) || !strings.Contains(ds[0].Msg, "workflow.permissions is ignored") {
+	if ds.HasErrors() || len(ds) != 2 || ds[0].Pos != (Pos{1, 1}) || !strings.Contains(ds[0].Msg, "workflow.permissions is ignored") {
 		t.Fatalf("%s", ds)
 	}
 	strict := "apiVersion: runbox/v1\nkind: Workflow\n" + src
 	w, ds = Parse("w.yml", []byte(strict))
-	if !w.Strict() || len(ds.Errors()) != 3 || !strings.Contains(ds.Errors()[0].Msg, "strict mode: remove it") {
+	if !w.Strict() || len(ds.Errors()) != 2 || !strings.Contains(ds.Errors()[0].Msg, "strict mode: remove it") {
 		t.Fatalf("%s", ds)
 	}
 	expectDiag(t, "apiVersion: v2\nkind: Job\n"+minimal, "1:13: error: apiVersion: want \"runbox/v1\", got \"v2\"")

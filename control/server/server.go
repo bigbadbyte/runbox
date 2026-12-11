@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/control/api"
+	"github.com/bigbadbyte/runbox/control/env"
 	"github.com/bigbadbyte/runbox/control/kv"
 	"github.com/bigbadbyte/runbox/control/ledger"
 	"github.com/bigbadbyte/runbox/control/notify"
@@ -44,6 +45,9 @@ type Config struct {
 	CronEvery time.Duration
 	// Hooks are the forge webhooks (nil: /api/v1/hooks answers 404).
 	Hooks trigger.Hooks
+	// Environments are the deployment environments' rules (nil: none
+	// protected; RFC 007).
+	Environments env.Environments
 	// Notifier is told of each run that ends, in the background (nil: no
 	// one); its failures go to Report.
 	Notifier notify.Notifier
@@ -78,7 +82,8 @@ func startTriggers(ctx context.Context, wg *sync.WaitGroup, a *api.Server, chain
 }
 
 // Recover queues the store's unfinished runs again, oldest first, as a
-// restarted server must (the queue is memory only). Runs that their
+// restarted server must (the queue is memory only); runs waiting for
+// approval stay unqueued until approved. Runs that their
 // concurrency group cancels on the way are cancelled in the store.
 func Recover(ctx context.Context, st store.Store, q *sched.Queue) error {
 	var runs []store.Run
@@ -155,7 +160,7 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 	}
 	a := &api.Server{Store: cfg.Store, Queue: cfg.Queue, Auth: api.Chain{cfg.Auth, cfg.Runners},
 		Runners: cfg.Runners, Vars: cfg.Vars, Secrets: cfg.Secrets, Workflows: reg, Hooks: cfg.Hooks,
-		Artifacts: cfg.Artifacts, Tokens: cfg.Tokens}
+		Artifacts: cfg.Artifacts, Tokens: cfg.Tokens, Environments: cfg.Environments}
 	srv := &http.Server{Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	startTriggers(wctx, &wg, a, chain, cfg)
 	for _, w := range cfg.Workers {

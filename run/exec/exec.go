@@ -26,6 +26,27 @@ type Instance struct {
 	// Contexts are what its expressions see: github, inputs, vars, needs,
 	// matrix and strategy (JSON-shaped).
 	Contexts map[string]any
+	// Secrets are what the job may see (nil: the runner's own); a job's
+	// Config.Jobs entry sets them.
+	Secrets map[string]string
+}
+
+// SecretsOr is in's secrets, or def if it has none of its own.
+func (in Instance) SecretsOr(def map[string]string) map[string]string {
+	if in.Secrets != nil {
+		return in.Secrets
+	}
+	return def
+}
+
+// JobValues are what one job sees instead of the run's: contexts that
+// replace the run-wide ones (e.g. vars) and its secrets (nil: the
+// runner's own). An environment's scoped values arrive this way. Refuse
+// fails the job (once its if: lets it run) without running it.
+type JobValues struct {
+	Contexts map[string]any
+	Secrets  map[string]string
+	Refuse   error
 }
 
 // Outcome is how an instance ended.
@@ -53,6 +74,8 @@ type Config struct {
 	Runner Runner
 	// Contexts are the run-wide contexts (github, inputs, vars).
 	Contexts map[string]any
+	// Jobs are per-job values by job id (none: the run's).
+	Jobs map[string]JobValues
 	// MaxParallel caps running instances over the whole run (0: no cap; the
 	// hub's admission still applies).
 	MaxParallel int

@@ -46,7 +46,7 @@ func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
 		return nil
 	})
 	cfg := agent.Config{Host: agent.OSHost{TempDir: r.cfg.TempDir}, Sink: sink, Workdir: r.cfg.Workdir, BaseEnv: r.cfg.BaseEnv,
-		Secrets: agent.JobSecrets(in.Job, r.cfg.Secrets)}
+		Secrets: agent.JobSecrets(in.Job, in.SecretsOr(r.cfg.Secrets))}
 	res := agent.Run(ctx, cfg, agent.Request{Workflow: in.Workflow, Job: in.Job, Contexts: in.Contexts})
 	out := exec.Outcome{Result: exec.Failure, ExitCode: res.ExitCode, Outputs: res.Outputs, Err: res.Err}
 	switch res.Conclusion {

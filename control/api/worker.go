@@ -67,6 +67,14 @@ type (
 	ValuesJSON struct {
 		Vars    map[string]string `json:"vars"`
 		Secrets map[string]string `json:"secrets"`
+		// Environments: the values of the jobs in each deployment
+		// environment (its scope over the run's).
+		Environments map[string]EnvValuesJSON `json:"environments,omitempty"`
+	}
+	// EnvValuesJSON is an environment's jobs' vars and secrets.
+	EnvValuesJSON struct {
+		Vars    map[string]string `json:"vars"`
+		Secrets map[string]string `json:"secrets"`
 	}
 	// Ack is an empty success reply.
 	Ack struct{}
@@ -145,7 +153,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) values(w http.ResponseWriter, r *http.Request) error {
 	return withLease(w, r, func(l sched.Lease) (any, error) {
 		v, err := s.ledger().Values(r.Context(), l)
-		return ValuesJSON{Vars: v.Vars, Secrets: v.Secrets}, err
+		return valuesJSON(v), err
 	})
 }
 
@@ -192,4 +200,15 @@ func (s *Server) finish(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, http.StatusOK, Ack{})
 	return nil
+}
+
+func valuesJSON(v ledger.Values) ValuesJSON {
+	out := ValuesJSON{Vars: v.Vars, Secrets: v.Secrets}
+	for name, ev := range v.Environments {
+		if out.Environments == nil {
+			out.Environments = map[string]EnvValuesJSON{}
+		}
+		out.Environments[name] = EnvValuesJSON(ev)
+	}
+	return out
 }

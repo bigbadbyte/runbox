@@ -83,7 +83,8 @@ func (s Local) Start(ctx context.Context, l sched.Lease) (store.Run, error) {
 	run, err := s.Store.UpdateRun(ctx, l.ID, func(r *store.Run) error {
 		if r.State == store.Running {
 			for i := range r.Jobs {
-				r.Jobs[i] = store.Job{Name: r.Jobs[i].Name, State: store.Queued, Steps: r.Jobs[i].Steps}
+				j := r.Jobs[i]
+				r.Jobs[i] = store.Job{Name: j.Name, State: store.Queued, Steps: j.Steps, Environment: j.Environment, Refused: j.Refused}
 			}
 			return nil
 		}

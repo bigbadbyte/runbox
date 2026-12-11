@@ -34,6 +34,7 @@ func TestRecover(t *testing.T) {
 	t0 := time.Unix(100, 0)
 	for i, r := range []store.Run{
 		{ID: "done", State: store.Succeeded},
+		{ID: "held", State: store.Waiting},
 		{ID: "old", State: store.Running, Group: "g", Priority: 1, Needs: sched.Resources{MemoryMB: 64}},
 		{ID: "mid", State: store.Queued, Group: "g", Jobs: []store.Job{{Name: "a", State: store.Queued}, {Name: "b", State: store.Skipped}}},
 		{ID: "new", State: store.Assigned, Group: "g"},
@@ -47,9 +48,7 @@ func TestRecover(t *testing.T) {
 	if err := Recover(bg, st, q); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := q.State("done"); ok {
-		t.Fatal("finished run queued")
-	}
+	unqueued(t, q, "done", "held") // finished; waiting for approval
 	mid, _ := st.GetRun(bg, "mid")
 	evs, _ := st.Events(bg, "mid", 0, 0)
 	if mid.State != store.Cancelled || mid.Jobs[0].State != store.Cancelled || mid.Jobs[1].State != store.Skipped || len(evs) != 1 {
@@ -312,5 +311,14 @@ func TestNewToken(t *testing.T) {
 	b, _, _ := NewToken("a", []api.Scope{api.ScopeRead})
 	if a == b || !strings.HasPrefix(a, "rbx_") || len(a) != 68 {
 		t.Fatal(a, b)
+	}
+}
+
+func unqueued(t *testing.T, q *sched.Queue, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		if _, ok := q.State(id); ok {
+			t.Fatal(id, "queued")
+		}
 	}
 }

@@ -15,7 +15,11 @@ WIP since 2026-12-11 (owner claude). Proposed 2026-12-10 as an RFC 003 follow-up
   `control/trigger/activity.go`), GitHub parsers per event (`github_events.go`), recorded
   deliveries in `control/trigger/testdata/github`, `trigger.Chain` (runbox runs fire
   `workflow_run` on end, wired in `server.Serve`).
-- Next: slice 2, environments (design below).
+- Slice 2 (environments) done 2026-12-11 (Q39): `spec.Environment`, `control/env`
+  (`Environments`, `Rules`, `File`, `Static`), `kv.KindEnvironment`, `store.Waiting` and
+  `Job.Environment`/`Refused`, `api.Server.guard` and approve/reject, per-environment values
+  (`ledger.Values.Environments` → `exec.Config.Jobs`), `runbox server start -environments`,
+  `runbox approve|reject`.
 
 ## Problem
 RFC 003 registers `workflow_dispatch`, `workflow_call`, `schedule`, `push`, `pull_request`
@@ -43,22 +47,34 @@ from an `ignored` key-table entry to a decoded `Job.Environment`.
   kept in the payload (`runbox_chain`); ≥ 3 fires nothing.
 
 ### Slice 2: environments
-- `jobs.<id>.environment`: a name or `{name, url}` (expressions allowed; `url` is shown only).
-- Environments are configured on the server (`-environments` JSON file, read per use):
-  `{"prod": {"branches": ["main"], "reviewers": ["ops"], "wait": "0s"}}`. Port
-  `control/env.Environments` (`Get(ctx, name)`), default file, memory for tests.
-- Values: a new `kv` scope kind `environment:<name>`, applied after `workflow:` for that job
-  only (vars and secrets).
-- Protection: the branch filter checks the run's `ref` (no ref: refused when `branches` is
-  set). With reviewers, the job waits: the run stays queued in a `waiting` state until a
-  principal named in `reviewers` (or holding scope `admin`) approves or rejects it through
-  `POST /api/v1/runs/{id}/approve|reject` (`runs:write`); rejected → job failed.
+- `jobs.<id>.environment`: a name or `{name, url}` (expressions allowed; `url` is kept only,
+  and may use `steps` as on GitHub: scope `scJobOutputs`).
+- Environments are configured on the server (`-environments` JSON file, read per use,
+  unknown fields rejected): `{"prod": {"branches": ["main"], "reviewers": ["ops"]}}`. Port
+  `control/env.Environments` (`Get(ctx, name)`; unknown name: zero `Rules`, nothing
+  protected), `File` default, `Static` for tests. No wait timer (Q39).
+- The name is worked out when the run is queued (`api.Server.guard`, from `github` = the
+  trigger payload, and `inputs`) into `store.Job.Environment`.
+- Values: a `kv` scope kind `environment:<name>`, applied after `workflow:` for that
+  environment's jobs only (vars and secrets): `ledger.Values.Environments` (over the API:
+  `ValuesJSON.environments`) → the worker's `exec.Config.Jobs[id]` (contexts replace the run's
+  `vars`; `Instance.Secrets` replace the runner's).
+- Protection: the branch filter checks the payload's `ref` (no ref: refused when `branches` is
+  set); a refused job gets `Job.Refused` and fails without running (`exec.JobValues.Refuse`).
+  With reviewers the **run** waits (one queue item runs all its jobs, Q27): it is stored as
+  `waiting` (`Waiting → Queued|Cancelled|Failed`) and not queued until a principal named in
+  `reviewers` (or holding scope `admin`) approves it through `POST /api/v1/runs/{id}/approve`
+  (`runs:write`; otherwise 403 `not-reviewer`); `…/reject` fails the run and its jobs.
+  `Recover` leaves waiting runs alone. CLI: `runbox approve|reject <run-id>`.
 
 ## Acceptance criteria
 - [x] Each new event: parse test, schema entry, fire/no-fire test against a recorded webhook.
-- [ ] `environment` with an approval rule blocks the job until approved (RFC 005 API).
+- [x] `environment` with an approval rule blocks the job until approved (RFC 005 API):
+  `control/api/environments_test.go` `TestApprove`, `control/client` `TestRemoteEnvironment`,
+  `cli` `TestApproveReject`.
 - [ ] Gate green; caps; ≥ 90 % coverage.
 
 ## Open questions
 - Which forge webhooks come first (GitHub, Gitea/Forgejo): GitHub's format, which Gitea and
   Forgejo also send (Q38).
+- Run-level approval, refused jobs fail, no wait timer (Q39).

@@ -47,7 +47,7 @@ func run(id, wf string, s store.State, at time.Time) store.Run {
 	return store.Run{ID: id, Workflow: wf, State: s, Created: at, Inputs: map[string]any{"n": 1.0}, Source: []byte("on: push"),
 		Priority: 2, Group: "g-" + wf, CancelInProgress: true, Labels: []string{"linux", "x64"}, RerunOf: "r0",
 		Event: "push", Untrusted: true, Payload: []byte(`{"ref":"main"}`), Needs: sched.Resources{CPUs: 1.5, MemoryMB: 512, DiskMB: 9},
-		Jobs: []store.Job{{Name: "build", State: s, Steps: 3}}}
+		Jobs: []store.Job{{Name: "build", State: s, Steps: 3, Environment: "prod", Refused: "no"}}}
 }
 
 func check(t T, err error) {
@@ -74,8 +74,12 @@ func createGet(t T, s store.Store) {
 // asCreated: r is run("r1", "ci", …) as stored.
 func asCreated(r store.Run) bool {
 	queue := r.Priority == 2 && r.Group == "g-ci" && r.CancelInProgress && len(r.Labels) == 2 && r.Labels[1] == "x64" && r.RerunOf == "r0"
-	return queue && triggered(r) && r.Workflow == "ci" && r.Jobs[0].Steps == 3 && r.Inputs["n"] == 1.0 && r.Created.Equal(t0) &&
+	return queue && triggered(r) && r.Workflow == "ci" && jobAsCreated(r.Jobs[0]) && r.Inputs["n"] == 1.0 && r.Created.Equal(t0) &&
 		string(r.Source) == "on: push"
+}
+
+func jobAsCreated(j store.Job) bool {
+	return j.Steps == 3 && j.Environment == "prod" && j.Refused == "no"
 }
 
 func triggered(r store.Run) bool {
@@ -85,8 +89,11 @@ func triggered(r store.Run) bool {
 func list(t T, s store.Store) {
 	for i, wf := range []string{"ci", "deploy", "ci", "ci"} {
 		st := store.Queued
-		if i == 2 {
+		switch i {
+		case 2:
 			st = store.Succeeded
+		case 3:
+			st = store.Waiting
 		}
 		check(t, s.CreateRun(ctx, run(fmt.Sprint("r", i), wf, st, t0.Add(time.Duration(i)*time.Second))))
 	}
@@ -104,7 +111,8 @@ func list(t T, s store.Store) {
 	for f, want := range map[store.Filter]string{
 		{Workflow: "ci", Limit: 9}:            "[r3 r2 r0]",
 		{Workflow: "ci"}:                      "[r3 r2 r0]",
-		{Workflow: "ci", State: store.Queued}: "[r3 r0]",
+		{Workflow: "ci", State: store.Queued}: "[r0]",
+		{State: store.Waiting}:                "[r3]",
 		{Workflow: "ci", Limit: 2}:            "[r3 r2]",
 		{Workflow: "none"}:                    "[]",
 		{Workflow: "same"}:                    "[r9 r8]",

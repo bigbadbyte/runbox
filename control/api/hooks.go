@@ -68,7 +68,7 @@ func (s *Server) Fire(ctx context.Context, f trigger.Fire) error {
 			return err
 		}
 	}
-	run, item, err := s.planned(store.Run{ID: f.ID, Workflow: f.Workflow, Source: reg.Source, Inputs: in, Event: f.Event,
+	run, item, err := s.planned(ctx, store.Run{ID: f.ID, Workflow: f.Workflow, Source: reg.Source, Inputs: in, Event: f.Event,
 		Untrusted: f.Untrusted, Payload: payload}, p)
 	if err != nil {
 		return err

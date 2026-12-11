@@ -2,10 +2,7 @@ package spec
 
 import "gopkg.in/yaml.v3"
 
-const (
-	whyPermissions = "the job token is runbox's own and has no GitHub scopes"
-	whyEnvironment = "deployment environments are not modelled yet"
-)
+const whyPermissions = "the job token is runbox's own and has no GitHub scopes"
 
 func decodeJob(d *Decoder, id string, k, n *yaml.Node) *Job {
 	j := &Job{ID: id, At: d.Pos(k)}
@@ -21,7 +18,7 @@ func strField(name string, f func(*Job) *String) func(*Decoder, *yaml.Node, *Job
 
 var jobKeys = keys[*Job]{
 	"permissions": ignored[*Job](whyPermissions),
-	"environment": ignored[*Job](whyEnvironment),
+	"environment": func(d *Decoder, v *yaml.Node, j *Job) { j.Environment = decodeEnvironment(d, v) },
 	"name":        strField("name", func(j *Job) *String { return &j.Name }),
 	"runs-on":     func(d *Decoder, v *yaml.Node, j *Job) { decodeRunsOn(d, v, j) },
 	"needs":       func(d *Decoder, v *yaml.Node, j *Job) { j.Needs = literals(d, v, "needs") },
@@ -173,4 +170,23 @@ func matrixDim(d *Decoder, n *yaml.Node, k string) any {
 		d.Errorf(d.Pos(n), "strategy.matrix.%s: want a list or an expression", k)
 	}
 	return s.Value
+}
+
+// decodeEnvironment: a name, or {name, url}.
+func decodeEnvironment(d *Decoder, n *yaml.Node) *Environment {
+	out := &Environment{}
+	if n.Kind != yaml.MappingNode {
+		out.Name = d.String(n, "environment")
+	} else {
+		decodeKeys(d, n, "environment", keys[*Environment]{
+			"name": func(d *Decoder, v *yaml.Node, e *Environment) { e.Name = d.String(v, "environment.name") },
+			"url": func(d *Decoder, v *yaml.Node, e *Environment) {
+				d.in(scJobOutputs, func() { e.URL = d.String(v, "environment.url") }) // after the job: steps too
+			},
+		}, out)
+	}
+	if out.Name.Value == "" && out.Name.Expr == nil {
+		d.Errorf(d.posOr(n), "environment: needs a name")
+	}
+	return out
 }

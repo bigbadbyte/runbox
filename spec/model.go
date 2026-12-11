@@ -81,6 +81,7 @@ type Job struct {
 	Outputs         map[string]String
 	Steps           []*Step
 	Concurrency     *Concurrency
+	Environment     *Environment
 	Uses            String            // a reusable workflow
 	With            map[string]String // its inputs
 	CallSecrets     map[string]String // secrets passed to it
@@ -97,6 +98,13 @@ type JobExt struct {
 	Retry     *Retry
 	Secrets   []String // nil: not declared (all secrets); declared: only these
 	Queue     *Queue
+}
+
+// Environment is `environment`: the deployment environment whose
+// protection rules gate the job and whose values it reads (RFC 007).
+type Environment struct {
+	Name String
+	URL  String // shown only
 }
 
 // Container is `container` or a service.

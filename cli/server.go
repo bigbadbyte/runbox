@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bigbadbyte/runbox/control/api"
+	"github.com/bigbadbyte/runbox/control/env"
 	"github.com/bigbadbyte/runbox/control/kv"
 	"github.com/bigbadbyte/runbox/control/logfile"
 	"github.com/bigbadbyte/runbox/control/notify"
@@ -68,7 +69,7 @@ func (serverCmd) Summary() string {
 
 type serverFlags struct {
 	addr, store, tokens, cert, key, runner, workdir string
-	vars, secrets, secretsKey, hooks, logs          string
+	vars, secrets, secretsKey, hooks, logs, envs    string
 	notifyURL, notifyKey, artifacts, oidc           string
 	workers                                         int
 	runTimeout                                      time.Duration
@@ -101,6 +102,7 @@ func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.notifyURL, "notify-url", "", "POST each ended run to this URL as JSON (\"\": no notifications)")
 	fs.StringVar(&f.notifyKey, "notify-key", "", "a key file: sign notifications with its contents (header "+notify.SignatureHeader+")")
 	fs.StringVar(&f.hooks, "hooks", "", "webhooks file (JSON: {\"<name>\": {\"forge\": \"github\", \"secret\": …, \"workflows\": […]}}; \"\": none)")
+	fs.StringVar(&f.envs, "environments", "", "deployment environments file (JSON: {\"<name>\": {\"branches\": […], \"reviewers\": […]}}; \"\": none protected)")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
@@ -136,12 +138,9 @@ func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
 	if err != nil {
 		return err
 	}
-	var hooks trigger.Hooks
-	if f.hooks != "" {
-		hooks = trigger.HookFile{Path: f.hooks}
-		if _, err := hooks.Hooks(ctx); err != nil {
-			return fmt.Errorf("-hooks: %w", err)
-		}
+	hooks, envs, err := configFiles(ctx, f)
+	if err != nil {
+		return err
 	}
 	notifier, err := c.notifier(f)
 	if err != nil {
@@ -155,7 +154,28 @@ func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
 	report := func(err error) { fmt.Fprintf(io.Stderr, "runbox server: %v\n", err) }
 	return server.Serve(ctx, ln, server.Config{Store: st, Queue: sched.New(wallClock{}, time.Minute), Auth: auth,
 		Workers: workers, CertFile: f.cert, KeyFile: f.key, Report: report, Vars: vars, Secrets: secrets,
-		Hooks: hooks, Notifier: notifier, Artifacts: artifactStore(f.artifacts), Tokens: tokens})
+		Hooks: hooks, Notifier: notifier, Artifacts: artifactStore(f.artifacts), Tokens: tokens, Environments: envs})
+}
+
+// configFiles are the -hooks and -environments files, checked once here
+// (both are read again on each use, so edits apply without a restart).
+func configFiles(ctx context.Context, f serverFlags) (trigger.Hooks, env.Environments, error) {
+	var hooks trigger.Hooks
+	if f.hooks != "" {
+		hooks = trigger.HookFile{Path: f.hooks}
+		if _, err := hooks.Hooks(ctx); err != nil {
+			return nil, nil, fmt.Errorf("-hooks: %w", err)
+		}
+	}
+	var envs env.Environments
+	if f.envs != "" {
+		file := env.File{Path: f.envs}
+		if _, err := file.Load(); err != nil {
+			return nil, nil, fmt.Errorf("-environments: %w", err)
+		}
+		envs = file
+	}
+	return hooks, envs, nil
 }
 
 // auth is the -tokens file, then the -oidc issuer's ID tokens if given.

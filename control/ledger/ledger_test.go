@@ -179,15 +179,18 @@ func TestEndedInStore(t *testing.T) {
 	}
 }
 
-// A run already running (its earlier lease was lost) starts over.
+// A run already running (its earlier lease was lost) starts over; its
+// jobs keep their environment and refusal.
 func TestRestart(t *testing.T) {
 	l, lease := setup(t)
 	_, _ = l.Store.UpdateRun(bg, "r1", func(r *store.Run) error {
 		r.State, r.Jobs[0].State, r.Jobs[0].Done = store.Running, store.Succeeded, 1
+		r.Jobs[0].Environment, r.Jobs[0].Refused = "prod", "no"
 		return nil
 	})
 	run, err := l.Start(bg, lease)
-	if err != nil || run.Jobs[0].State != store.Queued || run.Jobs[0].Done != 0 || run.Jobs[0].Steps != 1 {
+	if err != nil || run.Jobs[0].State != store.Queued || run.Jobs[0].Done != 0 || run.Jobs[0].Steps != 1 ||
+		run.Jobs[0].Environment != "prod" || run.Jobs[0].Refused != "no" {
 		t.Fatalf("%+v %v", run, err)
 	}
 }

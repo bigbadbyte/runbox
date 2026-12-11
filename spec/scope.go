@@ -17,7 +17,7 @@ const (
 	scJobIf                      // jobs.<id>.if
 	scStrategy                   // jobs.<id>.strategy
 	scJob                        // other job keys
-	scJobOutputs                 // jobs.<id>.outputs
+	scJobOutputs                 // jobs.<id>.outputs, environment.url
 	scStepIf                     // steps[*].if
 	scStep                       // other step keys
 	scCallOutputs                // on.workflow_call.outputs.*.value

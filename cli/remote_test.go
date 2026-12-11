@@ -25,6 +25,7 @@ const failing = "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run:
 // apiFixture is an API server with one in-process worker whose fake runner
 // logs each step's command and fails "exit 3".
 type apiFixture struct {
+	srv *api.Server
 	url string
 	env map[string]string
 	fs  map[string]string
@@ -45,7 +46,7 @@ func newAPI(t *testing.T, withWorker bool) *apiFixture {
 		go func() { w.Serve(ctx, nil); close(done) }()
 		t.Cleanup(func() { cancel(); <-done })
 	}
-	return &apiFixture{url: hs.URL, env: map[string]string{EnvServer: hs.URL, EnvToken: "tok"},
+	return &apiFixture{srv: srv, url: hs.URL, env: map[string]string{EnvServer: hs.URL, EnvToken: "tok"},
 		fs: map[string]string{"ci.yml": withInput, "bad.yml": failing, "tokfile": " tok\n"}}
 }
 
@@ -76,7 +77,8 @@ func (f *apiFixture) remote() remote {
 
 func (f *apiFixture) root() Command {
 	r := f.remote()
-	return NewGroup("runbox", "test").Add(submitCmd{r}).Add(runsCmd{r}).Add(logsCmd{r}).Add(cancelCmd{r}).Add(rerunCmd{r})
+	return NewGroup("runbox", "test").Add(submitCmd{r}).Add(runsCmd{r}).Add(logsCmd{r}).Add(cancelCmd(r)).Add(rerunCmd{r}).
+		Add(approveCmd(r)).Add(rejectCmd(r))
 }
 
 func TestSubmitFollow(t *testing.T) {
@@ -149,7 +151,7 @@ func TestRerunCmd(t *testing.T) {
 func TestRemoteUsage(t *testing.T) {
 	f := newAPI(t, false)
 	for _, args := range [][]string{{"submit"}, {"submit", "-bogus"}, {"logs"}, {"logs", "-bogus"}, {"runs", "a", "b"},
-		{"runs", "-bogus"}, {"cancel"}, {"cancel", "-bogus"}, {"rerun"}, {"rerun", "-bogus"},
+		{"runs", "-bogus"}, {"cancel"}, {"cancel", "-bogus"}, {"approve"}, {"reject", "-bogus"}, {"rerun"}, {"rerun", "-bogus"},
 		{"submit", "-registered", "-name", "x", "ci"}} {
 		if r := run(t, f.root(), "", args...); r.code != ExitUsage {
 			t.Errorf("%v: %+v", args, r)
@@ -173,6 +175,7 @@ func TestRemoteErrors(t *testing.T) {
 		{[]string{"logs", "-f", "zz"}, "404"},
 		{[]string{"runs", "zz"}, "404"},
 		{[]string{"cancel", "zz"}, "404"},
+		{[]string{"approve", "zz"}, "404"},
 		{[]string{"rerun", "zz"}, "404"},
 	} {
 		if r := run(t, f.root(), "", c.args...); r.code != ExitFail || !strings.Contains(r.stderr, c.want) {
