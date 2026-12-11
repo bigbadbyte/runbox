@@ -32,9 +32,21 @@ type Config struct {
 	// Vars and Secrets keep the runs' variables and secrets (nil: none, and
 	// their endpoints answer 404 no-store).
 	Vars, Secrets kv.Store
+	// Workflows is the workflow registry (nil: Store, when it is one).
+	Workflows store.Workflows
 	// TLS: both or neither (plain HTTP; keep it on loopback).
 	CertFile, KeyFile string
 	Report            func(error) // worker errors (nil: dropped)
+}
+
+// registry is cfg's workflow registry: Workflows, else the store if it
+// keeps workflows too (store.Memory and sqlite do).
+func registry(cfg Config) store.Workflows {
+	if cfg.Workflows != nil {
+		return cfg.Workflows
+	}
+	reg, _ := cfg.Store.(store.Workflows)
+	return reg
 }
 
 // Recover queues the store's unfinished runs again, oldest first, as a
@@ -100,7 +112,7 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 		cfg.Runners = &api.MemRunners{}
 	}
 	srv := &http.Server{Handler: (&api.Server{Store: cfg.Store, Queue: cfg.Queue, Auth: api.Chain{cfg.Auth, cfg.Runners},
-		Runners: cfg.Runners, Vars: cfg.Vars, Secrets: cfg.Secrets}).Handler(),
+		Runners: cfg.Runners, Vars: cfg.Vars, Secrets: cfg.Secrets, Workflows: registry(cfg)}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second}
 	var wg sync.WaitGroup
 	wctx, stopWorkers := context.WithCancel(ctx)

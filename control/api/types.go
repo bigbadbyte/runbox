@@ -12,10 +12,11 @@ import (
 type (
 	// SubmitRequest submits a workflow run.
 	SubmitRequest struct {
-		Workflow string            `json:"workflow"`         // a name for the run list
-		Source   string            `json:"source"`           // the workflow file's text
-		Inputs   map[string]string `json:"inputs,omitempty"` // typed by the declarations
-		Jobs     []string          `json:"jobs,omitempty"`   // only these jobs and what they need
+		Workflow string            `json:"workflow"`          // a name for the run list, or a registered workflow
+		Source   string            `json:"source,omitempty"`  // the workflow file's text ("": the registered one)
+		Version  string            `json:"version,omitempty"` // a registered version ("": the newest)
+		Inputs   map[string]string `json:"inputs,omitempty"`  // typed by the declarations
+		Jobs     []string          `json:"jobs,omitempty"`    // only these jobs and what they need
 		Priority int               `json:"priority,omitempty"`
 	}
 	// JobJSON is a job of a run.

@@ -150,3 +150,94 @@ func TestClausesCatchFaults(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkflowsContractOnMemory(t *testing.T) {
+	WorkflowsContract(t, func(*testing.T) store.Workflows { return store.NewMemory() })
+}
+
+// brokenWF is a Memory registry with one fault switched on.
+type brokenWF struct {
+	*store.Memory
+	fault string
+}
+
+func (b brokenWF) PutWorkflow(ctx context.Context, w store.Workflow) (bool, error) {
+	switch b.fault {
+	case "put":
+		return false, errBroken
+	case "overwrite":
+		_, err := b.Memory.PutWorkflow(ctx, w)
+		return true, err
+	case "alias":
+		created, err := b.Memory.PutWorkflow(ctx, w)
+		aliased[w.Name+"@"+w.Version] = w
+		return created, err
+	}
+	return b.Memory.PutWorkflow(ctx, w)
+}
+
+var aliased = map[string]store.Workflow{}
+
+func (b brokenWF) GetWorkflow(ctx context.Context, name, version string) (store.Workflow, error) {
+	w, err := b.Memory.GetWorkflow(ctx, name, version)
+	switch {
+	case b.fault == "get":
+		return w, errBroken
+	case b.fault == "found" && err != nil:
+		return w, nil
+	case b.fault == "oldest" && version == "":
+		ws, _ := b.Memory.ListWorkflows(ctx, name)
+		if len(ws) > 0 {
+			return b.Memory.GetWorkflow(ctx, name, ws[len(ws)-1].Version)
+		}
+	case b.fault == "alias":
+		if a, ok := aliased[name+"@"+version]; ok {
+			return a, err
+		}
+	}
+	return w, err
+}
+
+func (b brokenWF) ListWorkflows(ctx context.Context, name string) ([]store.Workflow, error) {
+	ws, err := b.Memory.ListWorkflows(ctx, name)
+	switch {
+	case b.fault == "list":
+		return nil, errBroken
+	case b.fault == "list-order" && len(ws) > 1:
+		ws[0], ws[1] = ws[1], ws[0]
+	case b.fault == "list-source":
+		for i := range ws {
+			ws[i].Source = []byte("x")
+		}
+	}
+	return ws, err
+}
+
+func wfFails(f func(T, store.Workflows), s store.Workflows) bool {
+	r := &recorder{}
+	done := make(chan struct{})
+	go func() { defer close(done); f(r, s) }()
+	<-done
+	return r.failed
+}
+
+func TestWorkflowClausesCatchFaults(t *testing.T) {
+	for clause, faults := range map[string][]string{
+		"put and get":   {"put", "get"},
+		"immutable":     {"overwrite"},
+		"list":          {"list", "list-order", "list-source"},
+		"wf isolation":  {"alias"},
+		"wf not found":  {"found"},
+		"latest of two": {"oldest", "get"},
+	} {
+		for _, f := range faults {
+			clear(aliased)
+			if !wfFails(wfChecks[clause], brokenWF{Memory: store.NewMemory(), fault: f}) {
+				t.Errorf("%s: fault %q not caught", clause, f)
+			}
+		}
+		if wfFails(wfChecks[clause], brokenWF{Memory: store.NewMemory()}) {
+			t.Errorf("%s: fails on a good registry", clause)
+		}
+	}
+}

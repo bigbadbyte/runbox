@@ -10,6 +10,7 @@ import (
 
 func TestMemory(t *testing.T) {
 	storetest.Contract(t, func(*testing.T) store.Store { return store.NewMemory() })
+	storetest.WorkflowsContract(t, func(*testing.T) store.Workflows { return store.NewMemory() })
 }
 
 func TestStates(t *testing.T) {

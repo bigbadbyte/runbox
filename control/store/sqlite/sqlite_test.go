@@ -32,6 +32,10 @@ func TestContract(t *testing.T) {
 	storetest.Contract(t, func(t *testing.T) store.Store { return open(t, ":memory:") })
 }
 
+func TestWorkflowsContract(t *testing.T) {
+	storetest.WorkflowsContract(t, func(t *testing.T) store.Workflows { return open(t, ":memory:") })
+}
+
 func TestContractFile(t *testing.T) {
 	storetest.Contract(t, func(t *testing.T) store.Store { return open(t, filepath.Join(t.TempDir(), "state.db")) })
 }

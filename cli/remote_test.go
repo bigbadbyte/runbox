@@ -33,7 +33,7 @@ type apiFixture struct {
 func newAPI(t *testing.T, withWorker bool) *apiFixture {
 	t.Helper()
 	st, q := store.NewMemory(), sched.New(wallClock{}, time.Minute)
-	srv := &api.Server{Store: st, Queue: q, StreamPoll: time.Millisecond,
+	srv := &api.Server{Store: st, Queue: q, StreamPoll: time.Millisecond, Workflows: st,
 		Auth: api.Tokens{api.HashToken("tok"): {Name: "me", Scopes: []api.Scope{api.ScopeRead, api.ScopeWrite}}}}
 	hs := httptest.NewServer(srv.Handler())
 	t.Cleanup(hs.Close)
@@ -149,7 +149,8 @@ func TestRerunCmd(t *testing.T) {
 func TestRemoteUsage(t *testing.T) {
 	f := newAPI(t, false)
 	for _, args := range [][]string{{"submit"}, {"submit", "-bogus"}, {"logs"}, {"logs", "-bogus"}, {"runs", "a", "b"},
-		{"runs", "-bogus"}, {"cancel"}, {"cancel", "-bogus"}, {"rerun"}, {"rerun", "-bogus"}} {
+		{"runs", "-bogus"}, {"cancel"}, {"cancel", "-bogus"}, {"rerun"}, {"rerun", "-bogus"},
+		{"submit", "-registered", "-name", "x", "ci"}} {
 		if r := run(t, f.root(), "", args...); r.code != ExitUsage {
 			t.Errorf("%v: %+v", args, r)
 		}

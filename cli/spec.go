@@ -23,6 +23,7 @@ func Root() *Group {
 		Add(logsCmd{}).
 		Add(cancelCmd{}).
 		Add(rerunCmd{}).
+		Add(workflowGroup(remote{})).
 		Add(workerCmd{}).
 		Add(valueGroup(client.Vars, "Variables on a runbox server: plain, readable (vars.NAME in workflows).")).
 		Add(valueGroup(client.Secrets, "Secrets on a runbox server: write-only, sealed at rest (secrets.NAME in workflows).")).

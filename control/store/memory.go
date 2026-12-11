@@ -12,6 +12,7 @@ type Memory struct {
 	mu     sync.RWMutex
 	runs   map[string]*Run
 	events map[string][]Event
+	wfs    []Workflow // registry, in insertion order
 }
 
 // NewMemory returns an empty store.

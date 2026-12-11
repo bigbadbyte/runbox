@@ -99,6 +99,27 @@ type Filter struct {
 	Limit    int
 }
 
+// Workflow is one version of a registered workflow (RFC 009 slice 4).
+// Versions are content hashes: once stored, a version never changes.
+type Workflow struct {
+	Name    string
+	Version string
+	Source  []byte // nil in lists
+	Created time.Time
+}
+
+// Workflows is the workflow registry port.
+type Workflows interface {
+	// PutWorkflow stores a version; created is false when it was already
+	// stored (and is left as it was).
+	PutWorkflow(ctx context.Context, w Workflow) (created bool, err error)
+	// GetWorkflow returns a version, or the newest with version "".
+	GetWorkflow(ctx context.Context, name, version string) (Workflow, error)
+	// ListWorkflows lists versions without sources, newest first; name ""
+	// lists every workflow's.
+	ListWorkflows(ctx context.Context, name string) ([]Workflow, error)
+}
+
 // Store is the state port.
 type Store interface {
 	CreateRun(ctx context.Context, r Run) error

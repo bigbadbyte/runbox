@@ -24,7 +24,7 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(w, r, &req); err != nil {
 		return err
 	}
-	run, item, err := s.newRun(req)
+	run, item, err := s.newRun(r.Context(), req)
 	if err != nil {
 		return err
 	}
@@ -53,9 +53,12 @@ func (s *Server) enqueue(w http.ResponseWriter, ctx context.Context, run store.R
 	return nil
 }
 
-func (s *Server) newRun(req SubmitRequest) (store.Run, sched.Item, error) {
-	if req.Workflow == "" || req.Source == "" {
-		return store.Run{}, sched.Item{}, &badRequest{msg: "workflow and source are required"}
+func (s *Server) newRun(ctx context.Context, req SubmitRequest) (store.Run, sched.Item, error) {
+	if req.Workflow == "" {
+		return store.Run{}, sched.Item{}, &badRequest{msg: "workflow is required"}
+	}
+	if err := s.registered(ctx, &req); err != nil {
+		return store.Run{}, sched.Item{}, err
 	}
 	wf, ds := spec.Parse(req.Workflow, []byte(req.Source))
 	if ds.HasErrors() {

@@ -136,7 +136,10 @@ func TestServe(t *testing.T) {
 		done <- Serve(ctx, ln, Config{Store: store.NewMemory(), Queue: newQueue(), Auth: toks, Workers: []*worker.Worker{w}})
 	}()
 	base := "http://" + ln.Addr().String()
-	body, _ := json.Marshal(api.SubmitRequest{Workflow: "ci", Source: wf})
+	push, _ := json.Marshal(api.WorkflowRequest{Source: wf})
+	var pushed api.WorkflowJSON
+	call(t, token, "PUT "+base+"/api/v1/workflows/ci", push, &pushed) // the memory store is the registry too
+	body, _ := json.Marshal(api.SubmitRequest{Workflow: "ci"})
 	var run api.RunJSON
 	call(t, token, "POST "+base+"/api/v1/runs", body, &run)
 	deadline := time.Now().Add(5 * time.Second)
@@ -150,6 +153,15 @@ func TestServe(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An explicit registry wins over the store's; a store that isn't one gives
+// none.
+func TestRegistry(t *testing.T) {
+	m := store.NewMemory()
+	if registry(Config{Store: failStore{Store: m}, Workflows: m}) != m || registry(Config{Store: failStore{Store: m}}) != nil {
+		t.Fatal("registry")
 	}
 }
 

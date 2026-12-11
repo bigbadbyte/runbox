@@ -31,6 +31,10 @@ var migrations = []string{
 	ALTER TABLE runs ADD COLUMN cancel_in_progress INTEGER NOT NULL DEFAULT 0;`,
 	`ALTER TABLE runs ADD COLUMN labels TEXT NOT NULL DEFAULT '[]';`,
 	`ALTER TABLE runs ADD COLUMN rerun_of TEXT NOT NULL DEFAULT '';`,
+	`CREATE TABLE workflows (
+		name TEXT NOT NULL, version TEXT NOT NULL, source BLOB, created INTEGER NOT NULL,
+		PRIMARY KEY (name, version));
+	CREATE INDEX workflows_created ON workflows (created DESC);`,
 }
 
 // Store is a store.Store in a SQLite database. One connection serialises

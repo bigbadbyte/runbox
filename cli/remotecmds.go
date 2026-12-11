@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
-	"strings"
 
 	"github.com/bigbadbyte/runbox/control/api"
 	"github.com/bigbadbyte/runbox/control/client"
@@ -24,11 +22,13 @@ type submitFlags struct {
 	name         string
 	priority     int
 	follow       bool
+	registered   bool   // the argument names a registered workflow
+	version      string // a registered version (implies registered)
 }
 
 func (c submitCmd) Run(ctx context.Context, args []string, io IO) int {
 	c.remote = c.withDefaults()
-	fs := flags("runbox submit", "[flags] <workflow.yml>", io)
+	fs := flags("runbox submit", "[flags] <workflow.yml> | -registered|-version <v> <name>", io)
 	rf := c.flags(fs)
 	var f submitFlags
 	fs.Var(&f.jobs, "job", "run only this job and what it needs (repeatable)")
@@ -36,10 +36,12 @@ func (c submitCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.name, "name", "", "the run list's workflow name (default: the file name without extension)")
 	fs.IntVar(&f.priority, "priority", 0, "queue priority (higher runs first)")
 	fs.BoolVar(&f.follow, "f", false, "follow the run's log until it ends")
+	fs.BoolVar(&f.registered, "registered", false, "the argument is a registered workflow's name (runbox workflows): run its newest version")
+	fs.StringVar(&f.version, "version", "", "run this version of the registered workflow the argument names")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
-	if fs.NArg() != 1 {
+	if fs.NArg() != 1 || f.name != "" && (f.registered || f.version != "") {
 		fs.Usage()
 		return ExitUsage
 	}
@@ -58,12 +60,10 @@ func (c submitCmd) Run(ctx context.Context, args []string, io IO) int {
 	return follow(ctx, cl, run.ID, false, io)
 }
 
-func (c submitCmd) request(file string, rf *remoteFlags, f submitFlags) (*client.Client, api.SubmitRequest, error) {
+// request builds the submit: from a file, or (-registered, -version) by a
+// registered workflow's name.
+func (c submitCmd) request(arg string, rf *remoteFlags, f submitFlags) (*client.Client, api.SubmitRequest, error) {
 	cl, err := c.client(rf)
-	if err != nil {
-		return nil, api.SubmitRequest{}, err
-	}
-	src, err := c.readFile(file)
 	if err != nil {
 		return nil, api.SubmitRequest{}, err
 	}
@@ -71,11 +71,19 @@ func (c submitCmd) request(file string, rf *remoteFlags, f submitFlags) (*client
 	if err != nil {
 		return nil, api.SubmitRequest{}, err
 	}
-	name := f.name
-	if name == "" {
-		name = strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+	req := api.SubmitRequest{Workflow: arg, Version: f.version, Inputs: inputs, Jobs: f.jobs, Priority: f.priority}
+	if f.registered || f.version != "" {
+		return cl, req, nil
 	}
-	return cl, api.SubmitRequest{Workflow: name, Source: string(src), Inputs: inputs, Jobs: f.jobs, Priority: f.priority}, nil
+	src, err := c.readFile(arg)
+	if err != nil {
+		return nil, api.SubmitRequest{}, err
+	}
+	req.Source, req.Workflow = string(src), f.name
+	if req.Workflow == "" {
+		req.Workflow = stem(arg)
+	}
+	return cl, req, nil
 }
 
 // follow prints a run's events until it ends; the exit code is the run's.

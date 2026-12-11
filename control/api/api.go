@@ -26,8 +26,11 @@ type Server struct {
 	// Vars and Secrets keep the runs' variables and secrets (nil: none
 	// stored, and their endpoints answer 404 no-store).
 	Vars, Secrets kv.Store
-	Now           func() time.Time // nil: time.Now
-	NewID         func() string    // run IDs; nil: 16 random hex bytes
+	// Workflows is the workflow registry (nil: none; its endpoints answer
+	// 404 no-store and runs must carry their source).
+	Workflows store.Workflows
+	Now       func() time.Time // nil: time.Now
+	NewID     func() string    // run IDs; nil: 16 random hex bytes
 	// StreamPoll is how often an event stream checks for news (0: 500ms).
 	StreamPoll time.Duration
 }

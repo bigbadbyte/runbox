@@ -74,6 +74,21 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
   `runbox logs` and `runbox run` show `job#2` and `(attempt n)`. Tests: `exec` `TestRetry`,
   `agent` `TestStepRetry`/`TestMarkAttempt`, `local`/`hubrun` `Test*JobAttempt`, `logs`
   `TestConsole`, `cli` `TestPrintEvent`/`TestRunRetryAttempts`.
+- Slice 4 (registry) done 2026-12-11: port `store.Workflows` (`PutWorkflow` → created,
+  `GetWorkflow(name, version)` with `""` = newest, `ListWorkflows(name)` newest first without
+  sources), separate from `store.Store` (which is at the interface cap); `store.Memory` and
+  sqlite (migration 5) implement it; contract `storetest.WorkflowsContract` (with fault tests).
+  A version is the source's SHA-256; re-pushing it is a no-op (`new: false`). API:
+  `PUT /api/v1/workflows/{name}` (`runs:write`; the source must parse), `GET /api/v1/workflows
+  [?name=]`, `GET /api/v1/workflows/{name}[?version=]` (`runs:read`); `POST /api/v1/runs`
+  takes `version` and an empty `source` (from the registry; source and version together: 400).
+  Names: `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$` (Q31). No registry: 404 `no-store`.
+  `server.Config.Workflows` (nil: the store, when it is one). Client `PushWorkflow`,
+  `Workflows`, `Workflow`; CLI `runbox workflows push|list|show`, `runbox submit -registered
+  <name>` / `-version <v> <name>` (Q31). `uses: registry/<name>@<version>` waits for RFC 006.
+  Tests: `storetest` `TestWorkflow*`, sqlite `TestWorkflowsContract`, `control/api`
+  `TestWorkflow*`, `server` `TestServe`/`TestRegistry`, `client` `TestWorkflows`, `cli`
+  `TestWorkflowsCmd*`.
 
 ## Design
 - Everything stays behind the RFC 005 ports (`store.Store`, `sched.Queue`, `kv.Store`,
@@ -86,7 +101,8 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
       with short timeouts; live check in `scripts/test-runbox-live.sh`).
 - [x] Re-run (all and failed-only) through API and CLI, tests (output reuse: Q30).
 - [x] Retries: attempts recorded, final state from the last attempt, tests.
-- [ ] Registry: submit by name and version; versions immutable; tests.
+- [x] Registry: submit by name and version; versions immutable; tests (`uses: registry/…`:
+      RFC 006).
 - [ ] Cron fires at most once per slot across a server restart; webhook signature checked;
       untrusted events get no secrets — tests.
 - [ ] Each new port has a default implementation and contract tests.

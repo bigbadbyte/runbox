@@ -4,6 +4,19 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q31. Workflow registry: name rules and how `runbox submit` names a registered workflow
+
+- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 4).
+- **Blocking:** no.
+- **Context:** registered workflows need names safe in URLs and files; the CLI must tell a file
+  argument from a registered name.
+- **Default used:** a name is a letter or digit, then letters, digits, `.`, `_` or `-` (at most
+  100). `runbox submit -registered <name>` runs the newest version, `-version <v> <name>` a pinned
+  one; without either the argument is a file, as before. `-name` doesn't combine with them.
+- **Alternatives:** (1) `runbox submit name@version` syntax (like `uses:`); (2) treat an argument
+  that isn't an existing file as a registered name (shorter, but a typo submits the wrong thing);
+  (3) allow `/` in names for namespaces (`team/ci`).
+
 ## Q30. Re-run failed jobs: run their succeeded `needs` again?
 
 - **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 2).
