@@ -156,7 +156,8 @@ func TestJobForErrors(t *testing.T) {
 	bad := `"${{ fromJSON('{') }}"`
 	for name, c := range map[string]struct{ job, want string }{
 		"services":  {"services: {db: {image: pg}}", "services"},
-		"container": {"container: {image: a, options: --x}", "other than image"},
+		"container": {"container: {image: a, options: --x}", "container.options"},
+		"ports":     {"container: {image: a, ports: [80]}", "container.ports"},
 		"volumes":   {"volumes: [{name: v, path: /v}]", "volumes"},
 		"caches":    {"caches: [{key: k, paths: [p]}]", "caches"},
 		"preset":    {"sandbox: {preset: hardened}", "sandbox.preset"},

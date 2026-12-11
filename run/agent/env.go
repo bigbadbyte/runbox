@@ -28,13 +28,11 @@ func stringsToAny(m map[string]string) map[string]any {
 	return out
 }
 
-// processEnv is a step's environment: the box's, the runbox defaults, the
-// job's env, then the step's; PATH gets the GITHUB_PATH entries in front.
+// processEnv is a step's environment: the box's (with container.env),
+// the runbox defaults, the job's env, then the step's; PATH gets the
+// GITHUB_PATH entries in front.
 func (j *jobRun) processEnv(step map[string]string) map[string]string {
-	out := map[string]string{}
-	for k, v := range j.cfg.BaseEnv {
-		out[k] = v
-	}
+	out := merged(j.cfg.BaseEnv, j.boxEnv)
 	for k, v := range j.runnerEnv() {
 		if out[k] == "" {
 			out[k] = v

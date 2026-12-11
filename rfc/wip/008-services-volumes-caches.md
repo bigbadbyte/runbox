@@ -70,11 +70,16 @@ run. The ports `run/store.Caches` and `run/store.Artifacts` exist with local def
   (run id per invocation, also `github.run_id`); `worker.Artifacts` (lease port:
   `ledger.Artifacts` in process, `control/client` remote) gives `worker.Job.Artifacts` scoped
   to the held run; `server start`/`worker -cache-dir`.
+- Slice 3 (container extras) implemented: `container.env` (the box's environment, not the `env`
+  context); `container.ports`/`volumes`/`options`/`credentials` refused one by one. Runbox
+  `volumes:` stay refused on the hub runner: the hub doesn't attach `live.volumes` yet (Q42,
+  blocking for volumes only).
 
 ## Acceptance criteria
 - [ ] Services: a job with a postgres-like service passes end to end on `sandboxtest` and live
       on sysbox (throwaway names); services removed on success, failure and cancel.
 - [ ] Volumes and container extras mapped; unsupported `options` refused with a clear error.
+      (Container extras: done. Volumes: waits on Q42.)
 - [x] Caches: hit, restore-key hit, miss, save-once; `actions/cache`-style key from
       `hashFiles` works (agent, transfer, hubrun on `sandboxtest`, CLI tests).
 - [x] Artifacts: upload in one job, download in a later one (agent, transfer, hubrun on

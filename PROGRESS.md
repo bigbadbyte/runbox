@@ -88,6 +88,7 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 - **RFC 008 WIP** ([ticket](rfc/wip/008-services-volumes-caches.md)): services, volumes,
   caches, artifacts (Q26). Slices in the ticket's Status: 1 transfers + caches, 2 artifacts,
   3 volumes + container extras, 4 services. Slices 1 (caches) and 2 (artifacts, plus
-  server/worker `-cache-dir`) done; defaults Q41. Now: slice 3 (volumes + container extras).
+  server/worker `-cache-dir`) done; defaults Q41. Slice 3: container extras done; runbox `volumes:` wait on Q42 (hub
+  doesn't attach volumes). Now: slice 4 (services).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

@@ -4,6 +4,25 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q42. Runbox `volumes:` and container extras on the hub runner
+
+- **RFC:** [008](rfc/wip/008-services-volumes-caches.md) slice 3.
+- **Blocking:** yes for runbox `volumes:` on the hub runner; no for the rest.
+- **Context:** runbox `volumes:` are `{name, path, readOnly}`. The hub's only volume field is
+  `live.volumes` (`kind: repo | workflow`, `mountPath`), and the hub validates and records it but
+  mounts nothing (README "hub" limits). No backend attaches a per-repo or per-workflow volume;
+  the GitHub adapter does it with its privilege helper and cloned volumes. Mapping `volumes:` onto
+  `live.volumes` now would drop them silently.
+- **Default used:** `volumes:` stays refused on the hub runner. `container.env` is honoured: it
+  is the box's environment, under the workflow and job `env`, and not in the `env` context (as
+  on GitHub). `container.ports`, `volumes` (host paths), `options` and `credentials` are each
+  refused with their own error (`run/internal/refuse`); the profile owns mounts, network and
+  registry access.
+- **Alternatives:** (1) the hub mounts `live.volumes` itself from a profile-configured
+  directory per kind (`<root>/<kind>/<repo|workflow key>`), then hubrun maps `name: repo |
+  workflow` to them; (2) named runbox volumes backed by engine named volumes (`Keep.Volumes`);
+  (3) allow a documented `options` subset (`--cpus`, `--memory` → `resources`).
+
 ## Q41. Caches and artifacts: how the agent reaches the stores, and the stream format
 
 - **RFC:** [008](rfc/wip/008-services-volumes-caches.md).

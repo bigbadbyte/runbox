@@ -100,6 +100,7 @@ type jobRun struct {
 	req       Request
 	masker    *Masker
 	env       map[string]string      // workflow env, job env, then GITHUB_ENV
+	boxEnv    map[string]string      // container.env, over the box's own
 	paths     []string               // GITHUB_PATH entries, newest first
 	top       *frame                 // the job's own steps
 	actions   actions.Source         // cfg.Actions, each ref fetched once
@@ -149,13 +150,21 @@ func withToken(ctxs map[string]any, tok string) map[string]any {
 	return out
 }
 
-// setup evaluates the workflow's and the job's env:.
+// setup evaluates container.env (the box's environment, as on GitHub: not
+// in the env context), then the workflow's and the job's env:.
 func (j *jobRun) setup() error {
 	if err := j.cfg.Host.MkdirAll(j.cfg.Workdir); err != nil {
 		return fmt.Errorf("workspace: %w", err)
 	}
 	if err := j.writeEvent(); err != nil {
 		return err
+	}
+	if c := j.req.Job.Container; c != nil && len(c.Env) > 0 {
+		vals, err := eval.Map(c.Env, j.top.exprEnv(nil, ""))
+		if err != nil {
+			return fmt.Errorf("jobs.%s.container.env: %w", j.req.Job.ID, err)
+		}
+		j.boxEnv = vals
 	}
 	for _, layer := range []struct {
 		what string

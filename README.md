@@ -304,8 +304,8 @@ isolation or limits (`container`, `services`, `sandbox`, `resources`, `volumes`,
 without `-cache-dir`)
 rather than run them unboxed. Each runner picks its refusals from `run/internal/refuse`. `run/hubrun` runs each job
 instance in its own exec-mode hub sandbox, the agent bind-mounted by the profile; it refuses keys
-it can't honour yet (`services`, container keys other than `image`, `volumes`, `caches` without
-`Config.Caches`,
+it can't honour yet (`services`, `container.ports`/`volumes`/`options`/`credentials` (each named;
+`container.env` is the box's environment), `volumes` (Q42), `caches` without `Config.Caches`,
 `sandbox.preset`, reusable workflows) instead of ignoring them.
 
 Actions (RFC 006): `uses: ./path` and `uses: owner/repo[/path]@ref` steps run their

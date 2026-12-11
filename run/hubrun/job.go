@@ -43,8 +43,10 @@ func jobFor(in exec.Instance, profile, name string, refused []refuse.Rule) (hub.
 }
 
 // unsupported lists the job keys the hub runner does not run yet (add
-// support: drop the entry). caches: needs Config.Caches (Runner.refused).
-var unsupported = []refuse.Rule{refuse.Services, refuse.ContainerExtras, refuse.Volumes, refuse.Preset, refuse.Uses}
+// support: drop the entry; QUESTIONS.md Q42). container.env is the
+// agent's (the steps' base environment). caches: needs Config.Caches (Runner.refused).
+var unsupported = []refuse.Rule{refuse.Services, refuse.ContainerPorts, refuse.ContainerVolumes, refuse.ContainerOptions,
+	refuse.ContainerCredentials, refuse.Volumes, refuse.Preset, refuse.Uses}
 
 func resources(r *spec.Resources, env *expr.Env) (*hub.Resources, error) {
 	if r == nil {
