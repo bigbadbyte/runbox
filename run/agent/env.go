@@ -7,31 +7,7 @@ import (
 	"strings"
 
 	"github.com/bigbadbyte/runbox/spec"
-	"github.com/bigbadbyte/runbox/spec/expr"
 )
-
-// exprEnv is what an expression sees: the executor's contexts, secrets,
-// env (the job's, plus extra), steps, job and runner.
-func (j *jobRun) exprEnv(extra map[string]string, status string) *expr.Env {
-	ctx := make(map[string]any, len(j.req.Contexts)+6)
-	for k, v := range j.req.Contexts {
-		ctx[k] = v
-	}
-	ctx["secrets"] = stringsToAny(j.cfg.Secrets)
-	envCtx := stringsToAny(j.env)
-	for k, v := range extra {
-		envCtx[k] = v
-	}
-	ctx["env"] = envCtx
-	steps := make(map[string]any, len(j.steps))
-	for k, v := range j.steps {
-		steps[k] = v
-	}
-	ctx["steps"] = steps
-	ctx["job"] = map[string]any{"status": jobStatus(status)}
-	ctx["runner"] = map[string]any{"os": "Linux", "arch": runnerArch(), "temp": j.cfg.BaseEnv["TMPDIR"]}
-	return &expr.Env{Contexts: ctx, Status: status}
-}
 
 func jobStatus(s string) string {
 	if s == "" {
@@ -94,9 +70,10 @@ func sortedKeys[V any](m map[string]V) []string {
 }
 
 // defaultsRun picks a step key, else the job's defaults.run, else the
-// workflow's.
-func (j *jobRun) defaultsRun(step spec.String, pick func(*spec.Defaults) spec.String) spec.String {
-	if step.Value != "" || step.Expr != nil {
+// workflow's (a composite action's steps: only their own).
+func (r *stepRun) defaultsRun(step spec.String, pick func(*spec.Defaults) spec.String) spec.String {
+	j := r.j
+	if step.Value != "" || step.Expr != nil || r.f.outer != nil {
 		return step
 	}
 	for _, d := range []*spec.Defaults{j.req.Job.Defaults, j.req.Workflow.Defaults} {

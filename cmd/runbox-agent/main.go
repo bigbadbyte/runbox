@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/bigbadbyte/runbox/run/actions"
 	"github.com/bigbadbyte/runbox/run/agent"
 )
 
@@ -31,12 +32,16 @@ func realMain(stdin io.Reader, stdout, stderr io.Writer, environ []string, host 
 		fmt.Fprintln(stderr, "runbox-agent:", err)
 		return agent.ExitBadInput
 	}
+	env := envMap(environ)
+	src, base := actions.FromEnv(env)
 	cfg := agent.Config{
 		Host:    host,
 		Sink:    agent.NewJSONSink(stdout),
 		Workdir: in.Workdir,
-		BaseEnv: envMap(environ),
+		BaseEnv: base,
 		Secrets: in.Secrets,
+		Actions: src,
+		Mask:    []string{env[actions.EnvToken]},
 	}
 	res := agent.Run(ctx, cfg, req)
 	if res.Err != nil {

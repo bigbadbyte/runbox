@@ -19,7 +19,7 @@ func runScript(ctx context.Context, r *stepRun) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("run: %w", err)
 	}
-	shellName, err := eval.String(r.j.defaultsRun(r.step.Shell, func(d *spec.Defaults) spec.String { return d.Shell }), env)
+	shellName, err := eval.String(r.defaultsRun(r.step.Shell, func(d *spec.Defaults) spec.String { return d.Shell }), env)
 	if err != nil {
 		return 0, fmt.Errorf("shell: %w", err)
 	}
@@ -27,7 +27,7 @@ func runScript(ctx context.Context, r *stepRun) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	dir, err := eval.String(r.j.defaultsRun(r.step.WorkingDirectory, func(d *spec.Defaults) spec.String { return d.WorkingDirectory }), env)
+	dir, err := eval.String(r.defaultsRun(r.step.WorkingDirectory, func(d *spec.Defaults) spec.String { return d.WorkingDirectory }), env)
 	if err != nil {
 		return 0, fmt.Errorf("working-directory: %w", err)
 	}
@@ -54,7 +54,7 @@ func runScript(ctx context.Context, r *stepRun) (int, error) {
 // exec starts p with the step's environment and its output split in
 // lines: stdout lines may be workflow commands; the rest are logged.
 func (r *stepRun) exec(ctx context.Context, p Proc) (int, error) {
-	env := r.j.processEnv(r.env)
+	env := r.j.processEnv(merged(r.f.env, r.env))
 	for k, v := range r.files {
 		env[k] = v
 	}
@@ -143,18 +143,20 @@ func applyOutput(r *stepRun, s string) error {
 	if err != nil {
 		return err
 	}
-	outs := map[string]any{}
-	if id := r.step.ID.Value; id != "" {
-		if r.j.steps[id] == nil {
-			r.j.steps[id] = map[string]any{"outputs": outs}
-		}
-		outs = r.j.steps[id].(map[string]any)["outputs"].(map[string]any)
-	}
 	for _, k := range sortedKeys(kv) {
-		outs[k] = kv[k]
-		r.send(Event{Type: EvOutput, Key: k, Value: r.masker.Apply(kv[k])})
+		r.setOutput(k, kv[k])
 	}
 	return nil
+}
+
+// setOutput sets steps.<id>.outputs.<k>; a job's step reports it.
+func (r *stepRun) setOutput(k, v string) {
+	if id := r.step.ID.Value; id != "" {
+		r.f.stepState(id)["outputs"].(map[string]any)[k] = v
+	}
+	if r.f.outer == nil {
+		r.send(Event{Type: EvOutput, Key: k, Value: r.masker.Apply(v)})
+	}
 }
 
 func applyEnv(r *stepRun, s string) error {

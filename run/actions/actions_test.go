@@ -173,3 +173,17 @@ func TestGitEnv(t *testing.T) {
 		t.Fatal("clone into a file")
 	}
 }
+
+func TestFromEnv(t *testing.T) {
+	src, rest := FromEnv(map[string]string{EnvToken: "t", EnvURL: "u", EnvCache: "/c", "A": "b"})
+	if g := src.(Git); g.Token != "t" || g.Base != "u" || g.Cache != "/c" || rest["A"] != "b" || len(rest) != 3 {
+		t.Fatal(src, rest)
+	}
+	for env, want := range map[string]string{
+		"XDG_CACHE_HOME": "/x/runbox/actions", "HOME": "/x/.cache/runbox/actions", "": filepath.Join(os.TempDir(), "runbox-actions"),
+	} {
+		if got := cacheDir(map[string]string{env: "/x"}); env != "" && got != want || env == "" && cacheDir(nil) != want {
+			t.Errorf("%s: %s", env, got)
+		}
+	}
+}

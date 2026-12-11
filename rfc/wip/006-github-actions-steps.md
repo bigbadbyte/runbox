@@ -15,6 +15,12 @@ JavaScript actions in a later ticket). Defaults: Q40 (non-blocking).
   built-ins composite/node12–24/docker in `spec/runtimes.go`; an action's expressions may
   not use `secrets`), `run/actions` (`Ref`, `Source`, `Dir`, `Git`, `Memo`, `Load`); the
   `action` step kind no longer warns.
+- Slice 2 done 2026-12-11: the agent runs `action`/`local` steps (`run/agent/action.go`;
+  runtimes registered with `registerUsing`), composite actions in their own `frame`
+  (`run/agent/frame.go`, `composite.go`; depth cap 10); as on GitHub, a missing required
+  input, a deprecated one and an unexpected one are warnings. `agent.Config.Actions` (a
+  per-job `Memo`) and `Config.Mask`; `actions.FromEnv` (`RUNBOX_ACTIONS_TOKEN|URL|CACHE`) wired
+  in `cmd/runbox-agent` and `run/local` (hubrun runs the agent binary, so it gets it there).
 
 ## Problem
 RFC 003 parses `uses: owner/repo[/path]@ref` steps (step kind `action`) but warns "GitHub
@@ -51,7 +57,8 @@ Slices (each TDD, gated, committed and pushed):
 2. **Composite actions.** The agent's `action` and `local` step kinds fetch the action and
    run it by `runs.using` from a registry (`agent.RegisterUsing`; add a runtime: add an
    entry). Composite: `with` evaluated in the step's scope, merged over input defaults
-   (required inputs missing: error) into the `inputs` context; nested steps run inside the
+   (a required input missing: a warning, as on GitHub) into the `inputs` context; nested
+   steps run inside the
    outer step (their logs on it) in their own frame (`steps`, `inputs`,
    `github.action_path`, `env`); a failing nested step fails the action unless its
    `continue-on-error`; `outputs.*.value` are evaluated into the outer step's outputs.

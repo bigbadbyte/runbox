@@ -281,8 +281,15 @@ isolation or limits (`container`, `services`, `sandbox`, `resources`, `volumes`,
 rather than run them unboxed. Each runner picks its refusals from `run/internal/refuse`. `run/hubrun` runs each job
 instance in its own exec-mode hub sandbox, the agent bind-mounted by the profile; it refuses keys
 it can't honour yet (`services`, container keys other than `image`, `volumes`, `caches`,
-`sandbox.preset`, reusable workflows) instead of ignoring them. Step kinds other than `run:`
-fail with "not run by runbox yet" (RFC 006).
+`sandbox.preset`, reusable workflows) instead of ignoring them.
+
+Actions (RFC 006, WIP): `uses: ./path` and `uses: owner/repo[/path]@ref` steps run their
+`action.yml`. The agent fetches remote actions where it runs (`run/actions.Git`: a shallow fetch
+cached by commit in `RUNBOX_ACTIONS_CACHE`, default `~/.cache/runbox/actions`; forge
+`RUNBOX_ACTIONS_URL`, default GitHub; token `RUNBOX_ACTIONS_TOKEN`, masked and never given to
+steps). Composite actions run now: `with:` over input defaults, nested steps logged on the
+action's step with their own `steps`/`inputs`/`github.action_path`, `outputs.*.value` mapped.
+Node and Docker actions and `docker://` steps fail with "not run by runbox yet" for now.
 
 ### Control plane (`runbox server`, RFC 005, WIP)
 

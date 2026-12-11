@@ -20,14 +20,19 @@ var ErrStepTimeout = errors.New("agent: step timed out")
 type stepKindRunner func(ctx context.Context, r *stepRun) (int, error)
 
 // stepKinds maps spec step kinds to runners (add a kind: add an entry).
-// docker://, ./local and actions are RFC 006.
+// docker:// steps are not run yet.
 var stepKinds = map[string]stepKindRunner{
 	"run": runScript,
+}
+
+func init() {
+	stepKinds["action"], stepKinds["local"] = runAction, runAction
 }
 
 // stepRun is one step being run.
 type stepRun struct {
 	j         *jobRun
+	f         *frame
 	index     int
 	step      *spec.Step
 	env       map[string]string // the step's evaluated env:
@@ -38,6 +43,10 @@ type stepRun struct {
 }
 
 func (r *stepRun) send(e Event) {
+	if r.f.outer != nil {
+		r.f.outer.send(e) // a composite's step reports on the action's step
+		return
+	}
 	e.Step = r.index
 	if r.try > 1 {
 		e.Attempt = r.try
@@ -50,25 +59,30 @@ func (r *stepRun) log(stream, text string) {
 }
 
 func (r *stepRun) fail(format string, a ...any) {
-	r.j.annotate(r.index, "error", fmt.Sprintf(format, a...))
+	r.send(Event{Type: EvAnnot, Level: "error", Text: r.masker.Apply(fmt.Sprintf(format, a...))})
 }
 
 // step runs step i: decide its if:, run its attempts, record the result.
-func (j *jobRun) step(ctx context.Context, i int, s *spec.Step) {
-	r := &stepRun{j: j, index: i, step: s, masker: j.masker}
-	status := j.status
+func (f *frame) step(ctx context.Context, i int, s *spec.Step) {
+	j := f.j
+	r := &stepRun{j: j, f: f, index: i, step: s, masker: j.masker}
+	status := f.status
 	if ctx.Err() != nil {
 		status = Cancelled
 	}
-	r.send(Event{Type: EvStepStart, Name: j.masker.Apply(j.stepName(s))})
-	run, err := eval.Cond(s.If, j.exprEnv(nil, status))
+	if name := j.masker.Apply(f.stepName(s)); f.outer == nil {
+		r.send(Event{Type: EvStepStart, Name: name})
+	} else {
+		r.log("stdout", "▶ "+name)
+	}
+	run, err := eval.Cond(s.If, f.exprEnv(nil, status))
 	if err != nil {
 		r.fail("if: %v", err)
-		j.record(r, Failure, Failure, 0)
+		f.record(r, Failure, Failure, 0)
 		return
 	}
 	if !run {
-		j.record(r, Skipped, Skipped, 0)
+		f.record(r, Skipped, Skipped, 0)
 		return
 	}
 	if ctx.Err() != nil {
@@ -77,20 +91,20 @@ func (j *jobRun) step(ctx context.Context, i int, s *spec.Step) {
 	outcome, code := r.attempts(ctx)
 	conclusion := outcome
 	if outcome == Failure {
-		cont, err := eval.OptBool(s.ContinueOnError, j.exprEnv(r.env, status), false)
+		cont, err := eval.OptBool(s.ContinueOnError, f.exprEnv(r.env, status), false)
 		if err != nil {
 			r.fail("continue-on-error: %v", err)
 		} else if cont {
 			conclusion = Success
 		}
 	}
-	j.record(r, outcome, conclusion, code)
+	f.record(r, outcome, conclusion, code)
 }
 
 // stepName is name:, else "Run <first line>", else uses.
-func (j *jobRun) stepName(s *spec.Step) string {
+func (f *frame) stepName(s *spec.Step) string {
 	if s.Name.Value != "" || s.Name.Expr != nil {
-		if n, err := eval.String(s.Name, j.exprEnv(nil, j.status)); err == nil {
+		if n, err := eval.String(s.Name, f.exprEnv(nil, f.status)); err == nil {
 			return n
 		}
 		return s.Name.Value
@@ -105,31 +119,31 @@ func (j *jobRun) stepName(s *spec.Step) string {
 	return "step"
 }
 
-// record sends step-end, fills steps.<id> and updates the job status.
-func (j *jobRun) record(r *stepRun, outcome, conclusion string, code int) {
-	r.send(Event{Type: EvStepEnd, Outcome: outcome, Conclusion: conclusion, ExitCode: code})
-	if conclusion == Failure && j.status != Failure {
-		j.status, j.exitCode = Failure, code
+// record sends step-end (a composite's steps: none), fills steps.<id>
+// and updates the frame's status.
+func (f *frame) record(r *stepRun, outcome, conclusion string, code int) {
+	if f.outer == nil {
+		r.send(Event{Type: EvStepEnd, Outcome: outcome, Conclusion: conclusion, ExitCode: code})
+	}
+	if conclusion == Failure && f.status != Failure {
+		f.status, f.exitCode = Failure, code
 	}
 	if id := r.step.ID.Value; id != "" {
-		if _, ok := j.steps[id].(map[string]any); !ok {
-			j.steps[id] = map[string]any{"outputs": map[string]any{}}
-		}
-		st := j.steps[id].(map[string]any)
+		st := f.stepState(id)
 		st["outcome"], st["conclusion"] = outcome, conclusion
 	}
 }
 
 // attempts runs the step under its timeout, retrying as retry: says.
 func (r *stepRun) attempts(ctx context.Context) (string, int) {
-	env := r.j.exprEnv(nil, r.j.status)
+	env := r.f.exprEnv(nil, r.f.status)
 	vals, err := eval.Map(r.step.Env, env)
 	if err != nil {
 		r.fail("env: %v", err)
 		return Failure, 0
 	}
 	r.env = vals
-	env = r.j.exprEnv(vals, r.j.status)
+	env = r.f.exprEnv(vals, r.f.status)
 	pol, err := eval.RetryOf(r.step.Retry, env)
 	if err != nil {
 		r.fail("%v", err)
@@ -188,4 +202,4 @@ func (r *stepRun) attempt(ctx context.Context, timeout time.Duration) (string, i
 }
 
 // exprEnv is the step's expression environment.
-func (r *stepRun) exprEnv() *expr.Env { return r.j.exprEnv(r.env, r.j.status) }
+func (r *stepRun) exprEnv() *expr.Env { return r.f.exprEnv(r.env, r.f.status) }

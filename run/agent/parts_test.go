@@ -110,7 +110,7 @@ func TestStepNames(t *testing.T) {
 		{Run: &spec.String{Value: "\n echo a\n b\n"}}: "Run echo a",
 		bad.Jobs[0].Steps[0]:                          "n ${{ fromJSON('{') }}",
 	} {
-		if got := j.stepName(s); got != want {
+		if got := newFrame(j).stepName(s); got != want {
 			t.Errorf("got %q want %q", got, want)
 		}
 	}

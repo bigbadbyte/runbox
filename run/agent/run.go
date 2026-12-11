@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bigbadbyte/runbox/run/actions"
 	"github.com/bigbadbyte/runbox/run/internal/eval"
 	"github.com/bigbadbyte/runbox/spec"
 )
@@ -31,6 +32,11 @@ type Config struct {
 	Secrets map[string]string
 	// Sleep waits between step retries (nil: a timer honouring ctx).
 	Sleep func(ctx context.Context, d time.Duration) error
+	// Actions fetches the actions of `uses: owner/repo@ref` steps (nil:
+	// such steps fail). Local actions (`uses: ./path`) need none.
+	Actions actions.Source
+	// Mask are more values to mask (not secrets: no step sees them).
+	Mask []string
 }
 
 // Request is the job to run.
@@ -62,10 +68,10 @@ func Run(ctx context.Context, cfg Config, req Request) Result {
 	j.send(Event{Type: EvHello, Protocol: Protocol})
 	if err := j.setup(); err != nil {
 		j.annotate(0, "error", err.Error())
-		j.status = Failure
+		j.top.status = Failure
 	} else {
 		for i, s := range req.Job.Steps {
-			j.step(ctx, i+1, s)
+			j.top.step(ctx, i+1, s)
 		}
 	}
 	return j.finish(ctx)
@@ -74,16 +80,15 @@ func Run(ctx context.Context, cfg Config, req Request) Result {
 // jobRun is one Run's state. Steps run one at a time; only send and the
 // masker are used from the output goroutines.
 type jobRun struct {
-	cfg      Config
-	req      Request
-	masker   *Masker
-	env      map[string]string // workflow env, job env, then GITHUB_ENV
-	paths    []string          // GITHUB_PATH entries, newest first
-	steps    map[string]any    // the steps context
-	status   string            // "" (success so far), Failure, Cancelled
-	exitCode int
-	mu       sync.Mutex
-	sendErr  error
+	cfg     Config
+	req     Request
+	masker  *Masker
+	env     map[string]string // workflow env, job env, then GITHUB_ENV
+	paths   []string          // GITHUB_PATH entries, newest first
+	top     *frame            // the job's own steps
+	actions actions.Source    // cfg.Actions, each ref fetched once
+	mu      sync.Mutex
+	sendErr error
 }
 
 func newJobRun(cfg Config, req Request) *jobRun {
@@ -91,7 +96,15 @@ func newJobRun(cfg Config, req Request) *jobRun {
 	for _, v := range cfg.Secrets {
 		m.Add(v)
 	}
-	return &jobRun{cfg: cfg, req: req, masker: m, env: map[string]string{}, steps: map[string]any{}}
+	for _, v := range cfg.Mask {
+		m.Add(v)
+	}
+	j := &jobRun{cfg: cfg, req: req, masker: m, env: map[string]string{}}
+	j.top = newFrame(j)
+	if cfg.Actions != nil {
+		j.actions = &actions.Memo{Source: cfg.Actions}
+	}
+	return j
 }
 
 // setup evaluates the workflow's and the job's env:.
@@ -103,7 +116,7 @@ func (j *jobRun) setup() error {
 		what string
 		m    map[string]spec.String
 	}{{"env", j.req.Workflow.Env}, {"jobs." + j.req.Job.ID + ".env", j.req.Job.Env}} {
-		vals, err := eval.Map(layer.m, j.exprEnv(nil, ""))
+		vals, err := eval.Map(layer.m, j.top.exprEnv(nil, ""))
 		if err != nil {
 			return fmt.Errorf("%s: %w", layer.what, err)
 		}
@@ -130,14 +143,14 @@ func (j *jobRun) annotate(step int, level, text string) {
 
 // finish evaluates the job's outputs and sends job-end.
 func (j *jobRun) finish(ctx context.Context) Result {
-	res := Result{Conclusion: Success, ExitCode: j.exitCode, Outputs: map[string]string{}}
+	res := Result{Conclusion: Success, ExitCode: j.top.exitCode, Outputs: map[string]string{}}
 	switch {
 	case ctx.Err() != nil:
 		res.Conclusion = Cancelled
-	case j.status == Failure:
+	case j.top.status == Failure:
 		res.Conclusion = Failure
 	}
-	env := j.exprEnv(nil, j.status)
+	env := j.top.exprEnv(nil, j.top.status)
 	for _, k := range sortedKeys(j.req.Job.Outputs) {
 		v, err := eval.String(j.req.Job.Outputs[k], env)
 		switch {
