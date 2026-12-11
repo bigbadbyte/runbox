@@ -4,6 +4,26 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q41. Caches and artifacts: how the agent reaches the stores, and the stream format
+
+- **RFC:** [008](rfc/wip/008-services-volumes-caches.md).
+- **Blocking:** no.
+- **Context:** job `caches:`, `actions/cache` and the artifact actions run in the agent (in the
+  box for the hub runner), but the stores (`run/store.Caches`, `Artifacts`) live with the
+  runner on the host. The box gets no store credentials and no host paths.
+- **Default used:** an agent port `agent.Transfers` (restore/save a cache, put/get/list
+  artifacts). The local runner implements it in-process (`run/pack` on the host paths). The
+  hub runner: the agent sends a `request` event and reads the `Reply` as one JSON line on its
+  stdin, which stays open after the input; the runner packs/unpacks in the box with the agent
+  binary's `pack`/`unpack` commands and moves the stream between the box and the store. The
+  stream is a gzip'd tar whose entries are named by the index of the path asked for, so it
+  unpacks into the same list of paths anywhere; uid/gid cleared, links kept as links, special
+  files skipped; unpacking is confined to the asked paths (`os.Root`). The cache store comes
+  from the runner's config (CLI: a directory; none: `caches:` is refused as before).
+- **Alternatives:** (1) bind-mount a per-job cache volume into the box (fast, but the box sees
+  the store); (2) an HTTP cache service in the box speaking GitHub's cache API (the real
+  actions run unchanged; more surface); (3) zstd instead of gzip.
+
 ## Q40. Running GitHub actions: where they are fetched, where Node comes from
 
 - **RFC:** [006](rfc/archive/006-github-actions-steps.md).
