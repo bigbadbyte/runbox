@@ -81,6 +81,9 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   more `on:` events and `workflow_run` chaining (Q38); deployment environments (rules file,
   `environment:` value scope, waiting runs with `runbox approve|reject`, Q39).
   Open: Q24–Q39 (non-blocking).
-- **Next:** backlog RFC 006 (run GitHub actions) or RFC 008 (artifact runner steps; Q26).
+- **RFC 006 WIP** ([ticket](rfc/wip/006-github-actions-steps.md)): run GitHub actions. Slice
+  plan in the ticket's Design (1 metadata+sources, 2 composite, 3 node pre/main/post, 4 docker,
+  5 native checkout, 6 end to end). Defaults Q40. Next: slice 1.
+- Then: backlog RFC 008 (services, volumes, caches; Q26).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

@@ -1,0 +1,78 @@
+---
+id: "006"
+title: "Run GitHub actions (`uses: owner/repo@ref`): composite and JavaScript actions"
+state: WIP
+owner: claude
+depends: ["003", "004"]
+---
+
+# RFC 006 — run GitHub actions
+
+## Status
+WIP since 2026-12-11 (owner claude). Proposed 2026-12-10 as an RFC 003 follow-up (Q21:
+JavaScript actions in a later ticket). Defaults: Q40 (non-blocking).
+
+## Problem
+RFC 003 parses `uses: owner/repo[/path]@ref` steps (step kind `action`) but warns "GitHub
+actions are parsed but not run by runbox yet". Most real workflows use `actions/checkout`,
+`actions/setup-*`, `actions/cache` and similar; until they run, those workflows can't run
+unchanged with `runbox run` (RFC 004).
+
+## Goal / scope
+- Fetch an action at a ref (git, with a local cache keyed by the resolved commit), read its
+  `action.yml` (inputs with defaults, outputs, `runs`).
+- `runs.using: composite`: expand into steps run by the RFC 004 agent (inputs as the `inputs`
+  context, outputs mapped).
+- `runs.using: node20` (and later versions): run `main`/`pre`/`post` with a Node runtime in the
+  box (image-provided or a runbox-managed one), the runner's file-command protocol and
+  `INPUT_*` env; `post` steps run in reverse order at job end.
+- `runs.using: docker`: build or pull the image and run it with the step's `with` as args/env.
+- Native replacements where useful (e.g. `actions/checkout` → a runbox clone step, `actions/cache`
+  → `caches:`), behind the same `StepKind` registration, chosen per action by a table.
+
+## Design
+A new `StepKind` (replacing the warning-only `action` kind) plus an `ActionSource` port
+(git fetch, a local dir for tests, later a registry mirror). No change to `spec` callers.
+
+Slices (each TDD, gated, committed and pushed):
+1. **Metadata and sources.** `spec/action`: parse `action.yml`/`action.yaml` (`name`,
+   `inputs` {description, required, default, deprecationMessage}, `outputs` {description,
+   value}, `runs` {using, main, pre, post, pre-if, post-if, steps, image, args, entrypoint,
+   env}); unknown `using` is an error naming the registered ones. `run/actions`: `Ref`
+   (`owner/repo[/path]@ref`, `./path`), port `Source` (`Fetch(ctx, Ref) (Action, error)`:
+   the action's directory and its metadata), `Dir` (a local tree `<root>/<owner>/<repo>@<ref>`,
+   for tests and air-gapped mirrors), `Git` (a shallow fetch of the ref into a cache keyed by
+   the resolved commit; `git` runs where the agent runs), `Cached` (one fetch per job).
+   `spec`'s `action` kind stops warning.
+2. **Composite actions.** The agent's `action` and `local` step kinds fetch the action and
+   run it by `runs.using` from a registry (`agent.RegisterUsing`; add a runtime: add an
+   entry). Composite: `with` evaluated in the step's scope, merged over input defaults
+   (required inputs missing: error) into the `inputs` context; nested steps run inside the
+   outer step (their logs on it) in their own frame (`steps`, `inputs`,
+   `github.action_path`, `env`); a failing nested step fails the action unless its
+   `continue-on-error`; `outputs.*.value` are evaluated into the outer step's outputs.
+3. **Node actions** (`node12|16|20|24`): `node <main>` with `INPUT_<NAME>` (upper case,
+   spaces → `_`), `GITHUB_ACTION_PATH`, the file commands; `GITHUB_STATE` → `STATE_<name>`
+   for the action's `post`; `pre` runs before the job's first step (all actions are fetched
+   then, as GitHub's "Set up job"), `post` steps after the last step in reverse order,
+   honouring `pre-if`/`post-if` (default `always()`). The Node runtime is `RUNBOX_NODE`, else
+   `node` on the box's PATH (Q40).
+4. **Docker actions** (`using: docker`): `docker build` of the action's Dockerfile or
+   `docker://` image, `docker run` with `INPUT_*`, the workspace mounted at
+   `/github/workspace`, args evaluated; needs `docker` in the box, else a clear error (Q40).
+5. **Native replacements.** A table `uses` prefix → native runner (`agent.RegisterNative`):
+   `actions/checkout` → a `git` clone/fetch of `repository`@`ref` into `path`
+   (`fetch-depth`, `token` masked; a local run with no `github.repository` keeps the
+   workspace as is). Opt out per step with `with: {runbox-native: "false"}`? No: per server
+   flag `-native=false` keeps every action real (Q40).
+6. **End to end.** `actions/checkout@v4`, `actions/setup-go@v5` and a composite action under
+   `runbox run` with `sandboxtest.Fake` and live (hub with a node image).
+
+## Acceptance criteria
+- [ ] `actions/checkout@v4`, `actions/setup-go@v5` and one composite action run under
+      `runbox run` against `sandboxtest.Fake` and live.
+- [ ] `pre`/`post` ordering, `INPUT_*`, outputs and state (`GITHUB_STATE`) tests.
+- [ ] Gate green; caps; ≥ 90 % coverage.
+
+## Open questions
+- Where the Node runtime comes from (job image vs a runbox-provided read-only mount).

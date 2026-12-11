@@ -4,6 +4,24 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q40. Running GitHub actions: where they are fetched, where Node comes from
+
+- **RFC:** [006](rfc/wip/006-github-actions-steps.md).
+- **Blocking:** no.
+- **Context:** an action step needs the action's files and, for JavaScript actions, a Node
+  runtime; Docker actions need a container engine. The agent runs inside the box (hub runner)
+  or on the host (local runner).
+- **Default used:** the agent fetches actions where it runs, through the `actions.Source`
+  port: `Git` (shallow fetch of the ref, cache keyed by the resolved commit; public
+  repositories, or a token in `RUNBOX_ACTIONS_TOKEN`, masked). The box therefore needs `git`
+  and network to the forge. Node is `RUNBOX_NODE`, else `node` on the box's PATH (the job
+  image provides it, as GitHub's images do); none: the step fails naming both. Docker actions
+  need `docker` in the box; none: the step fails. Native replacements (`actions/checkout` →
+  git) are on by default; GitHub's defaults for inputs are kept.
+- **Alternatives:** (1) fetch on the host before the job and bind-mount the actions read-only
+  (no network in the box; needs hub profile mounts); (2) a runbox-provided read-only Node
+  mount; (3) a registry mirror `Source`; (4) native replacements off by default.
+
 ## Q39. Deployment environments: what approval holds, what a refusal fails
 
 - **RFC:** [007](rfc/archive/007-more-triggers-and-environments.md) (slice 2).
