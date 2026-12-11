@@ -35,6 +35,10 @@ type Config struct {
 	// Caches keep the jobs' caches (nil: jobs with caches: are refused,
 	// actions/cache runs as it is).
 	Caches store.Caches
+	// Artifacts keep the run's artifacts, as run RunID (nil: the artifact
+	// actions run as they are).
+	Artifacts store.Artifacts
+	RunID     string
 }
 
 // Runner implements exec.Runner.
@@ -62,8 +66,8 @@ func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
 	cfg := agent.Config{Host: agent.OSHost{TempDir: r.cfg.TempDir}, Sink: sink, Workdir: r.cfg.Workdir, BaseEnv: base,
 		Secrets: agent.JobSecrets(in.Job, in.SecretsOr(r.cfg.Secrets)), Actions: src, Mask: []string{r.cfg.BaseEnv[actions.EnvToken]},
 		NoNative: r.cfg.NoNative}
-	if r.cfg.Caches != nil {
-		cfg.Transfers = transfer.Stores{Caches: r.cfg.Caches, Packer: transfer.Local{}}
+	if st := (transfer.Stores{Caches: r.cfg.Caches, Artifacts: r.cfg.Artifacts, Run: r.cfg.RunID, Packer: transfer.Local{}}); len(st.Names()) > 0 {
+		cfg.Transfers = st
 	}
 	res := agent.Run(ctx, cfg, agent.Request{Workflow: in.Workflow, Job: in.Job, Contexts: in.Contexts})
 	out := exec.Outcome{Result: exec.Failure, ExitCode: res.ExitCode, Outputs: res.Outputs, Err: res.Err}

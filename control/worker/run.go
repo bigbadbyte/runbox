@@ -40,7 +40,11 @@ func (w *Worker) execute(ctx context.Context, l sched.Lease, run store.Run, dir 
 		return nil, err
 	}
 	rec := &recorder{w: w, ctx: context.WithoutCancel(ctx), lease: l} // a cancelled run's last events count too
-	runner, err := w.Runner(Job{Run: run, Workdir: dir, Events: rec.event, Secrets: vals.Secrets})
+	job := Job{Run: run, Workdir: dir, Events: rec.event, Secrets: vals.Secrets}
+	if w.Artifacts != nil {
+		job.Artifacts = leaseArtifacts{a: w.Artifacts, l: l}
+	}
+	runner, err := w.Runner(job)
 	if err != nil {
 		return nil, err
 	}

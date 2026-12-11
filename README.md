@@ -267,6 +267,18 @@ hub runner it asks with a `request` event and reads the reply on its stdin, and 
 or unpacks in the box with `runbox-agent pack|unpack PATH...` (`run/pack`: gzip'd tar, unpacking
 confined to the asked paths; `run/transfer.Stores`).
 
+Artifacts (RFC 008): `-artifacts DIR` keeps each invocation's artifacts under `DIR/<run id>`
+(the run id is new per `runbox run` and is `github.run_id`). `actions/upload-artifact` and
+`download-artifact` run natively over it: files found as v4 does (globs, `!` exclusions,
+hidden files only with `include-hidden-files`, `if-no-files-found`), a name stored once; download
+by `name`, or all / by `pattern` into one directory each unless `merge-multiple`, with the
+`download-path` output. `overwrite: true`, `github-token`, `artifact-ids`, another `run-id` or a
+brace pattern run the real action; `retention-days` and `compression-level` are checked but the
+store's own. The hub runner packs the found files in the box with `runbox-agent pack-files ROOT`
+(names on stdin, NUL-separated). `runbox server start` and `runbox worker` give their runs the
+server's `-artifacts` store (through the lease: a run sees only its own) and take `-cache-dir`
+for job caches on the worker's host.
+
 Ports with local defaults: `run/logs.Sink` (`Console`, `Dir`), `run/secrets.Source` (`File`,
 `Env`), `run/store.Caches` (`CacheDir`) and `run/store.Artifacts` (`ArtifactDir`).
 

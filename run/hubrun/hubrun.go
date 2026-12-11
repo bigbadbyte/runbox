@@ -58,6 +58,10 @@ type Config struct {
 	// Caches keep the jobs' caches (nil: jobs with caches: are refused,
 	// actions/cache runs as it is). The agent packs and unpacks in the box.
 	Caches store.Caches
+	// Artifacts keep the run's artifacts, as run RunID (nil: the artifact
+	// actions run as they are).
+	Artifacts store.Artifacts
+	RunID     string
 }
 
 // Runner implements exec.Runner.
@@ -178,7 +182,7 @@ func (r *Runner) input(in exec.Instance) ([]byte, error) {
 	b, err := json.Marshal(agent.Input{
 		Protocol: agent.Protocol, File: r.cfg.File, Source: string(r.cfg.Source), Job: in.Job.ID,
 		Contexts: in.Contexts, Secrets: agent.JobSecrets(in.Job, in.SecretsOr(r.cfg.Secrets)), Workdir: r.cfg.Workdir,
-		NoNative: r.cfg.NoNative, Transfers: r.cfg.Caches != nil,
+		NoNative: r.cfg.NoNative, Stores: r.stores(nil).Names(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("agent input: %w", err)

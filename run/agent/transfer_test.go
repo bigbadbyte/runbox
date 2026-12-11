@@ -24,7 +24,7 @@ func loopback(t Transfers, mangle func(*Reply)) *Remote {
 		go json.NewEncoder(pw).Encode(rep) //nolint:errcheck // test pipe
 		return nil
 	})
-	return NewRemote(sink, json.NewDecoder(pr))
+	return NewRemote(sink, json.NewDecoder(pr), []string{StoreCaches})
 }
 
 func TestRemote(t *testing.T) {
@@ -54,15 +54,42 @@ func TestRemoteErrors(t *testing.T) {
 	if err := loopback(newCaches(), func(r *Reply) { r.ID = 99 }).SaveCache(ctx, "k", nil); err == nil {
 		t.Fatal("id")
 	}
-	sinkErr := NewRemote(SinkFunc(func(Event) error { return errBoom }), json.NewDecoder(strings.NewReader("")))
+	sinkErr := NewRemote(SinkFunc(func(Event) error { return errBoom }), json.NewDecoder(strings.NewReader("")), nil)
 	if err := sinkErr.SaveCache(ctx, "k", nil); !errors.Is(err, errBoom) {
 		t.Fatal(err)
 	}
-	eof := NewRemote(SinkFunc(func(Event) error { return nil }), json.NewDecoder(strings.NewReader("")))
+	eof := NewRemote(SinkFunc(func(Event) error { return nil }), json.NewDecoder(strings.NewReader("")), nil)
 	if _, err := eof.RestoreCache(ctx, "k", nil, nil); err == nil {
 		t.Fatal("eof")
 	}
 	if rep := Serve(ctx, newCaches(), TransferRequest{Op: "nope"}); !strings.Contains(rep.Error, "unknown") {
+		t.Fatal(rep)
+	}
+}
+
+func TestRemoteArtifacts(t *testing.T) {
+	c := artifactStore("old")
+	r := loopback(c, nil)
+	ctx := context.Background()
+	if !r.Has(StoreCaches) || r.Has(StoreArtifacts) {
+		t.Fatal("has")
+	}
+	if err := r.PutArtifact(ctx, "a", "/root", []string{"f"}); err != nil || strings.Join(c.arts.files["a"], ",") != "/root,f" {
+		t.Fatal(err, c.arts.files)
+	}
+	if err := r.PutArtifact(ctx, "a", "/root", nil); !errors.Is(err, ErrArtifactExists) {
+		t.Fatal(err)
+	}
+	if err := r.GetArtifact(ctx, "a", "/d"); err != nil || c.arts.gets[0] != "a>/d" {
+		t.Fatal(err, c.arts.gets)
+	}
+	if err := r.GetArtifact(ctx, "none", "/d"); !errors.Is(err, ErrArtifactNotFound) {
+		t.Fatal(err)
+	}
+	if names, err := r.ListArtifacts(ctx); err != nil || strings.Join(names, ",") != "old,a" {
+		t.Fatal(names, err)
+	}
+	if rep := Serve(ctx, c, TransferRequest{Op: OpArtifactGet, Name: "a"}); !strings.Contains(rep.Error, "one directory") {
 		t.Fatal(rep)
 	}
 }

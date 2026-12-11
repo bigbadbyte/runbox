@@ -33,6 +33,11 @@ func (p boxPacker) Unpack(ctx context.Context, r io.Reader, paths []string) erro
 	return p.run(ctx, "unpack", paths, r, nil)
 }
 
+// PackFiles implements transfer.Packer: the names go on stdin.
+func (p boxPacker) PackFiles(ctx context.Context, w io.Writer, root string, files []string) error {
+	return p.run(ctx, "pack-files", []string{root}, strings.NewReader(strings.Join(files, "\x00")), w)
+}
+
 func (p boxPacker) run(ctx context.Context, cmd string, paths []string, stdin io.Reader, stdout io.Writer) error {
 	var stderr bytes.Buffer
 	proc, err := p.r.cfg.Hub.Exec(ctx, p.r.cfg.Client, p.h, sandbox.ProcessSpec{
@@ -64,12 +69,18 @@ type replies struct {
 
 // newReplies returns the agent's stdin and its replier (nil: no stores).
 func (r *Runner) newReplies(h hub.Handle, input []byte) (io.Reader, *replies) {
-	if r.cfg.Caches == nil {
+	st := r.stores(boxPacker{r: r, h: h})
+	if len(st.Names()) == 0 {
 		return bytes.NewReader(input), nil
 	}
 	pr, pw := io.Pipe()
-	rp := &replies{stores: transfer.Stores{Caches: r.cfg.Caches, Packer: boxPacker{r: r, h: h}}, pw: pw, enc: json.NewEncoder(pw)}
+	rp := &replies{stores: st, pw: pw, enc: json.NewEncoder(pw)}
 	return io.MultiReader(bytes.NewReader(input), pr), rp
+}
+
+// stores are the runner's stores, packing with p.
+func (r *Runner) stores(p transfer.Packer) transfer.Stores {
+	return transfer.Stores{Caches: r.cfg.Caches, Artifacts: r.cfg.Artifacts, Run: r.cfg.RunID, Packer: p}
 }
 
 // answer serves a request event; the answer is written to the agent.

@@ -62,8 +62,14 @@ run. The ports `run/store.Caches` and `run/store.Artifacts` exist with local def
 - Slice 1 (caches) implemented: `run/pack`, `run/transfer`, `agent.Transfers` / `Remote` /
   `Serve` (request event + stdin `Reply`), job `caches:`, native `actions/cache`, `hashFiles()`,
   `runbox-agent pack|unpack`, `hubrun.Config.Caches`, `local.Config.Caches`, CLI `-cache-dir`.
-  Glob cache paths and `lookup-only` keep the real action. Server/worker cache stores: with
-  slice 2 (the same wiring as artifacts).
+  Glob cache paths and `lookup-only` keep the real action.
+- Slice 2 (artifacts) implemented: `agent.Transfers` gains `Has`, `PutArtifact`,
+  `GetArtifact`, `ListArtifacts` (`Input.Stores` names the runner's stores); native
+  `actions/upload-artifact` (`pack.Search` as @actions/glob) and `download-artifact`;
+  `runbox-agent pack-files`; `hubrun`/`local` `Config.Artifacts`+`RunID`; CLI `run -artifacts`
+  (run id per invocation, also `github.run_id`); `worker.Artifacts` (lease port:
+  `ledger.Artifacts` in process, `control/client` remote) gives `worker.Job.Artifacts` scoped
+  to the held run; `server start`/`worker -cache-dir`.
 
 ## Acceptance criteria
 - [ ] Services: a job with a postgres-like service passes end to end on `sandboxtest` and live
@@ -71,5 +77,6 @@ run. The ports `run/store.Caches` and `run/store.Artifacts` exist with local def
 - [ ] Volumes and container extras mapped; unsupported `options` refused with a clear error.
 - [x] Caches: hit, restore-key hit, miss, save-once; `actions/cache`-style key from
       `hashFiles` works (agent, transfer, hubrun on `sandboxtest`, CLI tests).
-- [ ] Artifacts: upload in one job, download in a later one.
+- [x] Artifacts: upload in one job, download in a later one (agent, transfer, hubrun on
+      `sandboxtest`, worker, CLI tests).
 - [ ] Gate green; caps; ≥ 90 % coverage.

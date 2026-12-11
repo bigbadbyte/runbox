@@ -21,9 +21,9 @@ type Input struct {
 	Secrets  map[string]string `json:"secrets,omitempty"`
 	Workdir  string            `json:"workdir"`
 	NoNative bool              `json:"noNative,omitempty"` // Config.NoNative
-	// Transfers: the runner answers request events with a Reply on stdin
-	// after this Input (Remote).
-	Transfers bool `json:"transfers,omitempty"`
+	// Stores the runner has (StoreCaches, StoreArtifacts); any: it answers
+	// request events with a Reply on stdin after this Input (Remote).
+	Stores []string `json:"stores,omitempty"`
 }
 
 // ReadInput decodes an Input and resolves it to a Request.

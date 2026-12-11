@@ -16,6 +16,50 @@ type fakeCaches struct {
 	restores []string // "key|restoreKeys|paths" per call
 	err      error    // every call fails with it
 	saveErr  error
+	noCaches bool // Has(StoreCaches) is false
+	arts     *fakeArtifacts
+}
+
+// fakeArtifacts keeps artifacts as their root and files; gets are
+// "name>dir" in call order.
+type fakeArtifacts struct {
+	names []string
+	files map[string][]string
+	gets  []string
+	err   error
+}
+
+func (c *fakeCaches) Has(store string) bool {
+	return store == StoreCaches && !c.noCaches || store == StoreArtifacts && c.arts != nil
+}
+
+func (c *fakeCaches) PutArtifact(_ context.Context, name, root string, files []string) error {
+	a := c.arts
+	if a.err != nil {
+		return a.err
+	}
+	if _, ok := a.files[name]; ok {
+		return ErrArtifactExists
+	}
+	a.names = append(a.names, name)
+	a.files[name] = append([]string{root}, files...)
+	return nil
+}
+
+func (c *fakeCaches) GetArtifact(_ context.Context, name, dir string) error {
+	a := c.arts
+	if a.err != nil {
+		return a.err
+	}
+	if _, ok := a.files[name]; !ok {
+		return ErrArtifactNotFound
+	}
+	a.gets = append(a.gets, name+">"+dir)
+	return nil
+}
+
+func (c *fakeCaches) ListArtifacts(context.Context) ([]string, error) {
+	return c.arts.names, c.arts.err
 }
 
 func newCaches(keys ...string) *fakeCaches {

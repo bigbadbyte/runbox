@@ -6,8 +6,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/bigbadbyte/runbox/run/agent"
 	"github.com/bigbadbyte/runbox/run/exec"
@@ -34,7 +36,14 @@ type RunContext struct {
 	NoNative bool
 	// Caches keep job caches (-cache-dir; nil: none).
 	Caches store.Caches
+	// Artifacts keep the run's artifacts as run RunID (-artifacts; nil:
+	// none).
+	Artifacts store.Artifacts
+	RunID     string
 }
+
+// cacheDirUsage is the -cache-dir flag's help.
+const cacheDirUsage = "keep job caches (caches:, actions/cache) in files under this directory (\"\": none)"
 
 // cacheStore is the -cache-dir directory (nil: none).
 func cacheStore(dir string) store.Caches {
@@ -78,7 +87,7 @@ func (runCmd) Summary() string { return "run a workflow's jobs; exit 0 if it suc
 // runFlags are the parsed flags of `runbox run`.
 type runFlags struct {
 	jobs, inputs, vars, secretFiles, secretEnvs multiFlag
-	runner, workdir, logDir, cacheDir           string
+	runner, workdir, logDir, cacheDir, artDir   string
 	dryRun, quiet, native                       bool
 }
 
@@ -97,7 +106,8 @@ func (c runCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.BoolVar(&f.dryRun, "dry-run", false, "print the plan and exit")
 	fs.BoolVar(&f.quiet, "q", false, "print only job results, not step logs")
 	fs.BoolVar(&f.native, "native", true, nativeUsage)
-	fs.StringVar(&f.cacheDir, "cache-dir", "", "keep job caches (caches:, actions/cache) in files under this directory (\"\": none)")
+	fs.StringVar(&f.cacheDir, "cache-dir", "", cacheDirUsage)
+	fs.StringVar(&f.artDir, "artifacts", "", "keep artifacts (actions/upload-artifact, download-artifact) under this directory (\"\": none)")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
@@ -198,7 +208,7 @@ func newRunner(name string, rc RunContext) (exec.Runner, error) {
 // prepare reads secrets, inputs and vars and builds the run contexts.
 func (c runCmd) prepare(ctx context.Context, file string, src []byte, w *spec.Workflow, f runFlags) (RunContext, map[string]any, error) {
 	rc := RunContext{File: file, Source: src, Workdir: f.workdir, Env: envMap(c.environ()), NoNative: !f.native,
-		Caches: cacheStore(f.cacheDir)}
+		Caches: cacheStore(f.cacheDir), Artifacts: artifactStore(f.artDir), RunID: strconv.FormatInt(time.Now().UnixNano(), 10)}
 	if rc.Workdir == "" {
 		wd, err := c.getwd()
 		if err != nil {
@@ -222,7 +232,7 @@ func (c runCmd) prepare(ctx context.Context, file string, src []byte, w *spec.Wo
 	if err != nil {
 		return rc, nil, err
 	}
-	ctxs := map[string]any{"inputs": inputs, "vars": toAny(vars), "github": githubContext(rc.Workdir, rc.Env),
+	ctxs := map[string]any{"inputs": inputs, "vars": toAny(vars), "github": githubContext(rc.Workdir, rc.RunID, rc.Env),
 		"runbox": map[string]any{"workflow": file, "workspace": rc.Workdir}}
 	return rc, ctxs, nil
 }

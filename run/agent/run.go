@@ -40,8 +40,9 @@ type Config struct {
 	NoNative bool
 	// Mask are more values to mask (not secrets: no step sees them).
 	Mask []string
-	// Transfers restores and saves caches (job caches:, actions/cache).
-	// nil: a job with caches: fails, actions/cache runs as it is.
+	// Transfers moves caches (job caches:, actions/cache) and artifacts
+	// (actions/upload-artifact, download-artifact). nil, or a store it
+	// lacks: a job with caches: fails, the actions run as they are.
 	Transfers Transfers
 }
 

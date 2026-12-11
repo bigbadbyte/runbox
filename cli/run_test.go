@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bigbadbyte/runbox/control/store"
 	"github.com/bigbadbyte/runbox/control/worker"
 	"github.com/bigbadbyte/runbox/run/exec"
 )
@@ -213,12 +214,14 @@ func TestNewWorkersNoNative(t *testing.T) {
 		got = rc
 		return nil, errors.New("stop")
 	})
-	ws, err := newWorkers("test-native-w", t.TempDir(), "p-", 1, true)
+	caches := cacheStore(t.TempDir())
+	ws, err := newWorkers(workerSpec{runner: "test-native-w", workdir: t.TempDir(), prefix: "p-", n: 1, noNative: true, caches: caches})
 	if err != nil || len(ws) != 1 {
 		t.Fatal(ws, err)
 	}
-	_, _ = ws[0].Runner(worker.Job{})
-	if !got.NoNative {
+	arts := artifactStore(t.TempDir())
+	_, _ = ws[0].Runner(worker.Job{Run: store.Run{ID: "r7"}, Artifacts: arts})
+	if !got.NoNative || got.Caches != caches || got.Artifacts != arts || got.RunID != "r7" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -241,5 +244,38 @@ func TestRunCacheDir(t *testing.T) {
 	r = run(t, runRoot(files), "", "run", "-runner", "local", "-cache-dir", cache, "-workdir", t.TempDir(), "w.yml")
 	if r.code != ExitOK || !strings.Contains(r.stdout, "was-restored") {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// TestRunArtifacts: -artifacts lets one job download what an earlier job
+// uploaded; each invocation is its own run.
+func TestRunArtifacts(t *testing.T) {
+	wf := `on: push
+jobs:
+  up:
+    runs-on: x
+    steps:
+      - {shell: sh, run: 'mkdir -p out && echo payload-${{ github.run_id }} > out/f'}
+      - uses: actions/upload-artifact@v4
+        with: {name: bits, path: out}
+  down:
+    runs-on: x
+    needs: up
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: bits, path: got}
+      - {shell: sh, run: 'cat got/f'}
+`
+	files := map[string]string{"w.yml": wf}
+	arts := t.TempDir()
+	for range 2 {
+		r := run(t, runRoot(files), "", "run", "-runner", "local", "-artifacts", arts, "-workdir", t.TempDir(), "w.yml")
+		if r.code != ExitOK || !strings.Contains(r.stdout, "Artifact bits has been successfully uploaded!") ||
+			!strings.Contains(r.stdout, "payload-") || strings.Contains(r.stdout, "payload-local") {
+			t.Fatalf("%+v", r)
+		}
+	}
+	if runs, _ := os.ReadDir(arts); len(runs) != 2 {
+		t.Fatal(len(runs))
 	}
 }

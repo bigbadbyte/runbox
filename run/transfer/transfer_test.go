@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/bigbadbyte/runbox/run/agent"
@@ -76,3 +77,66 @@ func TestStoresErrors(t *testing.T) {
 type errReader struct{}
 
 func (*errReader) Read([]byte) (int, error) { return 0, errors.New("broken") }
+
+func TestStoresArtifacts(t *testing.T) {
+	ctx := context.Background()
+	s := Stores{Artifacts: store.ArtifactDir{Dir: t.TempDir()}, Run: "r1", Packer: Local{}}
+	if !s.Has(agent.StoreArtifacts) || s.Has(agent.StoreCaches) || strings.Join(s.Names(), ",") != "artifacts" {
+		t.Fatal("has", s.Names())
+	}
+	src, dst := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(src+"/f", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutArtifact(ctx, "a", src, []string{"f"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutArtifact(ctx, "a", src, []string{"f"}); !errors.Is(err, agent.ErrArtifactExists) {
+		t.Fatal(err)
+	}
+	if err := s.PutArtifact(ctx, "b", src, []string{"none"}); err == nil {
+		t.Fatal("pack error")
+	}
+	if err := s.PutArtifact(ctx, "a/b", src, []string{"f"}); err == nil {
+		t.Fatal("bad name")
+	}
+	getArtifacts(t, s, dst)
+}
+
+func getArtifacts(t *testing.T, s Stores, dst string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := s.GetArtifact(ctx, "a", dst+"/dl"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(dst + "/dl/f"); string(b) != "x" {
+		t.Fatal(string(b))
+	}
+	if err := s.GetArtifact(ctx, "none", dst); !errors.Is(err, agent.ErrArtifactNotFound) {
+		t.Fatal(err)
+	}
+	if err := s.GetArtifact(ctx, "a/b", dst); err == nil {
+		t.Fatal("bad name")
+	}
+	if names, err := s.ListArtifacts(ctx); err != nil || strings.Join(names, ",") != "a" {
+		t.Fatal(names, err)
+	}
+	if err := (Stores{Artifacts: s.Artifacts, Run: "r1", Packer: Local{}}).GetArtifact(ctx, "a", "rel"); err == nil {
+		t.Fatal("unpack")
+	}
+}
+
+func TestStoresMissing(t *testing.T) {
+	ctx := context.Background()
+	var s Stores
+	if len(s.Names()) != 0 || s.Has(agent.StoreCaches) {
+		t.Fatal("names")
+	}
+	_, e1 := s.RestoreCache(ctx, "k", nil, nil)
+	_, e2 := s.ListArtifacts(ctx)
+	for i, err := range []error{e1, s.SaveCache(ctx, "k", nil), s.PutArtifact(ctx, "a", "/", nil), s.GetArtifact(ctx, "a", "/"), e2} {
+		if err == nil || !strings.Contains(err.Error(), "no ") {
+			t.Error(i, err)
+		}
+	}
+}

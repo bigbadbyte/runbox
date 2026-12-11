@@ -10,6 +10,6 @@ import (
 func init() {
 	RegisterRunner("local", func(rc RunContext) (exec.Runner, error) {
 		return local.New(local.Config{Workdir: rc.Workdir, BaseEnv: rc.Env, Secrets: rc.Secrets, Events: rc.Events,
-			NoNative: rc.NoNative, Caches: rc.Caches}), nil
+			NoNative: rc.NoNative, Caches: rc.Caches, Artifacts: rc.Artifacts, RunID: rc.RunID}), nil
 	})
 }

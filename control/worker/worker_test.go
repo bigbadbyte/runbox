@@ -269,7 +269,10 @@ func TestServe(t *testing.T) {
 	for {
 		s1, _ := f.q.State("r1")
 		s2, _ := f.q.State("r2")
-		if s1 == sched.Done && s2 == sched.Done {
+		mu.Lock()
+		reported := len(errs) > 0 // r2's failure is reported after its item is done
+		mu.Unlock()
+		if s1 == sched.Done && s2 == sched.Done && reported {
 			break
 		}
 		if time.Now().After(deadline) {

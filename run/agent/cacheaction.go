@@ -22,7 +22,7 @@ func init() {
 // cacheAccepts: the runner has a cache store, and the step asks for what
 // the native cache does (plain paths; no lookup-only).
 func cacheAccepts(r *stepRun, with map[string]string) bool {
-	if r.j.cfg.Transfers == nil || inputBool(with, "lookup-only") {
+	if !r.j.has(StoreCaches) || inputBool(with, "lookup-only") {
 		return false
 	}
 	for _, p := range inputList(with, "path") {

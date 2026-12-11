@@ -68,9 +68,9 @@ func envMap(environ []string) map[string]string {
 }
 
 // githubContext is the github context of a local run.
-func githubContext(workdir string, env map[string]string) map[string]any {
+func githubContext(workdir, runID string, env map[string]string) map[string]any {
 	return map[string]any{
 		"event_name": "workflow_dispatch", "workspace": workdir, "actor": env["USER"],
-		"run_id": "local", "run_number": "1", "run_attempt": "1", "server_url": "", "event": map[string]any{},
+		"run_id": runID, "run_number": "1", "run_attempt": "1", "server_url": "", "event": map[string]any{},
 	}
 }

@@ -20,6 +20,11 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
   unpacks into the same list of paths anywhere; uid/gid cleared, links kept as links, special
   files skipped; unpacking is confined to the asked paths (`os.Root`). The cache store comes
   from the runner's config (CLI: a directory; none: `caches:` is refused as before).
+  Artifacts: `runbox run -artifacts DIR` makes a new run id per invocation (also
+  `github.run_id`); server and worker runs use the run's id and the server's store through the
+  lease. The store keeps a name once, so `overwrite: true` runs the real upload action;
+  `retention-days`/`compression-level` are validated but ignored (the store's policy). Job
+  caches on server/worker runs stay on the worker's host (`-cache-dir`), not on the server.
 - **Alternatives:** (1) bind-mount a per-job cache volume into the box (fast, but the box sees
   the store); (2) an HTTP cache service in the box speaking GitHub's cache API (the real
   actions run unchanged; more surface); (3) zstd instead of gzip.

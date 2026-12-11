@@ -33,12 +33,12 @@ func (workerCmd) Summary() string {
 }
 
 type workerFlags struct {
-	name, runner, workdir string
-	workers               int
-	labels                labelList
-	capacity              sched.Resources
-	once, native          bool
-	runTimeout            time.Duration
+	name, runner, workdir, cacheDir string
+	workers                         int
+	labels                          labelList
+	capacity                        sched.Resources
+	once, native                    bool
+	runTimeout                      time.Duration
 }
 
 // valid: a runner, at least one worker, no negative timeout; -once is one
@@ -74,6 +74,7 @@ func (c workerCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.runner, "runner", "", "where jobs run: "+runnerNames()+" (required)")
 	fs.StringVar(&f.workdir, "workdir", "", "where run workspaces go (default: the system temp directory)")
 	fs.IntVar(&f.workers, "workers", 1, "runs at a time")
+	fs.StringVar(&f.cacheDir, "cache-dir", "", cacheDirUsage)
 	fs.Var(&f.labels, "label", "a runs-on label these workers serve (repeat it; default: any run)")
 	fs.Float64Var(&f.capacity.CPUs, "cpus", 0, "the most cores a run may ask for (resources.cpus) to be leased here (0: no limit)")
 	fs.Int64Var(&f.capacity.MemoryMB, "memory-mb", 0, "the most memory in MiB a run may ask for (resources.memoryMB) (0: no limit)")
@@ -110,12 +111,13 @@ func (c workerCmd) serve(ctx context.Context, rf *remoteFlags, f workerFlags, io
 			return err
 		}
 	}
-	ws, err := newWorkers(f.runner, f.workdir, name+"-", f.workers, !f.native)
+	ws, err := newWorkers(workerSpec{runner: f.runner, workdir: f.workdir, prefix: name + "-", n: f.workers, noNative: !f.native,
+		caches: cacheStore(f.cacheDir)})
 	if err != nil {
 		return err
 	}
 	for _, w := range ws {
-		w.Queue, w.Ledger, w.RunTimeout, w.Capacity = cl, cl, f.runTimeout, f.capacity
+		w.Queue, w.Ledger, w.Artifacts, w.RunTimeout, w.Capacity = cl, cl, cl, f.runTimeout, f.capacity
 		if len(f.labels) > 0 {
 			w.Labels = f.labels
 		}

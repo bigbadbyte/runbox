@@ -166,6 +166,9 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 	for _, w := range cfg.Workers {
 		loc := ledger.Local{Store: cfg.Store, Queue: cfg.Queue, Vars: cfg.Vars, Secrets: cfg.Secrets}
 		w.Queue, w.Ledger = loc, loc
+		if cfg.Artifacts != nil {
+			w.Artifacts = ledger.Artifacts{Queue: cfg.Queue, Store: cfg.Artifacts}
+		}
 		wg.Add(1)
 		go func() { defer wg.Done(); w.Serve(wctx, cfg.Report) }()
 	}

@@ -70,7 +70,7 @@ func (serverCmd) Summary() string {
 type serverFlags struct {
 	addr, store, tokens, cert, key, runner, workdir string
 	vars, secrets, secretsKey, hooks, logs, envs    string
-	notifyURL, notifyKey, artifacts, oidc           string
+	notifyURL, notifyKey, artifacts, oidc, cacheDir string
 	workers                                         int
 	native                                          bool
 	runTimeout                                      time.Duration
@@ -100,6 +100,7 @@ func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.secretsKey, "secrets-key", "", "the secrets file's key file (runbox server key makes one)")
 	fs.StringVar(&f.logs, "logs", "", "keep run logs in files under this directory, not in the store (\"\": in the store)")
 	fs.StringVar(&f.artifacts, "artifacts", "", "keep run artifacts in files under this directory (\"\": no artifacts)")
+	fs.StringVar(&f.cacheDir, "cache-dir", "", cacheDirUsage)
 	fs.StringVar(&f.oidc, "oidc", "", "also accept OpenID Connect ID tokens as this JSON file says (issuer, audience, rules; \"\": none)")
 	fs.StringVar(&f.notifyURL, "notify-url", "", "POST each ended run to this URL as JSON (\"\": no notifications)")
 	fs.StringVar(&f.notifyKey, "notify-key", "", "a key file: sign notifications with its contents (header "+notify.SignatureHeader+")")
@@ -284,29 +285,39 @@ func serverWorkers(f serverFlags) ([]*worker.Worker, error) {
 	if f.runner == "" {
 		return nil, nil
 	}
-	ws, err := newWorkers(f.runner, f.workdir, "local-", f.workers, !f.native)
+	ws, err := newWorkers(workerSpec{runner: f.runner, workdir: f.workdir, prefix: "local-", n: f.workers, noNative: !f.native,
+		caches: cacheStore(f.cacheDir)})
 	for _, w := range ws {
 		w.RunTimeout = f.runTimeout
 	}
 	return ws, err
 }
 
-// newWorkers makes n workers named prefix1, prefix2, … whose runs get the
-// named runner with the run's workspace and an event sink.
-func newWorkers(runnerName, workdir, prefix string, n int, noNative bool) ([]*worker.Worker, error) {
+// workerSpec is what newWorkers makes: n workers named prefix1, prefix2,
+// … running jobs with runner, the runs' workspaces under workdir.
+type workerSpec struct {
+	runner, workdir, prefix string
+	n                       int
+	noNative                bool
+	caches                  rstore.Caches // this host's job caches (nil: none)
+}
+
+// newWorkers makes s's workers, whose runs get the named runner with the
+// run's workspace, an event sink and the run's artifacts.
+func newWorkers(s workerSpec) ([]*worker.Worker, error) {
 	runnersMu.RLock()
-	factory, ok := runners[runnerName]
+	factory, ok := runners[s.runner]
 	runnersMu.RUnlock()
 	if !ok {
-		return nil, fmt.Errorf("-runner %q: want one of %s", runnerName, runnerNames())
+		return nil, fmt.Errorf("-runner %q: want one of %s", s.runner, runnerNames())
 	}
 	runner := func(j worker.Job) (exec.Runner, error) {
 		return factory(RunContext{File: j.Run.Workflow, Source: j.Run.Source, Workdir: j.Workdir, Env: map[string]string{}, Events: j.Events,
-			Secrets: j.Secrets, NoNative: noNative})
+			Secrets: j.Secrets, NoNative: s.noNative, Caches: s.caches, Artifacts: j.Artifacts, RunID: j.Run.ID})
 	}
 	var out []*worker.Worker
-	for i := range n {
-		out = append(out, &worker.Worker{Name: fmt.Sprint(prefix, i+1), Labels: []string{sched.AnyLabel}, Runner: runner, Dir: workdir,
+	for i := range s.n {
+		out = append(out, &worker.Worker{Name: fmt.Sprint(s.prefix, i+1), Labels: []string{sched.AnyLabel}, Runner: runner, Dir: s.workdir,
 			Heartbeat: 10 * time.Second})
 	}
 	return out, nil

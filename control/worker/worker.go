@@ -22,6 +22,7 @@ import (
 	"github.com/bigbadbyte/runbox/control/store"
 	"github.com/bigbadbyte/runbox/run/agent"
 	"github.com/bigbadbyte/runbox/run/exec"
+	rstore "github.com/bigbadbyte/runbox/run/store"
 )
 
 // Queue hands out and keeps leases.
@@ -49,6 +50,9 @@ type Job struct {
 	Events  func(instance string, e agent.Event)
 	// Secrets the run's jobs may see (each job only its declared ones).
 	Secrets map[string]string
+	// Artifacts keep this run's artifacts, as run Run.ID (nil: the worker
+	// has no artifact store).
+	Artifacts rstore.Artifacts
 }
 
 // RunnerFactory builds the exec.Runner of a run (run/local, hubrun, …).
@@ -63,6 +67,7 @@ type Worker struct {
 	Queue     Queue
 	Ledger    Ledger
 	Runner    RunnerFactory
+	Artifacts Artifacts        // the runs' artifacts (nil: none)
 	Dir       string           // where run workspaces go ("": os.TempDir())
 	Heartbeat time.Duration    // lease renewal and cancel check (0: 10s)
 	Poll      time.Duration    // Serve's wait when the queue is empty (0: 1s)

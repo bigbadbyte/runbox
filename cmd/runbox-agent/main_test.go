@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/bigbadbyte/runbox/run/agent"
 )
@@ -126,7 +128,8 @@ func TestPackCmd(t *testing.T) {
 // request events and reads the replies after the input.
 func TestTransfers(t *testing.T) {
 	src := "on: push\njobs:\n  a:\n    runs-on: x\n    caches: [{key: k, paths: [p]}]\n    steps:\n      - run: \"true\"\n"
-	b, err := json.Marshal(agent.Input{Protocol: agent.Protocol, File: "w.yml", Source: src, Job: "a", Workdir: t.TempDir(), Transfers: true})
+	b, err := json.Marshal(agent.Input{Protocol: agent.Protocol, File: "w.yml", Source: src, Job: "a", Workdir: t.TempDir(),
+		Stores: []string{agent.StoreCaches}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,5 +148,31 @@ func TestTransfers(t *testing.T) {
 	})
 	if strings.Join(reqs, ",") != agent.OpCacheRestore {
 		t.Fatal(reqs)
+	}
+}
+
+func TestPackFilesCmd(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(src+"/f", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stream, errb bytes.Buffer
+	if code, _ := packCmd([]string{"pack-files", src}, strings.NewReader("f\x00"), &stream, &errb); code != 0 {
+		t.Fatal(code, errb.String())
+	}
+	if code, _ := packCmd([]string{"unpack", dst + "/d"}, &stream, nil, &errb); code != 0 {
+		t.Fatal(code, errb.String())
+	}
+	if b, _ := os.ReadFile(dst + "/d/f"); string(b) != "x" {
+		t.Fatal(string(b))
+	}
+	if code, _ := packCmd([]string{"pack-files"}, strings.NewReader(""), &stream, &errb); code != agent.ExitFailure {
+		t.Fatal(code)
+	}
+	if code, _ := packCmd([]string{"pack-files", src}, strings.NewReader(""), &stream, &errb); code != agent.ExitNothing {
+		t.Fatal(code)
+	}
+	if code, _ := packCmd([]string{"pack-files", src}, iotest.ErrReader(errors.New("x")), &stream, &errb); code != agent.ExitFailure {
+		t.Fatal(code)
 	}
 }

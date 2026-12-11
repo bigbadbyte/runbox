@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -32,6 +33,9 @@ func boxHandler(t *testing.T, packFail bool) sandboxtest.Handler {
 				return sandbox.ExitStatus{Code: agent.ExitNothing}, nil
 			}
 			return sandbox.ExitStatus{}, nil
+		case len(p.Args) > 1 && p.Args[1] == "pack-files":
+			b, _ := io.ReadAll(p.Stdin)
+			return sandbox.ExitStatus{}, pack.PackFiles(p.Stdout, p.Args[2], strings.Split(string(b), "\x00"))
 		case len(p.Args) > 1:
 			return sandbox.ExitStatus{}, pack.Unpack(p.Stdin, p.Args[2:])
 		}
@@ -43,8 +47,8 @@ func boxHandler(t *testing.T, packFail bool) sandboxtest.Handler {
 		sink := agent.NewJSONSink(p.Stdout)
 		cfg := agent.Config{Host: agent.OSHost{TempDir: t.TempDir()}, Sink: sink, Workdir: in.Workdir,
 			BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}}
-		if in.Transfers {
-			cfg.Transfers = agent.NewRemote(sink, dec)
+		if len(in.Stores) > 0 {
+			cfg.Transfers = agent.NewRemote(sink, dec, in.Stores)
 		}
 		return sandbox.ExitStatus{Code: agent.ExitCode(agent.Run(ctx, cfg, req).Conclusion)}, nil
 	}
@@ -123,5 +127,48 @@ func TestBoxPackerExecFails(t *testing.T) {
 	p := boxPacker{r: r, h: "nope"}
 	if err := p.Pack(context.Background(), nil, []string{"/x"}); err == nil {
 		t.Fatal("exec")
+	}
+}
+
+const artifactFlow = `on: push
+jobs:
+  up:
+    runs-on: x
+    steps:
+      - shell: sh
+        run: mkdir -p out/sub && echo hi > out/sub/f
+      - uses: actions/upload-artifact@v4
+        with: {name: bits, path: out}
+  down:
+    runs-on: x
+    needs: up
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: bits, path: got}
+      - shell: sh
+        run: cat got/sub/f
+`
+
+func TestArtifactsAcrossJobs(t *testing.T) {
+	w, _ := spec.Parse("w.yml", []byte(artifactFlow))
+	p, err := plan.New(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var logs []string
+	arts := store.ArtifactDir{Dir: t.TempDir()}
+	r := New(Config{Hub: newHub(t, boxHandler(t, false)), Client: "cli", Profile: "ci", Agent: "/a", Prefix: "t", File: "w.yml",
+		Source: []byte(artifactFlow), Workdir: t.TempDir(), Artifacts: arts, RunID: "r9", Events: func(_ string, e agent.Event) {
+			mu.Lock()
+			defer mu.Unlock()
+			logs = append(logs, e.Text)
+		}})
+	rep := exec.Run(context.Background(), p, exec.Config{Runner: r})
+	if all := strings.Join(logs, "|"); rep.Result != exec.Success || !strings.Contains(all, "|hi|") {
+		t.Fatal(rep.Result, all)
+	}
+	if names, _ := arts.List(context.Background(), "r9"); strings.Join(names, ",") != "bits" {
+		t.Fatal(names)
 	}
 }

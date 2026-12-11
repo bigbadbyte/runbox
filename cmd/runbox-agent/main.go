@@ -3,7 +3,9 @@
 // lines) on stdout; the exit code is agent.ExitCode of the job's
 // conclusion. `runbox-agent pack PATH...` writes the paths as one stream
 // (run/pack) on stdout; `runbox-agent unpack PATH...` writes a stream from
-// stdin into them: the hub runner moves caches with these (RFC 008). Build
+// stdin into them; `runbox-agent pack-files ROOT` packs the files named on
+// stdin (NUL-separated, relative to ROOT) as one path: the hub runner moves
+// caches and artifacts with these (RFC 008). Build
 // it static (CGO_ENABLED=0): the executor bind-mounts it
 // read-only into boxes of any image.
 package main
@@ -34,17 +36,35 @@ func main() {
 	exit(realMain(os.Stdin, os.Stdout, os.Stderr, os.Environ(), agent.OSHost{}))
 }
 
-// packCmd runs `pack` or `unpack` (false: args name neither).
+// packCmds are the stream commands: pack PATH..., unpack PATH...,
+// pack-files ROOT (the files relative to ROOT on stdin, NUL-separated).
+var packCmds = map[string]func(args []string, stdin io.Reader, stdout io.Writer) error{
+	"pack":   func(args []string, _ io.Reader, stdout io.Writer) error { return pack.Pack(stdout, args) },
+	"unpack": func(args []string, stdin io.Reader, _ io.Writer) error { return pack.Unpack(stdin, args) },
+	"pack-files": func(args []string, stdin io.Reader, stdout io.Writer) error {
+		if len(args) != 1 {
+			return errors.New("pack-files: want ROOT")
+		}
+		b, err := io.ReadAll(stdin)
+		if err != nil {
+			return err
+		}
+		var files []string
+		for _, f := range strings.Split(string(b), "\x00") {
+			if f != "" {
+				files = append(files, f)
+			}
+		}
+		return pack.PackFiles(stdout, args[0], files)
+	},
+}
+
+// packCmd runs a stream command (false: args name none).
 func packCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) (int, bool) {
-	if len(args) == 0 || args[0] != "pack" && args[0] != "unpack" {
+	if len(args) == 0 || packCmds[args[0]] == nil {
 		return 0, false
 	}
-	var err error
-	if args[0] == "pack" {
-		err = pack.Pack(stdout, args[1:])
-	} else {
-		err = pack.Unpack(stdin, args[1:])
-	}
+	err := packCmds[args[0]](args[1:], stdin, stdout)
 	switch {
 	case errors.Is(err, pack.ErrEmpty):
 		return agent.ExitNothing, true
@@ -76,8 +96,8 @@ func realMain(stdin io.Reader, stdout, stderr io.Writer, environ []string, host 
 		Mask:     []string{env[actions.EnvToken]},
 		NoNative: in.NoNative,
 	}
-	if in.Transfers {
-		cfg.Transfers = agent.NewRemote(cfg.Sink, dec)
+	if len(in.Stores) > 0 {
+		cfg.Transfers = agent.NewRemote(cfg.Sink, dec, in.Stores)
 	}
 	res := agent.Run(ctx, cfg, req)
 	if res.Err != nil {
