@@ -242,6 +242,26 @@ func (q *Queue) held(l Lease) (*entry, error) {
 	return e, nil
 }
 
+// Leases are the current leases (who runs what), by worker then job ID.
+func (q *Queue) Leases() []Lease {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.expire()
+	out := []Lease{}
+	for _, e := range q.items {
+		if e.state == Leased {
+			out = append(out, e.lease())
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Worker != out[j].Worker {
+			return out[i].Worker < out[j].Worker
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
 // Expire re-queues the jobs whose lease ran out and returns their IDs.
 func (q *Queue) Expire() []string {
 	q.mu.Lock()

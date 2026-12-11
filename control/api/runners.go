@@ -29,6 +29,8 @@ type Runners interface {
 	Bind(runner string, lease func() (run string, ok bool)) (bool, error)
 	// List is pool's runners, by name.
 	List(pool string) []RunnerInfo
+	// Pools names the pools with registered runners, sorted.
+	Pools() []string
 }
 
 // Registration is a runner's ID (to revoke it) and token (it is shown once).
@@ -130,6 +132,21 @@ func (m *MemRunners) Bind(runner string, lease func() (string, bool)) (bool, err
 	run, ok := lease()
 	e.Run = run
 	return ok, nil
+}
+
+func (m *MemRunners) Pools() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	seen := map[string]bool{}
+	out := []string{}
+	for _, e := range m.byName {
+		if !seen[e.pool] {
+			seen[e.pool] = true
+			out = append(out, e.pool)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (m *MemRunners) List(pool string) []RunnerInfo {

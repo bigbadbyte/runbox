@@ -353,6 +353,14 @@ runbox server start -tokens tokens -oidc oidc.json …
 # per-workflow values: a run of workflow ci reads these over the global ones (kept in
 # vars.json.workflow.ci / secrets.db.workflow.ci beside the global files)
 runbox secrets set -scope workflow:ci DEPLOY_TOKEN < ci-token.txt
+
+# manage the server with an admin token (scope admin): tokens issued here are added to the
+# -tokens file (hashes only) and work at once; a revoked one stops at once
+runbox server token root admin
+runbox admin issue-token ci runs:read,runs:write   # prints the token once
+runbox admin tokens | revoke-token ci
+runbox admin pools | revoke-runner <pool> <id>     # pools' registered runners
+runbox admin workers                               # who runs what now
 ```
 
 The API is described by `GET /api/v1/openapi.json` (golden copy `control/api/testdata`).

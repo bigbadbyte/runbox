@@ -273,3 +273,26 @@ func TestCancel(t *testing.T) {
 		t.Fatal("nothing to expire")
 	}
 }
+
+// Leases lists the live leases by worker; expired ones are gone.
+func TestLeases(t *testing.T) {
+	q, c := newQ()
+	if got := q.Leases(); got == nil || len(got) != 0 {
+		t.Fatal(got)
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		enq(t, q, Item{ID: id})
+	}
+	q.Lease("w2", nil)
+	q.Lease("w1", nil)
+	c.Add(30 * time.Second)
+	q.Lease("w1", nil)
+	got := q.Leases()
+	if len(got) != 3 || got[0].Worker != "w1" || got[0].ID != "b" || got[1].ID != "c" || got[2].Worker != "w2" {
+		t.Fatal(got)
+	}
+	c.Add(45 * time.Second)
+	if got := q.Leases(); len(got) != 1 || got[0].ID != "c" {
+		t.Fatal(got)
+	}
+}

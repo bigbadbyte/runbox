@@ -147,7 +147,13 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
   `api.Auth`: RS256/ES256 JWTs, keys by `kid` from the issuer's JWKS via port `oidc.Keys`,
   default `oidc.Remote` with discovery and rate-limited refetch; `iss`/`aud`/`exp`/`nbf`
   checks; claim rules → scopes), `runbox server start -oidc <file>` chained after `-tokens`.
-  Slice 7 done. Next: slice 8.
+  Slice 7 done.
+- Slice 8 (management) done 2026-12-11 (Q37): scope `admin`; `/api/v1/admin/pools` (+ `DELETE
+  …/pools/{pool}/runners/{id}`), `/api/v1/admin/workers` (live leases, `sched.Queue.Leases`),
+  `/api/v1/admin/tokens` (`GET`, `POST`, `DELETE …/{name}`; codes `token-exists`, `bad-token`).
+  Port `api.TokenStore`, default `server.TokenFile` (the `-tokens` file, re-read per request,
+  atomic rewrite), contract `control/api/tokentest`; `api.Runners.Pools`; client calls;
+  CLI `runbox admin …`.
 
 ## Design
 - Everything stays behind the RFC 005 ports (`store.Store`, `sched.Queue`, `kv.Store`,
@@ -167,7 +173,7 @@ Each item below is its own slice (gated, pushed), in this order unless the owner
 - [x] Admission: a run is leased (and counted as demand) only by a worker or pool whose
       capacity fits its jobs' resources — tests (capacity as a per-run ceiling: Q34).
 - [x] Each new port has a default implementation and contract tests.
-- [ ] Gate green; caps; ≥ 90 % coverage.
+- [x] Gate green; caps; ≥ 90 % coverage.
 
 ## Open questions
 - Which slices are needed for the first release (RFC 001)? Default: 1–3.

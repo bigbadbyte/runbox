@@ -27,6 +27,9 @@ const (
 	ScopeVarsRead  Scope = "vars:read"
 	ScopeVarsWrite Scope = "vars:write"
 	ScopeSecrets   Scope = "secrets:write"
+	// ScopeAdmin manages the server (RFC 009 slice 8): lists pools and
+	// workers, revokes runners, issues and revokes tokens (of any scope).
+	ScopeAdmin Scope = "admin"
 )
 
 var (

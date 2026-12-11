@@ -243,6 +243,38 @@
         ],
         "type": "object"
       },
+      "PoolJSON": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "runners": {
+            "items": {
+              "$ref": "#/components/schemas/PoolRunner"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "runners"
+        ],
+        "type": "object"
+      },
+      "PoolList": {
+        "properties": {
+          "pools": {
+            "items": {
+              "$ref": "#/components/schemas/PoolJSON"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pools"
+        ],
+        "type": "object"
+      },
       "PoolRunner": {
         "properties": {
           "id": {
@@ -506,6 +538,71 @@
         ],
         "type": "object"
       },
+      "TokenInfo": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "scopes"
+        ],
+        "type": "object"
+      },
+      "TokenList": {
+        "properties": {
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/TokenInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tokens"
+        ],
+        "type": "object"
+      },
+      "TokenReply": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "token"
+        ],
+        "type": "object"
+      },
+      "TokenRequest": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "scopes"
+        ],
+        "type": "object"
+      },
       "ValueRequest": {
         "properties": {
           "value": {
@@ -565,6 +662,47 @@
         "required": [
           "run",
           "source"
+        ],
+        "type": "object"
+      },
+      "WorkerLease": {
+        "properties": {
+          "attempt": {
+            "type": "integer"
+          },
+          "expires": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "run": {
+            "type": "string"
+          },
+          "worker": {
+            "type": "string"
+          },
+          "workflow": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker",
+          "run",
+          "attempt",
+          "expires"
+        ],
+        "type": "object"
+      },
+      "WorkerList": {
+        "properties": {
+          "leases": {
+            "items": {
+              "$ref": "#/components/schemas/WorkerLease"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "leases"
         ],
         "type": "object"
       },
@@ -633,6 +771,210 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/pools": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolList"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "List the pools and their registered runners",
+        "x-scope": "admin"
+      }
+    },
+    "/api/v1/admin/pools/{pool}/runners/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pool",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ack"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Revoke a pool's runner",
+        "x-scope": "admin"
+      }
+    },
+    "/api/v1/admin/tokens": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenList"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "List the API tokens' names and scopes",
+        "x-scope": "admin"
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenReply"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Issue an API token (shown once)",
+        "x-scope": "admin"
+      }
+    },
+    "/api/v1/admin/tokens/{name}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ack"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "Revoke an API token by name",
+        "x-scope": "admin"
+      }
+    },
+    "/api/v1/admin/workers": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerList"
+                }
+              }
+            },
+            "description": "ok"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "error"
+          }
+        },
+        "summary": "List the live leases: which worker runs what",
+        "x-scope": "admin"
+      }
+    },
     "/api/v1/hooks/{forge}": {
       "post": {
         "parameters": [

@@ -25,6 +25,9 @@ type Server struct {
 	// Runners keeps pools' runner registrations (nil: no pool endpoints
 	// work); put it in Auth too (Chain) so runner tokens authenticate.
 	Runners Runners
+	// Tokens are the API tokens the admin endpoints edit (nil: those
+	// answer 404 no-store); put it in Auth too (Chain).
+	Tokens TokenStore
 	// Vars and Secrets keep the runs' variables and secrets (nil: none
 	// stored, and their endpoints answer 404 no-store).
 	Vars, Secrets kv.Store
@@ -146,6 +149,8 @@ var Codes = []struct {
 	{ErrNoPools, "no-pools", http.StatusNotFound},
 	{ErrNoStore, "no-store", http.StatusNotFound},
 	{kv.ErrName, "bad-name", http.StatusBadRequest},
+	{ErrTokenExists, "token-exists", http.StatusConflict},
+	{ErrBadToken, "bad-token", http.StatusBadRequest},
 	{kv.ErrScope, "bad-scope", http.StatusBadRequest},
 	{kv.ErrNoScopes, "no-scopes", http.StatusNotFound},
 	{rstore.ErrNotFound, "no-artifact", http.StatusNotFound},

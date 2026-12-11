@@ -4,6 +4,27 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q37. Management endpoints: how far admin reaches, where API-issued tokens live
+
+- **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 8).
+- **Blocking:** no.
+- **Context:** slice 8 asks for `pools`, `workers` and `tokens` endpoints. Tokens issued over
+  the API must outlive a restart; who may call these endpoints is open.
+- **Default used:** new scope `admin` (issued only on purpose, e.g. `runbox server token root
+  admin`). Routes under `/api/v1/admin/`: `GET pools` (pools with their runners), `DELETE
+  pools/{pool}/runners/{id}`, `GET workers` (live leases: worker, run, workflow, attempt,
+  expiry; a worker that holds nothing isn't listed, as workers aren't registered), `GET|POST
+  tokens`, `DELETE tokens/{name}`. Tokens: port `api.TokenStore` (`Auth` + `List`/`Issue`/
+  `Revoke`), default `server.TokenFile` = the `-tokens` file, re-read on each request (an issue
+  or revoke, or a hand edit, applies at once) and rewritten atomically 0600, other lines and
+  comments kept. Token names are unique among API-issued tokens; an admin token may issue
+  any scope, `admin` included. Contract tests: `control/api/tokentest`. CLI: `runbox admin
+  pools|revoke-runner|workers|tokens|issue-token|revoke-token`. Webhooks stay in the `-hooks`
+  file (Q33).
+- **Alternatives:** (1) an admin may issue only scopes it holds (moot while admin is all-powerful);
+  (2) tokens in the store (sqlite) instead of the file; (3) token expiry; (4) hooks managed
+  over the API (Q33 alt 1); (5) registered workers (a heartbeat list, idle ones too).
+
 ## Q36. OIDC sign-in: which issuer, claims and scope mapping
 
 - **RFC:** [009](rfc/wip/009-control-plane-follow-ups.md) (slice 7).

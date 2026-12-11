@@ -116,7 +116,7 @@ func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
 }
 
 func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
-	auth, err := c.auth(f)
+	auth, tokens, err := c.auth(f)
 	if err != nil {
 		return err
 	}
@@ -155,31 +155,33 @@ func (c serverCmd) serve(ctx context.Context, f serverFlags, io IO) error {
 	report := func(err error) { fmt.Fprintf(io.Stderr, "runbox server: %v\n", err) }
 	return server.Serve(ctx, ln, server.Config{Store: st, Queue: sched.New(wallClock{}, time.Minute), Auth: auth,
 		Workers: workers, CertFile: f.cert, KeyFile: f.key, Report: report, Vars: vars, Secrets: secrets,
-		Hooks: hooks, Notifier: notifier, Artifacts: artifactStore(f.artifacts)})
+		Hooks: hooks, Notifier: notifier, Artifacts: artifactStore(f.artifacts), Tokens: tokens})
 }
 
 // auth is the -tokens file, then the -oidc issuer's ID tokens if given.
-func (c serverCmd) auth(f serverFlags) (api.Auth, error) {
+// The tokens file is read on each request (server.TokenFile), so tokens
+// issued or revoked over the admin API (or by editing it) apply at once.
+func (c serverCmd) auth(f serverFlags) (api.Auth, api.TokenStore, error) {
 	raw, err := c.readFile(f.tokens)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	toks, err := server.ReadTokens(strings.NewReader(string(raw)))
-	if err != nil {
-		return nil, fmt.Errorf("-tokens: %w", err)
+	if _, err := server.ReadTokens(strings.NewReader(string(raw))); err != nil {
+		return nil, nil, fmt.Errorf("-tokens: %w", err)
 	}
+	toks := &server.TokenFile{Path: f.tokens}
 	if f.oidc == "" {
-		return toks, nil
+		return toks, toks, nil
 	}
 	raw, err = c.readFile(f.oidc)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cfg, err := oidc.ReadConfig(raw, func(s api.Scope) bool { return server.Scopes[s] })
 	if err != nil {
-		return nil, fmt.Errorf("-oidc: %w", err)
+		return nil, nil, fmt.Errorf("-oidc: %w", err)
 	}
-	return api.Chain{toks, oidc.New(cfg, nil)}, nil
+	return api.Chain{toks, oidc.New(cfg, nil)}, toks, nil
 }
 
 // artifactStore is the -artifacts directory (nil: none).

@@ -31,6 +31,9 @@ type Config struct {
 	// Runners keeps pools' runner registrations (nil: kept in memory); their
 	// tokens authenticate after Auth's.
 	Runners api.Runners
+	// Tokens are the API tokens the admin endpoints list, issue and revoke
+	// (nil: those answer 404 no-store); put it in Auth too.
+	Tokens  api.TokenStore
 	Workers []*worker.Worker // in-process workers (their Queue and Ledger are set here)
 	// Vars and Secrets keep the runs' variables and secrets (nil: none, and
 	// their endpoints answer 404 no-store).
@@ -134,7 +137,7 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 	}
 	a := &api.Server{Store: cfg.Store, Queue: cfg.Queue, Auth: api.Chain{cfg.Auth, cfg.Runners},
 		Runners: cfg.Runners, Vars: cfg.Vars, Secrets: cfg.Secrets, Workflows: registry(cfg), Hooks: cfg.Hooks,
-		Artifacts: cfg.Artifacts}
+		Artifacts: cfg.Artifacts, Tokens: cfg.Tokens}
 	srv := &http.Server{Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	if a.Workflows != nil {
 		c := &trigger.Cron{Registry: a.Workflows, Submit: a, Every: cfg.CronEvery, Report: cfg.Report}
