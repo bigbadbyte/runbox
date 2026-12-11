@@ -20,6 +20,7 @@ type Input struct {
 	Contexts map[string]any    `json:"contexts,omitempty"`
 	Secrets  map[string]string `json:"secrets,omitempty"`
 	Workdir  string            `json:"workdir"`
+	NoNative bool              `json:"noNative,omitempty"` // Config.NoNative
 }
 
 // ReadInput decodes an Input and resolves it to a Request.

@@ -53,6 +53,9 @@ func (j *jobRun) pre(ctx context.Context) {
 			continue
 		}
 		r := &stepRun{j: j, f: j.top, index: i + 1, step: s, masker: j.masker}
+		if _, ok := r.native(); ok {
+			continue
+		}
 		a, err := r.loadAction(ctx)
 		if err != nil {
 			continue

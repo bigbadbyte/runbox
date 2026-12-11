@@ -34,6 +34,15 @@ JavaScript actions in a later ticket). Defaults: Q40 (non-blocking).
   only (values never on the command line), `pre-entrypoint`/`post-entrypoint` as hooks,
   `with.args`/`with.entrypoint` for `docker://`. Checked live: a Dockerfile action (outputs,
   state, post) and `docker://alpine:3`.
+- Slice 5 done 2026-12-11: native actions (`run/agent/native.go`, `registerNative`) and a
+  native `actions/checkout` (`run/agent/checkout.go`): init/remote, clean, fetch (depth,
+  fetch-tags, depth 0 = all heads and tags), branch `-B` / tag or SHA detached, default branch
+  by `ls-remote --symref`, persist-credentials with a post hook, outputs `ref`/`commit`. The
+  token only in git's environment (`GIT_CONFIG_*` extraheader), masked. Falls back to the real
+  action for `ssh-key`, `sparse-checkout`, `filter`, `lfs`, `submodules`, and the
+  `pull_request_target`/`workflow_run` events; `-native=false` (run, server, worker) →
+  `Input.NoNative` → `Config.NoNative` keeps every action real. Checked live: a tag, the
+  default branch with fetch-depth 3, a SHA, no repository; `-native=false` runs the real action.
 
 ## Problem
 RFC 003 parses `uses: owner/repo[/path]@ref` steps (step kind `action`) but warns "GitHub

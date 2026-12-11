@@ -25,6 +25,8 @@ type Config struct {
 	TempDir string            // scripts and file command files ("": os.TempDir())
 	BaseEnv map[string]string // the steps' base environment
 	Secrets map[string]string
+	// NoNative runs every action as it is (agent.Config.NoNative).
+	NoNative bool
 	// Events receives every agent event of an instance (nil: dropped).
 	Events func(instance string, e agent.Event)
 }
@@ -48,7 +50,8 @@ func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
 	})
 	src, base := actions.FromEnv(r.cfg.BaseEnv)
 	cfg := agent.Config{Host: agent.OSHost{TempDir: r.cfg.TempDir}, Sink: sink, Workdir: r.cfg.Workdir, BaseEnv: base,
-		Secrets: agent.JobSecrets(in.Job, in.SecretsOr(r.cfg.Secrets)), Actions: src, Mask: []string{r.cfg.BaseEnv[actions.EnvToken]}}
+		Secrets: agent.JobSecrets(in.Job, in.SecretsOr(r.cfg.Secrets)), Actions: src, Mask: []string{r.cfg.BaseEnv[actions.EnvToken]},
+		NoNative: r.cfg.NoNative}
 	res := agent.Run(ctx, cfg, agent.Request{Workflow: in.Workflow, Job: in.Job, Contexts: in.Contexts})
 	out := exec.Outcome{Result: exec.Failure, ExitCode: res.ExitCode, Outputs: res.Outputs, Err: res.Err}
 	switch res.Conclusion {

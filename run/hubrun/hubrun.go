@@ -43,6 +43,8 @@ type Config struct {
 	Source  []byte // the workflow's text (the agent parses it again)
 	Secrets map[string]string
 	Workdir string // the workspace inside the box
+	// NoNative runs every action as it is (agent.Config.NoNative).
+	NoNative bool
 	// Events receives every agent event of an instance (nil: dropped).
 	Events func(instance string, e agent.Event)
 }
@@ -141,6 +143,7 @@ func (r *Runner) input(in exec.Instance) ([]byte, error) {
 	b, err := json.Marshal(agent.Input{
 		Protocol: agent.Protocol, File: r.cfg.File, Source: string(r.cfg.Source), Job: in.Job.ID,
 		Contexts: in.Contexts, Secrets: agent.JobSecrets(in.Job, in.SecretsOr(r.cfg.Secrets)), Workdir: r.cfg.Workdir,
+		NoNative: r.cfg.NoNative,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("agent input: %w", err)

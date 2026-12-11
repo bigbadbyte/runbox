@@ -37,7 +37,7 @@ type workerFlags struct {
 	workers               int
 	labels                labelList
 	capacity              sched.Resources
-	once                  bool
+	once, native          bool
 	runTimeout            time.Duration
 }
 
@@ -79,6 +79,7 @@ func (c workerCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.Int64Var(&f.capacity.MemoryMB, "memory-mb", 0, "the most memory in MiB a run may ask for (resources.memoryMB) (0: no limit)")
 	fs.Int64Var(&f.capacity.DiskMB, "disk-mb", 0, "the most disk in MiB a run may ask for (resources.diskMB) (0: no limit)")
 	fs.DurationVar(&f.runTimeout, "run-timeout", 0, "stop a run that takes longer and end it timed-out (default: only its jobs' timeout-minutes)")
+	fs.BoolVar(&f.native, "native", true, nativeUsage)
 	fs.BoolVar(&f.once, "once", false, "run one run as exactly -name (default $"+EnvName+"), then exit: a pool's runner")
 	if code, ok := parse(fs, args); !ok {
 		return code
@@ -109,7 +110,7 @@ func (c workerCmd) serve(ctx context.Context, rf *remoteFlags, f workerFlags, io
 			return err
 		}
 	}
-	ws, err := newWorkers(f.runner, f.workdir, name+"-", f.workers)
+	ws, err := newWorkers(f.runner, f.workdir, name+"-", f.workers, !f.native)
 	if err != nil {
 		return err
 	}

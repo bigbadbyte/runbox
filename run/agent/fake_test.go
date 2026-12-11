@@ -30,6 +30,8 @@ type fakeHost struct {
 	tempErr  error
 	writeErr error
 	readErr  error
+	// dispatch, if set, picks the script by the process (nil: by file).
+	dispatch func(p Proc) script
 }
 
 func newHost() *fakeHost { return &fakeHost{files: map[string]string{}, scripts: map[string]script{}} }
@@ -47,6 +49,13 @@ func (h *fakeHost) Start(ctx context.Context, p Proc) (Process, error) {
 	}
 	h.mu.Lock()
 	h.started = append(h.started, p)
+	if h.dispatch != nil {
+		if s := h.dispatch(p); s != nil {
+			h.mu.Unlock()
+			code, err := s(ctx, p, h)
+			return fakeProc{code, err}, nil
+		}
+	}
 	path := p.Args[len(p.Args)-1]
 	text, isFile := h.files[path]
 	if !isFile {
@@ -97,7 +106,7 @@ func (h *fakeHost) WriteFile(path string, data []byte) error {
 }
 
 func (h *fakeHost) MkdirAll(path string) error {
-	if path == "/fail" {
+	if strings.HasSuffix(path, "/fail") {
 		return errBoom
 	}
 	return nil

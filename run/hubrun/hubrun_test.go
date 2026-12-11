@@ -109,3 +109,27 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("sandboxes left: %+v", list)
 	}
 }
+
+func TestNoNativeInput(t *testing.T) {
+	var got []bool
+	var mu sync.Mutex
+	hb := newHub(t, func(ctx context.Context, p sandbox.ProcessSpec) (sandbox.ExitStatus, error) {
+		in, _, err := agent.ReadInput(p.Stdin)
+		mu.Lock()
+		got = append(got, err == nil && in.NoNative)
+		mu.Unlock()
+		return sandbox.ExitStatus{}, nil
+	})
+	src := "on: push\njobs:\n  a: {runs-on: x, steps: [{run: x}]}\n"
+	w, _ := spec.Parse("w.yml", []byte(src))
+	p, err := plan.New(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := New(Config{Hub: hb, Client: "cli", Profile: "ci", Agent: "/a", Prefix: "t", File: "w.yml", Source: []byte(src),
+		Workdir: t.TempDir(), NoNative: true})
+	exec.Run(context.Background(), p, exec.Config{Runner: r})
+	if len(got) != 1 || !got[0] {
+		t.Fatal(got)
+	}
+}

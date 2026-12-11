@@ -72,6 +72,7 @@ type serverFlags struct {
 	vars, secrets, secretsKey, hooks, logs, envs    string
 	notifyURL, notifyKey, artifacts, oidc           string
 	workers                                         int
+	native                                          bool
 	runTimeout                                      time.Duration
 }
 
@@ -92,6 +93,7 @@ func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.runner, "runner", "", "where in-process workers run jobs: "+runnerNames()+" (\"\": no workers)")
 	fs.StringVar(&f.workdir, "workdir", "", "where run workspaces go (default: the system temp directory)")
 	fs.IntVar(&f.workers, "workers", 1, "in-process workers (with -runner)")
+	fs.BoolVar(&f.native, "native", true, nativeUsage)
 	fs.DurationVar(&f.runTimeout, "run-timeout", 0, "in-process workers stop a longer run (ends timed-out; default: only timeout-minutes)")
 	fs.StringVar(&f.vars, "vars", "", "variables file (JSON, kept by the server; \"\": no variables)")
 	fs.StringVar(&f.secrets, "secrets", "", "secrets file, sealed with -secrets-key (\"\": no secrets)")
@@ -282,7 +284,7 @@ func serverWorkers(f serverFlags) ([]*worker.Worker, error) {
 	if f.runner == "" {
 		return nil, nil
 	}
-	ws, err := newWorkers(f.runner, f.workdir, "local-", f.workers)
+	ws, err := newWorkers(f.runner, f.workdir, "local-", f.workers, !f.native)
 	for _, w := range ws {
 		w.RunTimeout = f.runTimeout
 	}
@@ -291,7 +293,7 @@ func serverWorkers(f serverFlags) ([]*worker.Worker, error) {
 
 // newWorkers makes n workers named prefix1, prefix2, … whose runs get the
 // named runner with the run's workspace and an event sink.
-func newWorkers(runnerName, workdir, prefix string, n int) ([]*worker.Worker, error) {
+func newWorkers(runnerName, workdir, prefix string, n int, noNative bool) ([]*worker.Worker, error) {
 	runnersMu.RLock()
 	factory, ok := runners[runnerName]
 	runnersMu.RUnlock()
@@ -300,7 +302,7 @@ func newWorkers(runnerName, workdir, prefix string, n int) ([]*worker.Worker, er
 	}
 	runner := func(j worker.Job) (exec.Runner, error) {
 		return factory(RunContext{File: j.Run.Workflow, Source: j.Run.Source, Workdir: j.Workdir, Env: map[string]string{}, Events: j.Events,
-			Secrets: j.Secrets})
+			Secrets: j.Secrets, NoNative: noNative})
 	}
 	var out []*worker.Worker
 	for i := range n {

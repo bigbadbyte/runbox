@@ -55,6 +55,9 @@ func init() {
 // runAction runs a `uses:` step: fetch the action, read its action.yml,
 // resolve its inputs and run it by runs.using.
 func runAction(ctx context.Context, r *stepRun) (int, error) {
+	if run, ok := r.native(); ok {
+		return run(ctx)
+	}
 	a, err := r.loadAction(ctx)
 	if err != nil {
 		return 0, err

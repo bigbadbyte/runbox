@@ -83,7 +83,7 @@ func TestServerStart(t *testing.T) {
 	_ = os.WriteFile(key, []byte("k\n"), 0o600)
 	code := Root().Run(ctx, []string{"server", "start", "-listen", "127.0.0.1:0", "-tokens", tokens, "-runner", "local",
 		"-workdir", t.TempDir(), "-run-timeout", "1m", "-hooks", hooksFile(t), "-logs", logs, "-artifacts", t.TempDir(), "-oidc", oidcFile(t),
-		"-notify-url", hook.URL, "-notify-key", key, "-environments", envsFile(t)}, IO{Stdout: io.Discard, Stderr: errb})
+		"-notify-url", hook.URL, "-notify-key", key, "-environments", envsFile(t), "-native=false"}, IO{Stdout: io.Discard, Stderr: errb})
 	if code != ExitOK || state != "succeeded" || !strings.Contains(errb.String(), "1 workers") {
 		t.Fatal(code, state, errb.String())
 	}

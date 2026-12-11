@@ -29,6 +29,8 @@ type RunContext struct {
 	Secrets map[string]string
 	Env     map[string]string // the caller's environment
 	Events  func(instance string, e agent.Event)
+	// NoNative: run every action as it is (-native=false).
+	NoNative bool
 }
 
 var (
@@ -66,7 +68,7 @@ func (runCmd) Summary() string { return "run a workflow's jobs; exit 0 if it suc
 type runFlags struct {
 	jobs, inputs, vars, secretFiles, secretEnvs multiFlag
 	runner, workdir, logDir                     string
-	dryRun, quiet                               bool
+	dryRun, quiet, native                       bool
 }
 
 func (c runCmd) Run(ctx context.Context, args []string, io IO) int {
@@ -83,6 +85,7 @@ func (c runCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.workdir, "workdir", "", "the workspace (default: the current directory)")
 	fs.BoolVar(&f.dryRun, "dry-run", false, "print the plan and exit")
 	fs.BoolVar(&f.quiet, "q", false, "print only job results, not step logs")
+	fs.BoolVar(&f.native, "native", true, nativeUsage)
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
@@ -167,6 +170,9 @@ func sinkOf(f runFlags, io IO) (logs.Sink, *logs.Dir, error) {
 	return logs.Multi{d, console}, d, nil
 }
 
+// nativeUsage is the -native flag's help.
+const nativeUsage = "replace some actions with runbox's own steps (actions/checkout: git); false: run every action as it is"
+
 func newRunner(name string, rc RunContext) (exec.Runner, error) {
 	runnersMu.RLock()
 	f, ok := runners[name]
@@ -179,7 +185,7 @@ func newRunner(name string, rc RunContext) (exec.Runner, error) {
 
 // prepare reads secrets, inputs and vars and builds the run contexts.
 func (c runCmd) prepare(ctx context.Context, file string, src []byte, w *spec.Workflow, f runFlags) (RunContext, map[string]any, error) {
-	rc := RunContext{File: file, Source: src, Workdir: f.workdir, Env: envMap(c.environ())}
+	rc := RunContext{File: file, Source: src, Workdir: f.workdir, Env: envMap(c.environ()), NoNative: !f.native}
 	if rc.Workdir == "" {
 		wd, err := c.getwd()
 		if err != nil {

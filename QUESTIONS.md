@@ -17,7 +17,9 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
   and network to the forge. Node is `RUNBOX_NODE`, else `node` on the box's PATH (the job
   image provides it, as GitHub's images do); none: the step fails naming both. Docker actions
   need `docker` in the box; none: the step fails. Native replacements (`actions/checkout` →
-  git) are on by default; GitHub's defaults for inputs are kept.
+  git) are on by default; GitHub's defaults for inputs are kept. A step asking for what the
+  native checkout doesn't do (ssh-key, sparse-checkout, filter, lfs, submodules, the
+  pull_request_target/workflow_run events) runs the real action; `-native=false` keeps all real.
 - **Alternatives:** (1) fetch on the host before the job and bind-mount the actions read-only
   (no network in the box; needs hub profile mounts); (2) a runbox-provided read-only Node
   mount; (3) a registry mirror `Source`; (4) native replacements off by default.

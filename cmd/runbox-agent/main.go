@@ -35,13 +35,14 @@ func realMain(stdin io.Reader, stdout, stderr io.Writer, environ []string, host 
 	env := envMap(environ)
 	src, base := actions.FromEnv(env)
 	cfg := agent.Config{
-		Host:    host,
-		Sink:    agent.NewJSONSink(stdout),
-		Workdir: in.Workdir,
-		BaseEnv: base,
-		Secrets: in.Secrets,
-		Actions: src,
-		Mask:    []string{env[actions.EnvToken]},
+		Host:     host,
+		Sink:     agent.NewJSONSink(stdout),
+		Workdir:  in.Workdir,
+		BaseEnv:  base,
+		Secrets:  in.Secrets,
+		Actions:  src,
+		Mask:     []string{env[actions.EnvToken]},
+		NoNative: in.NoNative,
 	}
 	res := agent.Run(ctx, cfg, req)
 	if res.Err != nil {

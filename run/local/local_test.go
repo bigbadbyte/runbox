@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/bigbadbyte/runbox/run/actions"
 	"github.com/bigbadbyte/runbox/run/agent"
 	"github.com/bigbadbyte/runbox/run/exec"
 	"github.com/bigbadbyte/runbox/run/plan"
@@ -102,5 +103,24 @@ func TestLocalJobAttempt(t *testing.T) {
 	r.RunJob(context.Background(), exec.Instance{Workflow: w, Job: w.Jobs[1], Name: "b", Attempt: 1})
 	if seen[0] == 0 || len(seen) != 1 {
 		t.Fatal("first attempt is unmarked:", seen)
+	}
+}
+
+func TestLocalNoNative(t *testing.T) {
+	w, ds := spec.Parse("w.yml", []byte("on: push\njobs:\n  a:\n    runs-on: x\n    steps: [{uses: actions/checkout@v4}]\n"))
+	if ds.HasErrors() {
+		t.Fatalf("%s", ds)
+	}
+	p, err := plan.New(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := map[string]string{"PATH": os.Getenv("PATH"), actions.EnvURL: t.TempDir() + "/none", actions.EnvCache: t.TempDir()}
+	for _, noNative := range []bool{false, true} {
+		r := New(Config{Workdir: t.TempDir(), TempDir: t.TempDir(), BaseEnv: base, NoNative: noNative})
+		rep := exec.Run(context.Background(), p, exec.Config{Runner: r})
+		if want := map[bool]exec.Result{false: exec.Success, true: exec.Failure}[noNative]; rep.Result != want {
+			t.Fatalf("noNative=%v: %+v", noNative, rep.Job("a"))
+		}
 	}
 }

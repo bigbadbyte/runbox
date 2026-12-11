@@ -35,6 +35,9 @@ type Config struct {
 	// Actions fetches the actions of `uses: owner/repo@ref` steps (nil:
 	// such steps fail). Local actions (`uses: ./path`) need none.
 	Actions actions.Source
+	// NoNative runs every action as it is: no native replacement (such as
+	// git for actions/checkout).
+	NoNative bool
 	// Mask are more values to mask (not secrets: no step sees them).
 	Mask []string
 }

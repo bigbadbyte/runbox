@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bigbadbyte/runbox/control/worker"
 	"github.com/bigbadbyte/runbox/run/exec"
 )
 
@@ -189,5 +190,35 @@ func TestRunDefaults(t *testing.T) {
 	_ = m.Set("x")
 	if m.String() != "x" {
 		t.Fatal(m)
+	}
+}
+
+func TestRunNative(t *testing.T) {
+	var got []bool
+	RegisterRunner("test-native", func(rc RunContext) (exec.Runner, error) {
+		got = append(got, rc.NoNative)
+		return nil, errors.New("stop")
+	})
+	files := map[string]string{"w.yml": runWF}
+	run(t, runRoot(files), "", "run", "-runner", "test-native", "w.yml")
+	run(t, runRoot(files), "", "run", "-runner", "test-native", "-native=false", "w.yml")
+	if len(got) != 2 || got[0] || !got[1] {
+		t.Fatal(got)
+	}
+}
+
+func TestNewWorkersNoNative(t *testing.T) {
+	var got RunContext
+	RegisterRunner("test-native-w", func(rc RunContext) (exec.Runner, error) {
+		got = rc
+		return nil, errors.New("stop")
+	})
+	ws, err := newWorkers("test-native-w", t.TempDir(), "p-", 1, true)
+	if err != nil || len(ws) != 1 {
+		t.Fatal(ws, err)
+	}
+	_, _ = ws[0].Runner(worker.Job{})
+	if !got.NoNative {
+		t.Fatalf("%+v", got)
 	}
 }

@@ -40,7 +40,8 @@ func TestWorkerCmd(t *testing.T) {
 	}}, hostname: func() (string, error) { return "host1", nil }}
 	go func() {
 		var out, errb syncBuf
-		code := cmd.Run(ctx, []string{"-runner", "local", "-workdir", t.TempDir(), "-workers", "2", "-memory-mb", "1024"}, IO{Stdout: &out, Stderr: &errb})
+		args := []string{"-runner", "local", "-workdir", t.TempDir(), "-workers", "2", "-memory-mb", "1024", "-native=false"}
+		code := cmd.Run(ctx, args, IO{Stdout: &out, Stderr: &errb})
 		done <- result{code, out.String(), errb.String()}
 	}()
 	var state string

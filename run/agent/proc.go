@@ -54,11 +54,7 @@ func runScript(ctx context.Context, r *stepRun) (int, error) {
 // exec starts p with the step's environment and its output split in
 // lines: stdout lines may be workflow commands; the rest are logged.
 func (r *stepRun) exec(ctx context.Context, p Proc) (int, error) {
-	env := r.j.processEnv(merged(r.f.githubEnv(), r.f.env, r.env, r.extra))
-	for k, v := range r.files {
-		env[k] = v
-	}
-	p.Env = envList(env)
+	p.Env = envList(r.procEnv())
 	var mu sync.Mutex // one line at a time: commands change the masker
 	out := &lineWriter{fn: func(l string) {
 		mu.Lock()
@@ -81,6 +77,15 @@ func (r *stepRun) exec(ctx context.Context, p Proc) (int, error) {
 	out.Flush()
 	errw.Flush()
 	return code, err
+}
+
+// procEnv is the environment of the step's processes.
+func (r *stepRun) procEnv() map[string]string {
+	env := r.j.processEnv(merged(r.f.githubEnv(), r.f.env, r.env, r.extra))
+	for k, v := range r.files {
+		env[k] = v
+	}
+	return env
 }
 
 // startError: a process could not be started.

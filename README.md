@@ -300,6 +300,15 @@ at `/github/workspace`, the file-command files at their own paths, and the env p
 only; `pre-entrypoint`/`post-entrypoint` are hooks. `uses: docker://image` steps take
 `with.args` (split on blanks, quotes group) and `with.entrypoint`.
 
+Native actions: `actions/checkout` (any version) runs as plain `git` (no Node): it fetches
+`repository`@`ref` into `path` with the same defaults (fetch-depth 1, clean, persist-credentials
+with a post step that removes them) and sets the `ref` and `commit` outputs. The token goes to git
+only through its environment and is masked. With no `github.repository` (a local run) the
+workspace is used as it is. When a step asks for what the native one doesn't do (`ssh-key`,
+`sparse-checkout`, `filter`, `lfs`, `submodules`, or the `pull_request_target`/`workflow_run`
+events), the real action runs. `-native=false` on `runbox run`, `server start` and `worker` runs
+every action as it is.
+
 ### Control plane (`runbox server`, RFC 005, WIP)
 
 ```sh
