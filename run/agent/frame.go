@@ -52,7 +52,7 @@ func (f *frame) exprEnv(extra map[string]string, status string) *expr.Env {
 	ctx["job"] = map[string]any{"status": jobStatus(status)}
 	re := j.runnerEnv()
 	ctx["runner"] = map[string]any{"os": "Linux", "arch": runnerArch(), "temp": re["RUNNER_TEMP"], "tool_cache": re["RUNNER_TOOL_CACHE"]}
-	return &expr.Env{Contexts: ctx, Status: status}
+	return &expr.Env{Contexts: ctx, Status: status, HashFiles: j.hashFiles}
 }
 
 // merged is the maps' union, later ones winning.

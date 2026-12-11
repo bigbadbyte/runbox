@@ -22,6 +22,8 @@ import (
 	"github.com/bigbadbyte/runbox/hub"
 	"github.com/bigbadbyte/runbox/run/agent"
 	"github.com/bigbadbyte/runbox/run/exec"
+	"github.com/bigbadbyte/runbox/run/internal/refuse"
+	"github.com/bigbadbyte/runbox/run/store"
 )
 
 // Sandboxes is what the runner needs of the hub (hub.Hub implements it).
@@ -53,6 +55,9 @@ type Config struct {
 	AgentEnv map[string]string
 	// Events receives every agent event of an instance (nil: dropped).
 	Events func(instance string, e agent.Event)
+	// Caches keep the jobs' caches (nil: jobs with caches: are refused,
+	// actions/cache runs as it is). The agent packs and unpacks in the box.
+	Caches store.Caches
 }
 
 // Runner implements exec.Runner.
@@ -66,7 +71,7 @@ func New(cfg Config) *Runner { return &Runner{cfg: cfg} }
 
 // RunJob implements exec.Runner.
 func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
-	j, err := jobFor(in, r.cfg.Profile, fmt.Sprintf("%s-%d", r.cfg.Prefix, r.n.Add(1)))
+	j, err := jobFor(in, r.cfg.Profile, fmt.Sprintf("%s-%d", r.cfg.Prefix, r.n.Add(1)), r.refused())
 	if err != nil {
 		return exec.Outcome{Result: exec.Failure, Err: err}
 	}
@@ -94,9 +99,11 @@ func (r *Runner) runAgent(ctx context.Context, h hub.Handle, in exec.Instance) e
 	}
 	pr, pw := io.Pipe()
 	var stderr bytes.Buffer
+	stdin, rp := r.newReplies(h, input)
+	defer rp.close()
 	proc, err := r.cfg.Hub.Exec(context.WithoutCancel(ctx), r.cfg.Client, h, sandbox.ProcessSpec{
 		Args: []string{r.cfg.Agent}, Env: r.agentEnv(),
-		Stdin: bytes.NewReader(input), Stdout: pw, Stderr: &stderr,
+		Stdin: stdin, Stdout: pw, Stderr: &stderr,
 	})
 	if err != nil {
 		return exec.Outcome{Result: exec.Failure, Err: fmt.Errorf("start agent: %w", err)}
@@ -107,7 +114,10 @@ func (r *Runner) runAgent(ctx context.Context, h hub.Handle, in exec.Instance) e
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		decErr = agent.Decode(pr, func(e agent.Event) error { return r.event(in.Name, agent.MarkAttempt(e, in.Attempt), &end) })
+		defer rp.close()
+		decErr = agent.Decode(pr, func(e agent.Event) error {
+			return r.event(ctx, in.Name, agent.MarkAttempt(e, in.Attempt), &end, rp)
+		})
 		io.Copy(io.Discard, pr) //nolint:errcheck // drain so the agent never blocks
 	}()
 	stop := context.AfterFunc(ctx, func() { proc.Signal(syscall.SIGTERM) }) //nolint:errcheck // best effort
@@ -118,10 +128,16 @@ func (r *Runner) runAgent(ctx context.Context, h hub.Handle, in exec.Instance) e
 	return outcome(end, st, errors.Join(err, decErr), stderr.String())
 }
 
-func (r *Runner) event(name string, e agent.Event, end **agent.Event) error {
-	if e.Type == agent.EvJobEnd {
+// event handles one agent event: requests are answered (not passed
+// on); job-end is kept and ends the agent's stdin.
+func (r *Runner) event(ctx context.Context, name string, e agent.Event, end **agent.Event, rp *replies) error {
+	switch e.Type {
+	case agent.EvRequest:
+		return rp.answer(ctx, e)
+	case agent.EvJobEnd:
 		c := e
 		*end = &c
+		rp.close()
 	}
 	if r.cfg.Events != nil {
 		r.cfg.Events(name, e)
@@ -162,10 +178,18 @@ func (r *Runner) input(in exec.Instance) ([]byte, error) {
 	b, err := json.Marshal(agent.Input{
 		Protocol: agent.Protocol, File: r.cfg.File, Source: string(r.cfg.Source), Job: in.Job.ID,
 		Contexts: in.Contexts, Secrets: agent.JobSecrets(in.Job, in.SecretsOr(r.cfg.Secrets)), Workdir: r.cfg.Workdir,
-		NoNative: r.cfg.NoNative,
+		NoNative: r.cfg.NoNative, Transfers: r.cfg.Caches != nil,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("agent input: %w", err)
 	}
 	return b, nil
+}
+
+// refused are the keys this runner can't honour with its config.
+func (r *Runner) refused() []refuse.Rule {
+	if r.cfg.Caches == nil {
+		return append(unsupported, refuse.Caches)
+	}
+	return unsupported
 }

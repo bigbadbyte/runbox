@@ -14,6 +14,7 @@ import (
 	"github.com/bigbadbyte/runbox/run/logs"
 	"github.com/bigbadbyte/runbox/run/plan"
 	"github.com/bigbadbyte/runbox/run/secrets"
+	"github.com/bigbadbyte/runbox/run/store"
 	"github.com/bigbadbyte/runbox/spec"
 )
 
@@ -31,6 +32,16 @@ type RunContext struct {
 	Events  func(instance string, e agent.Event)
 	// NoNative: run every action as it is (-native=false).
 	NoNative bool
+	// Caches keep job caches (-cache-dir; nil: none).
+	Caches store.Caches
+}
+
+// cacheStore is the -cache-dir directory (nil: none).
+func cacheStore(dir string) store.Caches {
+	if dir == "" {
+		return nil
+	}
+	return store.CacheDir{Dir: dir}
 }
 
 var (
@@ -67,7 +78,7 @@ func (runCmd) Summary() string { return "run a workflow's jobs; exit 0 if it suc
 // runFlags are the parsed flags of `runbox run`.
 type runFlags struct {
 	jobs, inputs, vars, secretFiles, secretEnvs multiFlag
-	runner, workdir, logDir                     string
+	runner, workdir, logDir, cacheDir           string
 	dryRun, quiet, native                       bool
 }
 
@@ -86,6 +97,7 @@ func (c runCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.BoolVar(&f.dryRun, "dry-run", false, "print the plan and exit")
 	fs.BoolVar(&f.quiet, "q", false, "print only job results, not step logs")
 	fs.BoolVar(&f.native, "native", true, nativeUsage)
+	fs.StringVar(&f.cacheDir, "cache-dir", "", "keep job caches (caches:, actions/cache) in files under this directory (\"\": none)")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
@@ -185,7 +197,8 @@ func newRunner(name string, rc RunContext) (exec.Runner, error) {
 
 // prepare reads secrets, inputs and vars and builds the run contexts.
 func (c runCmd) prepare(ctx context.Context, file string, src []byte, w *spec.Workflow, f runFlags) (RunContext, map[string]any, error) {
-	rc := RunContext{File: file, Source: src, Workdir: f.workdir, Env: envMap(c.environ()), NoNative: !f.native}
+	rc := RunContext{File: file, Source: src, Workdir: f.workdir, Env: envMap(c.environ()), NoNative: !f.native,
+		Caches: cacheStore(f.cacheDir)}
 	if rc.Workdir == "" {
 		wd, err := c.getwd()
 		if err != nil {

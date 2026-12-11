@@ -40,6 +40,9 @@ type Config struct {
 	NoNative bool
 	// Mask are more values to mask (not secrets: no step sees them).
 	Mask []string
+	// Transfers restores and saves caches (job caches:, actions/cache).
+	// nil: a job with caches: fails, actions/cache runs as it is.
+	Transfers Transfers
 }
 
 // Request is the job to run.
@@ -69,7 +72,11 @@ func Run(ctx context.Context, cfg Config, req Request) Result {
 	}
 	j := newJobRun(cfg, req)
 	j.send(Event{Type: EvHello, Protocol: Protocol})
-	if err := j.setup(); err != nil {
+	err := j.setup()
+	if err == nil {
+		err = j.restoreCaches(ctx)
+	}
+	if err != nil {
 		j.annotate(0, "error", err.Error())
 		j.top.status = Failure
 	} else {
@@ -78,6 +85,9 @@ func Run(ctx context.Context, cfg Config, req Request) Result {
 			j.top.step(ctx, i+1, s)
 		}
 		j.post(ctx)
+		if ctx.Err() == nil && j.top.status == "" {
+			j.saveCaches(ctx)
+		}
 	}
 	return j.finish(ctx)
 }
@@ -96,6 +106,7 @@ type jobRun struct {
 	posts     []hook                 // post hooks, in queue order
 	eventPath string                 // GITHUB_EVENT_PATH
 	built     map[string]bool        // Docker actions' images built by this job
+	caches    []*jobCache            // the job's caches:, once restored
 	mu        sync.Mutex
 	sendErr   error
 }

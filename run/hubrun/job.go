@@ -17,9 +17,9 @@ var ErrUnsupported = refuse.ErrUnsupported
 
 // jobFor builds the hub job of one instance: container.image and the
 // runbox resources: and sandbox: keys.
-func jobFor(in exec.Instance, profile, name string) (hub.Job, error) {
+func jobFor(in exec.Instance, profile, name string, refused []refuse.Rule) (hub.Job, error) {
 	j := in.Job
-	if err := refuse.Check("hub", j, unsupported...); err != nil {
+	if err := refuse.Check("hub", j, refused...); err != nil {
 		return hub.Job{}, err
 	}
 	env := &expr.Env{Contexts: in.Contexts}
@@ -43,8 +43,8 @@ func jobFor(in exec.Instance, profile, name string) (hub.Job, error) {
 }
 
 // unsupported lists the job keys the hub runner does not run yet (add
-// support: drop the entry).
-var unsupported = []refuse.Rule{refuse.Services, refuse.ContainerExtras, refuse.Volumes, refuse.Caches, refuse.Preset, refuse.Uses}
+// support: drop the entry). caches: needs Config.Caches (Runner.refused).
+var unsupported = []refuse.Rule{refuse.Services, refuse.ContainerExtras, refuse.Volumes, refuse.Preset, refuse.Uses}
 
 func resources(r *spec.Resources, env *expr.Env) (*hub.Resources, error) {
 	if r == nil {

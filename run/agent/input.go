@@ -21,12 +21,19 @@ type Input struct {
 	Secrets  map[string]string `json:"secrets,omitempty"`
 	Workdir  string            `json:"workdir"`
 	NoNative bool              `json:"noNative,omitempty"` // Config.NoNative
+	// Transfers: the runner answers request events with a Reply on stdin
+	// after this Input (Remote).
+	Transfers bool `json:"transfers,omitempty"`
 }
 
 // ReadInput decodes an Input and resolves it to a Request.
-func ReadInput(r io.Reader) (Input, Request, error) {
+func ReadInput(r io.Reader) (Input, Request, error) { return DecodeInput(json.NewDecoder(r)) }
+
+// DecodeInput is ReadInput from dec (keep dec for the Replies: it may
+// have read ahead).
+func DecodeInput(dec *json.Decoder) (Input, Request, error) {
 	var in Input
-	if err := json.NewDecoder(r).Decode(&in); err != nil {
+	if err := dec.Decode(&in); err != nil {
 		return in, Request{}, fmt.Errorf("agent: input: %w", err)
 	}
 	if in.Protocol != Protocol {
@@ -64,6 +71,7 @@ const (
 	ExitFailure   = 1 // a step failed
 	ExitCancelled = 2
 	ExitBadInput  = 3 // the input could not be read; no events but hello may follow
+	ExitNothing   = 4 // `runbox-agent pack`: none of the paths exists
 )
 
 // ExitCode maps a conclusion to the agent's exit code.

@@ -21,6 +21,10 @@ const (
 	EvAnnot     = "annotation" // Step, Level, Text, File, Line
 	EvSummary   = "summary"    // Step, Text: the step's GITHUB_STEP_SUMMARY
 	EvJobEnd    = "job-end"    // Conclusion, ExitCode, Outputs
+	// EvRequest asks the runner to move files (Request); the agent waits
+	// for the Reply on its stdin (Remote). Runners without stores answer
+	// with an error.
+	EvRequest = "request"
 )
 
 // Event is one message of agent/v1, a JSON object per line.
@@ -44,6 +48,7 @@ type Event struct {
 	Attempt    int               `json:"attempt,omitempty"`    // a retried step's attempt (2, 3, …)
 	JobAttempt int               `json:"jobAttempt,omitempty"` // a retried job's attempt, set by the runner
 	Phase      string            `json:"phase,omitempty"`      // an action's pre or post hook on Step ("": the step)
+	Request    *TransferRequest  `json:"request,omitempty"`
 }
 
 // MarkAttempt stamps e with a retried job's attempt (the first attempt's

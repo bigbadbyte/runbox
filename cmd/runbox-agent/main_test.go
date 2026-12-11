@@ -92,3 +92,58 @@ func TestMain_(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPackCmd(t *testing.T) {
+	if _, ok := packCmd(nil, nil, nil, nil); ok {
+		t.Fatal("no args")
+	}
+	if _, ok := packCmd([]string{"run"}, nil, nil, nil); ok {
+		t.Fatal("other")
+	}
+	src, dst := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(src+"/f", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stream, errb bytes.Buffer
+	if code, _ := packCmd([]string{"pack", src}, nil, &stream, &errb); code != 0 {
+		t.Fatal(code, errb.String())
+	}
+	if code, _ := packCmd([]string{"unpack", dst + "/d"}, &stream, nil, &errb); code != 0 {
+		t.Fatal(code, errb.String())
+	}
+	if b, _ := os.ReadFile(dst + "/d/f"); string(b) != "x" {
+		t.Fatal(string(b))
+	}
+	if code, _ := packCmd([]string{"pack", src + "/none"}, nil, &stream, &errb); code != agent.ExitNothing {
+		t.Fatal(code)
+	}
+	if code, _ := packCmd([]string{"unpack", dst}, strings.NewReader("junk"), nil, &errb); code != agent.ExitFailure || errb.Len() == 0 {
+		t.Fatal(code)
+	}
+}
+
+// TestTransfers: with Transfers set the agent asks for its caches with
+// request events and reads the replies after the input.
+func TestTransfers(t *testing.T) {
+	src := "on: push\njobs:\n  a:\n    runs-on: x\n    caches: [{key: k, paths: [p]}]\n    steps:\n      - run: \"true\"\n"
+	b, err := json.Marshal(agent.Input{Protocol: agent.Protocol, File: "w.yml", Source: src, Job: "a", Workdir: t.TempDir(), Transfers: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdin := string(b) + "\n" + `{"id":1,"key":"k"}` + "\n"
+	var out, errb bytes.Buffer
+	host := agent.OSHost{TempDir: t.TempDir()}
+	if code := realMain(strings.NewReader(stdin), &out, &errb, []string{"PATH=" + os.Getenv("PATH")}, host); code != 0 {
+		t.Fatal(code, out.String(), errb.String())
+	}
+	var reqs []string
+	_ = agent.Decode(&out, func(e agent.Event) error {
+		if e.Type == agent.EvRequest {
+			reqs = append(reqs, e.Request.Op)
+		}
+		return nil
+	})
+	if strings.Join(reqs, ",") != agent.OpCacheRestore {
+		t.Fatal(reqs)
+	}
+}

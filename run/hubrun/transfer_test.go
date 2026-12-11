@@ -1,0 +1,127 @@
+package hubrun
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/bigbadbyte/runbox"
+	"github.com/bigbadbyte/runbox/run/agent"
+	"github.com/bigbadbyte/runbox/run/exec"
+	"github.com/bigbadbyte/runbox/run/pack"
+	"github.com/bigbadbyte/runbox/run/plan"
+	"github.com/bigbadbyte/runbox/run/store"
+	"github.com/bigbadbyte/runbox/sandboxtest"
+	"github.com/bigbadbyte/runbox/spec"
+)
+
+// boxHandler plays the agent binary with its pack and unpack commands
+// (packFail: they fail).
+func boxHandler(t *testing.T, packFail bool) sandboxtest.Handler {
+	return func(ctx context.Context, p sandbox.ProcessSpec) (sandbox.ExitStatus, error) {
+		switch {
+		case len(p.Args) > 1 && packFail:
+			_, _ = p.Stderr.Write([]byte("no space\n"))
+			return sandbox.ExitStatus{Code: 1}, nil
+		case len(p.Args) > 1 && p.Args[1] == "pack":
+			if err := pack.Pack(p.Stdout, p.Args[2:]); errors.Is(err, pack.ErrEmpty) {
+				return sandbox.ExitStatus{Code: agent.ExitNothing}, nil
+			}
+			return sandbox.ExitStatus{}, nil
+		case len(p.Args) > 1:
+			return sandbox.ExitStatus{}, pack.Unpack(p.Stdin, p.Args[2:])
+		}
+		dec := json.NewDecoder(p.Stdin)
+		in, req, err := agent.DecodeInput(dec)
+		if err != nil {
+			return sandbox.ExitStatus{Code: agent.ExitBadInput}, nil
+		}
+		sink := agent.NewJSONSink(p.Stdout)
+		cfg := agent.Config{Host: agent.OSHost{TempDir: t.TempDir()}, Sink: sink, Workdir: in.Workdir,
+			BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}}
+		if in.Transfers {
+			cfg.Transfers = agent.NewRemote(sink, dec)
+		}
+		return sandbox.ExitStatus{Code: agent.ExitCode(agent.Run(ctx, cfg, req).Conclusion)}, nil
+	}
+}
+
+const cacheFlow = `on: push
+jobs:
+  a:
+    runs-on: x
+    caches: [{key: k, paths: [dir]}]
+    steps:
+      - shell: sh
+        run: test -f dir/f && echo restored || { mkdir -p dir && echo x > dir/f; }
+`
+
+func runCaches(t *testing.T, h sandboxtest.Handler, caches store.Caches, ws string) (*exec.Report, []string) {
+	t.Helper()
+	w, _ := spec.Parse("w.yml", []byte(cacheFlow))
+	p, err := plan.New(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var logs []string
+	r := New(Config{Hub: newHub(t, h), Client: "cli", Profile: "ci", Agent: "/a", Prefix: "t", File: "w.yml",
+		Source: []byte(cacheFlow), Workdir: ws, Caches: caches, Events: func(_ string, e agent.Event) {
+			mu.Lock()
+			defer mu.Unlock()
+			if e.Type == agent.EvRequest {
+				t.Error("request passed on")
+			}
+			if e.Type == agent.EvLog || e.Type == agent.EvAnnot {
+				logs = append(logs, e.Text)
+			}
+		}})
+	return exec.Run(context.Background(), p, exec.Config{Runner: r}), logs
+}
+
+func TestCachesInTheBox(t *testing.T) {
+	caches := store.CacheDir{Dir: t.TempDir()}
+	rep, logs := runCaches(t, boxHandler(t, false), caches, t.TempDir())
+	if rep.Result != exec.Success || !strings.Contains(strings.Join(logs, "|"), "Cache saved with key: k") {
+		t.Fatal(rep.Result, logs)
+	}
+	rep, logs = runCaches(t, boxHandler(t, false), caches, t.TempDir())
+	if all := strings.Join(logs, "|"); rep.Result != exec.Success || !strings.Contains(all, "restored|") ||
+		!strings.Contains(all, "Cache hit occurred") {
+		t.Fatal(rep.Result, logs)
+	}
+}
+
+func TestCachesPackFails(t *testing.T) {
+	rep, logs := runCaches(t, boxHandler(t, true), store.CacheDir{Dir: t.TempDir()}, t.TempDir())
+	if rep.Result != exec.Success || !strings.Contains(strings.Join(logs, "|"), "no space") {
+		t.Fatal(rep.Result, logs)
+	}
+}
+
+func TestCachesRefusedWithoutStore(t *testing.T) {
+	rep, _ := runCaches(t, boxHandler(t, false), nil, t.TempDir())
+	if rep.Result != exec.Failure || !errors.Is(rep.Jobs[0].Err, ErrUnsupported) && !strings.Contains(rep.Jobs[0].Instances[0].Err.Error(), "caches") {
+		t.Fatal(rep.Jobs[0])
+	}
+}
+
+func TestUnexpectedRequest(t *testing.T) {
+	var rp *replies
+	if err := rp.answer(context.Background(), agent.Event{Type: agent.EvRequest}); err == nil {
+		t.Fatal("no replier")
+	}
+	rp.close()
+}
+
+func TestBoxPackerExecFails(t *testing.T) {
+	r := New(Config{Hub: newHub(t, boxHandler(t, false)), Client: "cli", Agent: "/a"})
+	p := boxPacker{r: r, h: "nope"}
+	if err := p.Pack(context.Background(), nil, []string{"/x"}); err == nil {
+		t.Fatal("exec")
+	}
+}

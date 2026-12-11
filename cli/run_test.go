@@ -222,3 +222,24 @@ func TestNewWorkersNoNative(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// TestRunCacheDir: -cache-dir lets the local runner run caches:, the
+// second run restoring what the first saved.
+func TestRunCacheDir(t *testing.T) {
+	wf := "on: push\njobs:\n  a:\n    runs-on: x\n    caches: [{key: k, paths: [d]}]\n    steps:\n" +
+		"      - {shell: sh, run: 'test -f d/f && echo was-restored || { mkdir -p d; echo x > d/f; }'}\n"
+	files := map[string]string{"w.yml": wf}
+	cache := t.TempDir()
+	r := run(t, runRoot(files), "", "run", "-runner", "local", "-workdir", t.TempDir(), "w.yml")
+	if r.code == ExitOK || !strings.Contains(r.stdout, "caches") {
+		t.Fatalf("no store: %+v", r)
+	}
+	r = run(t, runRoot(files), "", "run", "-runner", "local", "-cache-dir", cache, "-workdir", t.TempDir(), "w.yml")
+	if r.code != ExitOK || !strings.Contains(r.stdout, "Cache saved with key: k") {
+		t.Fatalf("%+v", r)
+	}
+	r = run(t, runRoot(files), "", "run", "-runner", "local", "-cache-dir", cache, "-workdir", t.TempDir(), "w.yml")
+	if r.code != ExitOK || !strings.Contains(r.stdout, "was-restored") {
+		t.Fatalf("%+v", r)
+	}
+}

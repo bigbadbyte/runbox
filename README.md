@@ -256,6 +256,17 @@ forms), and a job output that contains a secret is dropped with a warning. `-q` 
 annotations and job results; `-log-dir DIR` also keeps each job's events (JSON lines) and
 `report.json`.
 
+Caches (RFC 008): `-cache-dir DIR` keeps job caches in files under `DIR`. A job's runbox
+`caches:` (`key`, `paths`, `restore-keys`; `~` is `HOME`, relative paths are under the
+workspace) are restored before its steps and saved after a successful job, unless the exact key
+was restored; `actions/cache` runs natively over the same store (restore at the step, save in its
+post step on success, `cache-hit` output and log lines as GitHub's; with no store,
+`lookup-only` or glob paths the real action runs). `hashFiles()` hashes workspace files as on
+GitHub. Without a store a job with `caches:` is refused. The agent never sees the store: on the
+hub runner it asks with a `request` event and reads the reply on its stdin, and the runner packs
+or unpacks in the box with `runbox-agent pack|unpack PATH...` (`run/pack`: gzip'd tar, unpacking
+confined to the asked paths; `run/transfer.Stores`).
+
 Ports with local defaults: `run/logs.Sink` (`Console`, `Dir`), `run/secrets.Source` (`File`,
 `Env`), `run/store.Caches` (`CacheDir`) and `run/store.Artifacts` (`ArtifactDir`).
 
@@ -264,23 +275,25 @@ The pieces: `plan.New` builds the job graph; `exec.Run` walks it through a `Runn
 `continue-on-error`, runbox `retry`). The in-box agent (`run/agent`, binary
 `cmd/runbox-agent`, built with `CGO_ENABLED=0`) runs one job's `run:` steps: it reads an
 `agent.Input` (JSON) on stdin — secrets travel only there — and writes `agent/v1` events
-(JSON lines: hello, step-start, log, output, annotation, summary, step-end, job-end) on stdout.
+(JSON lines: hello, step-start, log, output, annotation, summary, step-end, job-end, request) on stdout.
 Retries are in the events: a retried step's events carry `attempt` (2, 3, …) and a retried
 job's carry `jobAttempt` (stamped by the runner); the first attempt's stay unmarked. Logs show
 them as `job#2` and `(attempt 3)`; the job's state is its last attempt's.
 It handles `GITHUB_OUTPUT`/`ENV`/`PATH`/`STEP_SUMMARY` (and `RUNBOX_*` names for the same
 files) and workflow commands (`::add-mask::`, `::group::`, `::warning::`, `::stop-commands::`, …).
-Exit codes: 0 success, 1 failure, 2 cancelled, 3 bad input.
+Exit codes: 0 success, 1 failure, 2 cancelled, 3 bad input (4: `pack` found none of its paths).
 
 The repository's own CI is a runbox workflow, `scripts/ci.yml`:
 `go run ./cmd/runbox run -runner local scripts/ci.yml` (the gate per module, in parallel).
 
 Runners are a registry (`cli.RegisterRunner`): `local` runs steps on this host **with no
 sandbox** (trusted workflows and development only; never a default); it refuses jobs that ask for
-isolation or limits (`container`, `services`, `sandbox`, `resources`, `volumes`, `caches`, `uses`)
+isolation or limits (`container`, `services`, `sandbox`, `resources`, `volumes`, `uses`; `caches`
+without `-cache-dir`)
 rather than run them unboxed. Each runner picks its refusals from `run/internal/refuse`. `run/hubrun` runs each job
 instance in its own exec-mode hub sandbox, the agent bind-mounted by the profile; it refuses keys
-it can't honour yet (`services`, container keys other than `image`, `volumes`, `caches`,
+it can't honour yet (`services`, container keys other than `image`, `volumes`, `caches` without
+`Config.Caches`,
 `sandbox.preset`, reusable workflows) instead of ignoring them.
 
 Actions (RFC 006): `uses: ./path` and `uses: owner/repo[/path]@ref` steps run their

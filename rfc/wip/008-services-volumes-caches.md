@@ -58,11 +58,18 @@ run. The ports `run/store.Caches` and `run/store.Artifacts` exist with local def
 - Caches and artifacts: a `Packer` port in the agent (tar by default) and a runner-side bridge
   from agent events to `run/store`. Size limits from the profile.
 
+## Progress
+- Slice 1 (caches) implemented: `run/pack`, `run/transfer`, `agent.Transfers` / `Remote` /
+  `Serve` (request event + stdin `Reply`), job `caches:`, native `actions/cache`, `hashFiles()`,
+  `runbox-agent pack|unpack`, `hubrun.Config.Caches`, `local.Config.Caches`, CLI `-cache-dir`.
+  Glob cache paths and `lookup-only` keep the real action. Server/worker cache stores: with
+  slice 2 (the same wiring as artifacts).
+
 ## Acceptance criteria
 - [ ] Services: a job with a postgres-like service passes end to end on `sandboxtest` and live
       on sysbox (throwaway names); services removed on success, failure and cancel.
 - [ ] Volumes and container extras mapped; unsupported `options` refused with a clear error.
-- [ ] Caches: hit, restore-key hit, miss, save-once; `actions/cache`-style key from
-      `hashFiles` works.
+- [x] Caches: hit, restore-key hit, miss, save-once; `actions/cache`-style key from
+      `hashFiles` works (agent, transfer, hubrun on `sandboxtest`, CLI tests).
 - [ ] Artifacts: upload in one job, download in a later one.
 - [ ] Gate green; caps; ≥ 90 % coverage.

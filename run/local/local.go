@@ -3,7 +3,8 @@
 // for trusted workflows and development (`runbox run -runner local`); it
 // isolates nothing, so it is never picked unless asked for by name, and it
 // refuses jobs that ask for isolation or limits (container, sandbox,
-// resources, services, volumes, caches): it would silently drop them.
+// resources, services, volumes; caches without a cache store): it would
+// silently drop them.
 package local
 
 import (
@@ -13,11 +14,13 @@ import (
 	"github.com/bigbadbyte/runbox/run/agent"
 	"github.com/bigbadbyte/runbox/run/exec"
 	"github.com/bigbadbyte/runbox/run/internal/refuse"
+	"github.com/bigbadbyte/runbox/run/store"
+	"github.com/bigbadbyte/runbox/run/transfer"
 )
 
 // refused are the keys the local runner can't honour.
 var refused = []refuse.Rule{refuse.Container, refuse.Services, refuse.Sandbox, refuse.Resources, refuse.Volumes,
-	refuse.Caches, refuse.Uses}
+	refuse.Uses}
 
 // Config configures a Runner.
 type Config struct {
@@ -29,6 +32,9 @@ type Config struct {
 	NoNative bool
 	// Events receives every agent event of an instance (nil: dropped).
 	Events func(instance string, e agent.Event)
+	// Caches keep the jobs' caches (nil: jobs with caches: are refused,
+	// actions/cache runs as it is).
+	Caches store.Caches
 }
 
 // Runner implements exec.Runner.
@@ -39,7 +45,11 @@ func New(cfg Config) *Runner { return &Runner{cfg: cfg} }
 
 // RunJob implements exec.Runner.
 func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
-	if err := refuse.Check("local", in.Job, refused...); err != nil {
+	rules := refused
+	if r.cfg.Caches == nil {
+		rules = append(rules[:len(rules):len(rules)], refuse.Caches)
+	}
+	if err := refuse.Check("local", in.Job, rules...); err != nil {
 		return exec.Outcome{Result: exec.Failure, Err: err}
 	}
 	sink := agent.SinkFunc(func(e agent.Event) error {
@@ -52,6 +62,9 @@ func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
 	cfg := agent.Config{Host: agent.OSHost{TempDir: r.cfg.TempDir}, Sink: sink, Workdir: r.cfg.Workdir, BaseEnv: base,
 		Secrets: agent.JobSecrets(in.Job, in.SecretsOr(r.cfg.Secrets)), Actions: src, Mask: []string{r.cfg.BaseEnv[actions.EnvToken]},
 		NoNative: r.cfg.NoNative}
+	if r.cfg.Caches != nil {
+		cfg.Transfers = transfer.Stores{Caches: r.cfg.Caches, Packer: transfer.Local{}}
+	}
 	res := agent.Run(ctx, cfg, agent.Request{Workflow: in.Workflow, Job: in.Job, Contexts: in.Contexts})
 	out := exec.Outcome{Result: exec.Failure, ExitCode: res.ExitCode, Outputs: res.Outputs, Err: res.Err}
 	switch res.Conclusion {
