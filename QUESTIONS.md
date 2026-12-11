@@ -246,7 +246,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 ## Q26. RFC 004 closed without services, volumes and cache/artifact use: OK as a follow-up?
 
 - **RFC:** [004](rfc/archive/004-job-runner-and-cli.md) (design 2, 4) →
-  [008](rfc/backlog/008-services-volumes-caches.md).
+  [008](rfc/wip/008-services-volumes-caches.md).
 - **Blocking:** no.
 - **Context:** RFC 004's acceptance criteria are all met (planner, agent, end to end on the fake
   and live on sysbox, the repo's CI via `runbox run`, gate). Its design text also names

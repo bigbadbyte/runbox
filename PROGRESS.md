@@ -85,7 +85,8 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   (composite, node, docker, native checkout, `-native=false`). Defaults Q40. Live check:
   `scripts/test-docker-live.sh runc TestLiveHubActions` (set `SANDBOX_DOCKER_LIVE_GITHUB_TOKEN`
   to also run the real checkout with `-native=false`).
-- **Next: RFC 008** ([backlog](rfc/backlog/008-services-volumes-caches.md); services, volumes,
-  caches; Q26).
+- **RFC 008 WIP** ([ticket](rfc/wip/008-services-volumes-caches.md)): services, volumes,
+  caches, artifacts (Q26). Slices in the ticket's Status: 1 transfers + caches, 2 artifacts,
+  3 volumes + container extras, 4 services. Now: slice 1.
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

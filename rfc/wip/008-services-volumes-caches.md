@@ -1,16 +1,31 @@
 ---
 id: "008"
 title: "Run jobs with `services`, `volumes`, `caches` and artifacts"
-state: TODO
-owner: unassigned
+state: WIP
+owner: claude
 depends: ["004"]
 ---
 
 # RFC 008 — services, volumes, caches and artifacts in runners
 
 ## Status
-Proposed 2026-12-10, split from RFC 004 (design 2 services/volumes, design 4 cache and artifact
-use). QUESTIONS.md Q26.
+WIP since 2026-12-11 (owner claude). Proposed 2026-12-10, split from RFC 004 (design 2
+services/volumes, design 4 cache and artifact use). QUESTIONS.md Q26; defaults Q41.
+
+Slices (each gated, committed and pushed on `claude/job-spec`):
+1. **Transfers and caches.** `run/pack` (tar+gzip `Pack`/`Unpack` confined to the asked paths
+   with `os.Root`, `Glob`, GitHub's `HashFiles`); `hashFiles()` in the agent; an agent port
+   `agent.Transfers` (restore/save cache, put/get/list artifacts); `run/transfer.Stores`
+   implements it over `run/store` with a `Packer` (in-process for the local runner, the agent
+   binary's `pack`/`unpack` commands in the box for the hub runner). Hub runner: the agent
+   asks through a `request` event and reads the `Reply` on its stdin (kept open after the
+   input). Job `caches:` restored before the steps, saved after a successful job; a native
+   `actions/cache` (restore at the step, save in its post). Drop `refuse.Caches` where a
+   cache store is set.
+2. **Artifacts.** Native `actions/upload-artifact` / `download-artifact` over the same
+   port; the run's id and store from the CLI (`-artifacts`), server and worker.
+3. **Volumes and container extras** mapped to the hub job; unsupported `options` refused.
+4. **Services** as sibling sandboxes via a `Services` port; live on sysbox.
 
 ## Problem
 RFC 004 runs `run:` steps in one hub sandbox per job instance. Jobs that use `services`,
