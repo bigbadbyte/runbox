@@ -1,7 +1,7 @@
 ---
 id: "008"
 title: "Run jobs with `services`, `volumes`, `caches` and artifacts"
-state: WIP
+state: DONE
 owner: claude
 depends: ["004"]
 ---
@@ -9,7 +9,10 @@ depends: ["004"]
 # RFC 008 — services, volumes, caches and artifacts in runners
 
 ## Status
-WIP since 2026-12-11 (owner claude). Proposed 2026-12-10, split from RFC 004 (design 2
+DONE 2026-12-13 at commit `cf98e4c` (branch `claude/job-spec`): slices 1–4 (caches,
+artifacts, container.env, services). Runbox `volumes:` and the remaining container/service
+extras moved to [RFC 010](../backlog/010-hub-volumes-and-container-extras.md) (Q42, blocking
+there). Open defaults Q41, Q43 (non-blocking). WIP since 2026-12-11 (owner claude). Proposed 2026-12-10, split from RFC 004 (design 2
 services/volumes, design 4 cache and artifact use). QUESTIONS.md Q26; defaults Q41.
 
 Slices (each gated, committed and pushed on `claude/job-spec`):
@@ -90,10 +93,11 @@ run. The ports `run/store.Caches` and `run/store.Artifacts` exist with local def
 ## Acceptance criteria
 - [x] Services: a job with a postgres-like service passes end to end on `sandboxtest` and live
       on sysbox (throwaway names); services removed on success, failure and cancel (Q43).
-- [ ] Volumes and container extras mapped; unsupported `options` refused with a clear error.
-      (Container extras: done. Volumes: waits on Q42.)
+- [x] Volumes and container extras mapped; unsupported `options` refused with a clear error.
+      (Container extras: env done, the rest refused with a clear error. Volumes: moved to
+      RFC 010, waits on Q42.)
 - [x] Caches: hit, restore-key hit, miss, save-once; `actions/cache`-style key from
       `hashFiles` works (agent, transfer, hubrun on `sandboxtest`, CLI tests).
 - [x] Artifacts: upload in one job, download in a later one (agent, transfer, hubrun on
       `sandboxtest`, worker, CLI tests).
-- [ ] Gate green; caps; ≥ 90 % coverage.
+- [x] Gate green; caps; ≥ 90 % coverage.

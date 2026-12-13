@@ -6,7 +6,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q43. Job services on the hub runner: how they are networked and what is honoured
 
-- **RFC:** [008](rfc/wip/008-services-volumes-caches.md) slice 4.
+- **RFC:** [008](rfc/archive/008-services-volumes-caches.md) slice 4.
 - **Blocking:** no.
 - **Context:** GitHub runs a container job's services on a per-job bridge network, where the
   key is the host name. A job without a container reaches them on `localhost` through mapped
@@ -35,7 +35,8 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q42. Runbox `volumes:` and container extras on the hub runner
 
-- **RFC:** [008](rfc/wip/008-services-volumes-caches.md) slice 3.
+- **RFC:** [008](rfc/archive/008-services-volumes-caches.md) slice 3; open work in
+  [010](rfc/backlog/010-hub-volumes-and-container-extras.md).
 - **Blocking:** yes for runbox `volumes:` on the hub runner; no for the rest.
 - **Context:** runbox `volumes:` are `{name, path, readOnly}`. The hub's only volume field is
   `live.volumes` (`kind: repo | workflow`, `mountPath`), and the hub validates and records it but
@@ -54,7 +55,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q41. Caches and artifacts: how the agent reaches the stores, and the stream format
 
-- **RFC:** [008](rfc/wip/008-services-volumes-caches.md).
+- **RFC:** [008](rfc/archive/008-services-volumes-caches.md).
 - **Blocking:** no.
 - **Context:** job `caches:`, `actions/cache` and the artifact actions run in the agent (in the
   box for the hub runner), but the stores (`run/store.Caches`, `Artifacts`) live with the
@@ -319,7 +320,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 ## Q26. RFC 004 closed without services, volumes and cache/artifact use: OK as a follow-up?
 
 - **RFC:** [004](rfc/archive/004-job-runner-and-cli.md) (design 2, 4) →
-  [008](rfc/wip/008-services-volumes-caches.md).
+  [008](rfc/archive/008-services-volumes-caches.md).
 - **Blocking:** no.
 - **Context:** RFC 004's acceptance criteria are all met (planner, agent, end to end on the fake
   and live on sysbox, the repo's CI via `runbox run`, gate). Its design text also names
