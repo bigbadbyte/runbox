@@ -23,6 +23,7 @@ type Service struct {
 	Image  string
 	Env    map[string]string
 	Ports  []string // container ports; the job reaches each on 127.0.0.1
+	Mounts []hub.VolumeMount
 	Health Health
 }
 
@@ -71,8 +72,8 @@ func serviceFor(key string, c *spec.Container, env *expr.Env) (Service, error) {
 	if !sandbox.ValidHostName(key) {
 		return s, fmt.Errorf("key: %q is not a host name", key)
 	}
-	if len(c.Volumes) > 0 || len(c.Credentials) > 0 {
-		return s, fmt.Errorf("volumes, credentials: %w (QUESTIONS.md Q43)", ErrUnsupported)
+	if len(c.Credentials) > 0 {
+		return s, fmt.Errorf("credentials: %w (QUESTIONS.md Q43)", ErrUnsupported)
 	}
 	var err error
 	if s.Image, err = eval.String(c.Image, env); err != nil || s.Image == "" {
@@ -80,6 +81,9 @@ func serviceFor(key string, c *spec.Container, env *expr.Env) (Service, error) {
 	}
 	if s.Env, err = eval.Map(c.Env, env); err != nil {
 		return s, fmt.Errorf("env: %w", err)
+	}
+	if s.Mounts, err = containerMounts(c.Volumes, env); err != nil {
+		return s, fmt.Errorf("volumes: %w", err)
 	}
 	if s.Ports, err = ports(c.Ports, env); err != nil {
 		return s, fmt.Errorf("ports: %w", err)

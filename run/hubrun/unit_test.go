@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -155,8 +156,9 @@ jobs:
 func TestJobForErrors(t *testing.T) {
 	bad := `"${{ fromJSON('{') }}"`
 	for name, c := range map[string]struct{ job, want string }{
-		"svc vols":  {"services: {db: {image: pg, volumes: [/a:/b]}}", "services.db.volumes, credentials: not supported"},
-		"svc creds": {"services: {db: {image: pg, credentials: {username: u}}}", "services.db.volumes, credentials"},
+		"svc vols":  {"services: {db: {image: pg, volumes: [/a:/b]}}", "services.db.volumes: not supported"},
+		"svc vexpr": {"services: {db: {image: pg, volumes: [" + bad + "]}}", "services.db.volumes"},
+		"svc creds": {"services: {db: {image: pg, credentials: {username: u}}}", "services.db.credentials: not supported"},
 		"svc key":   {"services: {-db: {image: pg}}", "services.-db.key"},
 		"svc image": {"services: {db: {image: " + bad + "}}", "services.db.image"},
 		"svc none":  {"services: {db: {env: {A: b}}}", "services.db.image"},
@@ -167,7 +169,13 @@ func TestJobForErrors(t *testing.T) {
 		"svc oexpr": {"services: {db: {image: pg, options: " + bad + "}}", "services.db.options"},
 		"container": {"container: {image: a, options: --x}", "container.options"},
 		"ports":     {"container: {image: a, ports: [80]}", "container.ports"},
-		"volumes":   {"volumes: [{name: v, path: /v}]", "volumes"},
+		"vol path":  {"volumes: [{name: v, path: " + bad + "}]", "volumes[0].path"},
+		"vol ro":    {"volumes: [{name: v, path: /v, readOnly: " + bad + "}]", "volumes[0].readOnly"},
+		"c vols":    {"container: {image: a, volumes: [/host:/x]}", "container.volumes: not supported"},
+		"c anon":    {"container: {image: a, volumes: [/x]}", "container.volumes"},
+		"c mode":    {"container: {image: a, volumes: [\"v:/x:z\"]}", "mode \"z\""},
+		"c rel":     {"container: {image: a, volumes: [./x:/x]}", "container.volumes"},
+		"c expr":    {"container: {image: a, volumes: [" + bad + "]}", "container.volumes"},
 		"caches":    {"caches: [{key: k, paths: [p]}]", "caches"},
 		"preset":    {"sandbox: {preset: hardened}", "sandbox.preset"},
 		"image":     {"container: {image: " + bad + "}", "container.image"},
@@ -204,5 +212,32 @@ func TestJobAttempt(t *testing.T) {
 	r.RunJob(context.Background(), exec.Instance{Job: jobOf(t, plain), Name: "a", Attempt: 2})
 	if len(got) != 2 || got[0] != 2 || got[1] != 2 {
 		t.Fatal(got)
+	}
+}
+
+// runbox volumes:, container.volumes and service volumes become hub mounts
+// of the profile's host volumes by name.
+func TestJobForMounts(t *testing.T) {
+	src := `on: push
+jobs:
+  a:
+    runs-on: x
+    container: {image: img, volumes: ["cache:/c:ro", "work:/w:rw"]}
+    volumes: [{name: data, path: "/d/${{ matrix.v }}", readOnly: true}, {name: data, path: /e}]
+    strategy: {matrix: {v: [1]}}
+    services:
+      db: {image: pg, volumes: ["pgdata:/var/lib/pg"]}
+    steps: [{run: x}]
+`
+	s := &stub{stream: hello + `{"type":"job-end","conclusion":"success"}` + "\n"}
+	r := New(Config{Hub: s, Profile: "ci", Prefix: "rb"})
+	r.RunJob(context.Background(), exec.Instance{Job: jobOf(t, src), Contexts: map[string]any{"matrix": map[string]any{"v": "1"}}})
+	want := []hub.VolumeMount{{Volume: "cache", Path: "/c", ReadOnly: true}, {Volume: "work", Path: "/w"},
+		{Volume: "data", Path: "/d/1", ReadOnly: true}, {Volume: "data", Path: "/e"}}
+	if len(s.jobs) != 2 || !slices.Equal(s.jobs[0].Start.Mounts, want) {
+		t.Fatalf("job mounts %+v", s.jobs)
+	}
+	if m := s.jobs[1].Start.Mounts; !slices.Equal(m, []hub.VolumeMount{{Volume: "pgdata", Path: "/var/lib/pg"}}) {
+		t.Fatalf("service mounts %+v", m)
 	}
 }

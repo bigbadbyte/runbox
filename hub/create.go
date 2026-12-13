@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -163,7 +164,7 @@ func specFor(owner string, p Profile, r Resolved, env map[string]string) sandbox
 		Image:     r.Image,
 		ImageInit: r.Service,
 		Env:       envList(env),
-		Mounts:    append([]sandbox.Mount(nil), p.Mounts...),
+		Mounts:    slices.Concat(p.Mounts, r.Mounts),
 		Network:   p.Network,
 		DNS:       append([]string(nil), p.DNS...),
 		Limits:    r.limits(),

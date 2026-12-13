@@ -196,6 +196,33 @@
           "type": "object",
           "x-sandbox-apply": "start"
         },
+        "mounts": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string",
+                "x-sandbox-apply": "start"
+              },
+              "readOnly": {
+                "type": "boolean",
+                "x-sandbox-apply": "start"
+              },
+              "volume": {
+                "type": "string",
+                "x-sandbox-apply": "start"
+              }
+            },
+            "required": [
+              "volume",
+              "path"
+            ],
+            "type": "object",
+            "x-sandbox-apply": "start"
+          },
+          "type": "array",
+          "x-sandbox-apply": "start"
+        },
         "networkOf": {
           "type": "string",
           "x-sandbox-apply": "start"

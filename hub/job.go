@@ -63,6 +63,16 @@ type StartPart struct {
 	NetworkOf string `json:"networkOf,omitempty"`
 	// Hosts are extra host name entries (/etc/hosts) inside the sandbox.
 	Hosts []Host `json:"hosts,omitempty"`
+	// Mounts bind-mount the profile's host volumes (Profile.Volumes) by name.
+	Mounts []VolumeMount `json:"mounts,omitempty"`
+}
+
+// VolumeMount mounts the profile volume Volume at Path (absolute, clean,
+// not /), read-only if asked or if the profile says so.
+type VolumeMount struct {
+	Volume   string `json:"volume"`
+	Path     string `json:"path"`
+	ReadOnly bool   `json:"readOnly,omitempty"`
 }
 
 // Host makes Name resolve to Addr (an IP address) inside the sandbox.
@@ -161,6 +171,11 @@ func (s StartPart) validate(v *violations) {
 	for i, h := range s.Hosts {
 		if _, err := netip.ParseAddr(h.Addr); err != nil || !sandbox.ValidHostName(h.Name) {
 			v.add("start.hosts[%d]: %q -> %q needs a host name and an IP address", i, h.Name, h.Addr)
+		}
+	}
+	for i, m := range s.Mounts {
+		if !validName(m.Volume) || !cleanHostPath(m.Path) {
+			v.add("start.mounts[%d]: %q -> %q needs a volume name and an absolute, clean path other than /", i, m.Volume, m.Path)
 		}
 	}
 }

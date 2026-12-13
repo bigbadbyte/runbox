@@ -30,7 +30,15 @@ func jobFor(in exec.Instance, profile, name string, refused []refuse.Rule) (hub.
 			return out, fmt.Errorf("container.image: %w", err)
 		}
 		out.Start.Image = img
+		if out.Start.Mounts, err = containerMounts(j.Container.Volumes, env); err != nil {
+			return out, fmt.Errorf("container.volumes: %w", err)
+		}
 	}
+	vols, err := volumeMounts(j.Ext.Volumes, env)
+	if err != nil {
+		return out, err
+	}
+	out.Start.Mounts = append(out.Start.Mounts, vols...)
 	if j.Ext.Sandbox != nil {
 		out.Start.Runtime = j.Ext.Sandbox.Backend.Value // a literal (spec)
 	}
@@ -43,11 +51,12 @@ func jobFor(in exec.Instance, profile, name string, refused []refuse.Rule) (hub.
 }
 
 // unsupported lists the job keys the hub runner does not run yet (add
-// support: drop the entry; QUESTIONS.md Q42). container.env is the
-// agent's (the steps' base environment); services are Config.Services'
-// (Q43). caches: needs Config.Caches (Runner.refused).
-var unsupported = []refuse.Rule{refuse.ContainerPorts, refuse.ContainerVolumes, refuse.ContainerOptions,
-	refuse.ContainerCredentials, refuse.Volumes, refuse.Preset, refuse.Uses}
+// support: drop the entry). container.env is the agent's (the steps' base
+// environment); services are Config.Services' (Q43); volumes: and
+// container.volumes bind-mount the profile's host volumes (Q42). caches:
+// needs Config.Caches (Runner.refused).
+var unsupported = []refuse.Rule{refuse.ContainerPorts, refuse.ContainerOptions,
+	refuse.ContainerCredentials, refuse.Preset, refuse.Uses}
 
 func resources(r *spec.Resources, env *expr.Env) (*hub.Resources, error) {
 	if r == nil {

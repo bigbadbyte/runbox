@@ -88,8 +88,12 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 - **RFC 008 DONE** ([archive](rfc/archive/008-services-volumes-caches.md), `cf98e4c`): caches,
   artifacts, `container.env`, services (sibling sandboxes sharing the job box's network; live on
   sysbox). Open defaults Q41, Q43 (non-blocking).
-- **RFC 010 TODO** ([backlog](rfc/backlog/010-hub-volumes-and-container-extras.md)): runbox
-  `volumes:` and remaining container/service extras on the hub runner; blocked on Q42.
-- Nothing else unblocked in `backlog/`: RFC 001/002 on hold (Q20), RFC 010 waits on Q42.
+- **Owner, 2026-12-13:** Q42 bind mounts of host paths only (no Docker volumes); Q20 `main`
+  stays live runbox 1.0 until this refactor is proven stable, work stays on `claude/job-spec`
+  (RFC 001 waits on that); Q24 later, test with runbox's own job definitions (no GitHub pool).
+- **RFC 010 WIP** ([wip](rfc/wip/010-hub-volumes-and-container-extras.md)): slice 1 (volumes:
+  `Profile.Volumes` + `start.mounts`, hubrun mapping; live `TestLiveHubVolumes` on sysbox
+  passes) done. Next: slice 2 `container.credentials`/service `credentials` (per-job registry
+  auth via `engine.AuthPuller`), slice 3 `container.options` subset.
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

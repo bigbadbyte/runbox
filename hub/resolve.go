@@ -4,6 +4,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bigbadbyte/runbox"
@@ -30,6 +31,7 @@ type Resolved struct {
 	Service    bool              `json:"service,omitempty"`
 	NetworkOf  Handle            `json:"networkOf,omitempty"`
 	Hosts      []Host            `json:"hosts,omitempty"`
+	Mounts     []sandbox.Mount   `json:"mounts,omitempty"`
 	// backends is the allow-list Select uses (narrowed by start.runtime).
 	backends []string
 }
@@ -94,7 +96,41 @@ func (r *resolver) start(s StartPart, out *Resolved) {
 	out.Idle = r.duration(keyIdle, lt.Idle, r.p.Idle)
 	out.Max = r.duration(keyMax, lt.Max, r.p.Max)
 	out.Service, out.NetworkOf, out.Hosts = s.Service, Handle(s.NetworkOf), s.Hosts
+	out.Mounts = r.mounts(s.Mounts)
 }
+
+// mounts turns start.mounts into bind mounts of the profile's volumes.
+func (r *resolver) mounts(ms []VolumeMount) []sandbox.Mount {
+	var out []sandbox.Mount
+	for i, m := range ms {
+		hv, ok := r.p.Volumes[m.Volume]
+		if !ok {
+			r.v.add("start.mounts[%d].volume: %q is not a volume of profile %q (%v)", i, m.Volume, r.name, sortedKeys(r.p.Volumes))
+			continue
+		}
+		if t := overlap(m.Path, r.p.Mounts, out); t != "" {
+			r.v.add("start.mounts[%d].path: %q overlaps the mount at %q", i, m.Path, t)
+			continue
+		}
+		out = append(out, sandbox.Mount{Source: hv.Path, Target: m.Path, ReadOnly: m.ReadOnly || hv.ReadOnly})
+	}
+	return out
+}
+
+// overlap is the target of a mount in lists that p equals, is inside or
+// contains, or "".
+func overlap(p string, lists ...[]sandbox.Mount) string {
+	for _, ms := range lists {
+		for _, m := range ms {
+			if inside(p, m.Target) || inside(m.Target, p) {
+				return m.Target
+			}
+		}
+	}
+	return ""
+}
+
+func inside(p, dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/") }
 
 // live checks the live part: volume kinds and label keys must be allowed.
 func (r *resolver) live(l LivePart) ([]VolumeRef, map[string]string) {
@@ -192,7 +228,7 @@ func (r *resolver) choice(key, val, def string) string {
 
 func contains(list []string, s string) bool { return sandbox.NewSet(list...).Has(s) }
 
-func sortedKeys(m map[string]string) []string {
+func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)

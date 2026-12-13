@@ -35,6 +35,12 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q42. Runbox `volumes:` and container extras on the hub runner
 
+- **Answered 2026-12-13 (owner):** "no docker volumes. Bind-mounts only [ie volumes mapped to
+  host's paths]." Built as: the hub profile names host directories (`Profile.Volumes`, name →
+  absolute host path, optionally read-only); a job mounts them by name (`start.mounts`), never
+  by host path. Runbox `volumes:`, `container.volumes` and service `volumes` (`name:/path[:ro]`)
+  map onto that; raw host paths stay refused. RFC 010.
+
 - **RFC:** [008](rfc/archive/008-services-volumes-caches.md) slice 3; open work in
   [010](rfc/backlog/010-hub-volumes-and-container-extras.md).
 - **Blocking:** yes for runbox `volumes:` on the hub runner; no for the rest.
@@ -346,6 +352,9 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q24. Credentials for a real-GitHub dev runner pool?
 
+- **Answered 2026-12-13 (owner):** "later; for now we'll test with the custom workdef" — test
+  with runbox's own job definitions (the `runbox` driver / `runbox run`), no GitHub pool yet.
+
 - **RFC:** [002](rfc/on_hold/002-generic-ci-layer.md) (host isolation, local dev deploy).
 - **Blocking:** no. Everything up to a live GitHub run is tested with fakes.
 - **Ask:** a GitHub App (or fine-grained token) for a throwaway test repo or org, so a dev
@@ -378,6 +387,11 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 - **Default used:** one tenant with scoped API tokens; projects/users later.
 
 ## Q20. Two runbox lineages: which one is runbox, and what happens to the other?
+
+- **Answered 2026-12-13 (owner):** "main is the current live and continue being so until this
+  refactoring is proven stable. Refactoring continues in this dedicated branch." So `main`
+  stays runbox 1.0 (live); work stays on `claude/job-spec`; RFC 001 (switch) waits on "proven
+  stable", not on a decision.
 
 - **Answered 2026-12-10 (owner):** "We ARE doing runbox. Same project, massive refactoring. Lets
   stay in our branch for now." Work continues on `claude/import` / `claude/ci-split`; merging

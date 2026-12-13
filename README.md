@@ -498,6 +498,7 @@ p, err := h.Exec(ctx, "wisp", hd, sandbox.ProcessSpec{Args: []string{"/bin/echo"
 | Admission | Quotas per client and per profile, then the `Admission` port (`Ledger`: CPU, memory and disk totals; zero = unlimited). A refusal is a `*Refusal{Reason, RetryAfter}` (`errors.Is ErrAdmission`, HTTP 429). With `EvictLRU` a full quota removes the least recently used idle sandbox instead. |
 | Lifetimes | `idle` and `max`. In exec mode idle counts from the end of the last exec; a sandbox with an exec in flight is never idle. `Start` checks every `SweepEvery`. |
 | Services | `start.service` runs the image's own entrypoint and command instead of the idle wait. `start.networkOf` names another running sandbox of the same client: the new one joins its network (both reach each other on `127.0.0.1`), runs on its backend, is never idle-swept and is removed (`idle-expired`) by the sweeper once that sandbox is gone. `start.hosts` adds `/etc/hosts` entries (not with `networkOf`). They need the features `init.image`, `network.share` and `hosts`. |
+| Volumes | `Profile.Volumes` names host directories (absolute, clean; `ReadOnly` forces read-only). A job bind-mounts them by name with `start.mounts` (`volume`, `path`, `readOnly`), after the profile's `Mounts`; a target that overlaps another mount, or an unknown name, is a violation. A job never names a host path. The hub runner maps runbox `volumes:` and `container`/service `volumes` (`name:/path[:ro]`) onto it (QUESTIONS.md Q42). |
 | Updates | `UpdateLive` takes `live` and `job`; any start-time field is rejected. |
 | Files | `ReadFile` (`hub.Reader`) reads a small file from a sandbox in either mode, e.g. an agent image's progress file. It does not count as use (the idle clock is untouched). `ErrUnsupported` if the backend can't read files. |
 | Restart | `Start` lists every client owner's sandboxes on every available backend: running ones in a profile the client still has are adopted (and booked); stopped or unplaceable ones are removed. Running sandboxes another live process holds (`Info.Held`, e.g. a second instance with the same owner) are left alone and listed in `StartReport.Held`. Adopted sandboxes run with their profile's defaults (job overrides aren't stored). | A profile's `Adopts` names further backends whose running sandboxes are adopted too (the profile moved backends); new sandboxes never go there.
@@ -586,6 +587,7 @@ gha-scaleset's release does).
   or one without a process, always counts as held (never reaped). A jail counts as `Running`
   while its holder is alive; a runc container while `runc state` says so.
 - `hub`: no queueing or priority preemption (a refusal is final for that call), no `diskMB`, no
-  volume attachment yet (`live.volumes` is validated and recorded only), no host services
+  `live.volumes` attachment yet (validated and recorded only; jobs mount host directories with
+  `start.mounts` instead), no host services
   (`RegistryCache`, `DNS`, `Firewall`). Exec mode is an extension over GHA-023 v1, which
   reserves it.

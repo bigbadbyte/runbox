@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
 	"time"
@@ -41,6 +42,9 @@ type Profile struct {
 	DNS     []string
 	RootFS  sandbox.RootFS
 	Mounts  []sandbox.Mount
+	// Volumes are host directories a job may bind-mount by name
+	// (start.mounts); a job never names a host path itself.
+	Volumes map[string]HostVolume
 	UIDMap  []sandbox.IDMapping
 	GIDMap  []sandbox.IDMapping
 	// MaxSandboxes caps the profile's sandboxes across clients; 0 = no cap.
@@ -57,6 +61,13 @@ type Profile struct {
 	// Prepare, if set, finishes the Spec for one sandbox (frontend-specific
 	// mounts, image → rootfs). An error fails the Create.
 	Prepare func(ctx context.Context, r Resolved, s *sandbox.Spec) error
+}
+
+// HostVolume is a host directory (absolute, clean) the profile offers;
+// ReadOnly forces every mount of it read-only.
+type HostVolume struct {
+	Path     string
+	ReadOnly bool
 }
 
 // Overrides is GHA-023 §10's `overridable` block. A field not listed can't
@@ -148,7 +159,14 @@ func (p Profile) check(name string, reg *sandbox.Registry, v *violations) {
 		}
 	}
 	p.Overridable.check(name, p.Backends, v)
+	for _, n := range sortedKeys(p.Volumes) {
+		if hp := p.Volumes[n].Path; !validName(n) || !cleanHostPath(hp) {
+			v.add("profile %q: volume %q -> %q needs a name of [A-Za-z0-9_-] and an absolute, clean host path", name, n, hp)
+		}
+	}
 }
+
+func cleanHostPath(p string) bool { return path.IsAbs(p) && path.Clean(p) == p && p != "/" }
 
 func (o Overrides) check(profile string, backends []string, v *violations) {
 	allowed := sandbox.NewSet(backends...)

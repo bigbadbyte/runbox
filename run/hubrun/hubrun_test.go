@@ -3,6 +3,7 @@ package hubrun
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,12 @@ func agentHandler(t *testing.T) sandboxtest.Handler {
 }
 
 func newHub(t *testing.T, h sandboxtest.Handler) *hub.Hub {
+	return newHubWith(t, h, nil)
+}
+
+// newHubWith is newHub with prepare as the "ci" profile's Prepare hook and
+// a host volume "data" (/srv/data).
+func newHubWith(t *testing.T, h sandboxtest.Handler, prepare func(context.Context, hub.Resolved, *sandbox.Spec) error) *hub.Hub {
 	t.Helper()
 	b := &sandboxtest.Backend{BackendName: "fake", Handler: h}
 	reg, err := sandbox.NewRegistry(b)
@@ -41,7 +48,8 @@ func newHub(t *testing.T, h sandboxtest.Handler) *hub.Hub {
 	}
 	hb, err := hub.New(hub.Config{
 		Registry: reg,
-		Profiles: map[string]hub.Profile{"ci": {Backends: []string{"fake"}, Mode: hub.ModeExec, Max: time.Hour,
+		Profiles: map[string]hub.Profile{"ci": {Backends: []string{"fake"}, Mode: hub.ModeExec, Max: time.Hour, Prepare: prepare,
+			Volumes:     map[string]hub.HostVolume{"data": {Path: "/srv/data"}},
 			Overridable: hub.Overrides{Fields: map[string]hub.Bound{"resources.cpus": {Max: "4"}, "image": {Allow: []string{"pg:16"}}}}}},
 		Clients: map[string]hub.Client{"cli": {Owner: "runbox-test", Profiles: []string{"ci"}}},
 	})
@@ -185,5 +193,29 @@ func TestEndToEndServiceRefused(t *testing.T) {
 	}
 	if list, _ := hb.List(context.Background(), "cli"); len(list) != 0 {
 		t.Fatalf("sandboxes left: %+v", list)
+	}
+}
+
+// Q42 on the real hub: a runbox volume reaches the job box as a bind mount
+// of the profile's host directory; an unknown name fails the job.
+func TestEndToEndVolumes(t *testing.T) {
+	var mu sync.Mutex
+	var mounts []sandbox.Mount
+	hb := newHubWith(t, agentHandler(t), func(_ context.Context, _ hub.Resolved, s *sandbox.Spec) error {
+		mu.Lock()
+		mounts = append(mounts, s.Mounts...)
+		mu.Unlock()
+		return nil
+	})
+	src := "on: push\njobs:\n  a:\n    runs-on: x\n    volumes: [{name: data, path: /data, readOnly: true}]\n    steps: [{shell: sh, run: 'true'}]\n"
+	if rep := runAll(t, hb, src, nil); rep.Result != exec.Success {
+		t.Fatalf("%+v", rep.Jobs[0].Instances)
+	}
+	if !slices.Equal(mounts, []sandbox.Mount{{Source: "/srv/data", Target: "/data", ReadOnly: true}}) {
+		t.Fatalf("mounts %+v", mounts)
+	}
+	rep := runAll(t, hb, strings.Replace(src, "name: data", "name: nope", 1), nil)
+	if rep.Result != exec.Failure || !strings.Contains(rep.Jobs[0].Instances[0].Err.Error(), `"nope" is not a volume`) {
+		t.Fatalf("%+v", rep.Jobs[0].Instances)
 	}
 }

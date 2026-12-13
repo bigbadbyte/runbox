@@ -82,10 +82,14 @@ sysbox | gvisor)
     rm -rf "$bin"
   }
   trap cleanup EXIT
+  # TestLiveHubVolumes: a host directory at the same path in the test
+  # container, since the host daemon resolves bind-mount sources.
+  mkdir -p "$bin/vol" && chmod 0777 "$bin/vol"
   sudo -n docker run --rm --runtime=sysbox-runc \
     -e SANDBOX_DOCKER_LIVE=1 -e SANDBOX_DOCKER_LIVE_BACKEND="$mode" \
     -e SANDBOX_DOCKER_LIVE_IMAGE="${SANDBOX_DOCKER_LIVE_IMAGE:-httpd:2-alpine}" \
     -e SANDBOX_DOCKER_LIVE_NESTED_IMAGE="$outer" -e SANDBOX_DOCKER_LIVE_AGENT="$bin/runbox-agent" \
+    -e SANDBOX_DOCKER_LIVE_VOLUME_DIR="$bin/vol" -v "$bin/vol":"$bin/vol" \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$bin":/t:ro \
     --entrypoint /t/docker.test "$outer" -test.v -test.count=1 -test.run "$run"
   ;;
