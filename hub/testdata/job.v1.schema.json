@@ -181,6 +181,25 @@
           "type": "string",
           "x-sandbox-apply": "start"
         },
+        "imageAuth": {
+          "additionalProperties": false,
+          "properties": {
+            "password": {
+              "type": "string",
+              "x-sandbox-apply": "start"
+            },
+            "username": {
+              "type": "string",
+              "x-sandbox-apply": "start"
+            }
+          },
+          "required": [
+            "username",
+            "password"
+          ],
+          "type": "object",
+          "x-sandbox-apply": "start"
+        },
         "lifetime": {
           "additionalProperties": false,
           "properties": {

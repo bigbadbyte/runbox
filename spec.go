@@ -110,7 +110,10 @@ type Spec struct {
 	// Image is a container image reference for backends with FeatureImage
 	// (engine backends); empty = the backend's default image.
 	Image string
-	Init  []string // init process argv; empty = the backend's idle wait (exec mode)
+	// ImageAuth pulls Image with registry credentials (FeatureImageAuth).
+	// It is never serialized and prints redacted.
+	ImageAuth RegistryAuth `json:"-"`
+	Init      []string     // init process argv; empty = the backend's idle wait (exec mode)
 	// ImageInit runs the image's own entrypoint and command as the init
 	// (FeatureImageInit; Init must be empty): a service such as a database.
 	ImageInit bool
@@ -135,6 +138,24 @@ type Spec struct {
 	// same key (FeatureKeep); zero = nothing is kept.
 	Keep Keep
 }
+
+// RegistryAuth are registry credentials for one image pull; zero =
+// anonymous.
+type RegistryAuth struct{ Username, Password string }
+
+// Set reports whether a holds credentials.
+func (a RegistryAuth) Set() bool { return a != RegistryAuth{} }
+
+// String never shows the password.
+func (a RegistryAuth) String() string {
+	if !a.Set() {
+		return "{}"
+	}
+	return "{" + a.Username + " ***}"
+}
+
+// GoString is String (%#v).
+func (a RegistryAuth) GoString() string { return a.String() }
 
 // HostEntry makes Name resolve to Addr inside the sandbox.
 type HostEntry struct {
@@ -212,6 +233,9 @@ func (s Spec) Validate() error {
 	errs = append(errs, s.networkProblems()...)
 	if strings.ContainsAny(s.Image, " \t\n") {
 		errs = append(errs, fmt.Sprintf("image %q must not contain spaces", s.Image))
+	}
+	if a := s.ImageAuth; a.Set() && (a.Username == "" || a.Password == "" || s.Image == "") {
+		errs = append(errs, "image auth needs an image, a username and a password")
 	}
 	errs = append(errs, s.pathProblems()...)
 	errs = append(errs, s.keepProblems()...)

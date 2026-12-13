@@ -65,7 +65,22 @@ type StartPart struct {
 	Hosts []Host `json:"hosts,omitempty"`
 	// Mounts bind-mount the profile's host volumes (Profile.Volumes) by name.
 	Mounts []VolumeMount `json:"mounts,omitempty"`
+	// ImageAuth pulls Image with these registry credentials. Like
+	// Agent.Env it is opaque: never logged, never in Resolved.
+	ImageAuth *ImageAuth `json:"imageAuth,omitempty"`
 }
+
+// ImageAuth are registry credentials for the job's image.
+type ImageAuth struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+// String never shows the password.
+func (a ImageAuth) String() string { return sandbox.RegistryAuth(a).String() }
+
+// GoString is String (%#v).
+func (a ImageAuth) GoString() string { return a.String() }
 
 // VolumeMount mounts the profile volume Volume at Path (absolute, clean,
 // not /), read-only if asked or if the profile says so.
@@ -173,10 +188,18 @@ func (s StartPart) validate(v *violations) {
 			v.add("start.hosts[%d]: %q -> %q needs a host name and an IP address", i, h.Name, h.Addr)
 		}
 	}
+	s.validateMounts(v)
+}
+
+// validateMounts checks start.mounts and start.imageAuth.
+func (s StartPart) validateMounts(v *violations) {
 	for i, m := range s.Mounts {
 		if !validName(m.Volume) || !cleanHostPath(m.Path) {
 			v.add("start.mounts[%d]: %q -> %q needs a volume name and an absolute, clean path other than /", i, m.Volume, m.Path)
 		}
+	}
+	if a := s.ImageAuth; a != nil && (a.Username == "" || a.Password == "" || s.Image == "") {
+		v.add("start.imageAuth: needs start.image, a username and a password")
 	}
 }
 

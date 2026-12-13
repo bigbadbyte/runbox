@@ -79,11 +79,12 @@ func New(cfg Config) *Runner { return &Runner{cfg: cfg} }
 // RunJob implements exec.Runner.
 func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
 	name := fmt.Sprintf("%s-%d", r.cfg.Prefix, r.n.Add(1))
-	j, err := jobFor(in, r.cfg.Profile, name, r.refused())
+	keys := r.withSecrets(in) // job keys see secrets.* (e.g. credentials); the agent gets its own
+	j, err := jobFor(keys, r.cfg.Profile, name, r.refused())
 	if err != nil {
 		return exec.Outcome{Result: exec.Failure, Err: err}
 	}
-	svcs, err := servicesFor(in)
+	svcs, err := servicesFor(keys)
 	if err != nil {
 		return exec.Outcome{Result: exec.Failure, Err: err}
 	}
@@ -102,6 +103,22 @@ func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
 		in.Contexts = withServices(in.Contexts, started)
 	}
 	return r.runAgent(ctx, h, in)
+}
+
+// withSecrets is in with the secrets the job may see as its secrets
+// context, for evaluating job keys on the host.
+func (r *Runner) withSecrets(in exec.Instance) exec.Instance {
+	ctx := maps.Clone(in.Contexts)
+	if ctx == nil {
+		ctx = map[string]any{}
+	}
+	secrets := map[string]any{}
+	for k, v := range agent.JobSecrets(in.Job, in.SecretsOr(r.cfg.Secrets)) {
+		secrets[k] = v
+	}
+	ctx["secrets"] = secrets
+	in.Contexts = ctx
+	return in
 }
 
 func (r *Runner) services() Services {

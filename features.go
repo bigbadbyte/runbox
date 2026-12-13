@@ -13,6 +13,7 @@ const (
 	FeatureRootFSDir      Feature = "rootfs.dir"      // Spec.RootFS.Dir (image rootfs)
 	FeatureReadOnlyRoot   Feature = "rootfs.readonly" // Spec.RootFS.ReadOnly
 	FeatureImage          Feature = "image"           // Spec.Image (container image)
+	FeatureImageAuth      Feature = "image.auth"      // Spec.ImageAuth (pull with credentials)
 	FeatureInit           Feature = "init"            // Spec.Init / Spec.Env
 	FeatureImageInit      Feature = "init.image"      // Spec.ImageInit (the image's own entrypoint)
 	FeatureMounts         Feature = "mounts"          // Spec.Mounts (read-write)
@@ -52,6 +53,7 @@ func SpecFeatures(s Spec) FeatureSet {
 	add(s.RootFS.Dir != "", FeatureRootFSDir)
 	add(s.RootFS.ReadOnly, FeatureReadOnlyRoot)
 	add(s.Image != "", FeatureImage)
+	add(s.ImageAuth.Set(), FeatureImageAuth)
 	add(len(s.Init) > 0 || len(s.Env) > 0, FeatureInit)
 	for _, m := range s.Mounts {
 		add(!m.ReadOnly, FeatureMounts)

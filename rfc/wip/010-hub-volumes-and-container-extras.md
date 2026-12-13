@@ -57,12 +57,23 @@ the profile in `Resolve`; runner mapping in `run/hubrun`; unit tests on stubs, e
   `refuse.ContainerVolumes` dropped from the hub runner. Tests: `hub/mounts_test.go`,
   `TestJobForMounts`, `TestEndToEndVolumes`, live `TestLiveHubVolumes` (passed on sysbox
   2026-12-13; `scripts/test-docker-live.sh` gives host modes a host dir via
-  `SANDBOX_DOCKER_LIVE_VOLUME_DIR`, since the host daemon resolves bind sources).
+  `SANDBOX_DOCKER_LIVE_VOLUME_DIR`, since the host daemon resolves bind sources). Commit
+  `6caf73c`.
+- Slice 2 (credentials) implemented: core `Spec.ImageAuth` (`sandbox.RegistryAuth`, `json:"-"`,
+  redacted `String`), feature `image.auth` (engine backends with an `engine.AuthPuller`;
+  `engine.Backend.ensureImage`); hub `start.imageAuth` (`hub.ImageAuth`, passed like
+  `agent.env` through `private` to the spec, never in `Resolved`); `run/hubrun/auth.go`
+  (`imageAuth`) for `container.credentials` and service `credentials` (`username`, `password`;
+  other keys refused). Job keys are evaluated with the job's allowed secrets as `secrets`
+  (`Runner.withSecrets`), so `${{ secrets.X }}` works as on GitHub. `refuse.ContainerCredentials`
+  dropped from the hub runner. Tests: `imageauth_test.go` (core, engine, hub),
+  `TestJobForCredentials`, `TestEndToEndCredentials`. No live test: it needs a private
+  registry (the acceptance makes live optional).
 
 ## Acceptance criteria
 - [x] A job using a runbox volume reads in a later job what an earlier one wrote (sandboxtest
       and live on sysbox, throwaway names); read-only mounts can't be written.
-- [ ] Private service/container image pulled with per-job credentials (fake engine test; live
+- [x] Private service/container image pulled with per-job credentials (fake engine test; live
       optional).
 - [ ] Every still-unsupported key refused with a clear error naming it.
 - [ ] Gate green; caps; ≥ 90 % coverage.

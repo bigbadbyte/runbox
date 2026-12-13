@@ -219,3 +219,24 @@ func TestEndToEndVolumes(t *testing.T) {
 		t.Fatalf("%+v", rep.Jobs[0].Instances)
 	}
 }
+
+// RFC 010 slice 2 on the real hub: container.credentials from secrets reach
+// the backend spec's image credentials.
+func TestEndToEndCredentials(t *testing.T) {
+	var mu sync.Mutex
+	var auths []sandbox.RegistryAuth
+	hb := newHubWith(t, agentHandler(t), func(_ context.Context, _ hub.Resolved, s *sandbox.Spec) error {
+		mu.Lock()
+		auths = append(auths, s.ImageAuth)
+		mu.Unlock()
+		return nil
+	})
+	src := "on: push\njobs:\n  a:\n    runs-on: x\n    container: {image: 'pg:16', credentials: {username: u, password: '${{ secrets.T }}'}}\n" +
+		"    steps: [{shell: sh, run: 'true'}]\n"
+	if rep := runAll(t, hb, src, nil); rep.Result != exec.Success {
+		t.Fatalf("%+v", rep.Jobs[0].Instances)
+	}
+	if !slices.Equal(auths, []sandbox.RegistryAuth{{Username: "u", Password: "sekrit"}}) {
+		t.Fatalf("auths %v", auths)
+	}
+}

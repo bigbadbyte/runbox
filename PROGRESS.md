@@ -93,7 +93,8 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   (RFC 001 waits on that); Q24 later, test with runbox's own job definitions (no GitHub pool).
 - **RFC 010 WIP** ([wip](rfc/wip/010-hub-volumes-and-container-extras.md)): slice 1 (volumes:
   `Profile.Volumes` + `start.mounts`, hubrun mapping; live `TestLiveHubVolumes` on sysbox
-  passes) done. Next: slice 2 `container.credentials`/service `credentials` (per-job registry
-  auth via `engine.AuthPuller`), slice 3 `container.options` subset.
+  passes; `6caf73c`) and slice 2 (credentials: `Spec.ImageAuth` + feature `image.auth`, hub
+  `start.imageAuth`, hubrun `container`/service `credentials` with `secrets.*`) done. Next:
+  slice 3 `container.options` subset, then archive.
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

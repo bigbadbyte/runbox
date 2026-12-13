@@ -23,15 +23,14 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
   (mapping one port to another can't work on a shared network, so it is refused), and
   `options` limited to `--health-cmd/-interval/-timeout/-retries/-start-period` (other options
   are refused). The health command runs with `sh -c` in the service until it passes, with
-  Docker's defaults. The steps see `job.services.<key>.{id, network: "", ports}`. Refused:
-  `volumes` and `credentials` on services. Services are removed before the job box on
+  Docker's defaults. The steps see `job.services.<key>.{id, network: "", ports}`. Service
+  `volumes` (profile host volumes, Q42) and `credentials` are honoured since RFC 010. Services are removed before the job box on
   success, failure and cancel; the hub also sweeps a service whose job box is gone, and never
   idle-sweeps one.
 - **Alternatives:** (1) a per-job engine network that runbox creates, with the key as a network
   alias (GitHub's container-job form, but `localhost` doesn't work, and the hub would need to
   create and remove networks); (2) services inside the job box via a nested dockerd (sysbox
-  only); (3) honour service `volumes` and `credentials` once Q42 settles host paths and the
-  hub has registry auth per job.
+  only); (3) done by RFC 010: service `volumes` and `credentials`.
 
 ## Q42. Runbox `volumes:` and container extras on the hub runner
 

@@ -37,7 +37,7 @@ func (h *Hub) Create(ctx context.Context, client string, j Job) (Handle, Resolve
 	if err != nil {
 		return "", Resolved{}, err
 	}
-	if err := h.start(ctx, c, p, e, j.Agent.Env); err != nil {
+	if err := h.start(ctx, c, p, e, privateOf(j)); err != nil {
 		h.unreserve(e)
 		return "", Resolved{}, err
 	}
@@ -127,7 +127,7 @@ func (h *Hub) lruLocked(client, profile string) *entry {
 }
 
 // start selects a backend, builds the spec and creates the sandbox.
-func (h *Hub) start(ctx context.Context, c Client, p Profile, e *entry, env map[string]string) error {
+func (h *Hub) start(ctx context.Context, c Client, p Profile, e *entry, priv private) error {
 	b, err := sandbox.Select(ctx, h.cfg.Registry, p.Require, e.res.backends)
 	if err != nil {
 		return err
@@ -136,7 +136,7 @@ func (h *Hub) start(ctx context.Context, c Client, p Profile, e *entry, env map[
 	e.res.Backend = b.Name()
 	res := e.res
 	h.mu.Unlock()
-	spec := specFor(c.Owner, p, res, env)
+	spec := specFor(c.Owner, p, res, priv)
 	if p.Prepare != nil {
 		if err := p.Prepare(ctx, res, &spec); err != nil {
 			return fmt.Errorf("prepare %s: %w", e.handle, err)
@@ -155,15 +155,31 @@ func (h *Hub) start(ctx context.Context, c Client, p Profile, e *entry, env map[
 	return nil
 }
 
+// private is what a job passes to its sandbox but the hub never records,
+// logs or decides on: the init's environment and the image credentials.
+type private struct {
+	env  map[string]string
+	auth sandbox.RegistryAuth
+}
+
+func privateOf(j Job) private {
+	p := private{env: j.Agent.Env}
+	if a := j.Start.ImageAuth; a != nil {
+		p.auth = sandbox.RegistryAuth(*a)
+	}
+	return p
+}
+
 // specFor builds the backend spec of one sandbox.
-func specFor(owner string, p Profile, r Resolved, env map[string]string) sandbox.Spec {
+func specFor(owner string, p Profile, r Resolved, priv private) sandbox.Spec {
 	s := sandbox.Spec{
 		Owner:     owner,
 		Name:      string(handleOf(r.Profile, r.Name)),
 		RootFS:    p.RootFS,
 		Image:     r.Image,
+		ImageAuth: priv.auth,
 		ImageInit: r.Service,
-		Env:       envList(env),
+		Env:       envList(priv.env),
 		Mounts:    slices.Concat(p.Mounts, r.Mounts),
 		Network:   p.Network,
 		DNS:       append([]string(nil), p.DNS...),

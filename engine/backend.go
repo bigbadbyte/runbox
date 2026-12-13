@@ -134,6 +134,11 @@ func New(cfg Config) (*Backend, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("%w: engine backend: %w", sandbox.ErrInvalidSpec, err)
 	}
+	return &Backend{cfg: cfg, feats: features(cfg)}, nil
+}
+
+// features are baseFeatures plus what cfg's properties and engine allow.
+func features(cfg Config) sandbox.FeatureSet {
 	feats := slices.Clone(baseFeatures)
 	if cfg.Properties.Has(sandbox.PropHostNetwork) {
 		feats = append(feats, sandbox.FeatureNetworkHost)
@@ -141,7 +146,10 @@ func New(cfg Config) (*Backend, error) {
 	if _, ok := cfg.Engine.(Keeper); ok {
 		feats = append(feats, sandbox.FeatureKeep)
 	}
-	return &Backend{cfg: cfg, feats: sandbox.NewSet(feats...)}, nil
+	if _, ok := cfg.Engine.(AuthPuller); ok {
+		feats = append(feats, sandbox.FeatureImageAuth)
+	}
+	return sandbox.NewSet(feats...)
 }
 
 // Name implements sandbox.Backend.
@@ -208,10 +216,8 @@ func (b *Backend) Create(ctx context.Context, s sandbox.Spec) (sandbox.Sandbox, 
 		return nil, err
 	}
 	c := b.container(s)
-	if c.Image != b.cfg.Image {
-		if err := b.cfg.Engine.EnsureImage(ctx, c.Image); err != nil {
-			return nil, fmt.Errorf("%s: image %s: %w", b.cfg.Name, c.Image, err)
-		}
+	if err := b.ensureImage(ctx, c.Image, s.ImageAuth); err != nil {
+		return nil, fmt.Errorf("%s: image %s: %w", b.cfg.Name, c.Image, err)
 	}
 	if s.Keep.Key != "" {
 		if err := b.keepStart(ctx, &c, s.Owner, s.Keep); err != nil {
@@ -222,6 +228,19 @@ func (b *Backend) Create(ctx context.Context, s sandbox.Spec) (sandbox.Sandbox, 
 		return nil, fmt.Errorf("%s: create %s: %w", b.cfg.Name, c.Name, err)
 	}
 	return b.handle(c.Name), nil
+}
+
+// ensureImage makes a per-sandbox image present, with the spec's
+// credentials if it has them (FeatureImageAuth needs an AuthPuller); the
+// default image is Preflight's.
+func (b *Backend) ensureImage(ctx context.Context, ref string, a sandbox.RegistryAuth) error {
+	if a.Set() {
+		return b.cfg.Engine.(AuthPuller).EnsureImageAuth(ctx, ref, ImageAuth{Username: a.Username, Password: a.Password})
+	}
+	if ref == b.cfg.Image {
+		return nil
+	}
+	return b.cfg.Engine.EnsureImage(ctx, ref)
 }
 
 // container maps a spec onto the engine's container.

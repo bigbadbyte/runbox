@@ -158,7 +158,9 @@ func TestJobForErrors(t *testing.T) {
 	for name, c := range map[string]struct{ job, want string }{
 		"svc vols":  {"services: {db: {image: pg, volumes: [/a:/b]}}", "services.db.volumes: not supported"},
 		"svc vexpr": {"services: {db: {image: pg, volumes: [" + bad + "]}}", "services.db.volumes"},
-		"svc creds": {"services: {db: {image: pg, credentials: {username: u}}}", "services.db.credentials: not supported"},
+		"svc creds": {"services: {db: {image: pg, credentials: {username: u}}}", "services.db.credentials: username and password"},
+		"svc ckey":  {"services: {db: {image: pg, credentials: {token: t}}}", `services.db.credentials: not supported by this runner: key "token"`},
+		"c creds":   {"container: {image: a, credentials: {username: u, password: " + bad + "}}", "container.credentials: password"},
 		"svc key":   {"services: {-db: {image: pg}}", "services.-db.key"},
 		"svc image": {"services: {db: {image: " + bad + "}}", "services.db.image"},
 		"svc none":  {"services: {db: {env: {A: b}}}", "services.db.image"},
@@ -239,5 +241,30 @@ jobs:
 	}
 	if m := s.jobs[1].Start.Mounts; !slices.Equal(m, []hub.VolumeMount{{Volume: "pgdata", Path: "/var/lib/pg"}}) {
 		t.Fatalf("service mounts %+v", m)
+	}
+}
+
+// container and service credentials become the hub jobs' image
+// credentials, evaluated with the job's secrets.
+func TestJobForCredentials(t *testing.T) {
+	src := `on: push
+jobs:
+  a:
+    runs-on: x
+    container: {image: img, credentials: {username: bot, password: "${{ secrets.P }}"}}
+    services:
+      db: {image: pg, credentials: {username: "${{ secrets.U }}", password: "${{ secrets.P }}"}}
+    steps: [{run: x}]
+`
+	s := &stub{stream: hello + `{"type":"job-end","conclusion":"success"}` + "\n"}
+	r := New(Config{Hub: s, Profile: "ci", Prefix: "rb", Secrets: map[string]string{"P": "pw", "U": "svc"}})
+	in := exec.Instance{Job: jobOf(t, src), Contexts: map[string]any{}}
+	r.RunJob(context.Background(), in)
+	if len(s.jobs) != 2 || *s.jobs[0].Start.ImageAuth != (hub.ImageAuth{Username: "bot", Password: "pw"}) ||
+		*s.jobs[1].Start.ImageAuth != (hub.ImageAuth{Username: "svc", Password: "pw"}) {
+		t.Fatalf("jobs %+v", s.jobs)
+	}
+	if _, ok := in.Contexts["secrets"]; ok {
+		t.Fatal("secrets leaked into the instance contexts")
 	}
 }

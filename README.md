@@ -89,6 +89,7 @@ Generated from the drivers, fully configured (runc with uid slots):
 | `feature: hosts` | ✓ | ✓ |  |  | ✓ |  | ✓ |
 | `feature: idmap` |  |  |  |  |  | ✓ |  |
 | `feature: image` | ✓ | ✓ | ✓ |  | ✓ |  | ✓ |
+| `feature: image.auth` | ✓ | ✓ |  |  | ✓ |  | ✓ |
 | `feature: init` | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ |
 | `feature: init.image` | ✓ | ✓ |  |  | ✓ |  | ✓ |
 | `feature: keep` | ✓ | ✓ | ✓ |  | ✓ |  | ✓ |
@@ -161,6 +162,10 @@ the deployment passes `engine.Options` (engine, image, name prefix, hostname, st
   `Options.Image` only (never a per-sandbox `Spec.Image`). The engine must be an
   `engine.AuthPuller` (the Docker adapter is: `X-Registry-Auth`, sent to that registry only);
   errors name the user, never the password. A half-set pair is refused at `engine.New`.
+- **Per-sandbox image credentials** (`Spec.ImageAuth`, feature `image.auth`): pull `Spec.Image`
+  with these credentials (also when it is the default image). Engine backends have the feature
+  when the engine is an `engine.AuthPuller`. A spec needs an image, a username and a password;
+  `Spec.ImageAuth` is never serialized (`json:"-"`) and prints as `{user ***}`.
 - With no `Spec.Init` the container runs a keep-alive shell loop under the engine's tiny init;
   with `Spec.ImageInit` (feature `init.image`) it runs the image's own entrypoint and command
   instead (a service such as a database).
@@ -313,9 +318,11 @@ isolation or limits (`container`, `services`, `sandbox`, `resources`, `volumes`,
 without `-cache-dir`)
 rather than run them unboxed. Each runner picks its refusals from `run/internal/refuse`. `run/hubrun` runs each job
 instance in its own exec-mode hub sandbox, the agent bind-mounted by the profile; it refuses keys
-it can't honour yet (`services`, `container.ports`/`volumes`/`options`/`credentials` (each named;
-`container.env` is the box's environment), `volumes` (Q42), `caches` without `Config.Caches`,
-`sandbox.preset`, reusable workflows) instead of ignoring them.
+it can't honour yet (`container.ports`/`options` (each named; `container.env` is the box's
+environment), host-path volumes, `caches` without `Config.Caches`, `sandbox.preset`, reusable
+workflows) instead of ignoring them. Runbox `volumes:` and `container`/service `volumes`
+(`name:/path[:ro]`) mount the profile's host volumes (Q42); `container`/service `credentials`
+(`username`, `password`, which may use `secrets.*`) pull the image (hub `start.imageAuth`).
 
 Actions (RFC 006): `uses: ./path` and `uses: owner/repo[/path]@ref` steps run their
 `action.yml`. The agent fetches remote actions where it runs (`run/actions.Git`: a shallow fetch
@@ -499,6 +506,7 @@ p, err := h.Exec(ctx, "wisp", hd, sandbox.ProcessSpec{Args: []string{"/bin/echo"
 | Lifetimes | `idle` and `max`. In exec mode idle counts from the end of the last exec; a sandbox with an exec in flight is never idle. `Start` checks every `SweepEvery`. |
 | Services | `start.service` runs the image's own entrypoint and command instead of the idle wait. `start.networkOf` names another running sandbox of the same client: the new one joins its network (both reach each other on `127.0.0.1`), runs on its backend, is never idle-swept and is removed (`idle-expired`) by the sweeper once that sandbox is gone. `start.hosts` adds `/etc/hosts` entries (not with `networkOf`). They need the features `init.image`, `network.share` and `hosts`. |
 | Volumes | `Profile.Volumes` names host directories (absolute, clean; `ReadOnly` forces read-only). A job bind-mounts them by name with `start.mounts` (`volume`, `path`, `readOnly`), after the profile's `Mounts`; a target that overlaps another mount, or an unknown name, is a violation. A job never names a host path. The hub runner maps runbox `volumes:` and `container`/service `volumes` (`name:/path[:ro]`) onto it (QUESTIONS.md Q42). |
+| Image credentials | `start.imageAuth` (`username`, `password`; needs `start.image`) pulls the job's image with them (`Spec.ImageAuth`, feature `image.auth`). Like `agent.env` it is opaque: never in `Resolved`, `List` or logs, and it prints redacted. |
 | Updates | `UpdateLive` takes `live` and `job`; any start-time field is rejected. |
 | Files | `ReadFile` (`hub.Reader`) reads a small file from a sandbox in either mode, e.g. an agent image's progress file. It does not count as use (the idle clock is untouched). `ErrUnsupported` if the backend can't read files. |
 | Restart | `Start` lists every client owner's sandboxes on every available backend: running ones in a profile the client still has are adopted (and booked); stopped or unplaceable ones are removed. Running sandboxes another live process holds (`Info.Held`, e.g. a second instance with the same owner) are left alone and listed in `StartReport.Held`. Adopted sandboxes run with their profile's defaults (job overrides aren't stored). | A profile's `Adopts` names further backends whose running sandboxes are adopted too (the profile moved backends); new sandboxes never go there.
@@ -576,7 +584,8 @@ gha-scaleset's release does).
 - Engine backends: a process started with `Exec` cannot be signalled (the Docker API has no
   call for it); `Process.Signal` returns `ErrUnsupported`. Cancel the `Exec` context instead:
   that cuts the output stream (the process itself may run on until the container stops).
-- Engine backends: image pulls are anonymous unless `Options.ImageAuth` is set.
+- Engine backends: image pulls are anonymous unless `Options.ImageAuth` (default image) or
+  `Spec.ImageAuth` (that sandbox's image) is set.
 - `runc` reports no exit code for the init process of a detached container (`Wait` returns -1).
 - `List`/`Adopt` (the `Inventory` part of `Backend`) read an owner record each driver writes
   into its directory (jail: `.sandbox-owner.json`; runc: `owner.json` in the bundle). Jails

@@ -33,6 +33,9 @@ func jobFor(in exec.Instance, profile, name string, refused []refuse.Rule) (hub.
 		if out.Start.Mounts, err = containerMounts(j.Container.Volumes, env); err != nil {
 			return out, fmt.Errorf("container.volumes: %w", err)
 		}
+		if out.Start.ImageAuth, err = imageAuth(j.Container.Credentials, env); err != nil {
+			return out, fmt.Errorf("container.credentials: %w", err)
+		}
 	}
 	vols, err := volumeMounts(j.Ext.Volumes, env)
 	if err != nil {
@@ -53,10 +56,10 @@ func jobFor(in exec.Instance, profile, name string, refused []refuse.Rule) (hub.
 // unsupported lists the job keys the hub runner does not run yet (add
 // support: drop the entry). container.env is the agent's (the steps' base
 // environment); services are Config.Services' (Q43); volumes: and
-// container.volumes bind-mount the profile's host volumes (Q42). caches:
-// needs Config.Caches (Runner.refused).
-var unsupported = []refuse.Rule{refuse.ContainerPorts, refuse.ContainerOptions,
-	refuse.ContainerCredentials, refuse.Preset, refuse.Uses}
+// container.volumes bind-mount the profile's host volumes (Q42);
+// container.credentials pull the image (RFC 010). caches: needs
+// Config.Caches (Runner.refused).
+var unsupported = []refuse.Rule{refuse.ContainerPorts, refuse.ContainerOptions, refuse.Preset, refuse.Uses}
 
 func resources(r *spec.Resources, env *expr.Env) (*hub.Resources, error) {
 	if r == nil {
