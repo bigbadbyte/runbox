@@ -318,11 +318,14 @@ isolation or limits (`container`, `services`, `sandbox`, `resources`, `volumes`,
 without `-cache-dir`)
 rather than run them unboxed. Each runner picks its refusals from `run/internal/refuse`. `run/hubrun` runs each job
 instance in its own exec-mode hub sandbox, the agent bind-mounted by the profile; it refuses keys
-it can't honour yet (`container.ports`/`options` (each named; `container.env` is the box's
-environment), host-path volumes, `caches` without `Config.Caches`, `sandbox.preset`, reusable
+it can't honour yet (`container.ports`, other `options` flags (each named; `container.env` is
+the box's environment), host-path volumes, `caches` without `Config.Caches`, `sandbox.preset`, reusable
 workflows) instead of ignoring them. Runbox `volumes:` and `container`/service `volumes`
 (`name:/path[:ro]`) mount the profile's host volumes (Q42); `container`/service `credentials`
 (`username`, `password`, which may use `secrets.*`) pull the image (hub `start.imageAuth`).
+`container.options` may set `--cpus`, `--memory`/`-m` and `--pids-limit` (hub resources, within
+the profile's bounds; runbox `resources:` wins where both are set); service `options` may set
+those and the `--health-*` flags. Any other flag is refused, naming the supported ones.
 
 Actions (RFC 006): `uses: ./path` and `uses: owner/repo[/path]@ref` steps run their
 `action.yml`. The agent fetches remote actions where it runs (`run/actions.Git`: a shallow fetch

@@ -80,6 +80,20 @@ func jobOf(t *testing.T, src string) *spec.Job {
 	return w.Jobs[0]
 }
 
+// jobsOf parses src and returns its jobs by id.
+func jobsOf(t *testing.T, src string) map[string]*spec.Job {
+	t.Helper()
+	w, ds := spec.Parse("w.yml", []byte(src))
+	if ds.HasErrors() {
+		t.Fatalf("%s", ds)
+	}
+	out := map[string]*spec.Job{}
+	for _, j := range w.Jobs {
+		out[j.ID] = j
+	}
+	return out
+}
+
 const plain = "on: push\njobs:\n  a: {runs-on: x, steps: [{run: x}]}\n"
 
 func runOne(t *testing.T, s *stub, ctx context.Context, src string) exec.Outcome {
@@ -169,7 +183,9 @@ func TestJobForErrors(t *testing.T) {
 		"svc pexpr": {"services: {db: {image: pg, ports: [" + bad + "]}}", "services.db.ports"},
 		"svc opt":   {"services: {db: {image: pg, options: --privileged}}", "services.db.options"},
 		"svc oexpr": {"services: {db: {image: pg, options: " + bad + "}}", "services.db.options"},
-		"container": {"container: {image: a, options: --x}", "container.options"},
+		"container": {"container: {image: a, options: --privileged}", `container.options: not supported by this runner: "--privileged"`},
+		"c oexpr":   {"container: {image: a, options: " + bad + "}", "container.options"},
+		"c health":  {"container: {image: a, options: --health-cmd x}", "container.options"},
 		"ports":     {"container: {image: a, ports: [80]}", "container.ports"},
 		"vol path":  {"volumes: [{name: v, path: " + bad + "}]", "volumes[0].path"},
 		"vol ro":    {"volumes: [{name: v, path: /v, readOnly: " + bad + "}]", "volumes[0].readOnly"},
@@ -266,5 +282,35 @@ jobs:
 	}
 	if _, ok := in.Contexts["secrets"]; ok {
 		t.Fatal("secrets leaked into the instance contexts")
+	}
+}
+
+// container.options' resource flags fill what resources: leaves unset;
+// service resource flags size the service.
+func TestJobForOptions(t *testing.T) {
+	src := `on: push
+jobs:
+  a:
+    runs-on: x
+    container: {image: img, options: "--cpus 2 --memory 1g --pids-limit 50"}
+    resources: {cpus: 1}
+    services:
+      db: {image: pg, options: "--memory 256m --health-retries 2"}
+    steps: [{run: x}]
+  b:
+    runs-on: x
+    container: {image: img, options: "-m 64m"}
+    steps: [{run: x}]
+`
+	w := jobsOf(t, src)
+	for id, want := range map[string]hub.Resources{"a": {CPUs: 1, MemoryMB: 1024, Pids: 50}, "b": {MemoryMB: 64}} {
+		s := &stub{stream: hello + `{"type":"job-end","conclusion":"success"}` + "\n"}
+		New(Config{Hub: s, Profile: "ci", Prefix: "rb"}).RunJob(context.Background(), exec.Instance{Job: w[id], Contexts: map[string]any{}})
+		if *s.jobs[0].Start.Resources != want {
+			t.Errorf("%s: %+v", id, *s.jobs[0].Start.Resources)
+		}
+		if id == "a" && *s.jobs[1].Start.Resources != (hub.Resources{MemoryMB: 256}) {
+			t.Errorf("service: %+v", s.jobs[1].Start)
+		}
 	}
 }

@@ -68,14 +68,22 @@ the profile in `Resolve`; runner mapping in `run/hubrun`; unit tests on stubs, e
   (`Runner.withSecrets`), so `${{ secrets.X }}` works as on GitHub. `refuse.ContainerCredentials`
   dropped from the hub runner. Tests: `imageauth_test.go` (core, engine, hub),
   `TestJobForCredentials`, `TestEndToEndCredentials`. No live test: it needs a private
-  registry (the acceptance makes live optional).
+  registry (the acceptance makes live optional). Commit `22eee83`.
+- Slice 3 (options) implemented: `run/hubrun/options.go` `parseOptions` over flag tables
+  (`healthOptions`, `resourceOptions`: `--cpus`, `--memory`/`-m` rounded up to MiB,
+  `--pids-limit`). `container.options` takes resource flags only (`withOptions`; runbox
+  `resources:` wins per field); service `options` take health and resource flags (service
+  `start.resources`). Unknown flags are refused with the supported list.
+  `refuse.ContainerOptions` dropped from the hub runner; `container.ports` stays refused.
+  Tests: `TestParseResourceOptions`, `TestJobForOptions`, `TestJobForErrors` cases.
 
 ## Acceptance criteria
 - [x] A job using a runbox volume reads in a later job what an earlier one wrote (sandboxtest
       and live on sysbox, throwaway names); read-only mounts can't be written.
 - [x] Private service/container image pulled with per-job credentials (fake engine test; live
       optional).
-- [ ] Every still-unsupported key refused with a clear error naming it.
+- [x] Every still-unsupported key refused with a clear error naming it (`container.ports`,
+      unknown option flags, host-path volumes, unknown credential keys).
 - [ ] Gate green; caps; ≥ 90 % coverage.
 
 ## Open questions

@@ -19,13 +19,14 @@ import (
 
 // Service is one evaluated jobs.<id>.services entry.
 type Service struct {
-	Key    string
-	Image  string
-	Env    map[string]string
-	Ports  []string // container ports; the job reaches each on 127.0.0.1
-	Mounts []hub.VolumeMount
-	Auth   *hub.ImageAuth // pulls Image; never logged
-	Health Health
+	Key       string
+	Image     string
+	Env       map[string]string
+	Ports     []string // container ports; the job reaches each on 127.0.0.1
+	Mounts    []hub.VolumeMount
+	Auth      *hub.ImageAuth // pulls Image; never logged
+	Resources *hub.Resources // from --cpus, --memory, --pids-limit
+	Health    Health
 }
 
 // Health is the service's --health-* options (Docker's defaults when unset).
@@ -93,8 +94,13 @@ func serviceFor(key string, c *spec.Container, env *expr.Env) (Service, error) {
 	if err != nil {
 		return s, fmt.Errorf("options: %w", err)
 	}
-	if s.Health, err = parseHealth(opts); err != nil {
+	o, err := parseOptions(opts, healthOptions, resourceOptions)
+	if err != nil {
 		return s, fmt.Errorf("options: %w", err)
+	}
+	s.Health = o.Health
+	if o.Res != (hub.Resources{}) {
+		s.Resources = &o.Res
 	}
 	return s, nil
 }

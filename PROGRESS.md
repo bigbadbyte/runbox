@@ -94,7 +94,7 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 - **RFC 010 WIP** ([wip](rfc/wip/010-hub-volumes-and-container-extras.md)): slice 1 (volumes:
   `Profile.Volumes` + `start.mounts`, hubrun mapping; live `TestLiveHubVolumes` on sysbox
   passes; `6caf73c`) and slice 2 (credentials: `Spec.ImageAuth` + feature `image.auth`, hub
-  `start.imageAuth`, hubrun `container`/service `credentials` with `secrets.*`) done. Next:
-  slice 3 `container.options` subset, then archive.
+  `start.imageAuth`, hubrun `container`/service `credentials` with `secrets.*`) done; slice 3
+  (`container.options`/service resource flags) done. Next: archive.
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

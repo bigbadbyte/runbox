@@ -14,6 +14,11 @@ import (
 	"github.com/bigbadbyte/runbox/run/exec"
 )
 
+func parseHealth(opts string) (Health, error) {
+	o, err := parseOptions(opts, healthOptions)
+	return o.Health, err
+}
+
 func TestParseHealth(t *testing.T) {
 	h, err := parseHealth(`--health-cmd "pg_isready -U 'x y'" --health-interval=2s --health-timeout 1s --health-retries 5 --health-start-period 3s`)
 	want := Health{Cmd: "pg_isready -U 'x y'", Interval: 2 * time.Second, Timeout: time.Second, Retries: 5, StartPeriod: 3 * time.Second}
@@ -28,10 +33,33 @@ func TestParseHealth(t *testing.T) {
 		t.Fatalf("empty quoted word: %q", h.Cmd)
 	}
 	for opts, want := range map[string]string{
-		"--privileged": "only --health-*", "--health-cmd": "no value", `--health-cmd "x`: "unterminated",
+		"--privileged": "supported: --health-cmd,", "--health-cmd": "no value", `--health-cmd "x`: "unterminated",
 		"--health-interval 0s": "positive duration", "--health-retries x": "positive number",
 	} {
 		if _, err := parseHealth(opts); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", opts, err, want)
+		}
+	}
+}
+
+func TestParseResourceOptions(t *testing.T) {
+	for opts, want := range map[string]hub.Resources{
+		"--cpus 1.5 --memory 512m --pids-limit=100": {CPUs: 1.5, MemoryMB: 512, Pids: 100},
+		"-m 1.5g":          {MemoryMB: 1536},
+		"--memory=1GiB":    {MemoryMB: 1024},
+		"--memory 1kb":     {MemoryMB: 1},
+		"--memory 3145728": {MemoryMB: 3},
+	} {
+		o, err := parseOptions(opts, resourceOptions)
+		if err != nil || o.Res != want {
+			t.Errorf("%s: %+v %v", opts, o.Res, err)
+		}
+	}
+	for opts, want := range map[string]string{
+		"--cpus 0": "positive number", "--memory 2x": "memory size", "--memory -1m": "memory size", "--memory m": "memory size",
+		"--pids-limit 0": "positive number", "--health-cmd x": "supported: --cpus, --memory, --pids-limit, -m",
+	} {
+		if _, err := parseOptions(opts, resourceOptions); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", opts, err, want)
 		}
 	}
