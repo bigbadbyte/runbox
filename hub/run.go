@@ -98,16 +98,33 @@ func (h *Hub) Sweep(ctx context.Context) {
 		if e.state != StateRunning {
 			continue
 		}
-		if m := e.res.Max; m > 0 && now.Sub(e.created) >= m {
-			due = append(due, expired{e, EventMaxExpired, "lifetime.max " + m.String()})
-		} else if i := e.res.Idle; i > 0 && e.active == 0 && now.Sub(e.lastUsed) >= i {
-			due = append(due, expired{e, EventIdleExpired, "lifetime.idle " + i.String()})
+		if kind, why := h.expiryLocked(e, now); kind != "" {
+			due = append(due, expired{e, kind, why})
 		}
 	}
 	h.mu.Unlock()
 	for _, d := range due {
 		_ = h.remove(ctx, d.e, d.kind, d.why) // a failure is in the event's Detail
 	}
+}
+
+// expiryLocked says why running e is due for removal, if it is: past
+// lifetime.max, its network's sandbox gone (NetworkOf; no idle limit then),
+// or idle past lifetime.idle.
+func (h *Hub) expiryLocked(e *entry, now time.Time) (EventKind, string) {
+	if m := e.res.Max; m > 0 && now.Sub(e.created) >= m {
+		return EventMaxExpired, "lifetime.max " + m.String()
+	}
+	if n := e.res.NetworkOf; n != "" {
+		if h.box[e.client+"/"+string(n)] == nil {
+			return EventIdleExpired, "network sandbox " + string(n) + " gone"
+		}
+		return "", ""
+	}
+	if i := e.res.Idle; i > 0 && e.active == 0 && now.Sub(e.lastUsed) >= i {
+		return EventIdleExpired, "lifetime.idle " + i.String()
+	}
+	return "", ""
 }
 
 // watch removes an agent-mode sandbox when its init exits.

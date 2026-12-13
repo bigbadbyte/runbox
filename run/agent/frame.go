@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"maps"
+
 	"github.com/bigbadbyte/runbox/spec/expr"
 )
 
@@ -49,7 +51,12 @@ func (f *frame) exprEnv(extra map[string]string, status string) *expr.Env {
 		steps[k] = v
 	}
 	ctx["steps"] = steps
-	ctx["job"] = map[string]any{"status": jobStatus(status)}
+	job := map[string]any{} // the executor's (job.services from the runner), plus the status
+	if base, ok := j.req.Contexts["job"].(map[string]any); ok {
+		maps.Copy(job, base)
+	}
+	job["status"] = jobStatus(status)
+	ctx["job"] = job
 	re := j.runnerEnv()
 	ctx["runner"] = map[string]any{"os": "Linux", "arch": runnerArch(), "temp": re["RUNNER_TEMP"], "tool_cache": re["RUNNER_TOOL_CACHE"]}
 	return &expr.Env{Contexts: ctx, Status: status, HashFiles: j.hashFiles}

@@ -184,6 +184,9 @@ var featureEdits = map[sandbox.Feature]func(*sandbox.Spec){
 	sandbox.FeatureNetworkNamed:  func(s *sandbox.Spec) { s.Network = "contract-net" },
 	sandbox.FeatureDNS:           func(s *sandbox.Spec) { s.DNS = []string{"192.0.2.53"} },
 	sandbox.FeatureKeep:          func(s *sandbox.Spec) { s.Keep.Key = "contract" },
+	sandbox.FeatureImageInit:     func(s *sandbox.Spec) { s.Init, s.ImageInit = nil, true },
+	sandbox.FeatureNetworkShare:  func(s *sandbox.Spec) { s.ShareNetwork = "contract-peer" },
+	sandbox.FeatureHosts:         func(s *sandbox.Spec) { s.Hosts = []sandbox.HostEntry{{Name: "contract", Addr: "127.0.0.1"}} },
 }
 
 // applyFeature makes s use feature f; false if f is not a Spec feature.

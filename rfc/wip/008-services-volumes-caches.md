@@ -52,9 +52,14 @@ run. The ports `run/store.Caches` and `run/store.Artifacts` exist with local def
   honour the key without isolation: caches and artifacts).
 
 ## Design
-- Services: `run/hubrun` creates the service sandboxes first (names `Prefix-N-svc-<key>`), on a
-  network the profile names; the job's `services` context gets `id`, `ports`. A `Services` port
-  keeps it testable with `sandboxtest.Backend`.
+- Services: `run/hubrun` creates the service sandboxes after the job box (names
+  `Prefix-N-svc-<key>`). As built (QUESTIONS.md Q43, non-blocking; proposed amendment of the
+  "per-job network" above): each service joins the job box's network namespace (hub
+  `start.networkOf`, Docker `--network container:`) and runs its image's entrypoint
+  (`start.service`); the job box gets `start.hosts` `<key> → 127.0.0.1`, so `localhost` and
+  the key both work. The steps see `job.services.<key>.{id, network, ports}` (GitHub's
+  context). A `hubrun.Services` port (default `NetworkServices`) keeps it testable with
+  `sandboxtest.Backend` and lets a per-job-network implementation replace it.
 - Caches and artifacts: a `Packer` port in the agent (tar by default) and a runner-side bridge
   from agent events to `run/store`. Size limits from the profile.
 
@@ -74,10 +79,17 @@ run. The ports `run/store.Caches` and `run/store.Artifacts` exist with local def
   context); `container.ports`/`volumes`/`options`/`credentials` refused one by one. Runbox
   `volumes:` stay refused on the hub runner: the hub doesn't attach `live.volumes` yet (Q42,
   blocking for volumes only).
+- Slice 4 (services) implemented: core `Spec.ImageInit` (`init.image`), `Spec.ShareNetwork`
+  (`network.share`), `Spec.Hosts` (`hosts`) on engine backends; hub `start.service`,
+  `start.networkOf` (same client, pinned to that sandbox's backend; never idle-swept, swept once
+  that sandbox is gone), `start.hosts`; `hubrun.Services` + `NetworkServices` (health wait from
+  `--health-*` options, Docker defaults); `ports` `N`/`N:N` only; other options, service
+  `volumes` and `credentials` refused. Agent merges the runner's `job` context. Live
+  `TestLiveHubServices` (httpd service reached by key and on loopback) passes on sysbox.
 
 ## Acceptance criteria
-- [ ] Services: a job with a postgres-like service passes end to end on `sandboxtest` and live
-      on sysbox (throwaway names); services removed on success, failure and cancel.
+- [x] Services: a job with a postgres-like service passes end to end on `sandboxtest` and live
+      on sysbox (throwaway names); services removed on success, failure and cancel (Q43).
 - [ ] Volumes and container extras mapped; unsupported `options` refused with a clear error.
       (Container extras: done. Volumes: waits on Q42.)
 - [x] Caches: hit, restore-key hit, miss, save-once; `actions/cache`-style key from

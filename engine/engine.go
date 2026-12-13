@@ -130,7 +130,7 @@ type Container struct {
 	Name     string // engine container name, unique on the daemon
 	Image    string
 	Runtime  string   // OCI runtime registered in the engine (sysbox-runc, runsc, kata)
-	Init     []string // entrypoint argv
+	Init     []string // entrypoint argv; nil = the image's own entrypoint and command
 	TinyInit bool     // run Init under the engine's init (signal forwarding, reaping)
 	Env      []string
 	Hostname string
@@ -138,10 +138,14 @@ type Container struct {
 	Mounts   []sandbox.Mount // bind mounts
 	Network  sandbox.Network // none, host or an engine network name
 	DNS      []string        // resolver addresses; empty = the engine's default
-	Limits   sandbox.Limits  // memory limit includes swap: no swap beyond it
-	FS       sandbox.FS      // tmpfs /tmp, shm size, read-only paths
-	ReadOnly bool            // read-only root filesystem
-	Volumes  []NamedVolume   // engine named volumes (created when missing, kept on Remove)
+	// Share is the engine name of a container whose network namespace this
+	// one joins (Network, DNS and Hostname are ignored then).
+	Share    string
+	Hosts    []sandbox.HostEntry // extra /etc/hosts entries
+	Limits   sandbox.Limits      // memory limit includes swap: no swap beyond it
+	FS       sandbox.FS          // tmpfs /tmp, shm size, read-only paths
+	ReadOnly bool                // read-only root filesystem
+	Volumes  []NamedVolume       // engine named volumes (created when missing, kept on Remove)
 	// PrivilegeGain: setuid binaries work inside (Options.PrivilegeGain);
 	// false = no-new-privileges.
 	PrivilegeGain bool

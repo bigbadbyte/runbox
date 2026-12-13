@@ -133,6 +133,22 @@ func TestRunNamedNetworkAndDNS(t *testing.T) {
 	}
 }
 
+// A shared network joins the named container; hosts become ExtraHosts; a
+// nil Init keeps the image's entrypoint.
+func TestRunShareHostsImageInit(t *testing.T) {
+	c := engine.Container{Share: "sandbox-o.job", Network: "none", Hosts: []sandbox.HostEntry{{Name: "db", Addr: "127.0.0.1"}, {Name: "v6", Addr: "::1"}}}
+	hc := hostConfig(c)
+	if hc.NetworkMode != "container:sandbox-o.job" || !slices.Equal(hc.ExtraHosts, []string{"db:127.0.0.1", "v6:::1"}) {
+		t.Fatalf("share/hosts: %+v", hc)
+	}
+	if cc := containerConfig(c); cc.Entrypoint != nil || cc.Hostname != "" {
+		t.Fatalf("config: %+v", cc)
+	}
+	if hc := hostConfig(engine.Container{}); hc.ExtraHosts != nil {
+		t.Fatalf("no hosts: %+v", hc.ExtraHosts)
+	}
+}
+
 func TestRunFailures(t *testing.T) {
 	e, d := newFakeEngine(t)
 	if _, err := d.Run(bg, engine.Container{Name: "x", Image: "missing"}); !errors.Is(err, engine.ErrNotFound) {

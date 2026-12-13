@@ -109,11 +109,20 @@ type Spec struct {
 	RootFS RootFS
 	// Image is a container image reference for backends with FeatureImage
 	// (engine backends); empty = the backend's default image.
-	Image   string
-	Init    []string // init process argv; empty = the backend's idle wait (exec mode)
-	Env     []string // environment of the init process
-	Mounts  []Mount
-	Network Network // "" = NetworkNone; any other name = an engine network
+	Image string
+	Init  []string // init process argv; empty = the backend's idle wait (exec mode)
+	// ImageInit runs the image's own entrypoint and command as the init
+	// (FeatureImageInit; Init must be empty): a service such as a database.
+	ImageInit bool
+	Env       []string // environment of the init process
+	Mounts    []Mount
+	Network   Network // "" = NetworkNone; any other name = an engine network
+	// ShareNetwork names another sandbox of the same owner whose network
+	// namespace this one joins (FeatureNetworkShare): each reaches the
+	// other on loopback. Network, DNS and Hosts must be empty then.
+	ShareNetwork string
+	// Hosts are extra host name entries (/etc/hosts; FeatureHosts).
+	Hosts []HostEntry
 	// DNS lists resolver addresses for the sandbox (FeatureDNS); empty =
 	// the backend's default.
 	DNS    []string
@@ -125,6 +134,12 @@ type Spec struct {
 	// Keep keeps the sandbox's state from one sandbox to the next with the
 	// same key (FeatureKeep); zero = nothing is kept.
 	Keep Keep
+}
+
+// HostEntry makes Name resolve to Addr inside the sandbox.
+type HostEntry struct {
+	Name string // a host name: 1-63 chars of [A-Za-z0-9_.-]
+	Addr string // an IP address
 }
 
 // Keep is a sandbox state kept across sandboxes: on removal the root
@@ -217,8 +232,28 @@ func (s Spec) networkProblems() []string {
 			errs = append(errs, fmt.Sprintf("dns %q must be an IP address", d))
 		}
 	}
+	return append(errs, s.serviceProblems()...)
+}
+
+// serviceProblems checks host entries, a shared network and the image init.
+func (s Spec) serviceProblems() []string {
+	var errs []string
+	for _, h := range s.Hosts {
+		if _, err := netip.ParseAddr(h.Addr); err != nil || !ValidHostName(h.Name) {
+			errs = append(errs, fmt.Sprintf("host %q -> %q needs a host name of 1-63 chars of [A-Za-z0-9_.-] and an IP address", h.Name, h.Addr))
+		}
+	}
+	if s.ShareNetwork != "" && (!validName(s.ShareNetwork) || s.ShareNetwork == s.Name || s.Network != "" || len(s.DNS) > 0 || len(s.Hosts) > 0) {
+		errs = append(errs, fmt.Sprintf("share network %q must name another sandbox, without network, dns or hosts", s.ShareNetwork))
+	}
+	if s.ImageInit && len(s.Init) > 0 {
+		errs = append(errs, "image init needs an empty init")
+	}
 	return errs
 }
+
+// ValidHostName reports whether s is a usable HostEntry name.
+func ValidHostName(s string) bool { return len(s) <= 63 && validName(s) && s[0] != '.' && s[0] != '-' }
 
 // pathProblems checks mount and rootfs paths.
 func (s Spec) pathProblems() []string {

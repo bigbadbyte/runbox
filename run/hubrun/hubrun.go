@@ -62,6 +62,9 @@ type Config struct {
 	// actions run as they are).
 	Artifacts store.Artifacts
 	RunID     string
+	// Services runs the jobs' services (nil: NetworkServices on Hub,
+	// Client and Profile).
+	Services Services
 }
 
 // Runner implements exec.Runner.
@@ -75,16 +78,37 @@ func New(cfg Config) *Runner { return &Runner{cfg: cfg} }
 
 // RunJob implements exec.Runner.
 func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
-	j, err := jobFor(in, r.cfg.Profile, fmt.Sprintf("%s-%d", r.cfg.Prefix, r.n.Add(1)), r.refused())
+	name := fmt.Sprintf("%s-%d", r.cfg.Prefix, r.n.Add(1))
+	j, err := jobFor(in, r.cfg.Profile, name, r.refused())
 	if err != nil {
 		return exec.Outcome{Result: exec.Failure, Err: err}
 	}
+	svcs, err := servicesFor(in)
+	if err != nil {
+		return exec.Outcome{Result: exec.Failure, Err: err}
+	}
+	j.Start.Hosts = hostsFor(svcs)
 	h, _, err := r.cfg.Hub.Create(ctx, r.cfg.Client, j)
 	if err != nil {
 		return exec.Outcome{Result: failOrCancel(ctx), Err: fmt.Errorf("create sandbox: %w", err)}
 	}
 	defer r.cfg.Hub.Delete(context.WithoutCancel(ctx), r.cfg.Client, h) //nolint:errcheck // the hub retries removals
+	if len(svcs) > 0 {
+		started, err := r.services().Start(ctx, h, name, svcs)
+		defer r.services().Stop(context.WithoutCancel(ctx), started) // before the job's sandbox goes
+		if err != nil {
+			return exec.Outcome{Result: failOrCancel(ctx), Err: err}
+		}
+		in.Contexts = withServices(in.Contexts, started)
+	}
 	return r.runAgent(ctx, h, in)
+}
+
+func (r *Runner) services() Services {
+	if r.cfg.Services != nil {
+		return r.cfg.Services
+	}
+	return NetworkServices{Hub: r.cfg.Hub, Client: r.cfg.Client, Profile: r.cfg.Profile}
 }
 
 func failOrCancel(ctx context.Context) exec.Result {

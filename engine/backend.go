@@ -101,6 +101,7 @@ var baseFeatures = []sandbox.Feature{
 	sandbox.FeatureLimitFloors, sandbox.FeatureLimitIO, sandbox.FeatureLimitParent, sandbox.FeatureTmpfs, sandbox.FeatureShm, sandbox.FeatureReadOnlyPaths,
 	sandbox.FeatureLabels, sandbox.FeatureStdin, sandbox.FeatureStderr,
 	sandbox.FeatureImage, sandbox.FeatureNetworkNamed, sandbox.FeatureDNS,
+	sandbox.FeatureImageInit, sandbox.FeatureNetworkShare, sandbox.FeatureHosts,
 }
 
 // New validates cfg and returns the backend.
@@ -226,16 +227,21 @@ func (b *Backend) Create(ctx context.Context, s sandbox.Spec) (sandbox.Sandbox, 
 // container maps a spec onto the engine's container.
 func (b *Backend) container(s sandbox.Spec) Container {
 	init := s.Init
-	if len(init) == 0 {
+	if len(init) == 0 && !s.ImageInit {
 		init = KeepaliveArgs
 	}
-	return Container{
+	c := Container{
 		Name: b.containerName(s.Owner, s.Name), Image: b.image(s), Runtime: b.cfg.Runtime,
 		Init: init, TinyInit: true, Env: s.Env, Hostname: b.cfg.Hostname,
-		Labels: b.labels(s), Mounts: s.Mounts, Network: s.EffectiveNetwork(), DNS: s.DNS,
+		Labels: b.labels(s), Mounts: s.Mounts, Network: s.EffectiveNetwork(), DNS: s.DNS, Hosts: s.Hosts,
 		Limits: s.Limits, FS: s.FS, ReadOnly: s.RootFS.ReadOnly, PrivilegeGain: b.cfg.PrivilegeGain,
 		Security: b.cfg.Security,
 	}
+	if s.ShareNetwork != "" {
+		// owner-scoped: a spec can only join its own owner's sandboxes
+		c.Share, c.Network, c.Hostname = b.containerName(s.Owner, s.ShareNetwork), "", ""
+	}
+	return c
 }
 
 func (b *Backend) image(s sandbox.Spec) string {

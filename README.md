@@ -86,9 +86,11 @@ Generated from the drivers, fully configured (runc with uid slots):
 | `feature: fs.readonly` | ✓ | ✓ | ✓ |  | ✓ |  | ✓ |
 | `feature: fs.shm` | ✓ | ✓ | ✓ |  | ✓ |  | ✓ |
 | `feature: fs.tmpfs` | ✓ | ✓ | ✓ |  | ✓ |  | ✓ |
+| `feature: hosts` | ✓ | ✓ |  |  | ✓ |  | ✓ |
 | `feature: idmap` |  |  |  |  |  | ✓ |  |
 | `feature: image` | ✓ | ✓ | ✓ |  | ✓ |  | ✓ |
 | `feature: init` | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ |
+| `feature: init.image` | ✓ | ✓ |  |  | ✓ |  | ✓ |
 | `feature: keep` | ✓ | ✓ | ✓ |  | ✓ |  | ✓ |
 | `feature: labels` | ✓ | ✓ | ✓ |  | ✓ |  | ✓ |
 | `feature: limits.cpu` | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ |
@@ -103,6 +105,7 @@ Generated from the drivers, fully configured (runc with uid slots):
 | `feature: network.host` |  |  |  | ✓ |  | ✓ |  |
 | `feature: network.named` | ✓ | ✓ | ✓ |  | ✓ |  | ✓ |
 | `feature: network.none` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `feature: network.share` | ✓ | ✓ |  |  | ✓ |  | ✓ |
 | `feature: rootfs.dir` |  |  |  |  |  | ✓ |  |
 | `feature: rootfs.readonly` | ✓ | ✓ |  |  | ✓ | ✓ | ✓ |
 <!-- backend-table:end -->
@@ -158,7 +161,13 @@ the deployment passes `engine.Options` (engine, image, name prefix, hostname, st
   `Options.Image` only (never a per-sandbox `Spec.Image`). The engine must be an
   `engine.AuthPuller` (the Docker adapter is: `X-Registry-Auth`, sent to that registry only);
   errors name the user, never the password. A half-set pair is refused at `engine.New`.
-- With no `Spec.Init` the container runs a keep-alive shell loop under the engine's tiny init.
+- With no `Spec.Init` the container runs a keep-alive shell loop under the engine's tiny init;
+  with `Spec.ImageInit` (feature `init.image`) it runs the image's own entrypoint and command
+  instead (a service such as a database).
+- `Spec.ShareNetwork` (feature `network.share`) joins the network namespace of another sandbox of
+  the same owner (Docker `--network container:`): the two reach each other on `127.0.0.1`. The
+  container gets no hostname of its own then. `Spec.Hosts` (feature `hosts`) adds `/etc/hosts`
+  entries (Docker `--add-host`), so a service key resolves inside the job box.
 - **Filesystem** (`Spec.FS`): `TmpBytes` makes `/tmp` a tmpfs of that size (`TmpNoexec` adds
   noexec; feature `fs.tmpfs`), `ShmBytes` sizes `/dev/shm` (`fs.shm`), and `ReadOnlyPaths` are
   read-only even for the sandbox's root (`fs.readonly`; Docker's own read-only paths are kept).
@@ -488,6 +497,7 @@ p, err := h.Exec(ctx, "wisp", hd, sandbox.ProcessSpec{Args: []string{"/bin/echo"
 | Overrides | Only keys in `Profile.Overridable` (`hub.OverrideKeys()`), only inside their bound, only for jobs whose trusted `job.*` facts match `When`. Out of bounds → `*InvalidJobError` listing every violation; never clamped. |
 | Admission | Quotas per client and per profile, then the `Admission` port (`Ledger`: CPU, memory and disk totals; zero = unlimited). A refusal is a `*Refusal{Reason, RetryAfter}` (`errors.Is ErrAdmission`, HTTP 429). With `EvictLRU` a full quota removes the least recently used idle sandbox instead. |
 | Lifetimes | `idle` and `max`. In exec mode idle counts from the end of the last exec; a sandbox with an exec in flight is never idle. `Start` checks every `SweepEvery`. |
+| Services | `start.service` runs the image's own entrypoint and command instead of the idle wait. `start.networkOf` names another running sandbox of the same client: the new one joins its network (both reach each other on `127.0.0.1`), runs on its backend, is never idle-swept and is removed (`idle-expired`) by the sweeper once that sandbox is gone. `start.hosts` adds `/etc/hosts` entries (not with `networkOf`). They need the features `init.image`, `network.share` and `hosts`. |
 | Updates | `UpdateLive` takes `live` and `job`; any start-time field is rejected. |
 | Files | `ReadFile` (`hub.Reader`) reads a small file from a sandbox in either mode, e.g. an agent image's progress file. It does not count as use (the idle clock is untouched). `ErrUnsupported` if the backend can't read files. |
 | Restart | `Start` lists every client owner's sandboxes on every available backend: running ones in a profile the client still has are adopted (and booked); stopped or unplaceable ones are removed. Running sandboxes another live process holds (`Info.Held`, e.g. a second instance with the same owner) are left alone and listed in `StartReport.Held`. Adopted sandboxes run with their profile's defaults (job overrides aren't stored). | A profile's `Adopts` names further backends whose running sandboxes are adopted too (the profile moved backends); new sandboxes never go there.
@@ -555,7 +565,7 @@ gha-scaleset's release does).
 | Version | State |
 |---|---|
 | `v0.1.0` | as `libs/sandbox/v0.1.0`: runtime core, `host`, `oci/runc`, `engine` + `engine/docker`, `sysbox`, `gvisor`, `kata`, `hub` with `SandboxJob` v1 |
-| `v0.2.0` (next) | for the GHA adapter: `Spec.Image` + feature `image` (per-sandbox image on engine backends, pulled if missing); `Network.Named()` + feature `network.named` (an engine network the operator made); `Spec.DNS` + feature `dns`; `hub.Profile.DNS`; `Profile.Image` no longer needs a `Prepare` hook on backends with `image`; `Limits` floors + `limits.floors`; `Limits.IO` + `limits.io`; `Limits.Parent` + `limits.parent`; `Spec.FS` + `fs.tmpfs`/`fs.shm`/`fs.readonly`; `Options.ImageAuth` + `engine.AuthPuller`; `Spec.Keep`; module path `github.com/bigbadbyte/runbox` |
+| `v0.2.0` (next) | for the GHA adapter: `Spec.Image` + feature `image` (per-sandbox image on engine backends, pulled if missing); `Network.Named()` + feature `network.named` (an engine network the operator made); `Spec.DNS` + feature `dns`; `hub.Profile.DNS`; `Profile.Image` no longer needs a `Prepare` hook on backends with `image`; `Limits` floors + `limits.floors`; `Limits.IO` + `limits.io`; `Limits.Parent` + `limits.parent`; `Spec.FS` + `fs.tmpfs`/`fs.shm`/`fs.readonly`; `Options.ImageAuth` + `engine.AuthPuller`; `Spec.Keep`; `Spec.ImageInit` + `init.image`, `Spec.ShareNetwork` + `network.share`, `Spec.Hosts` + `hosts`; module path `github.com/bigbadbyte/runbox` |
 
 `v0.x`: the API may still change between minor versions; each change is listed here.
 

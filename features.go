@@ -14,13 +14,16 @@ const (
 	FeatureReadOnlyRoot   Feature = "rootfs.readonly" // Spec.RootFS.ReadOnly
 	FeatureImage          Feature = "image"           // Spec.Image (container image)
 	FeatureInit           Feature = "init"            // Spec.Init / Spec.Env
+	FeatureImageInit      Feature = "init.image"      // Spec.ImageInit (the image's own entrypoint)
 	FeatureMounts         Feature = "mounts"          // Spec.Mounts (read-write)
 	FeatureReadOnlyMounts Feature = "mounts.readonly" // Spec.Mounts with ReadOnly
 	FeatureMountsReceive  Feature = "mounts.receive"  // Spec.Mounts with Receive
 	FeatureNetworkHost    Feature = "network.host"    // Spec.Network = host
 	FeatureNetworkNone    Feature = "network.none"    // Spec.Network = none (isolated)
 	FeatureNetworkNamed   Feature = "network.named"   // Spec.Network = an engine network name
+	FeatureNetworkShare   Feature = "network.share"   // Spec.ShareNetwork (another sandbox's network)
 	FeatureDNS            Feature = "dns"             // Spec.DNS
+	FeatureHosts          Feature = "hosts"           // Spec.Hosts
 	FeatureLimitCPU       Feature = "limits.cpu"
 	FeatureLimitMemory    Feature = "limits.memory"
 	FeatureLimitPids      Feature = "limits.pids"
@@ -56,9 +59,12 @@ func SpecFeatures(s Spec) FeatureSet {
 		add(m.Receive, FeatureMountsReceive)
 	}
 	add(s.EffectiveNetwork() == NetworkHost, FeatureNetworkHost)
-	add(s.EffectiveNetwork() == NetworkNone, FeatureNetworkNone)
+	add(s.ShareNetwork == "" && s.EffectiveNetwork() == NetworkNone, FeatureNetworkNone)
 	add(s.Network.Named(), FeatureNetworkNamed)
+	add(s.ShareNetwork != "", FeatureNetworkShare)
 	add(len(s.DNS) > 0, FeatureDNS)
+	add(len(s.Hosts) > 0, FeatureHosts)
+	add(s.ImageInit, FeatureImageInit)
 	add(s.Limits.CPUMillis > 0, FeatureLimitCPU)
 	add(s.Limits.MemoryBytes > 0, FeatureLimitMemory)
 	add(s.Limits.Pids > 0, FeatureLimitPids)

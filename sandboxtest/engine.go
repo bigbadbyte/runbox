@@ -174,6 +174,9 @@ func (e *Engine) Run(_ context.Context, c engine.Container) (string, error) {
 	if _, ok := e.cs[c.Name]; ok {
 		return "", fmt.Errorf("conflict: name %s in use", c.Name)
 	}
+	if s, ok := e.cs[c.Share]; c.Share != "" && (!ok || !s.st.Running) {
+		return "", fmt.Errorf("share: container %s is not running", c.Share)
+	}
 	e.runs = append(e.runs, c)
 	for _, v := range c.Volumes {
 		if e.volumes == nil {

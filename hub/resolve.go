@@ -27,6 +27,9 @@ type Resolved struct {
 	Volumes    []VolumeRef       `json:"volumes,omitempty"`
 	Labels     map[string]string `json:"labels,omitempty"`
 	Job        JobPart           `json:"job"`
+	Service    bool              `json:"service,omitempty"`
+	NetworkOf  Handle            `json:"networkOf,omitempty"`
+	Hosts      []Host            `json:"hosts,omitempty"`
 	// backends is the allow-list Select uses (narrowed by start.runtime).
 	backends []string
 }
@@ -90,6 +93,7 @@ func (r *resolver) start(s StartPart, out *Resolved) {
 	}
 	out.Idle = r.duration(keyIdle, lt.Idle, r.p.Idle)
 	out.Max = r.duration(keyMax, lt.Max, r.p.Max)
+	out.Service, out.NetworkOf, out.Hosts = s.Service, Handle(s.NetworkOf), s.Hosts
 }
 
 // live checks the live part: volume kinds and label keys must be allowed.

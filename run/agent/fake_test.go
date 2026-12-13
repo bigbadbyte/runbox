@@ -206,4 +206,15 @@ func runWorkflow(t *testing.T, ctx context.Context, src string, h *fakeHost, cfg
 	return Run(ctx, cfg, Request{Workflow: w, Job: w.Jobs[0], Contexts: map[string]any{"github": map[string]any{"ref": "main"}}}), rec
 }
 
+// runWorkflowWith runs src's first job with contexts as the executor's.
+func runWorkflowWith(t *testing.T, src string, h *fakeHost, contexts map[string]any) (Result, *recorder) {
+	t.Helper()
+	w, ds := spec.Parse("w.yml", []byte(src))
+	if ds.HasErrors() {
+		t.Fatalf("%s", ds)
+	}
+	rec := &recorder{}
+	return Run(context.Background(), Config{Host: h, Sink: rec, Workdir: "/w"}, Request{Workflow: w, Job: w.Jobs[0], Contexts: contexts}), rec
+}
+
 var errBoom = errors.New("boom")

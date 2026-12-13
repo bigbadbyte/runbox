@@ -155,7 +155,16 @@ jobs:
 func TestJobForErrors(t *testing.T) {
 	bad := `"${{ fromJSON('{') }}"`
 	for name, c := range map[string]struct{ job, want string }{
-		"services":  {"services: {db: {image: pg}}", "services"},
+		"svc vols":  {"services: {db: {image: pg, volumes: [/a:/b]}}", "services.db.volumes, credentials: not supported"},
+		"svc creds": {"services: {db: {image: pg, credentials: {username: u}}}", "services.db.volumes, credentials"},
+		"svc key":   {"services: {-db: {image: pg}}", "services.-db.key"},
+		"svc image": {"services: {db: {image: " + bad + "}}", "services.db.image"},
+		"svc none":  {"services: {db: {env: {A: b}}}", "services.db.image"},
+		"svc env":   {"services: {db: {image: pg, env: {A: " + bad + "}}}", "services.db.env"},
+		"svc port":  {"services: {db: {image: pg, ports: [8080:80]}}", "services.db.ports"},
+		"svc pexpr": {"services: {db: {image: pg, ports: [" + bad + "]}}", "services.db.ports"},
+		"svc opt":   {"services: {db: {image: pg, options: --privileged}}", "services.db.options"},
+		"svc oexpr": {"services: {db: {image: pg, options: " + bad + "}}", "services.db.options"},
 		"container": {"container: {image: a, options: --x}", "container.options"},
 		"ports":     {"container: {image: a, ports: [80]}", "container.ports"},
 		"volumes":   {"volumes: [{name: v, path: /v}]", "volumes"},

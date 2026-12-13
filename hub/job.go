@@ -2,8 +2,11 @@ package hub
 
 import (
 	"fmt"
+	"net/netip"
 	"path"
 	"strings"
+
+	"github.com/bigbadbyte/runbox"
 )
 
 // Job is SandboxJob v1 (GHA-023 §9): the one document a frontend sends.
@@ -50,6 +53,22 @@ type StartPart struct {
 	Resources *Resources `json:"resources,omitempty"`
 	Priority  *int       `json:"priority,omitempty"`
 	Lifetime  *Lifetime  `json:"lifetime,omitempty"`
+	// Service runs the image's own entrypoint and command (a service such
+	// as a database) instead of the idle wait.
+	Service bool `json:"service,omitempty"`
+	// NetworkOf is the handle of another running sandbox of the same client
+	// whose network this one joins: each reaches the other on 127.0.0.1.
+	// It runs on that sandbox's backend, is not idle-swept and is removed
+	// once that sandbox is gone. Hosts must be empty then.
+	NetworkOf string `json:"networkOf,omitempty"`
+	// Hosts are extra host name entries (/etc/hosts) inside the sandbox.
+	Hosts []Host `json:"hosts,omitempty"`
+}
+
+// Host makes Name resolve to Addr (an IP address) inside the sandbox.
+type Host struct {
+	Name string `json:"name"`
+	Addr string `json:"addr"`
 }
 
 // Resources a job may ask for, bounded by the profile.
@@ -127,8 +146,23 @@ func (j Job) Validate() error {
 	if j.Mode == ModeAgent && j.Agent.Contract == "" {
 		v.add("agent.contract: required in agent mode")
 	}
+	j.Start.validate(&v)
 	j.Live.validate(&v)
 	return v.err()
+}
+
+func (s StartPart) validate(v *violations) {
+	if _, _, ok := parseHandle(s.NetworkOf); s.NetworkOf != "" && !ok {
+		v.add("start.networkOf: %q is not a sandbox handle", s.NetworkOf)
+	}
+	if s.NetworkOf != "" && len(s.Hosts) > 0 {
+		v.add("start.hosts: not with start.networkOf (the shared network's sandbox has them)")
+	}
+	for i, h := range s.Hosts {
+		if _, err := netip.ParseAddr(h.Addr); err != nil || !sandbox.ValidHostName(h.Name) {
+			v.add("start.hosts[%d]: %q -> %q needs a host name and an IP address", i, h.Name, h.Addr)
+		}
+	}
 }
 
 func (l LivePart) validate(v *violations) {

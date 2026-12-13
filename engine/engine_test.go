@@ -170,6 +170,40 @@ func TestCreateImageNetworkDNS(t *testing.T) {
 	}
 }
 
+// A service spec runs the image's own init in its owner's job sandbox
+// network, with no hostname; host entries reach the container as given.
+func TestCreateServiceShare(t *testing.T) {
+	e := &sandboxtest.Engine{}
+	b := newBackend(t, e, nil)
+	job := sandbox.Spec{Owner: "o", Name: "job", Hosts: []sandbox.HostEntry{{Name: "db", Addr: "127.0.0.1"}}}
+	svc := sandbox.Spec{Owner: "o", Name: "svc", Image: "redis:7", ImageInit: true, ShareNetwork: "job"}
+	if _, err := b.Create(bg, svc); err == nil {
+		t.Fatal("joined a missing sandbox")
+	}
+	for _, s := range []sandbox.Spec{job, svc} {
+		if _, err := b.Create(bg, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkService(t, e.Runs()[0], e.Runs()[1], job.Hosts)
+	feats := b.Features()
+	for _, f := range []sandbox.Feature{sandbox.FeatureImageInit, sandbox.FeatureNetworkShare, sandbox.FeatureHosts} {
+		if !feats.Has(f) {
+			t.Errorf("missing %s", f)
+		}
+	}
+}
+
+func checkService(t *testing.T, j, c engine.Container, hosts []sandbox.HostEntry) {
+	t.Helper()
+	if !slices.Equal(j.Hosts, hosts) || j.Share != "" || !slices.Equal(j.Init, engine.KeepaliveArgs) {
+		t.Fatalf("job: %+v", j)
+	}
+	if c.Init != nil || c.Share != j.Name || c.Network != "" || c.Hostname != "" || !c.TinyInit {
+		t.Fatalf("service: %+v", c)
+	}
+}
+
 func checkContainer(t *testing.T, c engine.Container, s sandbox.Spec) {
 	t.Helper()
 	if c.Runtime != "sysbox-runc" || c.Image != "img:1" || c.Hostname != engine.DefaultHostname || !c.TinyInit || !c.ReadOnly {

@@ -26,6 +26,9 @@ func (h *Hub) Create(ctx context.Context, client string, j Job) (Handle, Resolve
 	if err != nil {
 		return "", Resolved{}, err
 	}
+	if err := h.joinNetwork(client, &res); err != nil {
+		return "", Resolved{}, err
+	}
 	if res.Name == "" {
 		res.Name = randomName()
 	}
@@ -153,19 +156,27 @@ func (h *Hub) start(ctx context.Context, c Client, p Profile, e *entry, env map[
 
 // specFor builds the backend spec of one sandbox.
 func specFor(owner string, p Profile, r Resolved, env map[string]string) sandbox.Spec {
-	return sandbox.Spec{
-		Owner:   owner,
-		Name:    string(handleOf(r.Profile, r.Name)),
-		RootFS:  p.RootFS,
-		Image:   r.Image,
-		Env:     envList(env),
-		Mounts:  append([]sandbox.Mount(nil), p.Mounts...),
-		Network: p.Network,
-		DNS:     append([]string(nil), p.DNS...),
-		Limits:  r.limits(),
-		UIDMap:  p.UIDMap,
-		GIDMap:  p.GIDMap,
+	s := sandbox.Spec{
+		Owner:     owner,
+		Name:      string(handleOf(r.Profile, r.Name)),
+		RootFS:    p.RootFS,
+		Image:     r.Image,
+		ImageInit: r.Service,
+		Env:       envList(env),
+		Mounts:    append([]sandbox.Mount(nil), p.Mounts...),
+		Network:   p.Network,
+		DNS:       append([]string(nil), p.DNS...),
+		Limits:    r.limits(),
+		UIDMap:    p.UIDMap,
+		GIDMap:    p.GIDMap,
 	}
+	for _, h := range r.Hosts {
+		s.Hosts = append(s.Hosts, sandbox.HostEntry{Name: h.Name, Addr: h.Addr})
+	}
+	if r.NetworkOf != "" {
+		s.ShareNetwork, s.Network, s.DNS = string(r.NetworkOf), "", nil
+	}
+	return s
 }
 
 func envList(env map[string]string) []string {

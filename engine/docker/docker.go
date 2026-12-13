@@ -69,6 +69,23 @@ func containerConfig(c engine.Container) *container.Config {
 	}
 }
 
+// networkMode: another container's namespace (Share) or c.Network.
+func networkMode(c engine.Container) container.NetworkMode {
+	if c.Share != "" {
+		return container.NetworkMode("container:" + c.Share)
+	}
+	return container.NetworkMode(c.Network)
+}
+
+// extraHosts: Docker's "name:addr" (split at the first colon, so IPv6 works).
+func extraHosts(hs []sandbox.HostEntry) []string {
+	var out []string
+	for _, h := range hs {
+		out = append(out, h.Name+":"+h.Addr)
+	}
+	return out
+}
+
 // Log caps: a chatty sandbox must not fill the daemon's disk.
 var logConfig = container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "20m", "max-file": "2"}}
 
@@ -80,7 +97,7 @@ func hostConfig(c engine.Container) *container.HostConfig {
 	init := c.TinyInit
 	hc := &container.HostConfig{
 		Runtime:        c.Runtime,
-		NetworkMode:    container.NetworkMode(c.Network),
+		NetworkMode:    networkMode(c),
 		Init:           &init,
 		ReadonlyRootfs: c.ReadOnly,
 		SecurityOpt:    noNewPrivileges(c.PrivilegeGain),
@@ -88,6 +105,7 @@ func hostConfig(c engine.Container) *container.HostConfig {
 		LogConfig:      logConfig,
 		Mounts:         append(bindMounts(c.Mounts), namedVolumes(c.Volumes)...),
 		DNS:            c.DNS,
+		ExtraHosts:     extraHosts(c.Hosts),
 	}
 	applyLimits(&hc.Resources, c.Limits)
 	applyFS(hc, c.FS)

@@ -348,3 +348,16 @@ func TestSinkError(t *testing.T) {
 		t.Fatal(res)
 	}
 }
+
+// job.services comes from the runner; job.status is the agent's own.
+func TestJobContextFromRunner(t *testing.T) {
+	src := "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: echo ${{ job.services.db.ports['5432'] }}-${{ job.status }}\n"
+	h := newHost()
+	ran := false
+	h.scripts["echo 5432-success"] = func(context.Context, Proc, *fakeHost) (int, error) { ran = true; return 0, nil }
+	svc := map[string]any{"services": map[string]any{"db": map[string]any{"ports": map[string]any{"5432": "5432"}}}, "status": "x"}
+	res, rec := runWorkflowWith(t, src, h, map[string]any{"job": svc})
+	if res.Conclusion != Success || !ran {
+		t.Fatalf("%+v %+v", res, rec.events)
+	}
+}

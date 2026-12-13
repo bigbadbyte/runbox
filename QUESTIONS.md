@@ -4,6 +4,35 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q43. Job services on the hub runner: how they are networked and what is honoured
+
+- **RFC:** [008](rfc/wip/008-services-volumes-caches.md) slice 4.
+- **Blocking:** no.
+- **Context:** GitHub runs a container job's services on a per-job bridge network, where the
+  key is the host name. A job without a container reaches them on `localhost` through mapped
+  ports instead. Most workflows use one of the two forms. Hub sandboxes default to no network
+  (`network.none`); the hub had no per-job network, alias or image-entrypoint support.
+- **Default used:** the `hubrun.Services` port. Its default is `NetworkServices`: each service is
+  a sibling hub sandbox (`<job>-svc-<key>`, same client and profile) started with
+  `start.service` (the image's own entrypoint/cmd) and `start.networkOf: <job box>`. That is
+  Docker's `--network container:`, so the service shares the job box's network namespace. The
+  job box gets `start.hosts` `<key> → 127.0.0.1`, so both `localhost:<port>` and `<key>:<port>`
+  work, with or without a profile network. New core features: `init.image`, `network.share`
+  and `hosts` (engine backends; `hostrun` and the others reject them). The profile must allow
+  each service image (override `image`). Honoured: `image`, `env`, `ports` as `N` or `N:N`
+  (mapping one port to another can't work on a shared network, so it is refused), and
+  `options` limited to `--health-cmd/-interval/-timeout/-retries/-start-period` (other options
+  are refused). The health command runs with `sh -c` in the service until it passes, with
+  Docker's defaults. The steps see `job.services.<key>.{id, network: "", ports}`. Refused:
+  `volumes` and `credentials` on services. Services are removed before the job box on
+  success, failure and cancel; the hub also sweeps a service whose job box is gone, and never
+  idle-sweeps one.
+- **Alternatives:** (1) a per-job engine network that runbox creates, with the key as a network
+  alias (GitHub's container-job form, but `localhost` doesn't work, and the hub would need to
+  create and remove networks); (2) services inside the job box via a nested dockerd (sysbox
+  only); (3) honour service `volumes` and `credentials` once Q42 settles host paths and the
+  hub has registry auth per job.
+
 ## Q42. Runbox `volumes:` and container extras on the hub runner
 
 - **RFC:** [008](rfc/wip/008-services-volumes-caches.md) slice 3.

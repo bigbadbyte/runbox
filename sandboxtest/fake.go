@@ -46,6 +46,7 @@ var AllFeatures = sandbox.NewSet(
 	sandbox.FeatureTmpfs, sandbox.FeatureShm, sandbox.FeatureReadOnlyPaths, sandbox.FeatureIDMap,
 	sandbox.FeatureLabels, sandbox.FeatureStdin, sandbox.FeatureStderr, sandbox.FeatureExecFiles,
 	sandbox.FeatureImage, sandbox.FeatureNetworkNamed, sandbox.FeatureDNS, sandbox.FeatureKeep,
+	sandbox.FeatureImageInit, sandbox.FeatureNetworkShare, sandbox.FeatureHosts,
 )
 
 // Backend is an in-memory sandbox.Backend. Its

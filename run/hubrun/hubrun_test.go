@@ -42,7 +42,7 @@ func newHub(t *testing.T, h sandboxtest.Handler) *hub.Hub {
 	hb, err := hub.New(hub.Config{
 		Registry: reg,
 		Profiles: map[string]hub.Profile{"ci": {Backends: []string{"fake"}, Mode: hub.ModeExec, Max: time.Hour,
-			Overridable: hub.Overrides{Fields: map[string]hub.Bound{"resources.cpus": {Max: "4"}}}}},
+			Overridable: hub.Overrides{Fields: map[string]hub.Bound{"resources.cpus": {Max: "4"}, "image": {Allow: []string{"pg:16"}}}}}},
 		Clients: map[string]hub.Client{"cli": {Owner: "runbox-test", Profiles: []string{"ci"}}},
 	})
 	if err != nil {
@@ -131,5 +131,59 @@ func TestNoNativeInput(t *testing.T) {
 	exec.Run(context.Background(), p, exec.Config{Runner: r})
 	if len(got) != 1 || !got[0] {
 		t.Fatal(got)
+	}
+}
+
+const svcWorkflow = `on: push
+jobs:
+  a:
+    runs-on: x
+    services:
+      db: {image: "pg:16", ports: ["5432"], options: "--health-cmd ready --health-interval 1ms"}
+    steps:
+      - shell: sh
+        run: echo "port ${{ job.services.db.ports['5432'] }}"
+`
+
+// RFC 008 slice 4 on sandboxtest: the service joins the job's network,
+// gets healthy, the steps see job.services, and nothing is left behind.
+func TestEndToEndServices(t *testing.T) {
+	agentRun := agentHandler(t)
+	var mu sync.Mutex
+	var probes []string
+	hb := newHub(t, func(ctx context.Context, p sandbox.ProcessSpec) (sandbox.ExitStatus, error) {
+		if len(p.Args) == 3 && p.Args[0] == "sh" {
+			mu.Lock()
+			probes = append(probes, p.Args[2])
+			mu.Unlock()
+			return sandbox.ExitStatus{}, nil
+		}
+		return agentRun(ctx, p)
+	})
+	var logs []string
+	rep := runAll(t, hb, svcWorkflow, func(_ string, e agent.Event) {
+		if e.Type == agent.EvLog {
+			mu.Lock()
+			logs = append(logs, e.Text)
+			mu.Unlock()
+		}
+	})
+	if rep.Result != exec.Success || strings.Join(logs, "|") != "port 5432" || strings.Join(probes, "|") != "ready" {
+		t.Fatalf("%s %+v logs %q probes %q", rep.Result, rep.Jobs[0].Instances, logs, probes)
+	}
+	if list, _ := hb.List(context.Background(), "cli"); len(list) != 0 {
+		t.Fatalf("sandboxes left: %+v", list)
+	}
+}
+
+// A service the profile doesn't allow fails the job; the job box goes too.
+func TestEndToEndServiceRefused(t *testing.T) {
+	hb := newHub(t, agentHandler(t))
+	rep := runAll(t, hb, strings.Replace(svcWorkflow, "pg:16", "pg:17", 1), nil)
+	if rep.Result != exec.Failure || !strings.Contains(rep.Jobs[0].Instances[0].Err.Error(), "service db") {
+		t.Fatalf("%+v", rep.Jobs[0].Instances)
+	}
+	if list, _ := hb.List(context.Background(), "cli"); len(list) != 0 {
+		t.Fatalf("sandboxes left: %+v", list)
 	}
 }

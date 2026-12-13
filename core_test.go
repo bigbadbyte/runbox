@@ -210,6 +210,52 @@ func TestSpecValidate(t *testing.T) {
 	}
 }
 
+func TestValidHostName(t *testing.T) {
+	for n, ok := range map[string]bool{"db": true, "a.b": true, "": false, ".a": false, "-a": false, "a b": false, strings.Repeat("a", 64): false} {
+		if sandbox.ValidHostName(n) != ok {
+			t.Errorf("ValidHostName(%q) != %v", n, ok)
+		}
+	}
+}
+
+func TestSpecValidateServices(t *testing.T) {
+	svc := sandbox.Spec{Owner: "o", Name: "svc", Image: "redis:7", ImageInit: true, ShareNetwork: "job"}
+	job := sandbox.Spec{Owner: "o", Name: "job", Hosts: []sandbox.HostEntry{{Name: "redis", Addr: "127.0.0.1"}, {Name: "db_1.x", Addr: "::1"}}}
+	for _, s := range []sandbox.Spec{svc, job} {
+		if err := s.Validate(); err != nil {
+			t.Fatalf("%s: %v", s.Name, err)
+		}
+	}
+	bad := []struct {
+		name string
+		edit func(*sandbox.Spec)
+		want string
+	}{
+		{"init", func(s *sandbox.Spec) { s.Init = []string{"x"} }, "image init"},
+		{"self", func(s *sandbox.Spec) { s.ShareNetwork = "svc" }, "share network"},
+		{"name", func(s *sandbox.Spec) { s.ShareNetwork = "a b" }, "share network"},
+		{"network", func(s *sandbox.Spec) { s.Network = sandbox.NetworkHost }, "share network"},
+		{"dns", func(s *sandbox.Spec) { s.DNS = []string{"1.1.1.1"} }, "share network"},
+		{"hosts", func(s *sandbox.Spec) { s.Hosts = job.Hosts }, "share network"},
+		{"host addr", func(s *sandbox.Spec) { s.ShareNetwork, s.Hosts = "", []sandbox.HostEntry{{Name: "a", Addr: "x"}} }, "host"},
+		{"host name", func(s *sandbox.Spec) { s.ShareNetwork, s.Hosts = "", []sandbox.HostEntry{{Name: "-a", Addr: "::1"}} }, "host"},
+	}
+	for _, c := range bad {
+		s := svc
+		c.edit(&s)
+		if err := s.Validate(); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want %q", c.name, err, c.want)
+		}
+	}
+	got := sandbox.SpecFeatures(svc)
+	if !got.Has(sandbox.FeatureImageInit) || !got.Has(sandbox.FeatureNetworkShare) || got.Has(sandbox.FeatureNetworkNone) {
+		t.Errorf("service features %v", got)
+	}
+	if got := sandbox.SpecFeatures(job); !got.Has(sandbox.FeatureHosts) || !got.Has(sandbox.FeatureNetworkNone) {
+		t.Errorf("job features %v", got)
+	}
+}
+
 func TestSpecFeatures(t *testing.T) {
 	s := sandbox.Spec{
 		RootFS: sandbox.RootFS{Dir: "/img", ReadOnly: true}, Init: []string{"x"},
