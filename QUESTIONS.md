@@ -41,7 +41,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
   map onto that; raw host paths stay refused. RFC 010.
 
 - **RFC:** [008](rfc/archive/008-services-volumes-caches.md) slice 3; open work in
-  [010](rfc/backlog/010-hub-volumes-and-container-extras.md).
+  [010](rfc/archive/010-hub-volumes-and-container-extras.md).
 - **Blocking:** yes for runbox `volumes:` on the hub runner; no for the rest.
 - **Context:** runbox `volumes:` are `{name, path, readOnly}`. The hub's only volume field is
   `live.volumes` (`kind: repo | workflow`, `mountPath`), and the hub validates and records it but

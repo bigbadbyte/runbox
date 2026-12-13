@@ -1,7 +1,7 @@
 ---
 id: "010"
 title: "Hub runner: runbox `volumes:`, container ports/volumes/credentials, service volumes/credentials"
-state: WIP
+state: DONE
 owner: claude
 depends: ["008"]
 ---
@@ -9,7 +9,9 @@ depends: ["008"]
 # RFC 010 — hub runner volumes and container extras
 
 ## Status
-WIP since 2026-12-13 (owner claude). Split from RFC 008 when it closed (2026-12-13): its
+DONE 2026-12-13 at commit `dc35c9e` (branch `claude/job-spec`): slices 1–3 (`6caf73c`,
+`22eee83`, `dc35c9e`). No follow-ups; a live private-registry credentials test is optional
+(none on the host) and `container.ports` stays refused by design. WIP since 2026-12-13 (owner claude). Split from RFC 008 when it closed (2026-12-13): its
 services, caches, artifacts and `container.env` slices are done; the keys below were refused
 by `run/hubrun`. Q42 answered 2026-12-13 (owner): **bind mounts of host paths only, no Docker
 volumes.**
@@ -84,7 +86,7 @@ the profile in `Resolve`; runner mapping in `run/hubrun`; unit tests on stubs, e
       optional).
 - [x] Every still-unsupported key refused with a clear error naming it (`container.ports`,
       unknown option flags, host-path volumes, unknown credential keys).
-- [ ] Gate green; caps; ≥ 90 % coverage.
+- [x] Gate green; caps; ≥ 90 % coverage.
 
 ## Open questions
 - Q42 answered (bind mounts only). Q43 alternative (3) settled by slice 1 for service volumes.

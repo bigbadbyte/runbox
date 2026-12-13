@@ -91,10 +91,9 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 - **Owner, 2026-12-13:** Q42 bind mounts of host paths only (no Docker volumes); Q20 `main`
   stays live runbox 1.0 until this refactor is proven stable, work stays on `claude/job-spec`
   (RFC 001 waits on that); Q24 later, test with runbox's own job definitions (no GitHub pool).
-- **RFC 010 WIP** ([wip](rfc/wip/010-hub-volumes-and-container-extras.md)): slice 1 (volumes:
-  `Profile.Volumes` + `start.mounts`, hubrun mapping; live `TestLiveHubVolumes` on sysbox
-  passes; `6caf73c`) and slice 2 (credentials: `Spec.ImageAuth` + feature `image.auth`, hub
-  `start.imageAuth`, hubrun `container`/service `credentials` with `secrets.*`) done; slice 3
-  (`container.options`/service resource flags) done. Next: archive.
+- **RFC 010 DONE** ([archive](rfc/archive/010-hub-volumes-and-container-extras.md), `dc35c9e`):
+  hub host volumes (bind mounts), per-job image credentials, `container.options` resource flags.
+- Nothing unblocked in `backlog/`: RFC 001/002 on hold (Q20 "proven stable"); CLI `-runner hub`
+  waits on Q25, per-run `untrusted` preset on Q32; real-GitHub pool later (Q24).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.
