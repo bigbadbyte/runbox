@@ -102,7 +102,11 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   `config.ResolveLocal`, `runner.jobImages`, binary `adapters/ci/cmd/runbox` = hub runner +
   SQLite; live on sysbox, instance `rbxtest`, network `rbxtest-ci` made by hand); slice 3
   untrusted enforcement done (`local` refuses; hub `_u` twin profiles need the preset; live:
-  fails closed here, Q44). Next: slice 4 bundle + separate server instance + `testdata/soak/`
-  suite. GitHub jobs wait on Q24.
+  fails closed here, Q44). Slice 4 done: `deploy/soak/` bundle, instance `rbxsoak` (running on
+  this host, 127.0.0.1:18740, isolated from runbox 1.0), suite `testdata/soak/`; `soak.sh 3`
+  clean (126 checks). Fixes it found are listed in the RFC ("Soak findings"). Re-run:
+  `deploy/soak/bundle.sh /tmp/opencode/soak && chmod -R a+rX /tmp/opencode/soak && cd
+  /tmp/opencode/soak/rbxsoak && sudo -n ./install.sh && sudo -n ./soak.sh 3`.
+  Remaining: goal 5 GitHub jobs (waits on Q24).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

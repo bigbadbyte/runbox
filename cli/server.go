@@ -300,6 +300,7 @@ func serverWorkers(f serverFlags) ([]*worker.Worker, error) {
 type workerSpec struct {
 	runner, workdir, prefix string
 	config                  string // the runner's -config
+	hostEnv                 map[string]string
 	n                       int
 	noNative                bool
 	caches                  rstore.Caches // this host's job caches (nil: none)
@@ -314,8 +315,11 @@ func newWorkers(s workerSpec) ([]*worker.Worker, error) {
 	if !ok {
 		return nil, fmt.Errorf("-runner %q: want one of %s", s.runner, runnerNames())
 	}
+	if s.hostEnv == nil {
+		s.hostEnv = envMap(os.Environ())
+	}
 	runner := func(j worker.Job) (exec.Runner, error) {
-		return factory(RunContext{File: j.Run.Workflow, Source: j.Run.Source, Workdir: j.Workdir, Env: map[string]string{}, Events: j.Events,
+		return factory(RunContext{File: j.Run.Workflow, Source: j.Run.Source, Workdir: j.Workdir, Env: map[string]string{}, HostEnv: s.hostEnv, Events: j.Events,
 			Secrets: j.Secrets, NoNative: s.noNative, Caches: s.caches, Artifacts: j.Artifacts, RunID: j.Run.ID, Config: s.config,
 			Untrusted: j.Run.Untrusted})
 	}

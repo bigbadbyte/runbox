@@ -1,0 +1,24 @@
+# The soak instance's hub runner config (RFC 011 slice 4): the adapter's
+# config.yaml format, without the CI keys (no driver, url or credentials).
+# Installed as /etc/rbxsoak/config.yaml; the instance name (RUNBOX_INSTANCE=
+# rbxsoak) makes the containers rbxsoak-*, the state /var/lib/rbxsoak-hub and
+# the network rbxsoak-ci (made by install.sh).
+# room for every soak job at once (a job with services holds 2 sandboxes);
+# past it, jobs wait for room (hubrun retries admission)
+maxRunners: 12
+runner:
+  runtime: auto                      # sysbox-runc here; runc only if sysbox is missing
+  image: ubuntu:noble                # default job image (has bash)
+  jobImages: [alpine:3, busybox:1.36, httpd:2-alpine]
+  resources:
+    max: {cpus: 2, memoryMB: 2048}
+volumes:
+  # runbox `volumes: [{name: data, path: …}]`: a host directory, writable
+  data: {hostPath: /var/lib/rbxsoak/volumes/data, mountPath: /mnt/data, mode: rwx}
+aux:
+  # runs-on: big lands here (only big: a profile whose labels hold all of
+  # a job's runs-on labels gets it, so plain linux stays on the root)
+  big:
+    labels: [big]
+    runner:
+      jobImages: [alpine:3, node:22]

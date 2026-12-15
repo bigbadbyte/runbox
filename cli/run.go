@@ -32,7 +32,10 @@ type RunContext struct {
 	Source  []byte
 	Workdir string
 	Secrets map[string]string
-	Env     map[string]string // the caller's environment
+	Env     map[string]string // the steps' base environment (runbox run: the caller's)
+	// HostEnv is this process's environment, for the runner's own settings
+	// (e.g. the hub runner's RUNBOX_INSTANCE); never given to steps.
+	HostEnv map[string]string
 	Events  func(instance string, e agent.Event)
 	// NoNative: run every action as it is (-native=false).
 	NoNative bool
@@ -249,7 +252,7 @@ func newRunner(name string, rc RunContext) (exec.Runner, error) {
 
 // prepare reads secrets, inputs and vars and builds the run contexts.
 func (c runCmd) prepare(ctx context.Context, file string, src []byte, w *spec.Workflow, f runFlags) (RunContext, map[string]any, error) {
-	rc := RunContext{File: file, Source: src, Workdir: f.workdir, Env: envMap(c.environ()), NoNative: !f.native,
+	rc := RunContext{File: file, Source: src, Workdir: f.workdir, Env: envMap(c.environ()), HostEnv: envMap(c.environ()), NoNative: !f.native,
 		Caches: cacheStore(f.cacheDir), Artifacts: artifactStore(f.artDir), RunID: strconv.FormatInt(time.Now().UnixNano(), 10),
 		Config: f.config, Untrusted: f.untrusted}
 	if rc.Workdir == "" {

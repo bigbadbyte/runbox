@@ -62,7 +62,31 @@ covering every feature and handling it flawlessly, then the same with GitHub job
   errors). Resolution is a pure function over the probe results, tested without a daemon.
 - Slice 2 adds `cli.RegisterRunner("hub", …)` in a package of the adapter module, plus the
   config flag; the server's in-process workers and `runbox worker` use it the same way.
+- Slice 4: `deploy/soak/` (`bundle.sh` builds static `runbox` + `runbox-agent` and packs them
+  with `config.yaml`, `rbxsoak.service`, `install.sh`, `uninstall.sh`, `soak.sh` and the suite).
+  Instance `rbxsoak`: unit `rbxsoak.service`, API `127.0.0.1:18740`, `/opt/rbxsoak`,
+  `/etc/rbxsoak` (tokens, secrets key, hooks, environments), `/var/lib/rbxsoak(-hub)`, network
+  `rbxsoak-ci`, containers `rbxsoak-*`; no host firewall rules. `soak.sh [rounds]` drives the
+  suite over the API (submit, webhooks, cancel, rerun, approve) and checks states, logs and
+  leftovers. The runner reads its own settings (`RUNBOX_INSTANCE`, `RUNBOX_AGENT`) from
+  `RunContext.HostEnv` (the process environment; steps never see it).
 - Each slice gated, committed and pushed on `claude/job-spec`.
+
+## Soak findings (fixed, 2026-12-15)
+- Server workers ignored `RUNBOX_INSTANCE` (they get an empty step env): `RunContext.HostEnv`.
+- A missing `-workdir` failed every run (`stat …: no such file`): the worker makes it (0700).
+- Runner errors (`create sandbox: …`) never reached the server's run log: the run's end
+  event `error` now lists them (`<instance>: <err>`, after the timed-out jobs).
+- A run with more parallel jobs than the hub's sandbox quota failed the extra jobs
+  (`admission refused`): hubrun waits for room (the refusal's retry-after, 0.1–5 s) until the
+  job's context ends.
+- Job `timeout-minutes` and cancel left the job running (and its sandbox) on Docker, which
+  can't signal an exec'd process: hubrun removes the sandbox when the signal is unsupported;
+  an instance stopped before its report ends cancelled (exec turns a timeout into failure).
+- Soak config: an aux profile labelled `[linux, big]` took every `runs-on: linux` job, so it
+  is `[big]`; `maxRunners: 12` fits a round.
+- Not exercised: private-registry `credentials` (no registry on the host; covered by the
+  RFC 010 unit and live tests).
 
 ## Acceptance criteria
 - [x] `auto` resolves to the first available allowed runtime; a host without any fails with
@@ -73,7 +97,8 @@ covering every feature and handling it flawlessly, then the same with GitHub job
 - [x] Untrusted runs: refused by `local`, run under the `untrusted` preset by `hub` (each
   profile has an untrusted twin `<name>_u`: preset required, any backend incl. gvisor/kata, no
   host volumes; hub workers carry `untrusted` by default).
-- [ ] Soak suite passes on the deployed instance, every feature exercised; failures fixed.
+- [x] Soak suite passes on the deployed instance, every feature exercised; failures fixed
+  (2026-12-15: `soak.sh 3`, 126 checks, 0 failed, no sandbox left).
 - [ ] GitHub jobs on the instance (after Q24).
 - [ ] Gate green; caps; ≥ 90 % coverage; docs (README, examples, config schema) updated.
 

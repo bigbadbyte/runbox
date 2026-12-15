@@ -1,0 +1,39 @@
+# Soak (RFC 011): host volumes (volumes:, the profile's "data"), runbox
+# caches: and actions/cache, artifacts between jobs. Run twice: the second
+# run restores the caches the first saved (soak.sh checks "cache-hit").
+# Expect: succeeded.
+on: workflow_dispatch
+jobs:
+  write:
+    runs-on: linux
+    volumes: [{name: data, path: /data}]
+    caches: [{key: "soak-${{ github.workflow }}-v1", paths: [cachedir]}]
+    steps:
+      - shell: bash
+        run: |
+          set -eu
+          date +%s%N > /data/stamp && cat /data/stamp
+          if [ -f cachedir/f ]; then echo "cache-hit runbox $(cat cachedir/f)"; else mkdir -p cachedir; echo one > cachedir/f; fi
+          mkdir -p out && echo "artifact-body" > out/a.txt && echo two > out/b.txt
+      - uses: actions/cache@v4
+        id: ac
+        with: {path: ac, key: "soak-actions-cache-v1"}
+      - shell: bash
+        run: |
+          if [ "${{ steps.ac.outputs.cache-hit }}" = true ]; then echo "cache-hit actions $(cat ac/f)"; else mkdir -p ac; echo x > ac/f; fi
+      - uses: actions/upload-artifact@v4
+        with: {name: out, path: out/}
+  read:
+    runs-on: linux
+    needs: write
+    volumes: [{name: data, path: /data, readOnly: true}]
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: out, path: got}
+      - shell: bash
+        run: |
+          set -eu
+          test "$(cat got/a.txt)" = artifact-body && test "$(cat got/b.txt)" = two
+          test -s /data/stamp
+          if touch /data/nope 2>/dev/null; then echo "read-only volume was writable"; exit 1; fi
+          echo storage-ok

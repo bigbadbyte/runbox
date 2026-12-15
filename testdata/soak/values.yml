@@ -1,0 +1,29 @@
+# Soak (RFC 011): vars and secrets from the server (global and per
+# workflow), secret masking, the job allow-list (secrets: […]), inputs.
+# soak.sh sets vars SOAK_VAR=global, workflow:values SOAK_WF=wf and secrets
+# SOAK_SECRET, SOAK_OTHER. Expect: succeeded, and no secret value in the log.
+on:
+  workflow_dispatch:
+    inputs:
+      n: {type: number, default: 2}
+      who: {type: string, required: true}
+jobs:
+  all:
+    runs-on: linux
+    steps:
+      - shell: bash
+        run: |
+          set -eu
+          test "${{ vars.SOAK_VAR }}" = global
+          test "${{ vars.SOAK_WF }}" = wf
+          test "${{ inputs.n }}" = 3 && test "${{ inputs.who }}" = soak
+          test -n "${{ secrets.SOAK_SECRET }}"
+          echo "secret is ${{ secrets.SOAK_SECRET }}"
+          echo "base64: $(printf %s '${{ secrets.SOAK_SECRET }}' | base64)"
+  narrowed:
+    runs-on: linux
+    secrets: [SOAK_OTHER]
+    steps:
+      - shell: bash
+        run: |
+          test -z "${{ secrets.SOAK_SECRET }}" && test -n "${{ secrets.SOAK_OTHER }}" && echo narrowed-ok

@@ -119,9 +119,11 @@ var results = map[exec.Result]store.State{exec.Success: store.Succeeded, exec.Fa
 
 // end is a run's end from its report. A failed job whose failures are all
 // timeouts ends timed-out; so does a failed run whose failed jobs all did.
+// Error names the timed-out jobs and the errors runners gave (a sandbox
+// that could not start, …), which no step's log holds.
 func end(rep *exec.Report) ledger.End {
 	e := ledger.End{State: results[rep.Result], Jobs: map[string]store.State{}}
-	var late []string
+	var late, why []string
 	failed := 0
 	for _, jr := range rep.Jobs {
 		e.Jobs[jr.ID] = results[jr.Result]
@@ -129,18 +131,34 @@ func end(rep *exec.Report) ledger.End {
 			continue
 		}
 		failed++
+		why = append(why, jobErrors(jr)...)
 		if timedOut(jr) {
 			e.Jobs[jr.ID] = store.TimedOut
 			late = append(late, jr.ID)
 		}
 	}
 	if len(late) > 0 {
-		e.Error = "timeout-minutes: " + strings.Join(late, ", ")
+		why = append([]string{"timeout-minutes: " + strings.Join(late, ", ")}, why...)
 		if len(late) == failed {
 			e.State = store.TimedOut
 		}
 	}
+	e.Error = strings.Join(why, "; ")
 	return e
+}
+
+// jobErrors are a failed job's errors other than timeouts, "<name>: <err>".
+func jobErrors(jr *exec.JobReport) []string {
+	var out []string
+	if jr.Err != nil {
+		out = append(out, jr.ID+": "+jr.Err.Error())
+	}
+	for _, in := range jr.Instances {
+		if in.Err != nil && !errors.Is(in.Err, exec.ErrTimeout) {
+			out = append(out, in.Name+": "+in.Err.Error())
+		}
+	}
+	return out
 }
 
 // timedOut: every failed instance of the job ran past its timeout.

@@ -1,0 +1,8 @@
+# Soak (RFC 011): cancel. soak.sh cancels the run while "long" sleeps.
+# Expect: cancelled, and no rbxsoak-* sandbox left after it.
+on: workflow_dispatch
+jobs:
+  long:
+    runs-on: linux
+    steps:
+      - run: echo started-long && sleep 600

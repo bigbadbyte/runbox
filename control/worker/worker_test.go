@@ -85,6 +85,7 @@ func jobStates(r store.Run) string {
 
 func TestRun(t *testing.T) {
 	f := newFixture(t, ok)
+	f.w.Dir += "/missing/yet" // made on first use
 	f.submit(t, "r1", wf)
 	ran, err := f.w.Once(bg)
 	if !ran || err != nil {

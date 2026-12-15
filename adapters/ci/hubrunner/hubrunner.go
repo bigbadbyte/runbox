@@ -62,7 +62,7 @@ func (f *factory) runner(rc cli.RunContext) (exec.Runner, error) {
 	if rc.Config == "" {
 		return nil, errors.New("-runner hub: needs -config (the sandbox profiles)")
 	}
-	b, err := f.hub(rc.Env[EnvInstance], rc.Config, rc.Env)
+	b, err := f.hub(rc.HostEnv[EnvInstance], rc.Config, rc.HostEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +72,7 @@ func (f *factory) runner(rc cli.RunContext) (exec.Runner, error) {
 	}
 	return hubrun.New(hubrun.Config{Hub: b.hub, Client: Client, Profile: root, ProfileFor: profileFor,
 		Agent: AgentPath, Prefix: prefixOf(rc.RunID), File: rc.File, Source: rc.Source, Secrets: rc.Secrets,
-		Workdir: Workdir, NoNative: rc.NoNative, AgentEnv: agentEnv(rc.Env), Events: rc.Events,
+		Workdir: Workdir, NoNative: rc.NoNative, AgentEnv: agentEnv(rc.HostEnv), Events: rc.Events,
 		Caches: rc.Caches, Artifacts: rc.Artifacts, RunID: rc.RunID}), nil
 }
 

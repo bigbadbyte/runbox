@@ -1,0 +1,15 @@
+# Soak (RFC 011): triggers. Registered as "triggers"; soak.sh delivers signed
+# GitHub webhooks: a push to main (runs, trusted), a push to "other" (filtered
+# out: no run), a fork pull request (runs untrusted: no secrets; under the
+# untrusted preset, which no backend on this host meets, Q44: fails closed)
+# and a same-repo pull request (trusted). Expect per delivery as above.
+on:
+  push: {branches: [main]}
+  pull_request: {types: [opened]}
+jobs:
+  ev:
+    runs-on: linux
+    steps:
+      - run: |
+          echo "event=${{ github.event_name }} ref=${{ github.ref }}"
+          test -z "${{ secrets.SOAK_SECRET }}" && echo no-secret || echo has-secret

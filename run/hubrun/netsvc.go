@@ -33,7 +33,7 @@ func (n NetworkServices) Start(ctx context.Context, job hub.Handle, name string,
 			Name: serviceName(name, i, s.Key), Agent: hub.Agent{Env: s.Env},
 			Start: hub.StartPart{Image: s.Image, Service: true, NetworkOf: string(job), Mounts: s.Mounts,
 				ImageAuth: s.Auth, Resources: s.Resources}}
-		h, _, err := n.Hub.Create(ctx, n.Client, j)
+		h, err := create(ctx, n.Hub, n.Client, j)
 		if err != nil {
 			return out, fmt.Errorf("service %s: %w", s.Key, err)
 		}

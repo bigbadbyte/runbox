@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ jobs:
 `
 	f := newFixture(t, func(ctx context.Context, in exec.Instance) exec.Outcome {
 		if in.Job.ID == "bad" {
-			return exec.Outcome{Result: exec.Failure}
+			return exec.Outcome{Result: exec.Failure, Err: errors.New("create sandbox: no backend")}
 		}
 		return block(ctx, in)
 	})
@@ -64,6 +65,10 @@ jobs:
 	}
 	if r, _ := f.st.GetRun(bg, "r1"); r.State != store.Failed || jobStates(r) != "timed-out failed" {
 		t.Fatalf("%+v", r)
+	}
+	// the runner's error reaches the run's log
+	if ev := lastEvent(t, f); !strings.Contains(ev, "timeout-minutes: slow; bad: create sandbox: no backend") {
+		t.Fatal(ev)
 	}
 }
 

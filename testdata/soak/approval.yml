@@ -1,0 +1,12 @@
+# Soak (RFC 011): an environment with a reviewer. Pushed to the registry and
+# fired by a signed push webhook to main (soak.sh), so the run has ref
+# refs/heads/main: it waits; soak.sh approves it. Expect: waiting, then
+# succeeded.
+on:
+  push: {branches: [main]}
+jobs:
+  deploy:
+    runs-on: linux
+    environment: prod
+    steps:
+      - run: test "${{ github.ref }}" = refs/heads/main && echo deployed

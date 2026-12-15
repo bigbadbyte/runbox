@@ -1,0 +1,16 @@
+# Soak (RFC 011): deployment environments. staging: any ref, no review;
+# prod: only main, needs reviewer "soak". Submitted with no ref (dispatch),
+# so prod is refused. Expect: failed; "stage" succeeds with its environment
+# secret, "deploy" refused.
+on: workflow_dispatch
+jobs:
+  stage:
+    runs-on: linux
+    environment: staging
+    steps:
+      - run: test "${{ secrets.SOAK_ENV }}" = staging-secret && echo staged
+  deploy:
+    runs-on: linux
+    environment: prod
+    steps:
+      - run: echo must-not-run

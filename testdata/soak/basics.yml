@@ -1,0 +1,67 @@
+# Soak (RFC 011): matrix (include/exclude), needs, outputs, env files,
+# if:, expressions, step outputs, continue-on-error, retry, defaults,
+# GITHUB_ENV/PATH, a job-level container and runs-on routing.
+# Expect: succeeded.
+on: workflow_dispatch
+env: {TOP: top}
+defaults:
+  run: {shell: bash}
+jobs:
+  gen:
+    runs-on: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+        os: [a, b]
+        exclude: [{n: 3, os: b}]
+        include: [{n: 9, os: c, extra: yes}]
+    outputs:
+      last: ${{ steps.o.outputs.v }}
+    steps:
+      - id: o
+        run: |
+          set -eu
+          test "$TOP" = top
+          echo "v=${{ matrix.n }}${{ matrix.os }}" >> "$GITHUB_OUTPUT"
+          echo "matrix ${{ matrix.n }} ${{ matrix.os }} ${{ matrix.extra || 'no' }}"
+  envfiles:
+    runs-on: linux
+    steps:
+      - run: |
+          mkdir -p "$HOME/bin"
+          printf '#!/bin/sh\necho from-path\n' > "$HOME/bin/soaktool"
+          chmod +x "$HOME/bin/soaktool"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          echo "FROMENV=yes" >> "$GITHUB_ENV"
+      - run: test "$FROMENV" = yes && test "$(soaktool)" = from-path
+      - id: flaky
+        continue-on-error: true
+        run: exit 3
+      - if: steps.flaky.outcome == 'failure' && steps.flaky.conclusion == 'success'
+        run: echo continue-on-error-ok
+      - name: retried
+        retry: {attempts: 3, backoff: 1s}
+        run: |
+          n=$(cat /tmp/tries 2>/dev/null || echo 0); echo $((n+1)) > /tmp/tries
+          test "$n" -ge 1
+      - if: ${{ false }}
+        run: exit 1
+      - run: test "${{ format('{0}-{1}', 'a', 1) }}" = a-1 && test "${{ toJSON(fromJSON('[1,2]')) }}" != ""
+  in-container:
+    runs-on: [big]
+    needs: [gen, envfiles]
+    container: alpine:3
+    steps:
+      - shell: sh
+        run: |
+          test -f /etc/alpine-release
+          echo "needs output: ${{ needs.gen.outputs.last }}"
+          test -n "${{ needs.gen.outputs.last }}"
+          test "${{ needs.envfiles.result }}" = success
+  always:
+    runs-on: linux
+    needs: in-container
+    if: always()
+    steps:
+      - run: test "${{ needs.in-container.result }}" = success

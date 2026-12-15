@@ -126,6 +126,17 @@ func (w *Worker) Once(ctx context.Context) (bool, error) {
 	return true, w.handle(ctx, l)
 }
 
+// workspace makes a run's workspace under Dir, making Dir (0700) first if
+// it is missing.
+func (w *Worker) workspace() (string, error) {
+	if w.Dir != "" {
+		if err := os.MkdirAll(w.Dir, 0o700); err != nil {
+			return "", err
+		}
+	}
+	return os.MkdirTemp(w.Dir, "run-")
+}
+
 // handle runs a leased run to its end.
 func (w *Worker) handle(ctx context.Context, l sched.Lease) error {
 	run, err := w.Ledger.Start(ctx, l)
@@ -135,7 +146,7 @@ func (w *Worker) handle(ctx context.Context, l sched.Lease) error {
 	if err != nil {
 		return fmt.Errorf("worker: run %s: %w", l.ID, err)
 	}
-	dir, err := os.MkdirTemp(w.Dir, "run-")
+	dir, err := w.workspace()
 	if err != nil {
 		return w.fail(ctx, l, err)
 	}

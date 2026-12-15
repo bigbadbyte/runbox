@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -97,7 +98,7 @@ func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
 		return exec.Outcome{Result: exec.Failure, Err: err}
 	}
 	j.Start.Hosts = hostsFor(svcs)
-	h, _, err := r.cfg.Hub.Create(ctx, r.cfg.Client, j)
+	h, err := create(ctx, r.cfg.Hub, r.cfg.Client, j)
 	if err != nil {
 		return exec.Outcome{Result: failOrCancel(ctx), Err: fmt.Errorf("create sandbox: %w", err)}
 	}
@@ -186,12 +187,25 @@ func (r *Runner) runAgent(ctx context.Context, h hub.Handle, in exec.Instance) e
 		})
 		io.Copy(io.Discard, pr) //nolint:errcheck // drain so the agent never blocks
 	}()
-	stop := context.AfterFunc(ctx, func() { proc.Signal(syscall.SIGTERM) }) //nolint:errcheck // best effort
+	stop := context.AfterFunc(ctx, func() { r.interrupt(h, proc) })
 	st, err := proc.Wait(context.WithoutCancel(ctx))
 	stop()
 	pw.Close()
 	wg.Wait()
-	return outcome(end, st, errors.Join(err, decErr), stderr.String())
+	o := outcome(end, st, errors.Join(err, decErr), stderr.String())
+	if end == nil && ctx.Err() != nil {
+		o.Result = exec.Cancelled // stopped before it could report
+	}
+	return o
+}
+
+// interrupt stops the agent: SIGTERM (it cancels its step and reports).
+// A backend that can't signal an exec'd process (Docker) has the sandbox
+// removed instead, which ends the agent without a report.
+func (r *Runner) interrupt(h hub.Handle, proc sandbox.Process) {
+	if err := proc.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		_ = r.cfg.Hub.Delete(context.Background(), r.cfg.Client, h) // the hub retries removals
+	}
 }
 
 // event handles one agent event: requests are answered (not passed

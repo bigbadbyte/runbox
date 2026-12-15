@@ -248,6 +248,10 @@ func TestNewWorkersNoNative(t *testing.T) {
 	if !got.NoNative || got.Caches != caches || got.Artifacts != arts || got.RunID != "r7" || got.Config != "c.yaml" {
 		t.Fatalf("%+v", got)
 	}
+	// the runner sees this process's environment, the steps none of it
+	if got.HostEnv["PATH"] == "" || len(got.Env) != 0 {
+		t.Fatalf("%v %v", got.HostEnv["PATH"], got.Env)
+	}
 }
 
 // TestRunCacheDir: -cache-dir lets the local runner run caches:, the

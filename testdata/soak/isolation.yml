@@ -1,0 +1,18 @@
+# Soak (RFC 011): isolation. The job must not see the host: no Docker
+# socket, no host state, not the host's hostname, root only inside its user
+# namespace (sysbox), its own network. Expect: succeeded.
+on: workflow_dispatch
+jobs:
+  box:
+    runs-on: linux
+    steps:
+      - shell: bash
+        run: |
+          set -eu
+          test ! -e /var/run/docker.sock
+          test ! -e /var/lib/gha-scaleset && test ! -e /etc/gha-scaleset && test ! -e /home/bbb
+          test ! -e /var/lib/rbxsoak/state.db
+          echo "uid_map: $(cat /proc/self/uid_map | tr -s ' ')"
+          awk '$1==0 && $2==0 {exit 1}' /proc/self/uid_map
+          test ! -e /runbox/agent || test ! -w /runbox/agent
+          echo isolation-ok

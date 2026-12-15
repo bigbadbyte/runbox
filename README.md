@@ -486,7 +486,12 @@ ceiling, not free room booked across runs). A `runbox` CI pool sends its runners
 `runner.resources.max` the same way, so its demand counts only runs its sandboxes can hold.
 A job that runs past its `timeout-minutes` (default 360) is stopped and ends `timed-out`; the run
 ends `timed-out` when every failed job timed out (else `failed`), and its last event names the
-jobs. `-run-timeout` on `runbox worker` / `runbox server start` caps a whole run the same way.
+jobs and the errors runners gave (e.g. `build: create sandbox: …`), which no step's log holds.
+`-run-timeout` on `runbox worker` / `runbox server start` caps a whole run the same way.
+The workers make `-workdir` (0700) if it is missing. A runner reads its own settings (the hub
+runner's `RUNBOX_INSTANCE`, `RUNBOX_AGENT`) from the server's environment; steps never see it.
+The hub runner waits for room when the hub's sandbox quota (`maxRunners`) is full, and on
+cancel or timeout removes a job's sandbox if the backend can't signal the agent (Docker).
 Secrets are write-only: the API lists their names, and only the worker holding a run's lease
 gets that run's secrets (those its jobs declare with `secrets:`, or all if a job declares
 none); logs show them as `***`. A job in an environment reads that environment's scope over the
@@ -494,6 +499,16 @@ workflow's; a job whose environment doesn't allow the run's ref (the trigger's; 
 when `branches` is set) fails without running. A run that uses an environment with reviewers
 waits, unqueued, until one approves it (one approval for the whole run, QUESTIONS.md Q39). The secrets file is encrypted (AES-256-GCM) with the key file;
 without the key it reveals nothing but its size. Keep the key file readable by the server only.
+
+**Soak instance** (RFC 011): `deploy/soak/bundle.sh [dir]` builds a tarball (static `runbox`
+with the hub runner and SQLite, `runbox-agent`, config, unit, scripts and the `testdata/soak/`
+suite). In the unpacked dir, `sudo ./install.sh` starts `rbxsoak.service`: its own containers
+(`rbxsoak-*`), network (`rbxsoak-ci`), state (`/var/lib/rbxsoak*`), config (`/etc/rbxsoak`) and
+API (`127.0.0.1:18740`), beside a live runbox without touching it. `sudo ./soak.sh [rounds]`
+runs every suite workflow over the API and checks the outcome each one's header states
+(matrix, needs, outputs, services, volumes, caches, artifacts, vars, secrets, timeouts, cancel,
+re-run, environments, approval, webhooks, untrusted, isolation); it exits 0 only if all pass
+and no sandbox is left. `sudo ./uninstall.sh` removes it all.
 
 ### Host layer (`hub`)
 

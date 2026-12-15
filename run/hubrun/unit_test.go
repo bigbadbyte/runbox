@@ -137,7 +137,7 @@ func TestCancelSignalsAgent(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	go cancel()
 	o := runOne(t, s, ctx, plain)
-	if !s.signalled || o.Result != exec.Failure {
+	if !s.signalled || o.Result != exec.Cancelled {
 		t.Fatalf("%+v", o)
 	}
 	s = &stub{createErr: errBoom}

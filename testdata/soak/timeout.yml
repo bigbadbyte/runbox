@@ -1,0 +1,24 @@
+# Soak (RFC 011): timeout-minutes on a step and on a job.
+# Expect: failed; job "step" and "job" fail by timeout, "after" is skipped,
+# "fine" succeeds.
+on: workflow_dispatch
+jobs:
+  step:
+    runs-on: linux
+    steps:
+      - timeout-minutes: 0.05
+        run: sleep 60
+  job:
+    runs-on: linux
+    timeout-minutes: 0.1
+    steps:
+      - run: sleep 60
+  after:
+    runs-on: linux
+    needs: job
+    steps:
+      - run: echo never
+  fine:
+    runs-on: linux
+    steps:
+      - run: echo fine

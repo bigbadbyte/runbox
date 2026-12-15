@@ -1,0 +1,38 @@
+[Unit]
+Description=runbox soak instance (RFC 011): server + hub runner, isolated from runbox 1.0
+After=network-online.target docker.service sysbox.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+# Own instance: containers rbxsoak-*, network rbxsoak-ci, state
+# /var/lib/rbxsoak(-hub), API on loopback port 18740. Nothing here touches
+# runbox.service, gha-ci or the host firewall.
+Environment=RUNBOX_INSTANCE=rbxsoak
+Environment=RUNBOX_AGENT=/opt/rbxsoak/bin/runbox-agent
+ExecStart=/opt/rbxsoak/bin/runbox server start \
+  -listen 127.0.0.1:18740 \
+  -tokens /etc/rbxsoak/tokens \
+  -store sqlite:/var/lib/rbxsoak/state.db \
+  -runner hub -config /etc/rbxsoak/config.yaml -workers 4 \
+  -workdir /var/lib/rbxsoak/work \
+  -logs /var/lib/rbxsoak/logs \
+  -artifacts /var/lib/rbxsoak/artifacts \
+  -cache-dir /var/lib/rbxsoak/cache \
+  -vars /var/lib/rbxsoak/vars.json \
+  -secrets /var/lib/rbxsoak/secrets.db -secrets-key /etc/rbxsoak/secrets.key \
+  -hooks /etc/rbxsoak/hooks.json \
+  -environments /etc/rbxsoak/environments.json
+KillSignal=SIGTERM
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=5
+StateDirectory=rbxsoak
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+
+[Install]
+WantedBy=multi-user.target

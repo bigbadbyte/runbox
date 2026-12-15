@@ -98,7 +98,7 @@ func TestRunWorkflow(t *testing.T) {
 	cfg, exe := fixture(t, twoProfiles)
 	f := &factory{deps: testDeps(e, exe)}
 	env := map[string]string{"RUNBOX_NODE": "/usr/bin/node", "HOME": "/x"}
-	r, err := f.runner(cli.RunContext{Config: cfg, Env: env, File: "w.yml", Source: []byte(workflow), RunID: "7"})
+	r, err := f.runner(cli.RunContext{Config: cfg, HostEnv: env, File: "w.yml", Source: []byte(workflow), RunID: "7"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func firstKey(f *factory) string {
 func TestImageNotAllowed(t *testing.T) {
 	e := &sandboxtest.Engine{RuntimeList: []string{"sysbox-runc"}, Handler: (&recorder{}).handle}
 	cfg, exe := fixture(t, "runner: {image: busybox:1.36}\n")
-	r, err := (&factory{deps: testDeps(e, exe)}).runner(cli.RunContext{Config: cfg, Env: map[string]string{}, RunID: "1"})
+	r, err := (&factory{deps: testDeps(e, exe)}).runner(cli.RunContext{Config: cfg, HostEnv: map[string]string{}, RunID: "1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestRunnerErrors(t *testing.T) {
 			if env == nil {
 				env = map[string]string{}
 			}
-			_, err := (&factory{deps: d}).runner(cli.RunContext{Config: tc.cfg, Env: env})
+			_, err := (&factory{deps: d}).runner(cli.RunContext{Config: tc.cfg, HostEnv: env})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("%v, want %q", err, tc.want)
 			}
@@ -219,7 +219,7 @@ func TestAgentAndInstance(t *testing.T) {
 	e := &sandboxtest.Engine{RuntimeList: []string{"sysbox-runc"}, Handler: (&recorder{}).handle}
 	d := testDeps(e, "/nonexistent/runbox")
 	env := map[string]string{EnvAgent: agentPath, EnvInstance: "rbxtest"}
-	r, err := (&factory{deps: d}).runner(cli.RunContext{Config: cfg, Env: env, RunID: "1"})
+	r, err := (&factory{deps: d}).runner(cli.RunContext{Config: cfg, HostEnv: env, RunID: "1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestUntrusted(t *testing.T) {
 	e := &sandboxtest.Engine{RuntimeList: []string{"sysbox-runc", "runsc"}, Handler: (&recorder{}).handle}
 	cfg, exe := fixture(t, twoProfiles+"volumes: {data: {hostPath: /srv/d, mountPath: /d}}\n")
 	f := &factory{deps: testDeps(e, exe)}
-	r, err := f.runner(cli.RunContext{Config: cfg, Env: map[string]string{}, RunID: "1", Untrusted: true})
+	r, err := f.runner(cli.RunContext{Config: cfg, HostEnv: map[string]string{}, RunID: "1", Untrusted: true})
 	if err != nil {
 		t.Fatal(err)
 	}

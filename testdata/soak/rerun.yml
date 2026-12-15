@@ -1,0 +1,15 @@
+# Soak (RFC 011): re-run. "ok" always succeeds; "flip" fails unless the
+# volume holds a marker soak.sh writes after the first run. Expect: the run
+# fails, rerun -failed succeeds (only "flip" again).
+on: workflow_dispatch
+jobs:
+  ok:
+    runs-on: linux
+    steps:
+      - run: echo ok
+  flip:
+    runs-on: linux
+    needs: ok
+    volumes: [{name: data, path: /data, readOnly: true}]
+    steps:
+      - run: test -f /data/rerun-marker && echo flipped
