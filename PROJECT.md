@@ -49,6 +49,7 @@ Owner decisions that shape the work (QUESTIONS.md):
 | `cli`, `cmd/runbox` | the `runbox` command tree |
 | `adapters/ci` (own module) | generic CI layer (RFC 002) |
 | `adapters/gha` (own module) | GitHub Actions frontend `sandbox-adapter-gha` |
+| `deploy/soak`, `testdata/soak` | soak test instance `rbxsoak` (bundle, install, unit, driver `soak.sh`) and its workflow suite (RFC 011) |
 | `rfc/` | tickets: `backlog/`, `wip/`, `on_hold/`, `archive/` |
 
 ## Commands
@@ -57,6 +58,8 @@ Owner decisions that shape the work (QUESTIONS.md):
   per package, import ban). Size caps (DEVELOPMENT.md §2.6) are checked in review.
 - Root-only tests: `scripts/test-root.sh [pkg ...]` (throwaway containers only).
 - Live tests: `scripts/test-docker-live.sh [sysbox|gvisor]`, `scripts/test-gha-adapter-live.sh`, `scripts/test-runbox-live.sh` (RFC 005 end to end).
+- Soak (on a server, beside a live runbox): `deploy/soak/bundle.sh DIR`, then in `DIR/rbxsoak`
+  `sudo ./install.sh && sudo ./soak.sh [rounds]`; `sudo ./uninstall.sh` removes it (README).
 - Goldens: `go test ./spec -run 'Corpus|SchemaGolden' -update`; `hub` schema; backend table
   `SANDBOX_UPDATE_README=1 go test -run TestBackendTableCurrent .`.
 - Go: the core module is `go 1.25.0`; run Go commands in each module's directory.
