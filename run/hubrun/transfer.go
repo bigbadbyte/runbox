@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 
@@ -96,4 +97,22 @@ func (rp *replies) close() {
 	if rp != nil {
 		rp.once.Do(func() { rp.pw.Close() })
 	}
+}
+
+// seed copies Seed into the box's workspace (the agent unpacks it there).
+func (r *Runner) seed(ctx context.Context, h hub.Handle) error {
+	if r.cfg.Seed == "" {
+		return nil
+	}
+	if ents, err := os.ReadDir(r.cfg.Seed); err != nil || len(ents) == 0 {
+		return nil //nolint:nilerr // nothing to copy
+	}
+	pr, pw := io.Pipe()
+	go func() { pw.CloseWithError(pack.Pack(pw, []string{r.cfg.Seed})) }()
+	err := boxPacker{r: r, h: h}.Unpack(ctx, pr, []string{r.cfg.Workdir})
+	pr.Close()
+	if err != nil {
+		return fmt.Errorf("workspace %s: %w", r.cfg.Seed, err)
+	}
+	return nil
 }

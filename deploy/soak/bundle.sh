@@ -18,7 +18,10 @@ mkdir -p "$tree/bin"
 (cd "$repo/adapters/ci" && CGO_ENABLED=0 go build -trimpath -o "$tree/bin/runbox" ./cmd/runbox)
 (cd "$repo" && CGO_ENABLED=0 go build -trimpath -o "$tree/bin/runbox-agent" ./cmd/runbox-agent)
 cp "$repo"/deploy/soak/{config.yaml,rbxsoak.service,install.sh,uninstall.sh,soak.sh} "$tree/"
+cp "$repo"/deploy/soak/examples.sh "$tree/"
 cp -r "$repo/testdata/soak" "$tree/suite"
+cp -r "$repo/examples" "$tree/examples"
+cp -r "$repo/testdata/examples-ws" "$tree/examples-ws"
 echo "$ver" >"$tree/VERSION"
 tar -C "$out" -czf "$out/rbxsoak-$ver.tar.gz" rbxsoak
 echo "$out/rbxsoak-$ver.tar.gz"

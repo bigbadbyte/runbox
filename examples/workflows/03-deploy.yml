@@ -6,6 +6,7 @@
 # Values per environment:
 #   runbox secrets set -scope environment:production DEPLOY_KEY < key
 #   runbox vars set -scope environment:production URL https://example.com
+# A local `runbox run` has no environment rules: both jobs run at once.
 name: deploy
 on:
   push: {branches: [main]}

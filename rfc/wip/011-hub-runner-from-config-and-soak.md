@@ -85,6 +85,11 @@ covering every feature and handling it flawlessly, then the same with GitHub job
   an instance stopped before its report ends cancelled (exec turns a timeout into failure).
 - Soak config: an aux profile labelled `[linux, big]` took every `runs-on: linux` job, so it
   is `[big]`; `maxRunners: 12` fits a round.
+- Live example runs (`deploy/soak/examples.sh`, examples/workflows): a `container: golang`
+  job found no `go`: hubrun gave the agent a fixed `PATH`, hiding the image's; it now sends
+  none (the engine keeps the image's; the agent falls back to the usual one). The box's
+  workspace started empty, so `runbox run -runner hub` couldn't build the directory it ran in:
+  hubrun copies `Seed` (the run's `-workdir`) into it first, as `-runner local` uses it.
 - Not exercised: private-registry `credentials` (no registry on the host; covered by the
   RFC 010 unit and live tests).
 
@@ -98,7 +103,8 @@ covering every feature and handling it flawlessly, then the same with GitHub job
   profile has an untrusted twin `<name>_u`: preset required, any backend incl. gvisor/kata, no
   host volumes; hub workers carry `untrusted` by default).
 - [x] Soak suite passes on the deployed instance, every feature exercised; failures fixed
-  (2026-12-15: `soak.sh 3`, 126 checks, 0 failed, no sandbox left).
+  (2026-12-15: `soak.sh 3`, 126 checks, 0 failed, no sandbox left); the four examples run
+  live (`examples.sh`: Go CI with Postgres, matrix release, deploy, nightly on node:22).
 - [ ] GitHub jobs on the instance (after Q24).
 - [ ] Gate green; caps; ≥ 90 % coverage; docs (README, examples, config schema) updated.
 

@@ -172,3 +172,54 @@ func TestArtifactsAcrossJobs(t *testing.T) {
 		t.Fatal(names)
 	}
 }
+
+const seedFlow = `on: push
+jobs:
+  a:
+    runs-on: x
+    steps:
+      - shell: sh
+        run: cat src/f
+`
+
+func runSeed(t *testing.T, packFail bool, seed string) (*exec.Report, []string) {
+	t.Helper()
+	w, _ := spec.Parse("w.yml", []byte(seedFlow))
+	p, err := plan.New(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var logs []string
+	r := New(Config{Hub: newHub(t, boxHandler(t, packFail)), Client: "cli", Profile: "ci", Agent: "/a", Prefix: "t",
+		File: "w.yml", Source: []byte(seedFlow), Workdir: t.TempDir(), Seed: seed, Events: func(_ string, e agent.Event) {
+			mu.Lock()
+			defer mu.Unlock()
+			logs = append(logs, e.Text)
+		}})
+	return exec.Run(context.Background(), p, exec.Config{Runner: r}), logs
+}
+
+// Seed (runbox run's directory) is in the box's workspace before the steps.
+func TestSeedWorkspace(t *testing.T) {
+	seed := t.TempDir()
+	if err := os.MkdirAll(seed+"/src", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(seed+"/src/f", []byte("seeded\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rep, logs := runSeed(t, false, seed); rep.Result != exec.Success || !strings.Contains(strings.Join(logs, "|"), "seeded") {
+		t.Fatal(rep.Result, logs)
+	}
+	rep, _ := runSeed(t, true, seed)
+	if in := rep.Jobs[0].Instances[0]; rep.Result != exec.Failure || in.Err == nil || !strings.Contains(in.Err.Error(), "no space") {
+		t.Fatal(rep.Result, in.Err)
+	}
+	// an empty or missing seed is skipped: the step runs (and fails on its own)
+	for _, s := range []string{t.TempDir(), seed + "/none"} {
+		if rep, _ := runSeed(t, true, s); rep.Jobs[0].Instances[0].Err != nil {
+			t.Fatal(s, rep.Jobs[0].Instances[0].Err)
+		}
+	}
+}

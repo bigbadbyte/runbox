@@ -19,6 +19,10 @@ warnings and validates it against the workflow schema; `adapters/ci/config` vali
 configs against the config schema; `adapters/ci/hubrunner` loads them and runs every workflow
 on a fake engine with nothing refused.
 
+Live, on the soak host: `deploy/soak/examples.sh` (in the soak bundle) runs all four with
+`runbox run -runner hub` in a copy of a small Go/Node project
+([testdata/examples-ws](../testdata/examples-ws)) and checks each one's log.
+
 ```sh
 runbox run -runner hub -config examples/hub/01-two-profiles.yaml examples/workflows/01-go-ci.yml
 runbox submit -input version=1.2.3 -f examples/workflows/02-matrix-release.yml

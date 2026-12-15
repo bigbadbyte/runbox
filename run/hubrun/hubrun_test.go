@@ -240,3 +240,11 @@ func TestEndToEndCredentials(t *testing.T) {
 		t.Fatalf("auths %v", auths)
 	}
 }
+
+// The agent gets no PATH of the runner's: the box keeps its image's.
+func TestAgentEnvKeepsImagePath(t *testing.T) {
+	r := New(Config{AgentEnv: map[string]string{"RUNBOX_NODE": "/n"}})
+	if got := strings.Join(r.agentEnv(), " "); got != "HOME=/root RUNBOX_NODE=/n" {
+		t.Fatal(got)
+	}
+}

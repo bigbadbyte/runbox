@@ -85,6 +85,9 @@ func realMain(stdin io.Reader, stdout, stderr io.Writer, environ []string, host 
 		return agent.ExitBadInput
 	}
 	env := envMap(environ)
+	if env["PATH"] == "" {
+		env["PATH"] = DefaultPath
+	}
 	src, base := actions.FromEnv(env)
 	cfg := agent.Config{
 		Host:     host,
@@ -105,6 +108,10 @@ func realMain(stdin io.Reader, stdout, stderr io.Writer, environ []string, host 
 	}
 	return agent.ExitCode(res.Conclusion)
 }
+
+// DefaultPath is the agent's PATH when its environment has none (a backend
+// whose exec does not keep the image's).
+const DefaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 func envMap(environ []string) map[string]string {
 	out := make(map[string]string, len(environ))

@@ -72,7 +72,7 @@ func (f *factory) runner(rc cli.RunContext) (exec.Runner, error) {
 	}
 	return hubrun.New(hubrun.Config{Hub: b.hub, Client: Client, Profile: root, ProfileFor: profileFor,
 		Agent: AgentPath, Prefix: prefixOf(rc.RunID), File: rc.File, Source: rc.Source, Secrets: rc.Secrets,
-		Workdir: Workdir, NoNative: rc.NoNative, AgentEnv: agentEnv(rc.HostEnv), Events: rc.Events,
+		Workdir: Workdir, Seed: rc.Workdir, NoNative: rc.NoNative, AgentEnv: agentEnv(rc.HostEnv), Events: rc.Events,
 		Caches: rc.Caches, Artifacts: rc.Artifacts, RunID: rc.RunID}), nil
 }
 

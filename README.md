@@ -274,7 +274,9 @@ keys (no `url`, driver or credentials). Every profile is a sandbox profile. A jo
 first `aux` profile whose labels hold all its `runs-on` labels, else to the root profile. Its
 isolation follows `runner.runtime` (`auto`: the first of `runner.runtimePrecedence` the host
 runs; `host` is not offered here). A job runs in `runner.image`, or in a `container:` image
-listed in `runner.jobImages`; resources up to `runner.resources.max`. The in-box agent is
+listed in `runner.jobImages`; resources up to `runner.resources.max`. Each job's box starts
+with a copy of the run's directory (`-workdir`, default the current one) as its workspace, as
+`-runner local` uses it, and the image's own `PATH` (golang's `go` is found). The in-box agent is
 `$RUNBOX_AGENT` (default: `runbox-agent` next to `runbox`, a static Linux build of
 `cmd/runbox-agent`). `RUNBOX_INSTANCE=<name>` gives a second install its own container prefix,
 state directory and network default (`<name>-ci`, which must exist). `-config` works the same

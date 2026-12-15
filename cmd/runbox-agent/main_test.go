@@ -176,3 +176,12 @@ func TestPackFilesCmd(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
+// Without a PATH (a backend whose exec doesn't keep the image's), the agent
+// uses DefaultPath, so steps still find sh and the usual tools.
+func TestRealMainDefaultPath(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := realMain(input(t, "a"), &out, &errb, []string{"NAME=box"}, agent.OSHost{TempDir: t.TempDir()}); code != 0 {
+		t.Fatalf("%d %s %s", code, out.String(), errb.String())
+	}
+}

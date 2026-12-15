@@ -52,9 +52,13 @@ type Config struct {
 	Source     []byte // the workflow's text (the agent parses it again)
 	Secrets    map[string]string
 	Workdir    string // the workspace inside the box
+	// Seed, if set, is a host directory copied into Workdir before each
+	// job (runbox run: the directory it runs in, as -runner local uses it).
+	// A missing or empty one is skipped.
+	Seed string
 	// NoNative runs every action as it is (agent.Config.NoNative).
 	NoNative bool
-	// AgentEnv is more of the agent's environment, over PATH and HOME: such
+	// AgentEnv is more of the agent's environment, over HOME: such
 	// as RUNBOX_NODE (the box's Node) and RUNBOX_ACTIONS_* (where actions
 	// come from).
 	AgentEnv map[string]string
@@ -110,6 +114,9 @@ func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
 			return exec.Outcome{Result: failOrCancel(ctx), Err: err}
 		}
 		in.Contexts = withServices(in.Contexts, started)
+	}
+	if err := r.seed(ctx, h); err != nil {
+		return exec.Outcome{Result: failOrCancel(ctx), Err: err}
 	}
 	return r.runAgent(ctx, h, in)
 }
@@ -225,9 +232,11 @@ func (r *Runner) event(ctx context.Context, name string, e agent.Event, end **ag
 	return nil
 }
 
-// agentEnv is the agent's environment: PATH, HOME, then AgentEnv.
+// agentEnv is the agent's environment: HOME, then AgentEnv. No PATH: the
+// engine keeps the image's (golang's has /usr/local/go/bin), as GitHub's
+// container jobs do; the agent falls back to the usual one without it.
 func (r *Runner) agentEnv() []string {
-	env := map[string]string{"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root"}
+	env := map[string]string{"HOME": "/root"}
 	for k, v := range r.cfg.AgentEnv {
 		env[k] = v
 	}
