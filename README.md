@@ -264,6 +264,9 @@ $ runbox run -runner local -input n=3 -var ENV=dev -secret-file secrets.env ci.y
 $ runbox run -runner hub -config /etc/runbox/config.yaml ci.yml   # each job in its own sandbox
 ```
 
+Examples, tested against both schemas and run on a fake engine: [examples/](examples/README.md)
+(workflows and a hub runner config); every feature at once: [testdata/soak](testdata/soak).
+
 `-runner local` runs the steps unboxed on this host. `-runner hub -config FILE` (RFC 011; the
 binary from `adapters/ci/cmd/runbox`, which also links the SQLite store) runs each job in a
 Docker sandbox of a hub built from the adapter's `config.yaml`: the same file, without the CI

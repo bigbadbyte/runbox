@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=../../adapters/gha/config.schema.json
+#
+# 20 - runbox's hub runner (RFC 011): this file format, but for runbox's own
+# jobs, not GitHub's. No url, app or token: no CI system is involved.
+#
+#   runbox server start -runner hub -config /etc/runbox/config.yaml -workers 4 …
+#   runbox run -runner hub -config /etc/runbox/config.yaml ci.yml
+#
+# A job goes to the first aux profile whose labels hold all of its runs-on
+# labels, else to the root. Give each aux profile a label of its own: one
+# labelled [linux, gpu] would also take every plain `runs-on: linux` job.
+maxRunners: 8          # sandboxes at once (a job with services holds more); jobs past it wait
+
+runner:
+  runtime: auto                                  # first of runtimePrecedence this host runs
+  runtimePrecedence: [sysbox-runc, runc]         # root only
+  image: ubuntu:noble                            # a job without container: runs here
+  jobImages: [alpine:3, golang:1.25, postgres:17, redis:7]   # container: and services: may also use these
+  resources:
+    max: {cpus: 8, memoryMB: 16384}              # resources: / --cpus --memory are capped here
+
+volumes:
+  # runbox `volumes: [{name: gomod, path: /go/pkg/mod}]` mounts this host directory
+  gomod: {hostPath: /srv/runbox/gomod, mountPath: /go/pkg/mod, mode: rwx}
+  # read-only reference data (extra volumes default to rx)
+  fixtures: {hostPath: /srv/runbox/fixtures, mountPath: /fixtures}
+
+aux:
+  # runs-on: heavy: the full root limits and node:22
+  heavy:
+    labels: [heavy]
+    runner:
+      jobImages: [node:22]
+  # runs-on: small: aux profiles may only lower the root's limits
+  small:
+    labels: [small]
+    runner:
+      jobImages: [alpine:3]
+      resources:
+        max: {cpus: 1, memoryMB: 1024}

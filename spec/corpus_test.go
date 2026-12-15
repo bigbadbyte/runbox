@@ -52,3 +52,22 @@ func golden(t *testing.T, path, got string) {
 		t.Errorf("%s differs (go test ./spec -run %s -update):\n%s", path, t.Name(), got)
 	}
 }
+
+// The runbox examples (examples/workflows) and the soak suite parse with no
+// errors and no warnings: every key they use is supported.
+func TestExamplesParseClean(t *testing.T) {
+	ex, _ := filepath.Glob("../examples/workflows/*.yml")
+	soak, _ := filepath.Glob("../testdata/soak/*.yml")
+	if len(ex) < 4 || len(soak) == 0 {
+		t.Fatal(ex, soak)
+	}
+	for _, f := range append(ex, soak...) {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ds := Parse(filepath.Base(f), src); ds.String() != "" {
+			t.Errorf("%s:\n%s", f, ds)
+		}
+	}
+}

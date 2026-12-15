@@ -49,6 +49,7 @@ Owner decisions that shape the work (QUESTIONS.md):
 | `cli`, `cmd/runbox` | the `runbox` command tree |
 | `adapters/ci` (own module) | generic CI layer (RFC 002) |
 | `adapters/gha` (own module) | GitHub Actions frontend `sandbox-adapter-gha` |
+| `examples/` | runbox workflow examples and hub runner configs (tested in `spec`, `adapters/ci/config`, `adapters/ci/hubrunner`) |
 | `deploy/soak`, `testdata/soak` | soak test instance `rbxsoak` (bundle, install, unit, driver `soak.sh`) and its workflow suite (RFC 011) |
 | `rfc/` | tickets: `backlog/`, `wip/`, `on_hold/`, `archive/` |
 

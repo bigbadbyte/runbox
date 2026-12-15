@@ -1,0 +1,36 @@
+# 01 - Go CI on runbox: build and test with a module cache, a Postgres
+# service and the test report kept as an artifact.
+#
+#   runbox run -runner hub -config /etc/runbox/config.yaml 01-go-ci.yml     # here, now
+#   runbox submit -f 01-go-ci.yml                                            # on a server
+#
+# The hub config must allow postgres:17 and golang:1.25 (runner.jobImages)
+# and have a "gomod" volume (examples/hub/01-two-profiles.yaml).
+name: go-ci
+on:
+  push: {branches: [main]}
+  pull_request: {types: [opened, synchronize]}
+jobs:
+  test:
+    runs-on: linux
+    container: golang:1.25
+    timeout-minutes: 20
+    resources: {cpus: 2, memoryMB: 4096}           # runbox: what the job's sandbox gets
+    caches:                                          # runbox: kept by the server between runs
+      - {key: "go-build-${{ hashFiles('go.sum') }}", paths: [~/.cache/go-build], restore-keys: go-build-}
+    volumes: [{name: gomod, path: /go/pkg/mod}]      # runbox: a host directory from the hub profile
+    services:
+      db:
+        image: postgres:17
+        env: {POSTGRES_PASSWORD: test}
+        ports: ["5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:test@db:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - run: go vet ./...
+      - run: go test -race -json ./... > report.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: test-report, path: report.json}

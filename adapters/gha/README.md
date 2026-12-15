@@ -140,7 +140,7 @@ use for `container:` and `services:` besides `runner.image`; CI runners ignore i
 the first aux profile whose labels hold all its `runs-on` labels, else the root: an aux profile
 labelled `[linux, big]` also takes every plain `runs-on: linux` job, so give it a label of its
 own (`[big]`). `maxRunners` caps the sandboxes at once (a job with services holds more than
-one); jobs past it wait. Example: `deploy/soak/config.yaml`. See the
+one); jobs past it wait. Examples: [examples/hub](../../examples/hub), `deploy/soak/config.yaml`. See the
 [runbox README](../../README.md#running-workflows-run-runbox-run).
 
 **Fail closed.** A key whose feature isn't ported yet (`config.Unported`, empty today: every

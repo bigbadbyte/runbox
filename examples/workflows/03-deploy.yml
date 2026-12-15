@@ -1,0 +1,28 @@
+# 03 - Deploy through environments: staging at once, production only from
+# main and only after a reviewer approves (runbox approve <run>).
+#
+# Server side (runbox server start -environments envs.json):
+#   {"staging": {}, "production": {"branches": ["main"], "reviewers": ["alice", "bob"]}}
+# Values per environment:
+#   runbox secrets set -scope environment:production DEPLOY_KEY < key
+#   runbox vars set -scope environment:production URL https://example.com
+name: deploy
+on:
+  push: {branches: [main]}
+concurrency: {group: deploy, cancel-in-progress: false}
+jobs:
+  staging:
+    runs-on: linux
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./deploy.sh "${{ vars.URL }}"
+        env: {DEPLOY_KEY: "${{ secrets.DEPLOY_KEY }}"}
+  production:
+    runs-on: linux
+    needs: staging
+    environment: production                          # the run waits here for a reviewer
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./deploy.sh "${{ vars.URL }}"
+        env: {DEPLOY_KEY: "${{ secrets.DEPLOY_KEY }}"}

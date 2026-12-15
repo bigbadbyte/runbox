@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -199,11 +200,13 @@ func TestSchemaGolden(t *testing.T) {
 func TestSchemaAcceptsCorpus(t *testing.T) {
 	s, m := loadSchema(t)
 	files, _ := filepath.Glob("testdata/gha/*/*.y*ml")
-	soak, _ := filepath.Glob("../testdata/soak/*.yml") // the soak suite (RFC 011): runbox extensions in use
-	if len(soak) == 0 {
-		t.Fatal("no soak suite")
+	// the soak suite (RFC 011) and the examples: runbox extensions in use
+	soak, _ := filepath.Glob("../testdata/soak/*.yml")
+	ex, _ := filepath.Glob("../examples/workflows/*.yml")
+	if len(soak) == 0 || len(ex) == 0 {
+		t.Fatal("no soak suite or examples")
 	}
-	for _, f := range append(files, soak...) {
+	for _, f := range slices.Concat(files, soak, ex) {
 		src, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

@@ -1,0 +1,19 @@
+# 04 - Nightly housekeeping on a schedule, on the "heavy" profile (its
+# isolation comes from the hub config, not the job), with a
+# hard time limit; a second workflow chains off it with workflow_run.
+#
+#   runbox workflows push -name nightly 04-nightly.yml    # the server fires it by cron
+name: nightly
+on:
+  schedule: [{cron: "30 2 * * *"}]
+  workflow_dispatch: {}
+jobs:
+  soak:
+    runs-on: heavy                                   # the hub's aux profile labelled heavy
+    container: node:22
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci && npm run test:long
+      - if: failure()
+        run: echo "::error::nightly failed on ${{ github.sha }}"

@@ -1,0 +1,48 @@
+# 02 - A release build: a matrix of targets, outputs passed between jobs,
+# artifacts collected by a later job, retries for a flaky upload.
+#
+#   runbox submit -input version=1.2.3 02-matrix-release.yml
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      version: {type: string, required: true}
+jobs:
+  build:
+    runs-on: linux
+    container: golang:1.25
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [linux, darwin]
+        arch: [amd64, arm64]
+        exclude: [{os: darwin, arch: amd64}]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          GOOS=${{ matrix.os }} GOARCH=${{ matrix.arch }} \
+            go build -ldflags "-X main.version=${{ inputs.version }}" -o dist/app-${{ matrix.os }}-${{ matrix.arch }} .
+      - uses: actions/upload-artifact@v4
+        with: {name: "app-${{ matrix.os }}-${{ matrix.arch }}", path: dist/}
+  checksums:
+    runs-on: linux
+    needs: build
+    outputs:
+      sums: ${{ steps.sum.outputs.sums }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {path: dist, merge-multiple: true}
+      - id: sum
+        run: |
+          (cd dist && sha256sum *) > SHA256SUMS
+          echo "sums=$(base64 -w0 SHA256SUMS)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with: {name: checksums, path: SHA256SUMS}
+  publish:
+    runs-on: linux
+    needs: checksums
+    secrets: [RELEASE_TOKEN]                        # runbox: this job sees only this secret
+    steps:
+      - name: upload
+        retry: {attempts: 3, backoff: 10s}           # runbox: re-run a failed step
+        run: echo "${{ needs.checksums.outputs.sums }}" | base64 -d   # replace with your upload
