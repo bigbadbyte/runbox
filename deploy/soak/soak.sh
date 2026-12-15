@@ -6,7 +6,9 @@
 #
 #   sudo ./soak.sh [rounds]       (from the bundle dir; default 1 round)
 #
-# Exit 0 only if every check of every round passed. Leaves no sandbox.
+# Exit 0 only if every check of every round passed. Leaves no sandbox. The
+# leftover checks count every rbxsoak-* container: run examples.sh (same
+# prefix) before or after, not alongside, or they fail on its sandboxes.
 set -uo pipefail
 cd "$(dirname "$0")"
 
