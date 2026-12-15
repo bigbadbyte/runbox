@@ -70,7 +70,9 @@ covering every feature and handling it flawlessly, then the same with GitHub job
 - [x] `runbox run -runner hub -config …` runs a workflow in sysbox sandboxes (live, 2026-12-15:
   matrix + outputs + masked secret on the root profile, `container: alpine:3` routed to an aux
   profile by `runs-on`, instance `rbxtest`, no leftovers).
-- [ ] Untrusted runs: refused by `local`, run under the `untrusted` preset by `hub`.
+- [x] Untrusted runs: refused by `local`, run under the `untrusted` preset by `hub` (each
+  profile has an untrusted twin `<name>_u`: preset required, any backend incl. gvisor/kata, no
+  host volumes; hub workers carry `untrusted` by default).
 - [ ] Soak suite passes on the deployed instance, every feature exercised; failures fixed.
 - [ ] GitHub jobs on the instance (after Q24).
 - [ ] Gate green; caps; ≥ 90 % coverage; docs (README, examples, config schema) updated.

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/control/store"
 	"github.com/bigbadbyte/runbox/control/worker"
 	"github.com/bigbadbyte/runbox/run/exec"
@@ -205,6 +206,29 @@ func TestRunNative(t *testing.T) {
 	run(t, runRoot(files), "", "run", "-runner", "test-native", "-native=false", "-config", "/etc/c.yaml", "w.yml")
 	if len(got) != 2 || got[0].NoNative || !got[1].NoNative || got[0].Config != "" || got[1].Config != "/etc/c.yaml" {
 		t.Fatal(got)
+	}
+}
+
+// The local runner has no sandbox: it refuses untrusted runs (Q32).
+func TestLocalRefusesUntrusted(t *testing.T) {
+	r := run(t, runRoot(map[string]string{"w.yml": runWF}), "", "run", "-runner", "local", "-untrusted", "w.yml")
+	if r.code != ExitFail || !strings.Contains(r.stderr, "untrusted") {
+		t.Fatalf("%+v", r)
+	}
+	ws, err := newWorkers(workerSpec{runner: "local", workdir: t.TempDir(), prefix: "p-", n: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws[0].Runner(worker.Job{Run: store.Run{ID: "r", Untrusted: true}}); !errors.Is(err, ErrUntrustedUnboxed) {
+		t.Fatal(err)
+	}
+	if strings.Join(ws[0].Labels, ",") != sched.AnyLabel {
+		t.Fatal(ws[0].Labels)
+	}
+	RegisterSandboxRunner("test-boxed", func(RunContext) (exec.Runner, error) { return nil, nil })
+	ws, _ = newWorkers(workerSpec{runner: "test-boxed", workdir: t.TempDir(), prefix: "p-", n: 1})
+	if strings.Join(ws[0].Labels, ",") != sched.AnyLabel+","+sched.UntrustedLabel {
+		t.Fatal(ws[0].Labels)
 	}
 }
 

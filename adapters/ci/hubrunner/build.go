@@ -36,6 +36,8 @@ type built struct {
 	root   string  // the root profile's hub name
 	routes []route // aux profiles, in config order
 	res    *config.Resolved
+	// untrusted maps each profile's hub name to its untrusted twin's.
+	untrusted map[string]string
 }
 
 // route is one aux profile's hub name and labels.
@@ -102,22 +104,25 @@ func load(path string, env map[string]string) (*config.Resolved, error) {
 
 // start builds the hub profiles and client, and starts the hub.
 func start(res *config.Resolved, bs runtimes, agentPath string) (*built, error) {
-	reg, err := sandbox.NewRegistry(bs.ordered()...)
+	all := bs.ordered()
+	reg, err := sandbox.NewRegistry(all...)
 	if err != nil {
 		return nil, err
 	}
 	hc := hub.Config{Registry: reg, Profiles: map[string]hub.Profile{}, Clients: map[string]hub.Client{}}
-	b := &built{res: res}
+	b := &built{res: res, untrusted: map[string]string{}}
 	var names []string
 	for _, p := range res.Profiles {
 		rt, err := app.RuntimeFor(p.Config)
 		if err != nil {
 			return nil, err
 		}
-		n := app.NamesOf(p.ID).Profile
+		n, u := app.NamesOf(p.ID).Profile, untrustedName(p.ID)
 		hc.Profiles[n] = profileOf(p, rt, agentPath)
+		hc.Profiles[u] = untrustedOf(hc.Profiles[n], backendNames(all))
 		hc.StopGrace = max(hc.StopGrace, p.Run.Timeouts.Stop.Duration)
-		names = append(names, n)
+		names = append(names, n, u)
+		b.untrusted[n] = u
 		if p.ID == config.DefaultProfile {
 			b.root = n
 		} else {
@@ -136,6 +141,9 @@ func start(res *config.Resolved, bs runtimes, agentPath string) (*built, error) 
 	b.hub = h
 	return b, errors.Join(rep.Errors...)
 }
+
+// untrustedFor is profileFor's untrusted twin.
+func (b *built) untrustedFor(labels []string) string { return b.untrusted[b.profileFor(labels)] }
 
 // profileFor is the first aux profile whose labels hold every runs-on
 // label (case-insensitive), else the root profile.

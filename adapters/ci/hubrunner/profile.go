@@ -1,6 +1,8 @@
 package hubrunner
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"strconv"
 
@@ -31,6 +33,36 @@ func profileOf(p config.Profile, rt app.Runtime, agentPath string) hub.Profile {
 		Overridable: hub.Overrides{Fields: overrides(r)},
 	}
 }
+
+// untrustedOf is p for untrusted runs (fork pull requests, Q32): the
+// untrusted preset is required, so only a backend that has it may run the
+// job (any registered one, else the job fails saying why); no host
+// volumes.
+func untrustedOf(p hub.Profile, backends []string) hub.Profile {
+	req, _ := sandbox.Preset(UntrustedPreset)
+	p.Require = sandbox.Require(p.Require, req)
+	p.Backends = backends
+	p.Volumes = nil
+	return p
+}
+
+// UntrustedPreset is the isolation preset untrusted runs require.
+const UntrustedPreset = "untrusted"
+
+// untrustedName is profile id's untrusted twin's hub name: "<name>_u"
+// ("_" is never in a profile's own name), shortened with a hash past the
+// hub's 32 characters.
+func untrustedName(id string) string {
+	n := app.NamesOf(id).Profile + "_u"
+	if len(n) > maxHubName {
+		sum := sha256.Sum256([]byte(id))
+		n = n[:maxHubName-11] + "-" + hex.EncodeToString(sum[:4]) + "_u"
+	}
+	return n
+}
+
+// maxHubName is the hub's limit on profile names.
+const maxHubName = 32
 
 // volumesOf are the extra directory volumes, by name; read-only unless
 // their mode has w.

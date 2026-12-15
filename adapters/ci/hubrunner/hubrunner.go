@@ -46,7 +46,7 @@ const (
 // from, the box's Node and Docker).
 var passEnv = []string{agent.EnvNode, agent.EnvDocker, "RUNBOX_ACTIONS_URL", "RUNBOX_ACTIONS_TOKEN"}
 
-func init() { cli.RegisterRunner(Name, defaultFactory.runner) }
+func init() { cli.RegisterSandboxRunner(Name, defaultFactory.runner) }
 
 // factory builds runners over hubs it caches by instance and config file.
 type factory struct {
@@ -66,7 +66,11 @@ func (f *factory) runner(rc cli.RunContext) (exec.Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	return hubrun.New(hubrun.Config{Hub: b.hub, Client: Client, Profile: b.root, ProfileFor: b.profileFor,
+	root, profileFor := b.root, b.profileFor
+	if rc.Untrusted {
+		root, profileFor = b.untrusted[b.root], b.untrustedFor
+	}
+	return hubrun.New(hubrun.Config{Hub: b.hub, Client: Client, Profile: root, ProfileFor: profileFor,
 		Agent: AgentPath, Prefix: prefixOf(rc.RunID), File: rc.File, Source: rc.Source, Secrets: rc.Secrets,
 		Workdir: Workdir, NoNative: rc.NoNative, AgentEnv: agentEnv(rc.Env), Events: rc.Events,
 		Caches: rc.Caches, Artifacts: rc.Artifacts, RunID: rc.RunID}), nil

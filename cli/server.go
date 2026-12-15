@@ -316,11 +316,12 @@ func newWorkers(s workerSpec) ([]*worker.Worker, error) {
 	}
 	runner := func(j worker.Job) (exec.Runner, error) {
 		return factory(RunContext{File: j.Run.Workflow, Source: j.Run.Source, Workdir: j.Workdir, Env: map[string]string{}, Events: j.Events,
-			Secrets: j.Secrets, NoNative: s.noNative, Caches: s.caches, Artifacts: j.Artifacts, RunID: j.Run.ID, Config: s.config})
+			Secrets: j.Secrets, NoNative: s.noNative, Caches: s.caches, Artifacts: j.Artifacts, RunID: j.Run.ID, Config: s.config,
+			Untrusted: j.Run.Untrusted})
 	}
 	var out []*worker.Worker
 	for i := range s.n {
-		out = append(out, &worker.Worker{Name: fmt.Sprint(s.prefix, i+1), Labels: []string{sched.AnyLabel}, Runner: runner, Dir: s.workdir,
+		out = append(out, &worker.Worker{Name: fmt.Sprint(s.prefix, i+1), Labels: workerLabels(s.runner), Runner: runner, Dir: s.workdir,
 			Heartbeat: 10 * time.Second})
 	}
 	return out, nil

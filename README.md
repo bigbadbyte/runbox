@@ -408,8 +408,10 @@ runbox server start -tokens tokens -store sqlite:state.db -runner local -hooks h
 # so do release, issues, issue_comment, merge_group and workflow_run (types:; workflow_run also
 # workflows: and branches:). A runbox run that ends fires on.workflow_run of the registered
 # workflows naming it (at most 3 in a chain), as a forge's workflow_run delivery does.
-# A fork pull request runs untrusted: no secrets, and only workers started with -label untrusted
-# lease it (give that label only to isolating workers; in-process workers never take it).
+# A fork pull request runs untrusted: no secrets, and only workers with the label untrusted lease
+# it. Workers of -runner hub have it by default (with -label: add it yourself) and run each such
+# job under the untrusted preset (host_kernel_shielded: gvisor or kata; no backend with it = the
+# job fails). -runner local refuses untrusted runs (runbox run -untrusted too).
 
 # remote workers: another host runs the server's queued runs over the API
 runbox server token host1 workers:run          # a worker-only token (can't submit or read runs)

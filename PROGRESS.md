@@ -100,8 +100,9 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   precedence (`runner.runtime: auto`, root `runner.runtimePrecedence`, boot probe report,
   `-check-runtimes`) done; slice 2 `-runner hub -config` done (`adapters/ci/hubrunner`,
   `config.ResolveLocal`, `runner.jobImages`, binary `adapters/ci/cmd/runbox` = hub runner +
-  SQLite; live on sysbox, instance `rbxtest`, network `rbxtest-ci` made by hand). Next: slice 3
-  untrusted enforcement; slice 4 bundle + separate server instance + `testdata/soak/` suite.
-  GitHub jobs wait on Q24.
+  SQLite; live on sysbox, instance `rbxtest`, network `rbxtest-ci` made by hand); slice 3
+  untrusted enforcement done (`local` refuses; hub `_u` twin profiles need the preset; live:
+  fails closed here, Q44). Next: slice 4 bundle + separate server instance + `testdata/soak/`
+  suite. GitHub jobs wait on Q24.
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

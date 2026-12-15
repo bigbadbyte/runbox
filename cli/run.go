@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bigbadbyte/runbox/control/sched"
 	"github.com/bigbadbyte/runbox/run/agent"
 	"github.com/bigbadbyte/runbox/run/exec"
 	"github.com/bigbadbyte/runbox/run/logs"
@@ -43,7 +45,14 @@ type RunContext struct {
 	// Config is the runner's configuration file (-config; "": none): the
 	// hub runner's sandbox profiles.
 	Config string
+	// Untrusted: the run comes from an untrusted source (a fork pull
+	// request; -untrusted). A runner without a sandbox must refuse it; a
+	// sandboxing runner runs it under the strictest isolation (Q32).
+	Untrusted bool
 }
+
+// ErrUntrustedUnboxed: a runner without a sandbox got an untrusted run.
+var ErrUntrustedUnboxed = errors.New("an untrusted run needs a sandboxing runner (e.g. -runner hub); this runner has no sandbox")
 
 // configUsage is the -config flag's help.
 const configUsage = "the runner's configuration file (-runner hub: the sandbox profiles, the adapter's config.yaml)"
@@ -62,7 +71,31 @@ func cacheStore(dir string) store.Caches {
 var (
 	runnersMu sync.RWMutex
 	runners   = map[string]RunnerFactory{}
+	// sandboxing are the runners that box every job and enforce
+	// RunContext.Untrusted themselves.
+	sandboxing = map[string]bool{}
 )
+
+// RegisterSandboxRunner adds a runner that runs every job in a sandbox
+// and runs untrusted runs under the strictest isolation: workers using it
+// also lease untrusted runs (sched.UntrustedLabel).
+func RegisterSandboxRunner(name string, f RunnerFactory) {
+	RegisterRunner(name, f)
+	runnersMu.Lock()
+	defer runnersMu.Unlock()
+	sandboxing[name] = true
+}
+
+// workerLabels are the default labels of a runner's workers: any run, and
+// untrusted ones too if the runner sandboxes.
+func workerLabels(runner string) []string {
+	runnersMu.RLock()
+	defer runnersMu.RUnlock()
+	if sandboxing[runner] {
+		return []string{sched.AnyLabel, sched.UntrustedLabel}
+	}
+	return []string{sched.AnyLabel}
+}
 
 // RegisterRunner adds a runner by name; duplicates panic.
 func RegisterRunner(name string, f RunnerFactory) {
@@ -95,7 +128,7 @@ type runFlags struct {
 	jobs, inputs, vars, secretFiles, secretEnvs multiFlag
 	runner, workdir, logDir, cacheDir, artDir   string
 	config                                      string
-	dryRun, quiet, native                       bool
+	dryRun, quiet, native, untrusted            bool
 }
 
 func (c runCmd) Run(ctx context.Context, args []string, io IO) int {
@@ -112,6 +145,7 @@ func (c runCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.workdir, "workdir", "", "the workspace (default: the current directory)")
 	fs.StringVar(&f.config, "config", "", configUsage)
 	fs.BoolVar(&f.dryRun, "dry-run", false, "print the plan and exit")
+	fs.BoolVar(&f.untrusted, "untrusted", false, "run as an untrusted run (as a fork pull request's): the strictest sandbox; unboxed runners refuse it")
 	fs.BoolVar(&f.quiet, "q", false, "print only job results, not step logs")
 	fs.BoolVar(&f.native, "native", true, nativeUsage)
 	fs.StringVar(&f.cacheDir, "cache-dir", "", cacheDirUsage)
@@ -217,7 +251,7 @@ func newRunner(name string, rc RunContext) (exec.Runner, error) {
 func (c runCmd) prepare(ctx context.Context, file string, src []byte, w *spec.Workflow, f runFlags) (RunContext, map[string]any, error) {
 	rc := RunContext{File: file, Source: src, Workdir: f.workdir, Env: envMap(c.environ()), NoNative: !f.native,
 		Caches: cacheStore(f.cacheDir), Artifacts: artifactStore(f.artDir), RunID: strconv.FormatInt(time.Now().UnixNano(), 10),
-		Config: f.config}
+		Config: f.config, Untrusted: f.untrusted}
 	if rc.Workdir == "" {
 		wd, err := c.getwd()
 		if err != nil {

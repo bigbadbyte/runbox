@@ -15,6 +15,7 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 	"github.com/bigbadbyte/runbox/cli"
 	"github.com/bigbadbyte/runbox/engine"
+	"github.com/bigbadbyte/runbox/hub"
 	"github.com/bigbadbyte/runbox/run/exec"
 	"github.com/bigbadbyte/runbox/run/plan"
 	"github.com/bigbadbyte/runbox/sandboxtest"
@@ -240,6 +241,41 @@ func TestVolumesOf(t *testing.T) {
 	})
 	if !got["ro"].ReadOnly || got["rw"].ReadOnly || got["rw"].Path != "/srv/rw" || len(got) != 2 {
 		t.Fatal(got)
+	}
+}
+
+// An untrusted run needs the untrusted preset: on sysbox only, it fails
+// naming what is missing and makes no sandbox.
+func TestUntrusted(t *testing.T) {
+	e := &sandboxtest.Engine{RuntimeList: []string{"sysbox-runc", "runsc"}, Handler: (&recorder{}).handle}
+	cfg, exe := fixture(t, twoProfiles+"volumes: {data: {hostPath: /srv/d, mountPath: /d}}\n")
+	f := &factory{deps: testDeps(e, exe)}
+	r, err := f.runner(cli.RunContext{Config: cfg, Env: map[string]string{}, RunID: "1", Untrusted: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := spec.Parse("w.yml", []byte("on: push\njobs:\n  a:\n    runs-on: big\n    steps: [{run: x}]\n"))
+	out := r.RunJob(context.Background(), exec.Instance{Job: w.Jobs[0], Contexts: map[string]any{}})
+	if out.Result != exec.Failure || out.Err == nil || !strings.Contains(out.Err.Error(), "host_kernel_shielded") || len(e.Runs()) != 0 {
+		t.Fatalf("%+v %d", out, len(e.Runs()))
+	}
+	b := f.built[firstKey(f)]
+	if b.untrustedFor([]string{"big"}) != "gha-big_u" || b.untrusted[b.root] != "gha_u" {
+		t.Fatal(b.untrusted)
+	}
+}
+
+// The untrusted twin requires the preset, may use any backend, and
+// offers no host volumes; its name fits the hub's limit.
+func TestUntrustedProfile(t *testing.T) {
+	p := untrustedOf(hub.Profile{Backends: []string{"sysbox"}, Volumes: map[string]hub.HostVolume{"d": {Path: "/d"}}}, []string{"sysbox", "kata"})
+	want, _ := sandbox.Preset(UntrustedPreset)
+	if p.Volumes != nil || len(p.Backends) != 2 || p.Require.Missing(want).Len() != 0 {
+		t.Fatalf("%+v", p)
+	}
+	long := untrustedName(strings.Repeat("x", 32))
+	if len(long) != 32 || !strings.HasSuffix(long, "_u") {
+		t.Fatal(long)
 	}
 }
 

@@ -4,6 +4,22 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q44. Untrusted runs on this server: no backend meets the `untrusted` preset
+
+- **RFC:** [011](rfc/wip/011-hub-runner-from-config-and-soak.md) (slice 3); Q32.
+- **Blocking:** no.
+- **Context:** the hub runner runs untrusted runs under the `untrusted` preset (hardened +
+  `host_kernel_shielded` = `userns`, `tenant_uid_isolation`, `syscall_filter`,
+  `host_kernel_shielded`). On this host: sysbox lacks `host_kernel_shielded` and
+  `tenant_uid_isolation`; gVisor (runsc, registered) lacks `userns` and `tenant_uid_isolation`;
+  kata needs `/dev/kvm` (absent). So every untrusted job fails with `isolation_unavailable`
+  (checked live 2026-12-15). That is safe but means fork pull requests never run here.
+- **Default used:** keep the preset as is (fail closed).
+- **Alternatives:** (1) require only `host_kernel_shielded` + `syscall_filter` for untrusted
+  runs (gVisor qualifies: the workload never reaches the host kernel; its sentry runs as host
+  root with reduced capabilities); (2) a config key choosing the requirement (root-only, never
+  below a floor); (3) enable nested KVM on the VPS for kata.
+
 ## Q43. Job services on the hub runner: how they are networked and what is honoured
 
 - **RFC:** [008](rfc/archive/008-services-volumes-caches.md) slice 4.
@@ -234,7 +250,8 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 - **Answered 2026-12-15 (owner):** "enforce is OK" — alternative (1): untrusted runs always get
   the strictest sandbox settings whatever the worker, and a worker without a sandbox refuses
-  them. To build (not started).
+  them. Built in RFC 011 slice 3: `-runner local` refuses untrusted runs; `-runner hub` runs
+  them under the `untrusted` preset (or fails the job), and its workers lease them by default.
 
 - **RFC:** [009](rfc/archive/009-control-plane-follow-ups.md) (slice 5), RFC 005 design 8.
 - **Blocking:** no.
