@@ -83,13 +83,17 @@ func runnerOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.ImageAuth.PasswordFile })
 			}),
-		mk("runner.runtime", kString, "sysbox-runc", "Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd and a user namespace. runc: confined container without a user namespace (nested namespaces such as bwrap work; no host devices, read-only /sys). host: process tree on the host in a copy-on-write sandbox, as a systemd service (with user:, the root parent starts and stops them for the daemon). runc and host protect the host from accidents, not from a job escaping on purpose: trusted jobs only. Per profile; must be listed in the root runner.allowedRuntimes. See -h \"Runtimes\".",
+		mk("runner.runtime", kString, "auto", "Runtime runners run under (rfc GHA-017). auto (default, RFC 011): the first runtime of the root runner.runtimePrecedence that this host can run and runner.allowedRuntimes allows, probed at boot (sysbox-runc on a host with sysbox; with the default allowedRuntimes, a host without sysbox fails to start). sysbox-runc: unprivileged container with its own dockerd and a user namespace. runc: confined container without a user namespace (nested namespaces such as bwrap work; no host devices, read-only /sys). host: process tree on the host in a copy-on-write sandbox, as a systemd service (with user:, the root parent starts and stops them for the daemon). runc and host protect the host from accidents, not from a job escaping on purpose: trusted jobs only. Per profile; must be listed in the root runner.allowedRuntimes. See -h \"Runtimes\".",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Runtime })
-			}).choicesFrom(runtime.Names),
+			}).choicesFrom(func() []string { return append([]string{RuntimeAuto}, runtime.Names()...) }),
 		mk("runner.allowedRuntimes", kStringList, "sysbox-runc", "Runtimes any profile may use (runner.runtime). Listing runc or host acknowledges that their runners are not isolated from the host like sysbox-runc runners (a job with root in the runner can deliberately escape); the daemon then logs a WARN per such profile (rfc GHA-017).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return list(func(c *Config) *[]string { return &c.Run.AllowedRuntimes })
+			}).root(),
+		mk("runner.runtimePrecedence", kStringList, "sysbox-runc,runc,host", "Order runner.runtime auto tries runtimes in, strongest isolation first (RFC 011). At boot every runtime listed here or named by a profile is probed once; the report is logged (and printed by -check-runtimes). A profile naming a runtime the host can't run fails the start.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return list(func(c *Config) *[]string { return &c.Run.RuntimePrecedence })
 			}).root(),
 		mk("runner.network", kString, "gha-ci", "Docker network runners attach to. Adopted if it exists, else created (first free /24 in 10.213.0.0/16); the daemon firewalls it at start (internet + DNS only; exceptions: network.allow).",
 			func() (func(*Config, string) error, func(*Config) string) {

@@ -109,9 +109,13 @@ type Resolved struct {
 	Limits       LimitsConfig  // server-wide slice for all runners
 	Host         HostConfig    // rfc GHA-011: capacity/reserve for runner mins
 	Profiles     []Profile     // root first (if active), then aux by name
+	// Probe: the boot runtime probe ApplyRuntimes resolved auto with (RFC
+	// 011); nil before.
+	Probe RuntimeProbe
 	// rootCfg: the fully resolved root config (for -print-config of the
 	// global keys; never used to run anything).
 	rootCfg *Config
+	caps    Capabilities // the platform resolved against (ApplyRuntimes' checks)
 }
 
 // Names returns the active profile names.
@@ -160,7 +164,7 @@ func resolve(caps Capabilities, root *Config, env, flags []AuxOverride, skipSecr
 		return nil, err
 	}
 	res := &Resolved{LogLevel: root.LogLevel, LogFormat: root.LogFormat, MetricsListen: root.Metrics.Listen, Metrics: root.Metrics,
-		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners, RegistryCache: root.RegistryCache, DNS: root.DNS, rootCfg: root,
+		GlobalMin: root.MinRunners, GlobalMax: root.MaxRunners, RegistryCache: root.RegistryCache, DNS: root.DNS, rootCfg: root, caps: caps,
 		User: root.User, Network: root.Network, Limits: root.Limits, Host: root.Host,
 		ConfigSource: root.ConfigSource}
 	var errs []error
@@ -247,8 +251,14 @@ func checkResolved(caps Capabilities, root *Config, res *Resolved) error {
 	var errs []error
 	for _, p := range res.Profiles {
 		errs = append(errs, caps.check(p.ID, p.Config)...)
-		errs = append(errs, caps.checkBackend(p.ID, p.Config)...)
+		errs = append(errs, caps.checkBackend(p.ID, p.Config, expectedRuntime(root, p.Run.Runtime))...)
+		if err := checkSticky(p.ID, p.Config); err != nil {
+			errs = append(errs, err)
+		}
 		if err := checkRuntimeAllowed(p.ID, p.Config, root.Run.AllowedRuntimes); err != nil {
+			errs = append(errs, err)
+		}
+		if err := checkAutoPossible(root, p.ID, p.Config); err != nil {
 			errs = append(errs, err)
 		}
 		for _, e := range checkRegistries(p.Config, root.RegistryCache) {

@@ -1,6 +1,7 @@
 global.minRunners=0
 global.maxRunners=4
 runner.allowedRuntimes=sysbox-runc
+runner.runtimePrecedence=sysbox-runc,runc,host
 runner.network=gha-ci
 runner.sandbox.host.dir=/var/lib/gha-host-runners
 runner.sandbox.host.runMB=0
@@ -81,7 +82,7 @@ runner.image=ghcr.io/bigbadbyte/lib-devops/gha-runner:latest
 runner.imageAuth.username=
 runner.imageAuth.password=
 runner.imageAuth.passwordFile=
-runner.runtime=sysbox-runc
+runner.runtime=auto
 runner.registryMirror=
 runner.registries=docker.io,ghcr.io
 runner.namePrefix=gha-bbb-ci-

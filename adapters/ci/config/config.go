@@ -255,9 +255,12 @@ type RunnerConfig struct {
 	// AllowedRuntimes (root only, rfc GHA-017): the runtimes any profile may
 	// use. Runtimes other than sysbox-runc let a job reach the host unless
 	// confined; listing them is the admin's acknowledgement.
-	AllowedRuntimes []string  `yaml:"allowedRuntimes"`
-	Network         string    `yaml:"network"`
-	Resources       Resources `yaml:"resources"` // rfc GHA-011
+	AllowedRuntimes []string `yaml:"allowedRuntimes"`
+	// RuntimePrecedence (root only, RFC 011): the order runner.runtime auto
+	// tries runtimes in, strongest isolation first.
+	RuntimePrecedence []string  `yaml:"runtimePrecedence"`
+	Network           string    `yaml:"network"`
+	Resources         Resources `yaml:"resources"` // rfc GHA-011
 	// Priority: who gets room first when several profiles wait for it
 	// (higher first; ties FIFO).
 	Priority       int    `yaml:"priority"`

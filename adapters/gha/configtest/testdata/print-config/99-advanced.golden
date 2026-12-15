@@ -1,6 +1,7 @@
 global.minRunners=1
 global.maxRunners=5
 runner.allowedRuntimes=sysbox-runc,runc
+runner.runtimePrecedence=sysbox-runc,runc,host
 runner.network=gha-ci
 runner.sandbox.host.dir=/var/lib/gha-host-runners
 runner.sandbox.host.runMB=512

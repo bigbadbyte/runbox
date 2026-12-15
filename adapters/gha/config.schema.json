@@ -638,9 +638,10 @@
               ]
             },
             "runtime": {
-              "default": "sysbox-runc",
-              "description": "Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd and a user namespace. runc: confined container without a user namespace (nested namespaces such as bwrap work; no host devices, read-only /sys). host: process tree on the host in a copy-on-write sandbox, as a systemd service (with user:, the root parent starts and stops them for the daemon). runc and host protect the host from accidents, not from a job escaping on purpose: trusted jobs only. Per profile; must be listed in the root runner.allowedRuntimes. See -h \"Runtimes\". {profile: free override} {reload: restarts this profile's session}",
+              "default": "auto",
+              "description": "Runtime runners run under (rfc GHA-017). auto (default, RFC 011): the first runtime of the root runner.runtimePrecedence that this host can run and runner.allowedRuntimes allows, probed at boot (sysbox-runc on a host with sysbox; with the default allowedRuntimes, a host without sysbox fails to start). sysbox-runc: unprivileged container with its own dockerd and a user namespace. runc: confined container without a user namespace (nested namespaces such as bwrap work; no host devices, read-only /sys). host: process tree on the host in a copy-on-write sandbox, as a systemd service (with user:, the root parent starts and stops them for the daemon). runc and host protect the host from accidents, not from a job escaping on purpose: trusted jobs only. Per profile; must be listed in the root runner.allowedRuntimes. See -h \"Runtimes\". {profile: free override} {reload: restarts this profile's session}",
               "enum": [
+                "auto",
                 "host",
                 "runc",
                 "sysbox-runc"
@@ -2014,14 +2015,29 @@
           "type": "object"
         },
         "runtime": {
-          "default": "sysbox-runc",
-          "description": "Runtime runners run under (rfc GHA-017). sysbox-runc (default): unprivileged container with its own dockerd and a user namespace. runc: confined container without a user namespace (nested namespaces such as bwrap work; no host devices, read-only /sys). host: process tree on the host in a copy-on-write sandbox, as a systemd service (with user:, the root parent starts and stops them for the daemon). runc and host protect the host from accidents, not from a job escaping on purpose: trusted jobs only. Per profile; must be listed in the root runner.allowedRuntimes. See -h \"Runtimes\". {profile: free override} {reload: restarts this profile's session}",
+          "default": "auto",
+          "description": "Runtime runners run under (rfc GHA-017). auto (default, RFC 011): the first runtime of the root runner.runtimePrecedence that this host can run and runner.allowedRuntimes allows, probed at boot (sysbox-runc on a host with sysbox; with the default allowedRuntimes, a host without sysbox fails to start). sysbox-runc: unprivileged container with its own dockerd and a user namespace. runc: confined container without a user namespace (nested namespaces such as bwrap work; no host devices, read-only /sys). host: process tree on the host in a copy-on-write sandbox, as a systemd service (with user:, the root parent starts and stops them for the daemon). runc and host protect the host from accidents, not from a job escaping on purpose: trusted jobs only. Per profile; must be listed in the root runner.allowedRuntimes. See -h \"Runtimes\". {profile: free override} {reload: restarts this profile's session}",
           "enum": [
+            "auto",
             "host",
             "runc",
             "sysbox-runc"
           ],
           "type": "string"
+        },
+        "runtimePrecedence": {
+          "default": [
+            "sysbox-runc",
+            "runc",
+            "host"
+          ],
+          "description": "Order runner.runtime auto tries runtimes in, strongest isolation first (RFC 011). At boot every runtime listed here or named by a profile is probed once; the report is logged (and printed by -check-runtimes). A profile naming a runtime the host can't run fails the start. {global: root only} {reload: graceful daemon restart}",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
         },
         "sandbox": {
           "additionalProperties": false,

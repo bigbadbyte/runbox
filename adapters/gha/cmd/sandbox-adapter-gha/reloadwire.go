@@ -100,7 +100,8 @@ func restartOnRootKeys(rl *reloader, restart func(), log *slog.Logger) {
 }
 
 // withGateway: a reloaded config gets its "auto" listen addresses resolved
-// with the running config's gateway (gha-scaleset rfc GHA-020), so an
+// with the running config's gateway (gha-scaleset rfc GHA-020), and its
+// runner.runtime auto with the running config's boot probe, so an
 // unchanged setting doesn't read as a change.
 func withGateway(resolve resolveDoc, running *config.Resolved) resolveDoc {
 	return func(doc []byte) (*config.Resolved, error) {
@@ -110,6 +111,11 @@ func withGateway(resolve resolveDoc, running *config.Resolved) resolveDoc {
 		}
 		if gw, ok := runningGateway(running); ok {
 			r.ResolveListen(gw)
+		}
+		if running.Probe != nil { // runner.runtime auto as at boot; no new probes (RFC 011)
+			if err := r.ApplyRuntimes(running.Probe.Prober()); err != nil {
+				return nil, err
+			}
 		}
 		return r, nil
 	}

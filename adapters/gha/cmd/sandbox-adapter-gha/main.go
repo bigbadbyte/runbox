@@ -169,11 +169,15 @@ func runDaemon(ctx context.Context, res *config.Resolved, rp runParts, stderr io
 	if rp.svc, err = services(ctx, res, d); err != nil {
 		return err
 	}
+	bs, e, err := newBackends(ctx, res, d) // resolves runner.runtime auto
+	if err != nil {
+		return err
+	}
 	phs, err := profileHosts(res, rp.svc, d)
 	if err != nil {
 		return err
 	}
-	b, err := newHub(ctx, res, hubOpts{adm: rp.adm, profiles: phs}, d)
+	b, err := newHub(ctx, res, hubOpts{adm: rp.adm, profiles: phs, backends: bs, eng: e}, d)
 	if err != nil {
 		return err
 	}
@@ -204,6 +208,8 @@ func maintenance(ctx context.Context, res *config.Resolved, f *cliFlags, stderr 
 		return true, stickyReset(ctx, res, d)
 	case *f.deleteSet:
 		return true, deleteScaleSets(ctx, res, d)
+	case *f.checkRuntimes:
+		return true, checkRuntimes(ctx, res, d)
 	case *f.setupNet:
 		return true, rootPhase(ctx, res, *f.check, d)
 	}

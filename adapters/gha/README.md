@@ -65,6 +65,7 @@ README](../ci/README.md)). The generic layer knows no CI system. Two things pick
 ```sh
 sandbox-adapter-gha [-config file.yaml] [--<key> value ...]          # serve
 sandbox-adapter-gha ... -check                                       # check and exit
+sandbox-adapter-gha ... -check-runtimes                              # probe runtimes, print, exit
 sandbox-adapter-gha ... -setup-network [-check]                      # as root
 sandbox-adapter-gha -version | -print-schema | ... -print-config     # print and exit
 ```
@@ -119,6 +120,18 @@ A name is 1–12 lower-case letters and digits, starting with a letter. The name
 gha-scaleset switch check below, because it shares nothing with gha-scaleset. Every named
 install uses the same user id block, so only one of them per host may use
 `runner.sandbox.host.userns`. Give it its own systemd unit, with its own `StateDirectory`.
+
+**Isolation per profile (RFC 011).** `runner.runtime` (root = default profile, each `aux.<name>`
+may override) names a runtime or is `auto`, the default. At boot the daemon probes each runtime
+a profile needs once (backend preflight plus the runner image's runtime label) and logs the
+report. `auto` becomes the first runtime of the root `runner.runtimePrecedence` (default
+`sysbox-runc, runc, host`) that the host can run and `runner.allowedRuntimes` (default
+`sysbox-runc`) allows. So a host with sysbox runs as before, and a host without it fails to start
+instead of silently weakening isolation. A profile that names a runtime the host can't run fails
+the start; the error lists every such profile, plus the probe report. `-check-runtimes` probes the
+whole precedence list, prints the report and what each profile resolves to, then exits. A
+config reload resolves `auto` from the boot probe; using a runtime that wasn't probed needs a
+restart.
 
 **Fail closed.** A key whose feature isn't ported yet (`config.Unported`, empty today: every
 gha-scaleset 0.23.0 key is ported) must stay at its default, in every profile.

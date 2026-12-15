@@ -32,6 +32,7 @@ func validateGlobal(c *Config) error {
 		errs = append(errs, err)
 	}
 	errs = append(errs, checkAllowedRuntimes(c.Run.AllowedRuntimes)...)
+	errs = append(errs, checkPrecedence(c.Run.RuntimePrecedence)...)
 	if u := c.User; u == "root" || u == "0" {
 		errs = append(errs, errors.New("user: root is the default; leave it empty to stay root"))
 	}

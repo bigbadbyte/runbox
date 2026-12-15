@@ -72,8 +72,11 @@ runner:
     passwordFile: /etc/gha-scaleset/ghcr-read.token
     # password: ghp_...
   # sysbox-runc: own unprivileged dockerd per runner, root maps to an
-  # unprivileged host uid (default; per profile, rfc GHA-017).
+  # unprivileged host uid (per profile, rfc GHA-017). The default, auto,
+  # takes the first runtime of runtimePrecedence the host can run and
+  # allowedRuntimes allows (probed at boot; -check-runtimes prints it).
   runtime: sysbox-runc
+  runtimePrecedence: [sysbox-runc, runc, host]   # root only; the default
   # Runtimes any profile may use. Listing one other than sysbox-runc (runc:
   # privileged container, bwrap-style nested namespaces work) acknowledges
   # that its runners can reach the host: trusted jobs only.

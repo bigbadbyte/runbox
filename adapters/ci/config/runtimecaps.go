@@ -19,16 +19,20 @@ import (
 // a backend lacking a capability without registering it in the enum).
 var capabilitiesOf = runtime.CapabilitiesOf
 
-// checkRuntimeName: runner.runtime must be a registered backend.
+// checkRuntimeName: runner.runtime must be auto or a registered backend.
 func checkRuntimeName(name string) error {
-	if _, ok := capabilitiesOf(name); ok {
+	if _, ok := capabilitiesOf(name); ok || name == RuntimeAuto {
 		return nil
 	}
-	have := strings.Join(runtime.Names(), "|")
-	if have == "" {
-		have = "(none registered in this build)"
+	return fmt.Errorf("runner.runtime: %q is not one of %s", name, registeredNames())
+}
+
+// registeredNames: the registered runtimes as "a|b|c".
+func registeredNames() string {
+	if have := strings.Join(runtime.Names(), "|"); have != "" {
+		return have
 	}
-	return fmt.Errorf("runner.runtime: %q is not one of %s", name, have)
+	return "(none registered in this build)"
 }
 
 // checkAllowedRuntimes: root runner.allowedRuntimes names registered
@@ -47,7 +51,7 @@ func checkAllowedRuntimes(allowed []string) []error {
 // runner.allowedRuntimes (the acknowledgement gate, rfc GHA-017).
 func checkRuntimeAllowed(profile string, c *Config, allowed []string) error {
 	if _, ok := capabilitiesOf(c.Run.Runtime); !ok {
-		return nil // reported by checkRuntimeName
+		return nil // reported by checkRuntimeName; auto picks allowed ones only
 	}
 	for _, a := range allowed {
 		if a == c.Run.Runtime {
@@ -62,29 +66,33 @@ func checkRuntimeAllowed(profile string, c *Config, allowed []string) error {
 		key, c.Run.Runtime, strings.Join(allowed, ","), c.Run.Runtime)
 }
 
-// checkBackend rejects a profile's features its runtime backend lacks.
-// Features the OS already lacks are reported by Capabilities.check only.
-func (caps Capabilities) checkBackend(profile string, c *Config) []error {
-	rc, ok := capabilitiesOf(c.Run.Runtime)
+// checkSticky: kept state is used by one runner at a time.
+func checkSticky(profile string, c *Config) error {
+	if c.Run.Sticky.Enabled && c.MaxRunners != 1 {
+		return fmt.Errorf("%s: needs maxRunners: 1 (one kept state, used by one runner at a time), have %d",
+			profileKey(profile, "runner.sticky.enabled"), c.MaxRunners)
+	}
+	return nil
+}
+
+// checkBackend rejects a profile's features runtime rt lacks (rt is the
+// profile's runner.runtime, or what auto picks). Features the OS already
+// lacks are reported by Capabilities.check only.
+func (caps Capabilities) checkBackend(profile string, c *Config, rt string) []error {
+	rc, ok := capabilitiesOf(rt)
 	if !ok { // reported once by checkRuntimeName
 		return nil
 	}
-	pfx := ""
-	if profile != DefaultProfile {
-		pfx = "aux." + profile + "."
-	}
+	pfx := profileKey(profile, "")
 	var errs []error
 	for _, m := range append(caps.backendVolumeGaps(rc, c.Volumes), resourceGaps(rc, c.Run.Resources)...) {
-		errs = append(errs, fmt.Errorf("%s%s not supported by runtime %s", pfx, m, c.Run.Runtime))
+		errs = append(errs, fmt.Errorf("%s%s not supported by runtime %s", pfx, m, rt))
 	}
 	if c.Run.Sticky.Enabled && !rc.Sticky {
-		errs = append(errs, fmt.Errorf("%srunner.sticky.enabled: not supported by runtime %s", pfx, c.Run.Runtime))
-	}
-	if c.Run.Sticky.Enabled && c.MaxRunners != 1 {
-		errs = append(errs, fmt.Errorf("%srunner.sticky.enabled: needs maxRunners: 1 (one kept state, used by one runner at a time), have %d", pfx, c.MaxRunners))
+		errs = append(errs, fmt.Errorf("%srunner.sticky.enabled: not supported by runtime %s", pfx, rt))
 	}
 	if sb := c.Run.Sandbox; sb.TmpNoexec && sb.TmpMB == 0 && !rc.DaemonRoot {
-		errs = append(errs, fmt.Errorf("%srunner.sandbox.tmpNoexec: needs runner.sandbox.tmpMB > 0 with runtime %s (/tmp is on the container's disk otherwise)", pfx, c.Run.Runtime))
+		errs = append(errs, fmt.Errorf("%srunner.sandbox.tmpNoexec: needs runner.sandbox.tmpMB > 0 with runtime %s (/tmp is on the container's disk otherwise)", pfx, rt))
 	}
 	return errs
 }

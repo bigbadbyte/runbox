@@ -17,6 +17,7 @@ type cliFlags struct {
 	path, volumeRollback, only         *string
 	instance                           *string
 	check, setupNet, stickyReset       *bool
+	checkRuntimes                      *bool
 	killBusy, deleteSet                *bool
 	apply                              func(*config.Config) error
 }
@@ -31,6 +32,8 @@ func newFlagSet(stderr io.Writer) (*flag.FlagSet, *cliFlags) {
 			"(limits.*, mins), then exit (with -check: verify the network only)"),
 		volumeRollback: fs.String("volume-rollback", "", "as root: make the previous base of the named cloned volume (volumes.<name> with source.clone) "+
 			"active again and exit (every volume sharing its uri sees it; running runners keep their clones; rfc GHA-032)"),
+		checkRuntimes: fs.Bool("check-runtimes", false, "probe every runtime of runner.runtimePrecedence and every runtime a profile names, "+
+			"print which this host can run and what each profile's runner.runtime resolves to, then exit (non-zero if a profile can't run)"),
 		deleteSet: fs.Bool("delete-scaleset", false, "delete the selected profiles' scale sets from GitHub and exit (needs -profile)"),
 		killBusy:  fs.Bool("kill-busy-on-exit", false, "on shutdown also remove runners that are running a job"),
 		stickyReset: fs.Bool("sticky-reset", false, "drop the selected profiles' kept runner state (runner.sticky) and exit (needs -profile; "+

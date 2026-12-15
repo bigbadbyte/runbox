@@ -44,7 +44,7 @@ var reloadByPrefix = map[string]string{
 	"runner.registries": ReloadProfile,
 	// root, other services, or the privilege helper's policy
 	"user": ReloadRestart, "network": ReloadRestart, "runner.network": ReloadRestart,
-	"runner.allowedRuntimes": ReloadRestart, "runner.sandbox.host": ReloadRestart,
+	"runner.allowedRuntimes": ReloadRestart, "runner.runtimePrecedence": ReloadRestart, "runner.sandbox.host": ReloadRestart,
 	"runner.registryMirror": ReloadRestart, "runner.dns.use": ReloadRestart,
 	"runner.resources.min": ReloadRestart, "limits": ReloadRestart, "host": ReloadRestart,
 	"registryCache": ReloadRestart, "dns": ReloadRestart, "logFormat": ReloadRestart,

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/app"
@@ -33,12 +32,9 @@ func sandboxHelper(args []string) (int, bool) {
 	return 0, false
 }
 
-func usesHost(cfg *config.Config) bool { return cfg.Run.Runtime == "host" }
-
-// usesHostAny: some profile runs on runtime host.
-func usesHostAny(res *config.Resolved) bool {
-	return slices.ContainsFunc(res.Profiles, func(p config.Profile) bool { return usesHost(p.Config) })
-}
+// usesHostAny: some profile runs on runtime host, or may (runner.runtime
+// auto, before the boot probe): the root parent serves it either way.
+func usesHostAny(res *config.Resolved) bool { return res.MayUse("host") }
 
 // hostLocal is the root side of runtime host from this process's own
 // config: binds limited to the configured volumes (gha-scaleset's

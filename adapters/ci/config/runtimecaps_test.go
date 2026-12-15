@@ -47,7 +47,7 @@ func TestRuntimeEnumAndUnknownName(t *testing.T) {
 			o = x
 		}
 	}
-	if e := o.choiceList(); strings.Join(e, ",") != "host,runc,sysbox-runc" || o.schema()["enum"] == nil {
+	if e := o.choiceList(); strings.Join(e, ",") != "auto,host,runc,sysbox-runc" || o.schema()["enum"] == nil {
 		t.Fatalf("runner.runtime enum %v", e)
 	}
 }

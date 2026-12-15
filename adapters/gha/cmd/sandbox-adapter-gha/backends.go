@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/bigbadbyte/runbox"
 	"github.com/bigbadbyte/runbox/adapters/ci/app"
@@ -29,15 +30,76 @@ func used(res *config.Resolved) []string {
 	return out
 }
 
-// newBackends opens the engine and builds every runtime's backend: the
-// ones a profile runs on are checked (preflight, runner image contract and
-// runtime label); the others only adopt their running leftovers.
+// newBackends opens the engine, builds every runtime's backend and
+// resolves the profiles' runtimes against a boot probe (RFC 011): the
+// runtimes a profile names, and runner.runtime auto's candidates up to its
+// pick, are checked once (preflight, runner image contract and runtime
+// label); the others only adopt their running leftovers.
 func newBackends(ctx context.Context, res *config.Resolved, d deps) (backends, engine.Engine, error) {
-	for _, name := range used(res) {
-		if _, err := app.RuntimeOf(name); err != nil {
+	out, e, err := buildBackends(res, d)
+	if err != nil {
+		return nil, nil, err
+	}
+	err = res.ApplyRuntimes(out.prober(ctx, e, res.Profiles[0].Config))
+	logProbe(d.log, res.Probe)
+	if err != nil {
+		return nil, nil, err
+	}
+	if switchGuard {
+		if err := app.CheckSwitched(ctx, e); err != nil {
 			return nil, nil, err
 		}
 	}
+	return out, e, nil
+}
+
+// prober checks that this host runs runtime name: its backend's preflight
+// and the runner image's contract and runtime label.
+func (bs backends) prober(ctx context.Context, e engine.Engine, cfg *config.Config) config.Prober {
+	return func(name string) error {
+		b, ok := bs[name]
+		if !ok {
+			return fmt.Errorf("runtime %q is not built in", name)
+		}
+		if err := b.Preflight(ctx); err != nil {
+			return fmt.Errorf("preflight: %w", err)
+		}
+		return checkImage(ctx, e, cfg, name)
+	}
+}
+
+// checkRuntimes is -check-runtimes: the full probe report, then what each
+// profile's runner.runtime resolves to (or why it can't).
+func checkRuntimes(ctx context.Context, res *config.Resolved, d deps) error {
+	bs, e, err := buildBackends(res, d)
+	if err != nil {
+		return err
+	}
+	probe := res.ProbeAll(bs.prober(ctx, e, res.Profiles[0].Config))
+	fmt.Fprint(d.stdout, "runtime probe (runner.runtimePrecedence first):\n"+probe.Report())
+	if err := res.ApplyRuntimes(probe.Prober()); err != nil {
+		return err
+	}
+	fmt.Fprintln(d.stdout, "profiles:")
+	for _, p := range res.Profiles {
+		fmt.Fprintf(d.stdout, "  %s: %s\n", p.ID, p.Run.Runtime)
+	}
+	return nil
+}
+
+// logProbe logs the boot runtime probe, one line per runtime.
+func logProbe(log *slog.Logger, probe config.RuntimeProbe) {
+	for _, s := range probe {
+		if s.Err == nil {
+			log.Info("runtime probe", "runtime", s.Name, "available", true)
+		} else {
+			log.Info("runtime probe", "runtime", s.Name, "available", false, "why", s.Err.Error())
+		}
+	}
+}
+
+// buildBackends opens the engine and builds every runtime's backend.
+func buildBackends(res *config.Resolved, d deps) (backends, engine.Engine, error) {
 	ho, err := hostOptions(res, d)
 	if err != nil {
 		return nil, nil, err
@@ -59,19 +121,6 @@ func newBackends(ctx context.Context, res *config.Resolved, d deps) (backends, e
 			return nil, nil, err
 		}
 		out[r.Name] = b
-	}
-	for _, name := range used(res) {
-		if err := out[name].Preflight(ctx); err != nil {
-			return nil, nil, fmt.Errorf("runner.runtime %s: preflight: %w", name, err)
-		}
-		if err := checkImage(ctx, e, cfg, name); err != nil {
-			return nil, nil, err
-		}
-	}
-	if switchGuard {
-		if err := app.CheckSwitched(ctx, e); err != nil {
-			return nil, nil, err
-		}
 	}
 	return out, e, nil
 }
@@ -119,6 +168,8 @@ func (bs backends) ordered(res *config.Resolved) []sandbox.Backend {
 type hubOpts struct {
 	adm      *app.Admission // nil = the hub's default admission
 	profiles []app.ProfileHost
+	backends backends // newBackends': runtimes resolved
+	eng      engine.Engine
 }
 
 // built is the hub with what it was built from.
@@ -129,13 +180,10 @@ type built struct {
 	eng      engine.Engine
 }
 
-// newHub builds the backends and starts the hub over them (adopting
+// newHub starts the hub over the backends newBackends built (adopting
 // runners a previous process left running).
 func newHub(ctx context.Context, res *config.Resolved, ho hubOpts, d deps) (built, error) {
-	bs, e, err := newBackends(ctx, res, d)
-	if err != nil {
-		return built{}, err
-	}
+	bs := ho.backends
 	for _, p := range ho.profiles {
 		app.WarnEscapable(d.log.With("profile", p.ID), p.Runtime)
 	}
@@ -153,5 +201,5 @@ func newHub(ctx context.Context, res *config.Resolved, ho hubOpts, d deps) (buil
 	}
 	rep := h.Start(ctx)
 	d.log.Info("hub started", "adopted", len(rep.Adopted), "reaped", len(rep.Reaped), "errors", len(rep.Errors))
-	return built{h, bs, reg, e}, errors.Join(rep.Errors...)
+	return built{h, bs, reg, ho.eng}, errors.Join(rep.Errors...)
 }
