@@ -179,6 +179,22 @@ var geteuid = os.Geteuid
 // systemd and overlayfs, the holder runtime, the default image present
 // and unpacked (now, so the first sandbox doesn't wait for it).
 func (b *Backend) Preflight(ctx context.Context) error {
+	if err := b.AdoptPreflight(ctx); err != nil {
+		return err
+	}
+	if err := b.ensureImage(ctx, b.cfg.Image); err != nil {
+		return fmt.Errorf("%s: image %s: %w", Name, b.cfg.Image, err)
+	}
+	if _, err := b.rootfs(ctx, b.cfg.Image); err != nil {
+		return fmt.Errorf("%s: %w", Name, err)
+	}
+	return nil
+}
+
+// AdoptPreflight implements sandbox.AdoptPreflighter: Preflight without
+// the image (pulling and unpacking a runner image takes minutes and is
+// only needed to create).
+func (b *Backend) AdoptPreflight(ctx context.Context) error {
 	for _, check := range b.cfg.Checks {
 		if err := check(ctx); err != nil {
 			return fmt.Errorf("%s: %w", Name, err)
@@ -196,12 +212,6 @@ func (b *Backend) Preflight(ctx context.Context) error {
 	}
 	if !slices.Contains(have, b.cfg.HolderRuntime) {
 		return fmt.Errorf("%s: holder runtime %q not registered in the engine", Name, b.cfg.HolderRuntime)
-	}
-	if err := b.ensureImage(ctx, b.cfg.Image); err != nil {
-		return fmt.Errorf("%s: image %s: %w", Name, b.cfg.Image, err)
-	}
-	if _, err := b.rootfs(ctx, b.cfg.Image); err != nil {
-		return fmt.Errorf("%s: %w", Name, err)
 	}
 	return nil
 }

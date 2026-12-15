@@ -327,3 +327,25 @@ func TestReadmeRuntimesTableUpToDate(t *testing.T) {
 		t.Fatalf("PARITY.md runtimes table is stale (UPDATE_README=1 go test ./configtest -run Readme):\n%s", want)
 	}
 }
+
+// The soak's GitHub side (deploy/soak/gh-config.yaml, RFC 011) loads: the
+// token comes from env, its own network, no shared host services.
+func TestSoakGitHubConfig(t *testing.T) {
+	const f = "../../../deploy/soak/gh-config.yaml"
+	if err := compileSchema(t).Validate(yamlToJSONValue(t, f)); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	c := config.Default()
+	if err := config.LoadFile(c, f); err != nil {
+		t.Fatal(err)
+	}
+	mustSetDriver(t, c, "token", "github_pat_test")
+	r, err := config.Resolve(c, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := r.Profiles[0].Config
+	if p.Run.Network != "rbxgh-ci" || p.DNS.Enabled || p.RegistryCache.Enabled {
+		t.Fatalf("network %q dns %v cache %v", p.Run.Network, p.DNS.Enabled, p.RegistryCache.Enabled)
+	}
+}

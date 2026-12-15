@@ -53,7 +53,8 @@ func (h *Hub) Start(ctx context.Context) StartReport {
 }
 
 // Adopt takes over what a previous run of the hub left behind. For every
-// client owner and every registered backend that passes Preflight it lists
+// client owner and every registered backend that passes its adopt
+// preflight (sandbox.AdoptPreflight: no image work) it lists
 // the owner's sandboxes: running ones of a profile the client may still
 // use are adopted (booked without checks, lifetimes restart now); stopped
 // ones, and any the hub can't place, are removed. Sandboxes another live
@@ -85,7 +86,7 @@ func (h *Hub) Run() {
 }
 
 func (h *Hub) startBackend(ctx context.Context, client string, c Client, b sandbox.Backend, rep *StartReport) {
-	if err := b.Preflight(ctx); err != nil {
+	if err := sandbox.AdoptPreflight(ctx, b); err != nil {
 		return // can't run here, so it made nothing here
 	}
 	infos, err := b.List(ctx, c.Owner)

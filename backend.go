@@ -33,6 +33,23 @@ type Creator interface {
 	Create(ctx context.Context, s Spec) (Sandbox, error)
 }
 
+// AdoptPreflighter is an optional Creator ability: a cheaper Preflight
+// that only says whether the backend's leftovers can be listed, adopted
+// and removed here, without preparing to create (no image pull or
+// unpack). Callers that only adopt use it; backends without it get
+// Preflight.
+type AdoptPreflighter interface {
+	AdoptPreflight(ctx context.Context) error
+}
+
+// AdoptPreflight runs b's AdoptPreflight when it has one, else Preflight.
+func AdoptPreflight(ctx context.Context, b Creator) error {
+	if a, ok := b.(AdoptPreflighter); ok {
+		return a.AdoptPreflight(ctx)
+	}
+	return b.Preflight(ctx)
+}
+
 // Sandbox is one running isolated environment.
 type Sandbox interface {
 	ID() string

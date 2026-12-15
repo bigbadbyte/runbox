@@ -1,0 +1,87 @@
+name: rbxsoak — feature suite
+# Test workflows for the runbox soak instance (runbox RFC 011 goal 5).
+# Only on branch claude/rbxsoak; runs-on: rbxsoak is a separate test scale
+# set, never the production runners. Delete the branch when done.
+on:
+  push:
+    branches: [claude/rbxsoak]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: rbxsoak
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        n: [1, 2, 3]
+    outputs:
+      word: ${{ steps.out.outputs.word }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: out
+        run: echo "word=hello" >> "$GITHUB_OUTPUT"
+      - run: |
+          set -eu
+          echo "matrix n=${{ matrix.n }} on $(uname -a)"
+          test -f .github/workflows/rbxsoak-features.yml
+      # Artifacts are not used: the repo's artifact storage quota is full
+      # (GitHub-side). The cache carries data between jobs instead.
+      - uses: actions/cache@v4
+        with:
+          path: cachedir
+          key: rbxsoak-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.n }}
+      - run: mkdir -p cachedir && echo "from ${{ matrix.n }}" > cachedir/stamp
+  consume:
+    needs: build
+    runs-on: rbxsoak
+    timeout-minutes: 10
+    steps:
+      - run: test "${{ needs.build.outputs.word }}" = hello
+      - uses: actions/cache/restore@v4
+        with:
+          path: cachedir
+          key: rbxsoak-${{ github.run_id }}-${{ github.run_attempt }}-1
+          fail-on-cache-miss: true
+      - run: grep -x 'from 1' cachedir/stamp
+  container:
+    runs-on: rbxsoak
+    timeout-minutes: 10
+    container: alpine:3
+    services:
+      web:
+        image: httpd:2-alpine
+    steps:
+      - run: |
+          set -eu
+          cat /etc/alpine-release
+          for i in $(seq 30); do wget -qO- http://web/ && exit 0; sleep 1; done
+          exit 1
+  docker:
+    runs-on: rbxsoak
+    timeout-minutes: 10
+    steps:
+      - run: |
+          set -eu
+          docker run --rm busybox:1.36 echo nested-ok
+          docker info --format '{{.ServerVersion}}'
+  isolation:
+    runs-on: rbxsoak
+    timeout-minutes: 5
+    steps:
+      - name: private ranges blocked, internet reachable
+        run: |
+          set -u
+          curl -fsS -o /dev/null -m 10 https://api.github.com/zen
+          if curl -s -m 5 http://169.254.169.254/ ; then echo "metadata reachable"; exit 1; fi
+          if curl -s -m 5 http://10.213.1.1:18740/ ; then echo "host port reachable"; exit 1; fi
+          echo blocked-ok
+  timeout:
+    runs-on: rbxsoak
+    timeout-minutes: 5
+    steps:
+      - id: slow
+        timeout-minutes: 1
+        continue-on-error: true
+        run: sleep 300
+      - run: test "${{ steps.slow.outcome }}" = failure

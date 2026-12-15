@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../../adapters/gha/config.schema.json
+#
+# The soak's GitHub instance (RFC 011 goal 5): the adapter as named instance
+# rbxgh (containers rbxgh-*, network rbxgh-ci on its own bridge, firewall
+# chains RBXGH-CI / RBXGH-CI-IN jumped to only from that bridge, state
+# /var/lib/rbxgh). A test scale set with its own label: only workflows that
+# say runs-on: rbxsoak land here (lib-devops branch claude/rbxsoak).
+# The token comes from env GHA_SCALESET_TOKEN (gh-install.sh writes
+# /etc/rbxgh/github.env from /etc/rbxsoak/github.token).
+url: https://github.com/bigbadbyte/lib-devops
+name: rbxsoak
+labels: [rbxsoak]
+maxRunners: 3
+# no shared DNS forwarder or registry cache: they are host-wide services of
+# the live install; runners use the host's resolvers and pull directly
+dns:
+  enabled: false
+registryCache:
+  enabled: false
+runner:
+  image: ghcr.io/bigbadbyte/runbox/gha-runner:1.0.0
+  network: rbxgh-ci
+  resources:
+    max: {cpus: 2, memoryMB: 4096}

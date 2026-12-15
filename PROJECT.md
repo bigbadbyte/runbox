@@ -50,7 +50,7 @@ Owner decisions that shape the work (QUESTIONS.md):
 | `adapters/ci` (own module) | generic CI layer (RFC 002) |
 | `adapters/gha` (own module) | GitHub Actions frontend `sandbox-adapter-gha` |
 | `examples/` | runbox workflow examples and hub runner configs (tested in `spec`, `adapters/ci/config`, `adapters/ci/hubrunner`) |
-| `deploy/soak`, `testdata/soak` | soak test instance `rbxsoak` (bundle, install, unit, driver `soak.sh`) and its workflow suite (RFC 011) |
+| `deploy/soak`, `testdata/soak`, `testdata/soak-gh` | soak test instance `rbxsoak` (bundle, install, unit, driver `soak.sh`; GitHub side `rbxgh`, `gh-*.sh`) and its workflow suites (RFC 011) |
 | `rfc/` | tickets: `backlog/`, `wip/`, `on_hold/`, `archive/` |
 
 ## Commands
@@ -61,7 +61,8 @@ Owner decisions that shape the work (QUESTIONS.md):
 - Live tests: `scripts/test-docker-live.sh [sysbox|gvisor]`, `scripts/test-gha-adapter-live.sh`, `scripts/test-runbox-live.sh` (RFC 005 end to end).
 - Soak (on a server, beside a live runbox): `deploy/soak/bundle.sh DIR`, then in `DIR/rbxsoak`
   `sudo ./install.sh && sudo ./soak.sh [rounds]`; `sudo ./examples.sh` runs examples/ live;
-  `sudo ./uninstall.sh` removes it (README).
+  `sudo ./uninstall.sh` removes it (README). GitHub side: `sudo ./gh-install.sh`,
+  `./gh-soak.sh [rounds]`, `sudo ./gh-uninstall.sh` (instance `rbxgh`, label `rbxsoak`).
 - Goldens: `go test ./spec -run 'Corpus|SchemaGolden' -update`; `hub` schema; backend table
   `SANDBOX_UPDATE_README=1 go test -run TestBackendTableCurrent .`.
 - Go: the core module is `go 1.25.0`; run Go commands in each module's directory.

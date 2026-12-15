@@ -1,0 +1,28 @@
+[Unit]
+Description=runbox soak, GitHub side (RFC 011): sandbox-adapter-gha as instance rbxgh
+After=network-online.target docker.service sysbox.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+# Root phase as root: network rbxgh-ci and its own chains RBXGH-CI /
+# RBXGH-CI-IN (jumps only for -i br-rbxgh-ci). Nothing of runbox 1.0 (gha-ci,
+# RUNBOX chains, gha-dns, registry cache) is touched.
+EnvironmentFile=/etc/rbxgh/github.env
+ExecStart=/opt/rbxsoak/bin/sandbox-adapter-gha -instance rbxgh -config /etc/rbxgh/config.yaml
+ExecReload=/bin/kill -HUP $MAINPID
+KillSignal=SIGTERM
+TimeoutStopSec=90
+Restart=always
+RestartSec=10
+RuntimeDirectory=rbxgh
+RuntimeDirectoryPreserve=restart
+StateDirectory=rbxgh
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -515,6 +515,15 @@ runs every suite workflow over the API and checks the outcome each one's header 
 re-run, environments, approval, webhooks, untrusted, isolation); it exits 0 only if all pass
 and no sandbox is left. `sudo ./uninstall.sh` removes it all.
 
+The bundle's GitHub side runs `sandbox-adapter-gha` as instance `rbxgh`, a test scale set with
+the label `rbxsoak` (`gh-config.yaml`). It needs a token with "Administration: Read and write"
+on the repo in `/etc/rbxsoak/github.token`. `sudo ./gh-install.sh` starts `rbxgh.service`, with
+its own network (`rbxgh-ci`, own bridge) and firewall chains (`RBXGH-CI`, `RBXGH-CI-IN`, which
+apply only to that bridge). It uses no DNS forwarder or registry cache. `./gh-soak.sh [rounds]`
+pushes to the test branch, which holds `suite-gh/` as its workflows. It checks every job of each
+run and then looks for leftover runners. `sudo ./gh-uninstall.sh` deletes the scale set, then
+removes everything else.
+
 ### Host layer (`hub`)
 
 `hub` is the sandbox host as a library: GHA-023's API v1 in process. Frontends are **clients**;

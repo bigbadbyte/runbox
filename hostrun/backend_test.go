@@ -122,6 +122,26 @@ func TestPreflight(t *testing.T) {
 	}
 }
 
+func TestAdoptPreflightSkipsTheImage(t *testing.T) {
+	ctx := context.Background()
+	old := geteuid
+	t.Cleanup(func() { geteuid = old })
+	geteuid = func() int { return 0 }
+	r := newRig(t, nil)
+	r.e.Errs = map[string]error{"image": errBoom}
+	if err := sandbox.AdoptPreflight(ctx, r.b); err != nil {
+		t.Fatal(err)
+	}
+	if r.l.HasImage(imgID) || r.e.Exports() != 0 {
+		t.Fatal("adopt preflight touched the image")
+	}
+	r.sys.checkErr = errBoom
+	r.e.Errs = nil
+	if err := sandbox.AdoptPreflight(ctx, r.b); !errors.Is(err, errBoom) {
+		t.Fatal(err)
+	}
+}
+
 func TestRootfsErrors(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t, nil)
