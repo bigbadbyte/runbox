@@ -90,29 +90,17 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   sysbox). Open defaults Q41, Q43 (non-blocking).
 - **Owner, 2026-12-13:** Q42 bind mounts of host paths only (no Docker volumes); Q20 `main`
   stays live runbox 1.0 until this refactor is proven stable, work stays on `claude/job-spec`
-  (RFC 001 waits on that); Q24 later, test with runbox's own job definitions (no GitHub pool).
+  (RFC 001 waits on that); Q24 answered 2026-12-15 (temporary PAT, used for RFC 011 goal 5).
 - **RFC 010 DONE** ([archive](rfc/archive/010-hub-volumes-and-container-extras.md), `dc35c9e`):
   hub host volumes (bind mounts), per-job image credentials, `container.options` resource flags.
 - **Owner, 2026-12-15:** Q25 "the same config.yaml"; isolation per profile with a precedence
   list and a boot precheck (default sysbox if available); Q32 "enforce"; Q20 "proven stable" =
   bundle + deploy on the server + runbox YAML work flawless, then GitHub jobs.
-- **RFC 011 WIP** ([ticket](rfc/wip/011-hub-runner-from-config-and-soak.md)): slice 1 isolation
-  precedence (`runner.runtime: auto`, root `runner.runtimePrecedence`, boot probe report,
-  `-check-runtimes`) done; slice 2 `-runner hub -config` done (`adapters/ci/hubrunner`,
-  `config.ResolveLocal`, `runner.jobImages`, binary `adapters/ci/cmd/runbox` = hub runner +
-  SQLite; live on sysbox, instance `rbxtest`, network `rbxtest-ci` made by hand); slice 3
-  untrusted enforcement done (`local` refuses; hub `_u` twin profiles need the preset; live:
-  fails closed here, Q44). Slice 4 done: `deploy/soak/` bundle, instance `rbxsoak` (running on
-  this host, 127.0.0.1:18740, isolated from runbox 1.0), suite `testdata/soak/`; `soak.sh 3`
-  clean (126 checks). Fixes it found are listed in the RFC ("Soak findings"). Re-run:
-  `deploy/soak/bundle.sh /tmp/opencode/soak && chmod -R a+rX /tmp/opencode/soak && cd
-  /tmp/opencode/soak/rbxsoak && sudo -n ./install.sh && sudo -n ./soak.sh 3`.
-  `examples/` (workflows + hub config, tested on a fake engine) also run live:
-  `sudo ./examples.sh` in the bundle (all four pass, `4f8f4b9`; it fixed hubrun's PATH and
-  workspace seeding). 20-round soak on `8318c5a`: 840 checks, 11 failed, all in rounds 3-6
-  while manual `runbox run`s shared the instance (same-owner reaping, fixed `5897cca`);
-  rounds 7-20 clean. On `5897cca`, soak + examples together: no functional failure; then
-  `soak.sh 20` alone: 840 checks, 0 failed, no sandbox left.
-  Remaining: goal 5 GitHub jobs (waits on Q24).
+- **RFC 011 DONE** ([archive](rfc/archive/011-hub-runner-from-config-and-soak.md)): Q20's
+  "proven stable" is met. Bundle deployed here: `rbxsoak` (runbox YAML, `soak.sh`) and
+  `rbxgh` (GitHub test scale set `rbxsoak`, `gh-soak.sh`), both clean. Still installed and
+  running, beside runbox 1.0. Owner to do: revoke the PAT, delete lib-devops branch
+  `claude/rbxsoak`; `sudo ./gh-uninstall.sh` / `./uninstall.sh` remove the instances.
+  Next: RFC 001/002 (release, switch-over) wait for the owner's call.
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

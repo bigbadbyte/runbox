@@ -6,7 +6,7 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q44. Untrusted runs on this server: no backend meets the `untrusted` preset
 
-- **RFC:** [011](rfc/wip/011-hub-runner-from-config-and-soak.md) (slice 3); Q32.
+- **RFC:** [011](rfc/archive/011-hub-runner-from-config-and-soak.md) (slice 3); Q32.
 - **Blocking:** no.
 - **Context:** the hub runner runs untrusted runs under the `untrusted` preset (hardened +
   `host_kernel_shielded` = `userns`, `tenant_uid_isolation`, `syscall_filter`,
@@ -377,6 +377,11 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
   (2) reuse the adapter's config schema; (3) make the CLI a client of the RFC 005 server only.
 
 ## Q24. Credentials for a real-GitHub dev runner pool?
+
+- **2026-12-15 (used):** with Administration RW and Actions read the PAT ran the test scale set
+  `rbxsoak` (RFC 011 goal 5, done). Test workflows live on lib-devops branch `claude/rbxsoak`
+  (pushed with the bbb key; the PAT has no Contents write). After review: revoke the PAT and
+  delete that branch (`sudo ./gh-uninstall.sh` removes the scale set).
 
 - **2026-12-15 (owner):** a temporary fine-grained PAT for `bigbadbyte/lib-devops` (expires
   2027-01-14; stored root-only at `/etc/rbxsoak/github.token`, never in the repo). Checked: it

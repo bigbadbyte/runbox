@@ -1,7 +1,7 @@
 ---
 id: "011"
 title: "Sandboxed runbox jobs from config.yaml, per-profile isolation with a boot precheck, and a soak on the server"
-state: WIP
+state: DONE
 owner: claude
 depends: ["010"]
 ---
@@ -9,7 +9,8 @@ depends: ["010"]
 # RFC 011 — sandboxed runbox jobs from config.yaml, isolation precedence, soak
 
 ## Status
-WIP since 2026-12-15 (owner claude). Owner answers 2026-12-15: Q25 "the same config.yaml";
+DONE 2026-12-15 (owner claude); goal 5 and the adopt-preflight fix in `e6addba`, closed in the
+commit that archives this file. WIP since 2026-12-15. Owner answers 2026-12-15: Q25 "the same config.yaml";
 isolation is a per-profile setting (root/default profile included) that defaults to the first
 runtime the host can run from a precedence list (sysbox first), checked at boot; Q32
 "enforce"; Q20 "proven stable" = bundled, deployed on the server, given runbox YAML work
@@ -94,6 +95,13 @@ covering every feature and handling it flawlessly, then the same with GitHub job
   instance name) reaped the server's sandboxes that were created but not started yet (only
   running held ones were spared), failing their jobs mid-start: `hub.Adopt` now leaves every
   sandbox another live process holds, running or not.
+- GitHub side (goal 5): `sandbox-adapter-gha -instance rbxgh` ran a test scale set `rbxsoak`
+  on lib-devops (branch `claude/rbxsoak`, suite `testdata/soak-gh/`). Its start took ~1m47s:
+  the hub ran every backend's full Preflight just to adopt leftovers, and the `host` backend's
+  unpacked the 1.1 GB runner image though no profile used it. Backends may now offer
+  `sandbox.AdoptPreflighter` (hostrun: no image work); the start is ~7 s.
+- GitHub-side, not runbox: `actions/upload-artifact` fails with "Artifact storage quota has
+  been hit" (lib-devops' account quota); the suite passes data through `actions/cache`.
 - Not exercised: private-registry `credentials` (no registry on the host; covered by the
   RFC 010 unit and live tests).
 
@@ -110,8 +118,13 @@ covering every feature and handling it flawlessly, then the same with GitHub job
   (2026-12-15: `soak.sh 3`, 126 checks, 0 failed, no sandbox left; on `5897cca`
   `soak.sh 20`, 840 checks, 0 failed); the four examples run
   live (`examples.sh`: Go CI with Postgres, matrix release, deploy, nightly on node:22).
-- [ ] GitHub jobs on the instance (after Q24).
-- [ ] Gate green; caps; ≥ 90 % coverage; docs (README, examples, config schema) updated.
+- [x] GitHub jobs on the instance (2026-12-15, PAT from Q24): bundle `gh-install.sh`, instance
+  `rbxgh`, scale set `rbxsoak` on lib-devops; suite `testdata/soak-gh/` (matrix, needs,
+  outputs, cache, `container:` + `services:`, nested Docker, firewall isolation, step timeout)
+  passed 8 rounds on `e6addba` binaries pre-bundle and 5 rounds from the bundle; cancel and
+  re-run via the API work; no runner left. The runbox YAML soak (`soak.sh 3`, 126 checks)
+  passed on the same deploy.
+- [x] Gate green; caps; ≥ 90 % coverage; docs (README, PROJECT, examples, config schema) updated.
 
 ## Open questions
-- Q24 (credentials for a GitHub test scale set) blocks goal 5 only.
+- Q24 answered (temporary PAT); goal 5 done.
