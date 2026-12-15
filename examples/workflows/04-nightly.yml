@@ -1,6 +1,7 @@
 # 04 - Nightly housekeeping on a schedule, on the "heavy" profile (its
-# isolation comes from the hub config, not the job), with a
-# hard time limit; a second workflow chains off it with workflow_run.
+# isolation comes from the hub config, not the job), with a hard time limit.
+# Another registered workflow can follow it with
+#   on: {workflow_run: {workflows: [nightly], types: [completed]}}
 #
 #   runbox workflows push -name nightly 04-nightly.yml    # the server fires it by cron
 name: nightly
