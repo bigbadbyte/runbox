@@ -63,6 +63,9 @@ app:
 runner:
   # Pin an exact release instead of the binary's built-in default.
   image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
+  # Only for runbox's hub runner (runbox run -runner hub -config this.yaml,
+  # RFC 011): further images its jobs may use for container: and services:.
+  jobImages: [alpine:3, postgres:17]
   # A private runner image (rfc GHA-028): the daemon pulls it with these;
   # they never reach a runner. GHCR: a token with read:packages. Omit for a
   # public image. The secret: passwordFile, or env
@@ -362,6 +365,7 @@ aux:
         -----END RSA PRIVATE KEY-----
     runner:
       image: ghcr.io/bigbadbyte/lib-devops/gha-runner:1.0.0
+      jobImages: []   # hub runner: this profile's jobs get runner.image only
       # their own registry login for the image: clear the inherited file
       # first (or use GHA_SCALESET_AUX_GLOSS_RUNNER_IMAGEAUTH_PASSWORD)
       imageAuth: {username: gloss-bot, passwordFile: "", password: PLACEHOLDER-use-env}

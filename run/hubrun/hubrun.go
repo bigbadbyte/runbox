@@ -41,12 +41,16 @@ type Config struct {
 	Hub     Sandboxes
 	Client  string // the hub client
 	Profile string // the hub profile; it must bind-mount the agent at Agent
-	Agent   string // the agent's path inside the box
-	Prefix  string // sandbox name prefix (names are Prefix-N, ≤ 31 chars)
-	File    string // the workflow's name
-	Source  []byte // the workflow's text (the agent parses it again)
-	Secrets map[string]string
-	Workdir string // the workspace inside the box
+	// ProfileFor, if set, picks each job's hub profile by its runs-on
+	// labels (expressions evaluated) instead of Profile; every profile it
+	// names mounts the agent.
+	ProfileFor func(labels []string) string
+	Agent      string // the agent's path inside the box
+	Prefix     string // sandbox name prefix (names are Prefix-N, ≤ 31 chars)
+	File       string // the workflow's name
+	Source     []byte // the workflow's text (the agent parses it again)
+	Secrets    map[string]string
+	Workdir    string // the workspace inside the box
 	// NoNative runs every action as it is (agent.Config.NoNative).
 	NoNative bool
 	// AgentEnv is more of the agent's environment, over PATH and HOME: such
@@ -80,7 +84,11 @@ func New(cfg Config) *Runner { return &Runner{cfg: cfg} }
 func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
 	name := fmt.Sprintf("%s-%d", r.cfg.Prefix, r.n.Add(1))
 	keys := r.withSecrets(in) // job keys see secrets.* (e.g. credentials); the agent gets its own
-	j, err := jobFor(keys, r.cfg.Profile, name, r.refused())
+	profile, err := r.profile(keys)
+	if err != nil {
+		return exec.Outcome{Result: exec.Failure, Err: err}
+	}
+	j, err := jobFor(keys, profile, name, r.refused())
 	if err != nil {
 		return exec.Outcome{Result: exec.Failure, Err: err}
 	}
@@ -95,8 +103,8 @@ func (r *Runner) RunJob(ctx context.Context, in exec.Instance) exec.Outcome {
 	}
 	defer r.cfg.Hub.Delete(context.WithoutCancel(ctx), r.cfg.Client, h) //nolint:errcheck // the hub retries removals
 	if len(svcs) > 0 {
-		started, err := r.services().Start(ctx, h, name, svcs)
-		defer r.services().Stop(context.WithoutCancel(ctx), started) // before the job's sandbox goes
+		started, err := r.services(profile).Start(ctx, h, name, svcs)
+		defer r.services(profile).Stop(context.WithoutCancel(ctx), started) // before the job's sandbox goes
 		if err != nil {
 			return exec.Outcome{Result: failOrCancel(ctx), Err: err}
 		}
@@ -121,11 +129,24 @@ func (r *Runner) withSecrets(in exec.Instance) exec.Instance {
 	return in
 }
 
-func (r *Runner) services() Services {
+// profile is the job's hub profile: ProfileFor's pick, else Profile.
+func (r *Runner) profile(in exec.Instance) (string, error) {
+	if r.cfg.ProfileFor == nil {
+		return r.cfg.Profile, nil
+	}
+	labels, err := runsOn(in)
+	if err != nil {
+		return "", err
+	}
+	return r.cfg.ProfileFor(labels), nil
+}
+
+// services runs a job's services in its profile.
+func (r *Runner) services(profile string) Services {
 	if r.cfg.Services != nil {
 		return r.cfg.Services
 	}
-	return NetworkServices{Hub: r.cfg.Hub, Client: r.cfg.Client, Profile: r.cfg.Profile}
+	return NetworkServices{Hub: r.cfg.Hub, Client: r.cfg.Client, Profile: profile}
 }
 
 func failOrCancel(ctx context.Context) exec.Result {

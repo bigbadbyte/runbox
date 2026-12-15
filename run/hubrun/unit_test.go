@@ -314,3 +314,20 @@ jobs:
 		}
 	}
 }
+
+// ProfileFor picks each job's profile (services go there too).
+func TestProfileFor(t *testing.T) {
+	src := "on: push\njobs:\n  a:\n    runs-on: [x, \"${{ matrix.size }}\"]\n    strategy: {matrix: {size: [big]}}\n    steps: [{run: x}]\n"
+	s := &stub{stream: hello + `{"type":"job-end","conclusion":"success"}` + "\n"}
+	r := New(Config{Hub: s, Profile: "ci", Prefix: "rb", ProfileFor: func(l []string) string { return "p-" + strings.Join(l, "-") }})
+	ctxs := map[string]any{"matrix": map[string]any{"size": "big"}}
+	r.RunJob(context.Background(), exec.Instance{Job: jobOf(t, src), Contexts: ctxs})
+	if s.jobs[0].Profile != "p-x-big" || r.services("p-big").(NetworkServices).Profile != "p-big" {
+		t.Fatalf("%+v", s.jobs[0])
+	}
+	bad := "on: push\njobs:\n  a:\n    runs-on: \"${{ fromJSON('{') }}\"\n    steps: [{run: x}]\n"
+	out := r.RunJob(context.Background(), exec.Instance{Job: jobOf(t, bad), Contexts: map[string]any{}})
+	if out.Result != exec.Failure || out.Err == nil || !strings.Contains(out.Err.Error(), "runs-on") {
+		t.Fatalf("%+v", out)
+	}
+}

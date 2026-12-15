@@ -34,6 +34,7 @@ func (workerCmd) Summary() string {
 
 type workerFlags struct {
 	name, runner, workdir, cacheDir string
+	config                          string
 	workers                         int
 	labels                          labelList
 	capacity                        sched.Resources
@@ -73,6 +74,7 @@ func (c workerCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.name, "name", "", "the workers' name prefix (default: the host name)")
 	fs.StringVar(&f.runner, "runner", "", "where jobs run: "+runnerNames()+" (required)")
 	fs.StringVar(&f.workdir, "workdir", "", "where run workspaces go (default: the system temp directory)")
+	fs.StringVar(&f.config, "config", "", configUsage)
 	fs.IntVar(&f.workers, "workers", 1, "runs at a time")
 	fs.StringVar(&f.cacheDir, "cache-dir", "", cacheDirUsage)
 	fs.Var(&f.labels, "label", "a runs-on label these workers serve (repeat it; default: any run)")
@@ -112,7 +114,7 @@ func (c workerCmd) serve(ctx context.Context, rf *remoteFlags, f workerFlags, io
 		}
 	}
 	ws, err := newWorkers(workerSpec{runner: f.runner, workdir: f.workdir, prefix: name + "-", n: f.workers, noNative: !f.native,
-		caches: cacheStore(f.cacheDir)})
+		caches: cacheStore(f.cacheDir), config: f.config})
 	if err != nil {
 		return err
 	}

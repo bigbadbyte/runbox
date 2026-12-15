@@ -195,15 +195,15 @@ func TestRunDefaults(t *testing.T) {
 }
 
 func TestRunNative(t *testing.T) {
-	var got []bool
+	var got []RunContext
 	RegisterRunner("test-native", func(rc RunContext) (exec.Runner, error) {
-		got = append(got, rc.NoNative)
+		got = append(got, rc)
 		return nil, errors.New("stop")
 	})
 	files := map[string]string{"w.yml": runWF}
 	run(t, runRoot(files), "", "run", "-runner", "test-native", "w.yml")
-	run(t, runRoot(files), "", "run", "-runner", "test-native", "-native=false", "w.yml")
-	if len(got) != 2 || got[0] || !got[1] {
+	run(t, runRoot(files), "", "run", "-runner", "test-native", "-native=false", "-config", "/etc/c.yaml", "w.yml")
+	if len(got) != 2 || got[0].NoNative || !got[1].NoNative || got[0].Config != "" || got[1].Config != "/etc/c.yaml" {
 		t.Fatal(got)
 	}
 }
@@ -215,13 +215,13 @@ func TestNewWorkersNoNative(t *testing.T) {
 		return nil, errors.New("stop")
 	})
 	caches := cacheStore(t.TempDir())
-	ws, err := newWorkers(workerSpec{runner: "test-native-w", workdir: t.TempDir(), prefix: "p-", n: 1, noNative: true, caches: caches})
+	ws, err := newWorkers(workerSpec{runner: "test-native-w", workdir: t.TempDir(), prefix: "p-", n: 1, noNative: true, caches: caches, config: "c.yaml"})
 	if err != nil || len(ws) != 1 {
 		t.Fatal(ws, err)
 	}
 	arts := artifactStore(t.TempDir())
 	_, _ = ws[0].Runner(worker.Job{Run: store.Run{ID: "r7"}, Artifacts: arts})
-	if !got.NoNative || got.Caches != caches || got.Artifacts != arts || got.RunID != "r7" {
+	if !got.NoNative || got.Caches != caches || got.Artifacts != arts || got.RunID != "r7" || got.Config != "c.yaml" {
 		t.Fatalf("%+v", got)
 	}
 }

@@ -69,6 +69,7 @@ func (serverCmd) Summary() string {
 
 type serverFlags struct {
 	addr, store, tokens, cert, key, runner, workdir string
+	config                                          string
 	vars, secrets, secretsKey, hooks, logs, envs    string
 	notifyURL, notifyKey, artifacts, oidc, cacheDir string
 	workers                                         int
@@ -92,6 +93,7 @@ func (c serverCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.key, "tls-key", "", "TLS key file")
 	fs.StringVar(&f.runner, "runner", "", "where in-process workers run jobs: "+runnerNames()+" (\"\": no workers)")
 	fs.StringVar(&f.workdir, "workdir", "", "where run workspaces go (default: the system temp directory)")
+	fs.StringVar(&f.config, "config", "", configUsage)
 	fs.IntVar(&f.workers, "workers", 1, "in-process workers (with -runner)")
 	fs.BoolVar(&f.native, "native", true, nativeUsage)
 	fs.DurationVar(&f.runTimeout, "run-timeout", 0, "in-process workers stop a longer run (ends timed-out; default: only timeout-minutes)")
@@ -286,7 +288,7 @@ func serverWorkers(f serverFlags) ([]*worker.Worker, error) {
 		return nil, nil
 	}
 	ws, err := newWorkers(workerSpec{runner: f.runner, workdir: f.workdir, prefix: "local-", n: f.workers, noNative: !f.native,
-		caches: cacheStore(f.cacheDir)})
+		caches: cacheStore(f.cacheDir), config: f.config})
 	for _, w := range ws {
 		w.RunTimeout = f.runTimeout
 	}
@@ -297,6 +299,7 @@ func serverWorkers(f serverFlags) ([]*worker.Worker, error) {
 // … running jobs with runner, the runs' workspaces under workdir.
 type workerSpec struct {
 	runner, workdir, prefix string
+	config                  string // the runner's -config
 	n                       int
 	noNative                bool
 	caches                  rstore.Caches // this host's job caches (nil: none)
@@ -313,7 +316,7 @@ func newWorkers(s workerSpec) ([]*worker.Worker, error) {
 	}
 	runner := func(j worker.Job) (exec.Runner, error) {
 		return factory(RunContext{File: j.Run.Workflow, Source: j.Run.Source, Workdir: j.Workdir, Env: map[string]string{}, Events: j.Events,
-			Secrets: j.Secrets, NoNative: s.noNative, Caches: s.caches, Artifacts: j.Artifacts, RunID: j.Run.ID})
+			Secrets: j.Secrets, NoNative: s.noNative, Caches: s.caches, Artifacts: j.Artifacts, RunID: j.Run.ID, Config: s.config})
 	}
 	var out []*worker.Worker
 	for i := range s.n {

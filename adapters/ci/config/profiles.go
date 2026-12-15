@@ -150,6 +150,15 @@ func ResolveWithoutSecrets(root *Config, env, flags []AuxOverride) (*Resolved, e
 	return resolve(HostCapabilities(), root, env, flags, true)
 }
 
+// ResolveLocal resolves root for the hub runner (`runbox run -runner hub`,
+// RFC 011): the same file, but no CI system, so the driver, url and
+// credentials are neither checked nor read; every profile, the root one
+// included, is active.
+func ResolveLocal(root *Config, env, flags []AuxOverride) (*Resolved, error) {
+	root.local = true
+	return resolve(HostCapabilities(), root, env, flags, true)
+}
+
 // ResolveFor resolves against the capabilities of a given platform (tests).
 func ResolveFor(caps Capabilities, root *Config, env, flags []AuxOverride) (*Resolved, error) {
 	return resolve(caps, root, env, flags, false)
@@ -168,7 +177,7 @@ func resolve(caps Capabilities, root *Config, env, flags []AuxOverride, skipSecr
 		User: root.User, Network: root.Network, Limits: root.Limits, Host: root.Host,
 		ConfigSource: root.ConfigSource}
 	var errs []error
-	if root.URL != "" || len(names) == 0 {
+	if root.URL != "" || root.local || len(names) == 0 {
 		p := root.clone()
 		if err := p.finalize(DefaultProfile, skipSecrets); err != nil {
 			errs = append(errs, prefixErr(DefaultProfile, err))

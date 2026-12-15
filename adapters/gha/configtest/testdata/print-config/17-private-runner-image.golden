@@ -79,6 +79,7 @@ app.privateKeyFile=<tmp>/key.pem
 app.privateKey=***
 token=
 runner.image=ghcr.io/bigbadbyte/lib-devops/gha-runner:0.19.0
+runner.jobImages=
 runner.imageAuth.username=bigbadbyte-bot
 runner.imageAuth.password=***
 runner.imageAuth.passwordFile=<tmp>/registry.token

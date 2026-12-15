@@ -56,6 +56,20 @@ func jobFor(in exec.Instance, profile, name string, refused []refuse.Rule) (hub.
 	return out, nil
 }
 
+// runsOn is the job's runs-on labels, evaluated.
+func runsOn(in exec.Instance) ([]string, error) {
+	env := &expr.Env{Contexts: in.Contexts}
+	var out []string
+	for _, l := range in.Job.RunsOn {
+		v, err := eval.String(l, env)
+		if err != nil {
+			return nil, fmt.Errorf("runs-on: %w", err)
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
 // withOptions adds container.options' resource flags (--cpus, --memory,
 // --pids-limit) to what runbox resources: leaves unset.
 func withOptions(res *hub.Resources, c *spec.Container, env *expr.Env) (*hub.Resources, error) {

@@ -65,9 +65,11 @@ covering every feature and handling it flawlessly, then the same with GitHub job
 - Each slice gated, committed and pushed on `claude/job-spec`.
 
 ## Acceptance criteria
-- [ ] `auto` resolves to the first available allowed runtime; a host without any fails with
+- [x] `auto` resolves to the first available allowed runtime; a host without any fails with
       the probe report; an explicit unavailable runtime fails the boot naming every profile.
-- [ ] `runbox run -runner hub -config …` runs a workflow in sysbox sandboxes (live).
+- [x] `runbox run -runner hub -config …` runs a workflow in sysbox sandboxes (live, 2026-12-15:
+  matrix + outputs + masked secret on the root profile, `container: alpine:3` routed to an aux
+  profile by `runs-on`, instance `rbxtest`, no leftovers).
 - [ ] Untrusted runs: refused by `local`, run under the `untrusted` preset by `hub`.
 - [ ] Soak suite passes on the deployed instance, every feature exercised; failures fixed.
 - [ ] GitHub jobs on the instance (after Q24).

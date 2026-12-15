@@ -156,7 +156,7 @@ func crossCheck(ps []Profile) error {
 		}
 		prefixes[p.Run.NamePrefix] = p.ID
 		k := setKey{strings.ToLower(strings.TrimRight(p.URL, "/")), strings.ToLower(p.RunnerGroup), strings.ToLower(p.Config.Name)}
-		if other, ok := sets[k]; ok {
+		if other, ok := sets[k]; ok && !p.local {
 			errs = append(errs, fmt.Errorf("profiles %q and %q register the same scale set %q in %s (runner group %q); give one a different name, url or runnerGroup",
 				other, p.ID, p.Config.Name, p.URL, p.RunnerGroup))
 		}

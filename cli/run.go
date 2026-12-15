@@ -40,7 +40,13 @@ type RunContext struct {
 	// none).
 	Artifacts store.Artifacts
 	RunID     string
+	// Config is the runner's configuration file (-config; "": none): the
+	// hub runner's sandbox profiles.
+	Config string
 }
+
+// configUsage is the -config flag's help.
+const configUsage = "the runner's configuration file (-runner hub: the sandbox profiles, the adapter's config.yaml)"
 
 // cacheDirUsage is the -cache-dir flag's help.
 const cacheDirUsage = "keep job caches (caches:, actions/cache) in files under this directory (\"\": none)"
@@ -88,6 +94,7 @@ func (runCmd) Summary() string { return "run a workflow's jobs; exit 0 if it suc
 type runFlags struct {
 	jobs, inputs, vars, secretFiles, secretEnvs multiFlag
 	runner, workdir, logDir, cacheDir, artDir   string
+	config                                      string
 	dryRun, quiet, native                       bool
 }
 
@@ -103,6 +110,7 @@ func (c runCmd) Run(ctx context.Context, args []string, io IO) int {
 	fs.StringVar(&f.logDir, "log-dir", "", "also keep each job's events (JSON lines) and report.json here")
 	fs.StringVar(&f.runner, "runner", "", "where jobs run: "+runnerNames()+" (required unless -dry-run)")
 	fs.StringVar(&f.workdir, "workdir", "", "the workspace (default: the current directory)")
+	fs.StringVar(&f.config, "config", "", configUsage)
 	fs.BoolVar(&f.dryRun, "dry-run", false, "print the plan and exit")
 	fs.BoolVar(&f.quiet, "q", false, "print only job results, not step logs")
 	fs.BoolVar(&f.native, "native", true, nativeUsage)
@@ -208,7 +216,8 @@ func newRunner(name string, rc RunContext) (exec.Runner, error) {
 // prepare reads secrets, inputs and vars and builds the run contexts.
 func (c runCmd) prepare(ctx context.Context, file string, src []byte, w *spec.Workflow, f runFlags) (RunContext, map[string]any, error) {
 	rc := RunContext{File: file, Source: src, Workdir: f.workdir, Env: envMap(c.environ()), NoNative: !f.native,
-		Caches: cacheStore(f.cacheDir), Artifacts: artifactStore(f.artDir), RunID: strconv.FormatInt(time.Now().UnixNano(), 10)}
+		Caches: cacheStore(f.cacheDir), Artifacts: artifactStore(f.artDir), RunID: strconv.FormatInt(time.Now().UnixNano(), 10),
+		Config: f.config}
 	if rc.Workdir == "" {
 		wd, err := c.getwd()
 		if err != nil {

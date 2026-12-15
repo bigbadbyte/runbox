@@ -133,6 +133,12 @@ whole precedence list, prints the report and what each profile resolves to, then
 config reload resolves `auto` from the boot probe; using a runtime that wasn't probed needs a
 restart.
 
+**runbox's hub runner (RFC 011).** `runbox run|worker|server start -runner hub -config
+config.yaml` reads this same file to run runbox jobs in sandboxes: no CI driver, `url` or
+credentials are needed or read. `runner.jobImages` (per profile) lists the images its jobs may
+use for `container:` and `services:` besides `runner.image`; CI runners ignore it. See the
+[runbox README](../../README.md#running-workflows-run-runbox-run).
+
 **Fail closed.** A key whose feature isn't ported yet (`config.Unported`, empty today: every
 gha-scaleset 0.23.0 key is ported) must stay at its default, in every profile.
 Otherwise load fails and names the key. The same goes for features the runtime registration

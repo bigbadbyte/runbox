@@ -15,6 +15,7 @@ import (
 	"maps"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,9 @@ type Config struct {
 	// Rest: top-level YAML keys no field above has; the decode moves driver
 	// keys into DriverValues and refuses the rest (absorbDriverKeys).
 	Rest map[string]yaml.Node `yaml:",inline"`
+	// local: resolved for the hub runner (ResolveLocal): no CI system, so
+	// no driver, url or credentials.
+	local bool
 }
 
 // ScaleSet: which CI pool this profile registers and how many runners.
@@ -249,6 +253,8 @@ type CacheEviction struct {
 // RunnerConfig controls how each per-job runner container is created.
 type RunnerConfig struct {
 	Image string `yaml:"image"`
+	// JobImages: the hub runner's jobs may use these images too (RFC 011).
+	JobImages []string `yaml:"jobImages"`
 	// ImageAuth: credentials for pulling Image (rfc GHA-028); empty = anonymous.
 	ImageAuth ImageAuth `yaml:"imageAuth"`
 	Runtime   string    `yaml:"runtime"`
@@ -423,6 +429,7 @@ func (c *Config) clone() *Config {
 	if c.Run.Registries != nil {
 		n.Run.Registries = append([]string{}, c.Run.Registries...)
 	}
+	n.Run.JobImages = slices.Clone(c.Run.JobImages)
 	if c.DNS.Upstreams != nil {
 		n.DNS.Upstreams = append([]string{}, c.DNS.Upstreams...)
 	}
@@ -446,10 +453,10 @@ func (c *Config) Validate() error {
 
 func (c *Config) validateIdentity() []error {
 	var errs []error
-	if !knownDriver(c.Driver) {
+	if !c.local && !knownDriver(c.Driver) {
 		errs = append(errs, fmt.Errorf("driver: %q is not one of %s", c.Driver, strings.Join(Drivers, "|")))
 	}
-	if u, err := url.ParseRequestURI(c.URL); err != nil || u.Host == "" {
+	if u, err := url.ParseRequestURI(c.URL); !c.local && (err != nil || u.Host == "") {
 		errs = append(errs, fmt.Errorf("url: must be a full GitHub URL, e.g. https://github.com/org"))
 	}
 	if c.Name == "" {

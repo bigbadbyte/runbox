@@ -208,7 +208,7 @@ func TestServiceWaitCancel(t *testing.T) {
 // A configured Services replaces the default.
 func TestConfigServices(t *testing.T) {
 	r := New(Config{Services: NetworkServices{Profile: "x"}})
-	if r.services().(NetworkServices).Profile != "x" {
+	if r.services("x").(NetworkServices).Profile != "x" {
 		t.Fatal("not used")
 	}
 }

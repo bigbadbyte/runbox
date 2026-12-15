@@ -71,6 +71,11 @@ func runnerOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.Image })
 			}),
+		mk("runner.jobImages", kStringList, "", "Images the hub runner's jobs (runbox run -runner hub, RFC 011) may run in or start as services "+
+			"(container:, services:), besides runner.image. Not used by CI runners.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return list(func(c *Config) *[]string { return &c.Run.JobImages })
+			}),
 		mk("runner.imageAuth.username", kString, "", "Registry user for pulling runner.image when it is private (rfc GHA-028; GHCR: any non-empty name). Needs a password (runner.imageAuth.password, passwordFile or env). The daemon pulls the runner image itself; these credentials never reach a runner or a job. Empty: anonymous pull.",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return str(func(c *Config) *string { return &c.Run.ImageAuth.Username })

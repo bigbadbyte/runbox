@@ -261,7 +261,21 @@ In Go: `spec.Parse(file, src)` returns the `*spec.Workflow` and its `Diagnostics
 $ runbox run -dry-run ci.yml                    # the jobs in order, with what they need
 $ runbox run -runner local -job test ci.yml     # run "test" and what it needs; exit 1 on failure
 $ runbox run -runner local -input n=3 -var ENV=dev -secret-file secrets.env ci.yml
+$ runbox run -runner hub -config /etc/runbox/config.yaml ci.yml   # each job in its own sandbox
 ```
+
+`-runner local` runs the steps unboxed on this host. `-runner hub -config FILE` (RFC 011; the
+binary from `adapters/ci/cmd/runbox`, which also links the SQLite store) runs each job in a
+Docker sandbox of a hub built from the adapter's `config.yaml`: the same file, without the CI
+keys (no `url`, driver or credentials). Every profile is a sandbox profile. A job goes to the
+first `aux` profile whose labels hold all its `runs-on` labels, else to the root profile. Its
+isolation follows `runner.runtime` (`auto`: the first of `runner.runtimePrecedence` the host
+runs; `host` is not offered here). A job runs in `runner.image`, or in a `container:` image
+listed in `runner.jobImages`; resources up to `runner.resources.max`. The in-box agent is
+`$RUNBOX_AGENT` (default: `runbox-agent` next to `runbox`, a static Linux build of
+`cmd/runbox-agent`). `RUNBOX_INSTANCE=<name>` gives a second install its own container prefix,
+state directory and network default (`<name>-ci`, which must exist). `-config` works the same
+on `runbox worker` and `runbox server start`; the hub is built once per process.
 
 `-input` values are typed by the `workflow_dispatch`/`workflow_call` declarations (defaults
 filled; undeclared or missing required inputs are errors). A secret file holds `NAME=value`
@@ -454,7 +468,8 @@ runbox admin workers                               # who runs what now
 The API is described by `GET /api/v1/openapi.json` (golden copy `control/api/testdata`).
 The server listens on loopback by default; give `-tls-cert`/`-tls-key` before exposing it.
 `-store sqlite:` needs the binary built from `control/store/sqlite/cmd/runbox` (that module holds
-the SQLite dependency); the core `cmd/runbox` has `-store memory` only. `-runner local` runs
+the SQLite dependency) or from `adapters/ci/cmd/runbox` (also the hub runner); the core
+`cmd/runbox` has `-store memory` only. `-runner local` runs
 jobs **unboxed** on the server's host, as with `runbox run`. Without `-runner` the server runs
 nothing itself and waits for `runbox worker`s; a worker writes only to the run it holds a
 current lease for, so a worker that lost its lease (or whose run was cancelled) changes nothing.

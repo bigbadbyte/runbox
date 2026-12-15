@@ -461,6 +461,18 @@
                 "null"
               ]
             },
+            "jobImages": {
+              "description": "Images the hub runner's jobs (runbox run -runner hub, RFC 011) may run in or start as services (container:, services:), besides runner.image. Not used by CI runners. {profile: free override} {reload: applied live}",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ],
+              "uniqueItems": true
+            },
             "namePrefix": {
               "description": "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override} {reload: restarts this profile's session}",
               "type": [
@@ -1889,6 +1901,15 @@
             }
           },
           "type": "object"
+        },
+        "jobImages": {
+          "description": "Images the hub runner's jobs (runbox run -runner hub, RFC 011) may run in or start as services (container:, services:), besides runner.image. Not used by CI runners. {profile: free override} {reload: applied live}",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
         },
         "namePrefix": {
           "description": "Runner/container name prefix (default gha-<name>-). Used to find leftovers after restarts. {profile: free override} {reload: restarts this profile's session}",

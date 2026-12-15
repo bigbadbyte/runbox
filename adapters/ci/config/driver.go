@@ -173,7 +173,7 @@ func (c *Config) configurable() (ci.Configurable, bool) {
 
 func (c *Config) finalizeDriver(skipSecrets bool) error {
 	cd, ok := c.configurable()
-	if !ok {
+	if !ok || c.local {
 		return nil
 	}
 	read := ReadFile
@@ -184,7 +184,7 @@ func (c *Config) finalizeDriver(skipSecrets bool) error {
 }
 
 func (c *Config) validateDriver() []error {
-	if cd, ok := c.configurable(); ok {
+	if cd, ok := c.configurable(); ok && !c.local {
 		return cd.Validate(settings{c})
 	}
 	return nil

@@ -26,7 +26,7 @@ const (
 var reloadByPrefix = map[string]string{
 	// read where used
 	"minRunners":   ReloadLive,
-	"runner.image": ReloadLive, "runner.imageAuth": ReloadLive,
+	"runner.image": ReloadLive, "runner.imageAuth": ReloadLive, "runner.jobImages": ReloadLive,
 	"runner.timeouts": ReloadLive, "runner.resources.max": ReloadLive,
 	"runner.sandbox": ReloadLive, "runner.priority": ReloadLive, "runner.resources.advertise": ReloadLive,
 	"runner.sticky": ReloadLive, "runner.dns.fallback": ReloadLive,
