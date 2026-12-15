@@ -232,6 +232,10 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q32. How untrusted runs (fork pull requests) are isolated
 
+- **Answered 2026-12-15 (owner):** "enforce is OK" — alternative (1): untrusted runs always get
+  the strictest sandbox settings whatever the worker, and a worker without a sandbox refuses
+  them. To build (not started).
+
 - **RFC:** [009](rfc/archive/009-control-plane-follow-ups.md) (slice 5), RFC 005 design 8.
 - **Blocking:** no.
 - **Context:** RFC 009 says untrusted events run "with the `untrusted` sandbox preset". The
@@ -337,6 +341,12 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q25. `runbox run`: where does the hub runner get its hub configuration?
 
+- **Answered 2026-12-15 (owner):** "Yes, the same config.yaml." Jobs still come by CLI
+  (`runbox run`) or the REST API (submission; the SSE stream for live status). Isolation is
+  per profile (root/default profile included), as in gha-scaleset: default = the first
+  runtime available on the host from a precedence list (sysbox first); a boot precheck probes
+  the list and fails when a profile names a runtime the host can't run. RFC 011.
+
 - **RFC:** [004](rfc/archive/004-job-runner-and-cli.md) (design 2, 5).
 - **Blocking:** no for the CLI and the in-process runners; yes for `runbox run -runner hub` as a
   shipped command.
@@ -386,6 +396,10 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 - **Default used:** one tenant with scoped API tokens; projects/users later.
 
 ## Q20. Two runbox lineages: which one is runbox, and what happens to the other?
+
+- **Clarified 2026-12-15 (owner):** "proven stable" = bundled, deployed on the server, given
+  work (runbox's own YAML job definitions) that it handles flawlessly with every feature
+  tested, then the same with GitHub jobs. Not done yet: RFC 011 builds towards it.
 
 - **Answered 2026-12-13 (owner):** "main is the current live and continue being so until this
   refactoring is proven stable. Refactoring continues in this dedicated branch." So `main`

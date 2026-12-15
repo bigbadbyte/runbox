@@ -93,7 +93,12 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   (RFC 001 waits on that); Q24 later, test with runbox's own job definitions (no GitHub pool).
 - **RFC 010 DONE** ([archive](rfc/archive/010-hub-volumes-and-container-extras.md), `dc35c9e`):
   hub host volumes (bind mounts), per-job image credentials, `container.options` resource flags.
-- Nothing unblocked in `backlog/`: RFC 001/002 on hold (Q20 "proven stable"); CLI `-runner hub`
-  waits on Q25, per-run `untrusted` preset on Q32; real-GitHub pool later (Q24).
+- **Owner, 2026-12-15:** Q25 "the same config.yaml"; isolation per profile with a precedence
+  list and a boot precheck (default sysbox if available); Q32 "enforce"; Q20 "proven stable" =
+  bundle + deploy on the server + runbox YAML work flawless, then GitHub jobs.
+- **RFC 011 WIP** ([ticket](rfc/wip/011-hub-runner-from-config-and-soak.md)): slice 1 isolation
+  precedence (`runner.runtime: auto`, root `runner.runtimePrecedence`, boot probe report,
+  `-check-runtimes`); slice 2 `-runner hub -config`; slice 3 untrusted enforcement; slice 4
+  bundle + separate server instance + `testdata/soak/` suite. GitHub jobs wait on Q24.
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.
