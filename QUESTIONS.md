@@ -378,6 +378,12 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 
 ## Q24. Credentials for a real-GitHub dev runner pool?
 
+- **2026-12-15 (owner):** a temporary fine-grained PAT for `bigbadbyte/lib-devops` (expires
+  2027-01-14; stored root-only at `/etc/rbxsoak/github.token`, never in the repo). Checked: it
+  reads the repo and its files, but has only Metadata read: runners, registration tokens and
+  Actions answer 403 (they need **Administration: Read and write**, and **Actions: Read** to
+  follow runs). Waiting for those two permissions on the same token.
+
 - **Answered 2026-12-13 (owner):** "later; for now we'll test with the custom workdef" — test
   with runbox's own job definitions (the `runbox` driver / `runbox run`), no GitHub pool yet.
 
