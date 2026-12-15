@@ -111,7 +111,8 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   `sudo ./examples.sh` in the bundle (all four pass, `4f8f4b9`; it fixed hubrun's PATH and
   workspace seeding). 20-round soak on `8318c5a`: 840 checks, 11 failed, all in rounds 3-6
   while manual `runbox run`s shared the instance (same-owner reaping, fixed `5897cca`);
-  rounds 7-20 clean. On `5897cca`, soak + examples together: no functional failure.
+  rounds 7-20 clean. On `5897cca`, soak + examples together: no functional failure; then
+  `soak.sh 20` alone: 840 checks, 0 failed, no sandbox left.
   Remaining: goal 5 GitHub jobs (waits on Q24).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

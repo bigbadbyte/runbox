@@ -107,7 +107,8 @@ covering every feature and handling it flawlessly, then the same with GitHub job
   profile has an untrusted twin `<name>_u`: preset required, any backend incl. gvisor/kata, no
   host volumes; hub workers carry `untrusted` by default).
 - [x] Soak suite passes on the deployed instance, every feature exercised; failures fixed
-  (2026-12-15: `soak.sh 3`, 126 checks, 0 failed, no sandbox left); the four examples run
+  (2026-12-15: `soak.sh 3`, 126 checks, 0 failed, no sandbox left; on `5897cca`
+  `soak.sh 20`, 840 checks, 0 failed); the four examples run
   live (`examples.sh`: Go CI with Postgres, matrix release, deploy, nightly on node:22).
 - [ ] GitHub jobs on the instance (after Q24).
 - [ ] Gate green; caps; ≥ 90 % coverage; docs (README, examples, config schema) updated.
