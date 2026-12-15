@@ -199,7 +199,11 @@ func TestSchemaGolden(t *testing.T) {
 func TestSchemaAcceptsCorpus(t *testing.T) {
 	s, m := loadSchema(t)
 	files, _ := filepath.Glob("testdata/gha/*/*.y*ml")
-	for _, f := range files {
+	soak, _ := filepath.Glob("../testdata/soak/*.yml") // the soak suite (RFC 011): runbox extensions in use
+	if len(soak) == 0 {
+		t.Fatal("no soak suite")
+	}
+	for _, f := range append(files, soak...) {
 		src, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

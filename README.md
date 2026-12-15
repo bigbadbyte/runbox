@@ -618,7 +618,8 @@ gha-scaleset's release does).
 - Linux only; `jail` and `runc` need root. Rootless runc is future work.
 - Engine backends: a process started with `Exec` cannot be signalled (the Docker API has no
   call for it); `Process.Signal` returns `ErrUnsupported`. Cancel the `Exec` context instead:
-  that cuts the output stream (the process itself may run on until the container stops).
+  that cuts the output stream (the process itself may run on until the container stops). The
+  hub runner therefore removes a job's sandbox to stop it on cancel or timeout.
 - Engine backends: image pulls are anonymous unless `Options.ImageAuth` (default image) or
   `Spec.ImageAuth` (that sandbox's image) is set.
 - `runc` reports no exit code for the init process of a detached container (`Wait` returns -1).

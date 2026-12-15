@@ -297,3 +297,21 @@ func TestHelpers(t *testing.T) {
 		t.Fatal("executable error lost")
 	}
 }
+
+// The soak instance's config (deploy/soak, RFC 011) loads and routes as it
+// says: runs-on linux on the root profile, big on the aux one.
+func TestSoakConfig(t *testing.T) {
+	src, err := os.ReadFile("../../../deploy/soak/config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, exe := fixture(t, string(src))
+	e := &sandboxtest.Engine{RuntimeList: []string{"sysbox-runc"}}
+	b, err := build(testDeps(e, exe), "", cfg, map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.profileFor([]string{"linux"}) != b.root || b.profileFor([]string{"big"}) == b.root || b.res.GlobalMax != 12 {
+		t.Fatal(b.profileFor([]string{"linux"}), b.profileFor([]string{"big"}), b.res.GlobalMax)
+	}
+}
