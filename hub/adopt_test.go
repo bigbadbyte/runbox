@@ -137,25 +137,30 @@ func TestStartDuplicateAdoption(t *testing.T) {
 	}
 }
 
-// A running sandbox another live process holds (a second instance with the
-// same owner) is neither adopted nor reaped; a stopped one is reaped.
+// A sandbox another live process holds (a second instance with the same
+// owner) is neither adopted nor reaped, even stopped (it may be created but
+// not started yet); a stopped one nobody holds is reaped.
 func TestStartLeavesHeldSandboxes(t *testing.T) {
 	f := newFixture(t, nil)
 	f.create("wisp", execJob("theirs"))
 	f.create("wisp", execJob("dead"))
 	f.create("wisp", execJob("left"))
+	f.create("wisp", execJob("gone"))
 	strong, _ := f.cfg.Registry.Get("strong")
 	sb, _ := strong.Adopt(bg, "wisp/exec.theirs", "wisp")
 	sb.(*sandboxtest.Sandbox).SetHeld(true)
 	dead, _ := strong.Adopt(bg, "wisp/exec.dead", "wisp")
 	_ = dead.Stop(bg, 0)
 	dead.(*sandboxtest.Sandbox).SetHeld(true)
+	gone, _ := strong.Adopt(bg, "wisp/exec.gone", "wisp")
+	_ = gone.Stop(bg, 0)
 	rep := f.restart(nil).Start(bg)
-	if !slices.Equal(rep.Held, []string{"wisp/exec.theirs"}) || !slices.Equal(rep.Adopted, []Handle{"exec.left"}) ||
-		!slices.Equal(rep.Reaped, []string{"wisp/exec.dead"}) {
+	slices.Sort(rep.Held)
+	if !slices.Equal(rep.Held, []string{"wisp/exec.dead", "wisp/exec.theirs"}) || !slices.Equal(rep.Adopted, []Handle{"exec.left"}) ||
+		!slices.Equal(rep.Reaped, []string{"wisp/exec.gone"}) {
 		t.Fatalf("report: %+v", rep)
 	}
-	if infos, _ := strong.List(bg, "wisp"); len(infos) != 2 {
+	if infos, _ := strong.List(bg, "wisp"); len(infos) != 3 {
 		t.Fatalf("held sandbox removed: %+v", infos)
 	}
 }

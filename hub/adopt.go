@@ -56,9 +56,10 @@ func (h *Hub) Start(ctx context.Context) StartReport {
 // client owner and every registered backend that passes Preflight it lists
 // the owner's sandboxes: running ones of a profile the client may still
 // use are adopted (booked without checks, lifetimes restart now); stopped
-// ones, and any the hub can't place, are removed. Running sandboxes another
-// live process holds (Info.Held: a second instance with the same owner) are
-// left alone; stopped ones run nothing, so they are removed even then.
+// ones, and any the hub can't place, are removed. Sandboxes another live
+// process holds (Info.Held: a second instance with the same owner) are left
+// alone, stopped ones too: one it has created but not started yet is not
+// running either. Its holder removes them; once it is gone they are reaped.
 func (h *Hub) Adopt(ctx context.Context) StartReport {
 	var rep StartReport
 	for _, client := range h.clientNames() {
@@ -93,7 +94,7 @@ func (h *Hub) startBackend(ctx context.Context, client string, c Client, b sandb
 		return
 	}
 	for _, info := range infos {
-		if info.Held && info.Running {
+		if info.Held {
 			rep.Held = append(rep.Held, info.ID)
 			continue
 		}

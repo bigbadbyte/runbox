@@ -107,6 +107,10 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   clean (126 checks). Fixes it found are listed in the RFC ("Soak findings"). Re-run:
   `deploy/soak/bundle.sh /tmp/opencode/soak && chmod -R a+rX /tmp/opencode/soak && cd
   /tmp/opencode/soak/rbxsoak && sudo -n ./install.sh && sudo -n ./soak.sh 3`.
+  `examples/` (workflows + hub config, tested on a fake engine) also run live:
+  `sudo ./examples.sh` in the bundle (all four pass, `4f8f4b9`; it fixed hubrun's PATH and
+  workspace seeding). A 20-round soak was started on `8318c5a` binaries (log
+  `/tmp/opencode/soak20.log`); reinstall from head after it ends.
   Remaining: goal 5 GitHub jobs (waits on Q24).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

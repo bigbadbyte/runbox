@@ -90,6 +90,10 @@ covering every feature and handling it flawlessly, then the same with GitHub job
   none (the engine keeps the image's; the agent falls back to the usual one). The box's
   workspace started empty, so `runbox run -runner hub` couldn't build the directory it ran in:
   hubrun copies `Seed` (the run's `-workdir`) into it first, as `-runner local` uses it.
+- 20-round soak: a second hub process with the same owner (a `runbox run` under the soak's
+  instance name) reaped the server's sandboxes that were created but not started yet (only
+  running held ones were spared), failing their jobs mid-start: `hub.Adopt` now leaves every
+  sandbox another live process holds, running or not.
 - Not exercised: private-registry `credentials` (no registry on the host; covered by the
   RFC 010 unit and live tests).
 
