@@ -5,6 +5,19 @@
 wisp repository (RFC 057/061 there) and moved here; this branch is not released yet. Work is
 tracked here: [rfc/](rfc/README.md), [QUESTIONS.md](QUESTIONS.md), [PROGRESS.md](PROGRESS.md).
 
+## Install
+
+On a Docker + sysbox host, from a release (RFC 012; branch pre-releases until the switch):
+
+```sh
+curl -fsSL https://github.com/bigbadbyte/runbox/releases/download/<tag>/install.sh |
+  sudo sh -s -- --github-url https://github.com/<org> --token-file /path/to/pat [--registry-cache] [--server]
+sudo /usr/local/share/runbox/uninstall.sh          # removes it again
+```
+
+A runbox 1.0 host upgrades in place (and back) with the release tarball's
+`deploy/upgrade-from-1.0.sh`: see [adapters/gha/SWITCH.md](adapters/gha/SWITCH.md).
+
 ## Modules
 
 | Module | What |

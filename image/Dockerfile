@@ -25,11 +25,13 @@ USER root
 # the git-core PPA (Launchpad), which this step doesn't need: it is set
 # aside for the install and restored after, so a Launchpad outage (503,
 # seen on the 0.19.0 release build) can't fail the build, and the runner
-# image keeps the PPA for jobs exactly as the base image ships it.
+# image keeps the PPA for jobs exactly as the base image ships it. A mirror
+# mid-sync ("File has unexpected size") is retried.
 RUN set -e; ppa=$(ls /etc/apt/sources.list.d/*git-core* 2>/dev/null || true); \
     for f in $ppa; do mv "$f" "$f.off"; done; \
-    apt-get update -y \
- && apt-get install -y --no-install-recommends \
+    for i in 1 2 3 4; do apt-get -o Acquire::Retries=3 update -y -o APT::Update::Error-Mode=any && break; \
+      [ "$i" -lt 4 ] || exit 1; echo "apt mirror not ready, retry in 30s"; sleep 30; done \
+ && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
       iptables nftables iproute2 ca-certificates xz-utils pigz tini \
       zstd make build-essential python3 python3-venv rsync \
  && rm -rf /var/lib/apt/lists/* \

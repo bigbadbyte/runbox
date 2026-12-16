@@ -63,11 +63,22 @@ Owner decisions that shape the work (QUESTIONS.md):
   `sudo ./install.sh && sudo ./soak.sh [rounds]`; `sudo ./examples.sh` runs examples/ live;
   `sudo ./uninstall.sh` removes it (README). GitHub side: `sudo ./gh-install.sh`,
   `./gh-soak.sh [rounds]`, `sudo ./gh-uninstall.sh` (instance `rbxgh`, label `rbxsoak`).
+- Build/release (RFC 012): `scripts/build.sh VERSION DIR` (tarballs per arch, schema,
+  `install.sh`, `SHA256SUMS`; `PLATFORMS=linux/amd64` for one); `scripts/version.sh BRANCH`.
+  Install smoke tests: `scripts/test-install.sh dry|full`, `scripts/test-upgrade.sh` (1.0 →
+  this → back; both `full` and upgrade need sudo docker with sysbox, not on runners);
+  `scripts/check-units.sh`.
 - Goldens: `go test ./spec -run 'Corpus|SchemaGolden' -update`; `hub` schema; backend table
   `SANDBOX_UPDATE_README=1 go test -run TestBackendTableCurrent .`.
 - Go: the core module is `go 1.25.0`; run Go commands in each module's directory.
 
 ## Releasing
 
-Per-module git tags (README "Versions"). No release has been tagged from this line yet; the
-first release and the switch are RFC 001 (on hold, Q20).
+Branch pre-releases (RFC 012): every shipped push to `claude/**` runs `.github/workflows/pr.yaml`
+checks on our runners (`bbb-ci`), then `release.yaml` publishes `v0.0.1-<branch>-<ts>-<sha7>`
+(GitHub pre-release with tarballs, `install.sh`, `SHA256SUMS`; runner image
+`ghcr.io/bigbadbyte/runbox/gha-runner:<version>`, 2 arches). Versions are immutable; a re-run
+fails. `cleanup.yaml` (manual) deletes old ones (Q47). Install: `install.sh` from the release;
+runbox 1.0 hosts: the tarball's `deploy/upgrade-from-1.0.sh` (adapters/gha/SWITCH.md). The
+pipeline moves to `main` with the switch (RFC 001/002, owner's call); per-module git tags
+(README "Versions") are not used yet.
