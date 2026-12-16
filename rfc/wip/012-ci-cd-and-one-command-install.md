@@ -147,9 +147,15 @@ its single binary — Q46).
   stubs `/usr/local/bin/runbox` (CI failed on runbox-server.service: no runbox on runners);
   install.sh's dry run prints the full `-setup-network` command (CI's dry-run check). Q47:
   `.github/workflows/cleanup.yaml` (manual; dry run by default).
+- First full release (2026-12-16, run 49825563127, bc7152a): pre-release
+  `v0.0.1-claude-job-spec-20261216145431-bc7152a` (tag on bc7152a; assets install.sh, schema,
+  linux-amd64/arm64 tarballs, SHA256SUMS — all verify), image `gha-runner:<version>` for
+  linux/amd64 + linux/arm64. The release's refuse step, run against it, fails on tag, image
+  and release (the PAT can't re-run a workflow: 403). The image's apt update now retries a
+  syncing mirror (run 49821638698 failed on one).
 
 ## Acceptance criteria
-- [ ] A push to `claude/job-spec` publishes `0.0.1-claude-job-spec-<ts>-<sha>`: image (2
+- [x] A push to `claude/job-spec` publishes `0.0.1-claude-job-spec-<ts>-<sha>`: image (2
       arches), binaries (2 arches), tarball, `install.sh`, `SHA256SUMS`, tag, pre-release; a
       second run for the same commit/version publishes nothing and fails clearly.
 - [ ] PRs and branch pushes run the gate, lint, schema, cross-build, image build and the
