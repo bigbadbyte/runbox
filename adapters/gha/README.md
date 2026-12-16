@@ -332,8 +332,20 @@ network:
 
 ## Registry cache and DNS forwarder
 
-The adapter uses gha-scaleset's own services, `gha-registry-cache` and `gha-dns`. It does not
-run them; it is their daemon side, like gha-scaleset (the keys and defaults are gha-scaleset's):
+The services run from the adapter's own binary (ported from runbox 1.0, RFC 012), each as
+its own unprivileged unit; gha-scaleset's `gha-registry-cache` and `gha-dns` work as well. They
+read the same config as the adapter (file, env, flags) but never read secrets and need no CI
+URL or credentials. A subcommand comes first, or after `-instance` / `-config`:
+
+```sh
+sandbox-adapter-gha [-instance n] [-config f] dns                    # the DNS forwarder
+sandbox-adapter-gha [-instance n] [-config f] registry-cache         # the registry cache (alias gateway)
+sandbox-adapter-gha [-instance n] [-config f] registry-cache-storage [-owner u]  # root: cache dir or disk image
+sandbox-adapter-gha [-instance n] [-config f] dns-config -key dns.control         # one value, for scripts
+sandbox-adapter-gha [-instance n] [-config f] registry-cache-config -key registryCache.dir  # (alias gateway-config)
+```
+
+The adapter process is their daemon side, like gha-scaleset:
 
 - **Listen address.** `listen: auto` means the runner network's gateway (e.g. `10.213.0.1:53`).
   The adapter tells each service that address over its control socket at start and every 30 s

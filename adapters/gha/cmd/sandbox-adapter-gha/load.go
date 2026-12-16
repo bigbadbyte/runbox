@@ -56,6 +56,12 @@ func loadConfig(fs *flag.FlagSet, f *cliFlags, args []string, env envSource) (*c
 	return loadWith(fs, f, args, env, nil)
 }
 
+// loadServiceConfig is loadConfig for the host service subcommands: no
+// secret file is read and no CI credentials are required.
+func loadServiceConfig(fs *flag.FlagSet, f *cliFlags, args []string, env envSource) (*config.Resolved, error) {
+	return loadResolved(fs, f, loadArgs{args: args, env: env, resolve: config.ResolveLocal})
+}
+
 // loadDocConfig is loadConfig with doc as the -config file's content (a
 // config reload, gha-scaleset rfc GHA-029).
 func loadDocConfig(fs *flag.FlagSet, f *cliFlags, args []string, env envSource, doc []byte) (*config.Resolved, error) {
@@ -67,6 +73,19 @@ func loadDocConfig(fs *flag.FlagSet, f *cliFlags, args []string, env envSource, 
 
 // loadWith: doc nil = read -config; else doc is its content.
 func loadWith(fs *flag.FlagSet, f *cliFlags, args []string, env envSource, doc []byte) (*config.Resolved, error) {
+	return loadResolved(fs, f, loadArgs{args: args, env: env, doc: doc, resolve: config.Resolve})
+}
+
+// loadArgs are loadResolved's inputs; resolve is config.Resolve or a variant.
+type loadArgs struct {
+	args    []string
+	env     envSource
+	doc     []byte
+	resolve func(root *config.Config, env, flags []config.AuxOverride) (*config.Resolved, error)
+}
+
+func loadResolved(fs *flag.FlagSet, f *cliFlags, la loadArgs) (*config.Resolved, error) {
+	args, env, doc := la.args, la.env, la.doc
 	args = config.RenameDeprecatedArgs(args)
 	if err := config.CheckRemovedArgs(args); err != nil {
 		return nil, err
@@ -93,7 +112,7 @@ func loadWith(fs *flag.FlagSet, f *cliFlags, args []string, env envSource, doc [
 	if err != nil {
 		return nil, err
 	}
-	res, err := config.Resolve(cfg, auxEnv, auxFlags)
+	res, err := la.resolve(cfg, auxEnv, auxFlags)
 	if err != nil {
 		return nil, err
 	}

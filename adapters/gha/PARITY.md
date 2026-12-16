@@ -9,8 +9,9 @@ The config package is gha-scaleset's, ported verbatim, so every key below alread
 validates and has its env/flag form. A **todo** key is refused at load unless it is at its
 default (`config.CheckPorted`, or the runtime capabilities in `../ci/app/runtime.go`): fail closed.
 
-Status: **done**, **todo** (planned design noted), **service** (belongs to the
-`gha-dns` / `gha-registry-cache` services, which keep running from gha-scaleset's binary).
+Status: **done**, **todo** (planned design noted), **service** (read by the host services,
+`sandbox-adapter-gha dns` / `registry-cache`, ported from runbox 1.0 in RFC 012; gha-scaleset's
+`gha-dns` / `gha-registry-cache` read the same keys).
 
 ## Config keys (99)
 
@@ -51,10 +52,10 @@ Status: **done**, **todo** (planned design noted), **service** (belongs to the
 | `volumes.repo`, `volumes.workflow` | partial | `jobvol` (ported): per-runner slots `<hostPath>/.slots/<runner>` as module `Receive` mounts, ID-mapped attach on JobStarted (init pid from `hub.Pider`), release when the runner goes, stale slots cleaned after adoption; through `privhelper` when dropped; early attach on the job's `job_claim` (rfc GHA-038: offer book, confirm on start, kill on mismatch or after 2 min; `scaler/early.go`); metrics `volume_attach_total`, `volume_attach_seconds`, `volume_early_attach_total`. Todo: live attach into a real runner (can't run inside sysbox: open_tree ENOSYS) |
 | `volumes.<n>.source.clone.*` | done | `clonevol` (ported) under root-side `clonemgr` (pools per uri, managed btrfs image, quotas, staging, promote, swap loop, space gate); through `privhelper` `clone.*` when dropped; the unprivileged side decides promotion (rules + run ref from GitHub, `app/clones.go`); scaler `RunnerVolume` hooks (prepare before the sandbox, result wait, stale cleanup, `QueueReason` "space"); live-checked on a real btrfs image (`clonemgr/live_linux_test.go`). Metrics: `volume_refresh_total` (result, reason), `volume_clone_seconds`, segment `clonevol` (sizes, clones, `fs_*`), carried over `clone.prepare`/`clone.promote`/`clone.stats` when dropped |
 | `aux.<name>.*` | done | every profile in one process (`cmd/profiles.go`): own scale set, scaler, hub profile/client/owner (`app.NamesOf`: root `gha`, aux `gha-<id>`), metrics series and runner slice; shared hub, host services, firewall and `app.Admission` (ledger of mins + root `maxRunners` as the global `Budget`). Cloned volumes keyed `<id>.<name>` for aux (pools shared per uri); the root helper routes job volumes/disks by runner name prefix |
-| `dns.{upstreams,timeout,attempts,cache.*}` | service | `gha-dns` config |
+| `dns.{upstreams,timeout,attempts,cache.*}` | done (service) | `sandbox-adapter-gha dns` (`../ci/services`, `../ci/dnsfwd`) |
 | `dns.{enabled,listen,control,checkInterval}` | done | |
 | `registryCache.{enabled,listen,control}` | done | |
-| `registryCache.{dir,storage.*,eviction.*,rules,staleOnError,staleMaxAge,upstreamTimeout}` | service | `gha-registry-cache` config |
+| `registryCache.{dir,storage.*,eviction.*,rules,staleOnError,staleMaxAge,upstreamTimeout}` | done (service) | `sandbox-adapter-gha registry-cache` / `registry-cache-storage` (`../ci/services`, `../ci/regcache`) |
 
 ## Flags
 

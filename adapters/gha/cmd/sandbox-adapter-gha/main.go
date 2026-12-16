@@ -5,6 +5,8 @@
 //	sandbox-adapter-gha [-config file.yaml] [--<key> value ...] [--aux.<profile>.<key> value ...] [-profile p,...] [-check]
 //	sandbox-adapter-gha ... -setup-network [-check]   # as root: runner network + firewall, runner slices
 //	sandbox-adapter-gha -version | -print-schema | ... -print-config
+//	sandbox-adapter-gha dns | dns-config -key k | registry-cache | registry-cache-storage [-owner u] |
+//	  registry-cache-config -key k [config flags]     # host services (units runbox-dns, runbox-registry-cache)
 //
 // The config is gha-scaleset's (keys, env GHA_SCALESET_*, flags); a feature
 // the adapter has not ported yet is refused at load (PARITY.md).
@@ -147,6 +149,10 @@ func run(ctx context.Context, args []string, stderr io.Writer, d deps) error {
 	}
 	if err := selectInstance(args, &d); err != nil {
 		return fmt.Errorf("instance: %w", err)
+	}
+	m, args := parseSvcMode(args)
+	if done, err := runService(ctx, m, args, stderr, d); done {
+		return err
 	}
 	f, res, err := prepareRun(args, stderr, &d)
 	if err != nil || res == nil {

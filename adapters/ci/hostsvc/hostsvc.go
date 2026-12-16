@@ -1,7 +1,9 @@
-// Package hostsvc talks to gha-scaleset's host services over their unix
-// control sockets: the registry cache (gha-registry-cache, rfc GHA-006) and
-// the runner DNS forwarder (gha-dns, rfc GHA-018). The adapter reuses the
-// running services; it never serves them. The clients are ported from
+// Package hostsvc talks to the host services over their unix control
+// sockets: the registry cache (rfc GHA-006) and the runner DNS forwarder (rfc
+// GHA-018), served by package services (`sandbox-adapter-gha dns` /
+// `registry-cache`, own units) or by gha-scaleset's gha-dns /
+// gha-registry-cache. The adapter daemon only talks to them; it never serves
+// them in its own process. The clients are ported from
 // gha-scaleset 0.23.0 (internal/regcache, internal/dnsfwd, internal/rebind);
 // that control API is unchanged since 0.21.1.
 package hostsvc
