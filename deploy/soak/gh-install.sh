@@ -27,9 +27,9 @@ systemctl daemon-reload
 systemctl enable rbxgh.service >/dev/null 2>&1
 systemctl restart rbxgh.service
 for _ in $(seq 120); do
-  journalctl -u rbxgh --since -5min -o cat | grep -q 'msg=listening\|INFO listening' && break
+  grep -q 'msg=listening\|INFO listening' <<<"$(journalctl -u rbxgh --since -5min -o cat)" && break
   systemctl is-active --quiet rbxgh.service || break
   sleep 2
 done
-journalctl -u rbxgh --since -5min -o cat | grep -q 'listening' || { journalctl -u rbxgh -n 30 --no-pager >&2; exit 1; }
+grep -q 'listening' <<<"$(journalctl -u rbxgh --since -5min -o cat)" || { journalctl -u rbxgh -n 30 --no-pager >&2; exit 1; }
 echo "rbxgh $(cat VERSION 2>/dev/null) listening for runs-on: rbxsoak"

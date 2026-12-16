@@ -10,7 +10,7 @@
 # /opt/rbxsoak/bin). Exit 0 only if every example ended as expected and,
 # unless soak.sh is running (same container prefix), no sandbox is left.
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 here=$(pwd)
 
 bin="${RBXSOAK_BIN:-/opt/rbxsoak/bin}"
@@ -28,7 +28,7 @@ fails=0
 run() {
   local name="$1" want="$2" ws="$tmp/ws-$1"
   shift 2
-  cp -r examples-ws "$ws"
+  cp -R examples-ws "$ws"
   if (cd "$ws" && "$rb" run -runner hub -config "$tmp/hub.yaml" -cache-dir "$tmp/cache" -artifacts "$tmp/art" \
     "$@" "$here/examples/workflows/$name.yml") >"$tmp/$name.log" 2>&1 && grep -q -- "$want" "$tmp/$name.log"; then
     echo "  ok   $name"

@@ -19,7 +19,7 @@ systemctl daemon-reload
 ids="$(docker ps -aq --filter name='^rbxgh-')"
 # shellcheck disable=SC2086
 [[ -z "$ids" ]] || docker rm -f $ids >/dev/null
-br=br-rbxgh-ci
+br='br-rbxgh-ci'
 for j in "DOCKER-USER -i $br -j RBXGH-CI" "INPUT -i $br -j RBXGH-CI-IN"; do
   # shellcheck disable=SC2086
   while iptables -D $j 2>/dev/null; do :; done

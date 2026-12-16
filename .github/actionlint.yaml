@@ -1,0 +1,5 @@
+# Self-hosted runner labels the workflows use: our pool (repository variable
+# RUNS_ON, default bbb-ci).
+self-hosted-runner:
+  labels:
+    - bbb-ci

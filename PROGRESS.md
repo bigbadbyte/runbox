@@ -106,8 +106,8 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   PR checks, upgrade from 1.0 + rollback. Publish from this branch as `0.0.1-<branch>-<…>`
   pre-releases; pipeline lives here until the switch; build on our own runners (`bbb-ci`).
 - **RFC 012 WIP** ([wip](rfc/wip/012-ci-cd-and-one-command-install.md)): slice 1 done
-  (version + build scripts). Next: slice 2 PR workflow + go-env action, 3 image port, 4
-  release workflow, 5 DNS/cache port, 6 `runbox1` names + install, 7 upgrade-from-1.0.
+  (version + build scripts); slices 2–4 written (checks, image port, release workflow);
+  verify the first run on `bbb-ci`. Next: 5 DNS/cache port, 6 `runbox1` names + install, 7 upgrade-from-1.0.
   Defaults Q45–Q47 (non-blocking). The PAT can't read repo runners/vars/packages (403):
   publishing uses the workflow's `GITHUB_TOKEN`.
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);

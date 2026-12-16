@@ -10,7 +10,7 @@
 # leftover checks count every rbxsoak-* container: run examples.sh (same
 # prefix) before or after, not alongside, or they fail on its sandboxes.
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 
 suite="${SOAK_SUITE:-suite}"
 rb=/opt/rbxsoak/bin/runbox

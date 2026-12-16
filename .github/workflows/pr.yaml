@@ -1,0 +1,122 @@
+name: checks
+
+# PR checks (RFC 012): on every pull request, and called by release.yaml before
+# it publishes (a branch push runs them once, there). On our own runners
+# (repository variable RUNS_ON, default bbb-ci: dogfooding); fork PRs always run
+# GitHub-hosted, their code never reaches our pool.
+
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOFLAGS: -buildvcs=false
+  BRANCH: ${{ github.head_ref || github.ref_name }}   # used via "$BRANCH" only (untrusted)
+
+jobs:
+  lint:
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || vars.RUNS_ON || 'bbb-ci' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: VERSION is MAJOR.MINOR.PATCH, version.sh works
+        run: scripts/version.sh "$BRANCH"
+      # adapters/ci is excluded: gha-scaleset code ported as is (RFC 002) with long help
+      # strings and fixtures.
+      - name: no Go line over 160 characters
+        run: |
+          long="$(git ls-files '*.go' ':!adapters/ci' | xargs awk 'length > 160 {print FILENAME":"FNR}')"
+          if [ -n "$long" ]; then echo "$long"; echo "::error::lines over 160 characters"; exit 1; fi
+      - name: shellcheck
+        run: |
+          v=v0.11.0
+          case "$(uname -m)" in x86_64) a=x86_64 ;; *) a=aarch64 ;; esac
+          curl -fsSL --retry 3 "https://github.com/koalaman/shellcheck/releases/download/$v/shellcheck-$v.linux.$a.tar.xz" \
+            | tar -xJ -C "$RUNNER_TEMP"
+          git ls-files -z '*.sh' '*.bash' | xargs -0 "$RUNNER_TEMP/shellcheck-$v/shellcheck" -S warning
+      - name: actionlint
+        run: |
+          v=1.7.7
+          case "$(uname -m)" in x86_64) a=amd64 ;; *) a=arm64 ;; esac
+          curl -fsSL --retry 3 "https://github.com/rhysd/actionlint/releases/download/v$v/actionlint_${v}_linux_$a.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -shellcheck= -color
+
+  gate:
+    # scripts/gate.sh per module: build, vet, gofmt, forbidden imports, race tests, the
+    # 90 % coverage floor (the GitHub adapter's schema and goldens are tests too).
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || vars.RUNS_ON || 'bbb-ci' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [".", engine/docker, adapters/ci, adapters/gha, control/store/sqlite]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/go-env
+        with:
+          go-mod: adapters/gha/go.mod   # the highest `go` line of the modules
+          cache-dependency-path: "**/go.sum"
+      - name: gate ${{ matrix.module }}
+        # Known load-sensitive tests (PROGRESS.md): one retry before failing.
+        run: scripts/gate.sh "${{ matrix.module }}" || scripts/gate.sh "${{ matrix.module }}"
+
+  build:
+    # Every shipped binary for every platform, the tarballs and SHA256SUMS
+    # (scripts/build.sh); the host's binaries must report the version.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || vars.RUNS_ON || 'bbb-ci' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/go-env
+        with:
+          go-mod: adapters/gha/go.mod
+          cache-dependency-path: "**/go.sum"
+      - name: build
+        run: |
+          v="$(scripts/version.sh "$BRANCH")"
+          scripts/build.sh "$v" dist
+          (cd dist && sha256sum -c SHA256SUMS)
+          case "$(uname -m)" in x86_64) a=amd64 ;; *) a=arm64 ;; esac
+          tar -C "$RUNNER_TEMP" -xzf "dist/runbox-$v-linux-$a.tar.gz"
+          for b in "$RUNNER_TEMP/runbox-$v"/bin/*; do
+            got="$("$b" -version)"
+            [ "$got" = "$v" ] || { echo "::error::$b -version: '$got', want '$v'"; exit 1; }
+          done
+
+  image:
+    # Build (don't push) the runner image for both platforms, so Dockerfile
+    # breakage shows up before a release.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || vars.RUNS_ON || 'bbb-ci' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      # Base images through the host's registry cache when the runner has one.
+      - id: bk
+        run: |
+          f=/etc/gha-scaleset/buildkitd.toml
+          if [ -r "$f" ]; then echo "config=$f" >> "$GITHUB_OUTPUT"; fi
+      - uses: docker/setup-buildx-action@v3
+        with:
+          buildkitd-config: ${{ steps.bk.outputs.config }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./image/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: false
+          build-args: |
+            GHA_RUNNER_VERSION=pr-${{ github.run_id }}
+            GHA_RUNNER_REVISION=${{ github.sha }}
+          tags: gha-runner:pr-${{ github.run_id }}

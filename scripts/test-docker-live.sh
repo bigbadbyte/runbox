@@ -46,6 +46,7 @@ runc | confined)
   # Node 20) from the host's image store; the agent is mounted from /t.
   actions=()
   if [[ "$run" == *Actions* ]]; then
+    # shellcheck disable=SC2024 # the tarball belongs to the caller, not root
     sudo -n docker save "$outer" > "$bin/outer.tar"
     actions=(-e SANDBOX_DOCKER_LIVE_AGENT=/t/runbox-agent -e SANDBOX_DOCKER_LIVE_ACTIONS_IMAGE="$outer"
       -e SANDBOX_DOCKER_LIVE_NODE=/home/runner/externals/node20/bin/node -e SANDBOX_DOCKER_LIVE_OUTER_TAR=/t/outer.tar

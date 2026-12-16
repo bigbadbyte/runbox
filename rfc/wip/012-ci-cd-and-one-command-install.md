@@ -111,6 +111,14 @@ its single binary — Q46).
   arch, schema, `SHA256SUMS` in `dist/`), package `buildinfo`; `runbox version|-version`,
   `runbox-agent version|-version`, adapter `-version`; `TestBuildLdflags` checks the `-X`
   targets; `scripts/build-adapter.sh` removed; LICENSE/NOTICE from `main`.
+- Slices 2–4 (2026-12-16): `.github/workflows/pr.yaml` (`checks`: lint = version, line cap,
+  shellcheck, actionlint; gate per module with one retry; build + `-version` check; image
+  build for both platforms, no push), go-env action from `main`, `.github/actionlint.yaml`.
+  All shell scripts shellcheck-clean (`-S warning`). `image/`, `.dockerignore`,
+  `cmd/docker-credential-gha` ported (two tests split for the cc cap; 94 %); the image builds
+  locally with the same labels and links as 1.0's. `.github/workflows/release.yaml`: on push
+  to `claude/**`, calls the checks, refuses existing tag/image/release, builds, pushes the
+  image (own `:buildcache-next`), tags, creates the pre-release and uploads `dist/*`.
 
 ## Acceptance criteria
 - [ ] A push to `claude/job-spec` publishes `0.0.1-claude-job-spec-<ts>-<sha>`: image (2

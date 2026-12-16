@@ -627,6 +627,14 @@ version with `-version`; the adapter's default `runner.image` is
 platform (binaries, deploy files, examples, schema, README, LICENSE, NOTICE), the schema and
 `SHA256SUMS`, in `dist/`.
 
+CI (`.github/workflows/`, our own runners: repository variable `RUNS_ON`, default `bbb-ci`;
+fork PRs run GitHub-hosted): `pr.yaml` checks every pull request (version, 160-column cap,
+shellcheck, actionlint, `scripts/gate.sh` per module, cross-build, runner image build).
+`release.yaml` runs on every push to `claude/**`: the same checks, then a pre-release
+`v<version>` with the runner image `ghcr.io/bigbadbyte/runbox/gha-runner:<version>` (amd64 +
+arm64), the tarballs and `SHA256SUMS`. Versions are immutable: an existing tag, image or
+release fails the run before anything is published.
+
 | Version | State |
 |---|---|
 | `v0.1.0` | as `libs/sandbox/v0.1.0`: runtime core, `host`, `oci/runc`, `engine` + `engine/docker`, `sysbox`, `gvisor`, `kata`, `hub` with `SandboxJob` v1 |

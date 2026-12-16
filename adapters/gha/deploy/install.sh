@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 bin="${1:-}"
 [[ -n "$bin" && -x "$bin" ]] || { echo "usage: $0 <sandbox-adapter-gha binary>" >&2; exit 2; }
 [[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
-docker info --format '{{json .Runtimes}}' | grep -q sysbox-runc || { echo "sysbox-runc not registered in docker" >&2; exit 1; }
+grep -q sysbox-runc <<<"$(docker info --format '{{json .Runtimes}}')" || { echo "sysbox-runc not registered in docker" >&2; exit 1; }
 systemctl is-active --quiet sysbox || { echo "sysbox service not active" >&2; exit 1; }
 
 install -m 0755 "$bin" /usr/local/bin/sandbox-adapter-gha

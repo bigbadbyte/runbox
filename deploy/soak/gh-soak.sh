@@ -20,7 +20,7 @@ T=$(sudo -n cat /etc/rbxsoak/github.token)
 api() { curl -sS -H "Authorization: Bearer $T" "$@"; }
 g() { sudo -n -u "$U" env GIT_SSH_COMMAND="ssh -i $K -o BatchMode=yes" git -C "$R" "$@"; }
 fails=0
-cd /tmp
+cd /tmp || exit 1
 for r in $(seq "$n"); do
   g -c user.name='claude (wisp agent)' -c user.email=claude@localhost commit -q --allow-empty -m "rbxsoak: soak round $r"
   g push -q origin "$B"
