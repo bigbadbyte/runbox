@@ -80,10 +80,12 @@ func TestParseActionErrors(t *testing.T) {
 		"name: x":                  "runs.using is required",
 		"runs: {using: java}":      `unknown "java" (known: composite, docker, node12, node16, node20, node24)`,
 		"runs: {using: composite}": "a composite action needs steps",
-		"runs: {using: composite, steps: [{run: x}]}":                                "run step needs shell",
-		"runs: {using: node20}":                                                      "a node20 action needs main",
-		"runs: {using: docker}":                                                      "a docker action needs image",
-		"runs: {using: node20, main: m, x: 1}":                                       `runs: unknown key "x" is ignored`,
+
+		"runs: {using: composite, steps: [{run: x}]}": "run step needs shell",
+		"runs: {using: node20}":                       "a node20 action needs main",
+		"runs: {using: docker}":                       "a docker action needs image",
+		"runs: {using: node20, main: m, x: 1}":        `runs: unknown key "x" is ignored`,
+
 		"runs: {using: node20, main: m}\ninputs: {a: {default: '${{ secrets.X }}'}}": "secrets",
 	} {
 		_, ds := ParseAction("action.yml", []byte(src))

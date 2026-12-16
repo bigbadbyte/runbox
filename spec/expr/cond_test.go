@@ -4,9 +4,10 @@ import "testing"
 
 func TestUsesStatus(t *testing.T) {
 	for src, want := range map[string]bool{
-		"always()":                                true,
-		"github.ref == 'x' && failure()":          true,
-		"!cancelled()":                            true,
+		"always()":                       true,
+		"github.ref == 'x' && failure()": true,
+		"!cancelled()":                   true,
+
 		"contains(format('{0}', success()), 'x')": true,
 		"fromJSON(x)[success()]":                  true,
 		"(failure()).*":                           true,

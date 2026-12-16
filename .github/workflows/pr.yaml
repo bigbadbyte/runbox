@@ -33,7 +33,7 @@ jobs:
       # strings and fixtures.
       - name: no Go line over 160 characters
         run: |
-          long="$(git ls-files '*.go' ':!adapters/ci' | xargs awk 'length > 160 {print FILENAME":"FNR}')"
+          long="$(git ls-files -z '*.go' ':!adapters/ci' | python3 -c 'import sys; [print(f"{p}:{i}") for p in sys.stdin.read().split("\0") if p for i, l in enumerate(open(p, encoding="utf-8"), 1) if len(l.rstrip("\n")) > 160]')"
           if [ -n "$long" ]; then echo "$long"; echo "::error::lines over 160 characters"; exit 1; fi
       - name: shellcheck
         run: |
@@ -63,7 +63,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/go-env
         with:
-          go-mod: adapters/gha/go.mod   # the highest `go` line of the modules
+          go-mod: ${{ matrix.module }}/go.mod   # each module with its own Go (gofmt differs)
           cache-dependency-path: "**/go.sum"
       - name: gate ${{ matrix.module }}
         # Known load-sensitive tests (PROGRESS.md): one retry before failing.
@@ -78,7 +78,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/go-env
         with:
-          go-mod: adapters/gha/go.mod
+          go-mod: adapters/gha/go.mod   # the highest `go` line of the modules
           cache-dependency-path: "**/go.sum"
       - name: build
         run: |
