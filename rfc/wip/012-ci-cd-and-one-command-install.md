@@ -135,6 +135,18 @@ its single binary — Q46).
   Not yet covered: a listening scale set and a YAML job through `--server` in the full test
   (needs a fake GitHub reachable from the container). The old adapter install script is now
   `adapters/gha/deploy/install-switch.sh` (SWITCH.md).
+- Slice 7 (2026-12-16): `metrics.legacyNames` ported (bcd218d; Q48: on by default under
+  runbox1); under runbox1 env `RUNBOX_<KEY>` is read too and wins over `GHA_SCALESET_<KEY>`
+  (as in 1.0). `deploy/install/upgrade-from-1.0.sh` (dry run, `--apply`, `--rollback`,
+  drain with timeout/`--force`, validation with the new binary first, backup, automatic
+  rollback when it doesn't listen, refresh on an upgraded host); install.sh/uninstall.sh refuse
+  an upgraded host. `scripts/test-upgrade.sh` passes in a throwaway sysbox container with 1.0's
+  units and binary (not on runners: no nested sysbox). The live 1.0 config loads under runbox1
+  without warnings (read-only `-print-config`). Not yet: a GitHub job before/after (needs a
+  fake or real GitHub in the container), the soak-host trial. `scripts/check-units.sh` also
+  stubs `/usr/local/bin/runbox` (CI failed on runbox-server.service: no runbox on runners);
+  install.sh's dry run prints the full `-setup-network` command (CI's dry-run check). Q47:
+  `.github/workflows/cleanup.yaml` (manual; dry run by default).
 
 ## Acceptance criteria
 - [ ] A push to `claude/job-spec` publishes `0.0.1-claude-job-spec-<ts>-<sha>`: image (2

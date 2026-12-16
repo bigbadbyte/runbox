@@ -64,6 +64,9 @@ func selectInstance(args []string, d *deps) error {
 	if err := applyInstance(in); err != nil {
 		return err
 	}
+	if in.EnvAlias != "" {
+		d.env = d.env.aliased(in.EnvAlias, config.EnvPrefix())
+	}
 	if d.prefix == "" {
 		d.prefix = in.EnginePrefix
 	}

@@ -13,7 +13,7 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cp "$dir"/*.service "$tmp"/
-sed -i 's#/usr/local/bin/sandbox-adapter-gha#/bin/true#' "$tmp"/*.service
+sed -i -E 's#/usr/local/bin/(sandbox-adapter-gha|runbox)( |$)#/bin/true\2#' "$tmp"/*.service
 out=$(systemd-analyze verify "$tmp"/*.service 2>&1 |
   grep -v -e 'Unknown user' -e 'Unknown group' -e 'docker\.service' -e 'sysbox\.service' -e 'Failed to prepare filename' || true)
 if [ -n "$out" ]; then

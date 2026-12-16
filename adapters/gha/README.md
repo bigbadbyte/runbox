@@ -75,8 +75,8 @@ comes from (later wins) the default, the file, the env `GHA_SCALESET_<KEY>`, the
 `--<key>`. Deprecated keys are renamed with a warning, removed ones are errors, as in
 gha-scaleset. Example with comments: `deploy/config.example.yaml`. Next to it: `runbox.service` and the
 host service units, installed by runbox's one-command installer (`deploy/install.sh` in the
-release tarball, RFC 012), and `sandbox-adapter-gha.service` with `install-switch.sh` for
-switching a gha-scaleset host (SWITCH.md).
+release tarball, RFC 012), `upgrade-from-1.0.sh` for a runbox 1.0 host (SWITCH.md), and
+`sandbox-adapter-gha.service` with `install-switch.sh` for switching a gha-scaleset host.
 
 ```yaml
 url: https://github.com/acme            # org or repo
@@ -116,6 +116,7 @@ changes:
 | Stage, state, run dirs | `/run/sandbox-adapter-gha/stage`, `/var/lib/sandbox-adapter-gha`, `/run/sandbox-adapter-gha` | `/run/dev/stage`, `/var/lib/dev`, `/run/dev` | `/run/runbox/stage`, `/var/lib/runbox`, `/run/runbox` |
 | Host runner dir | `/var/lib/gha-host-runners` | `/var/lib/dev-host-runners` | `/var/lib/runbox-host-runners` |
 | DNS, registry cache | `/run/gha-dns/…`, `/run/gha-registry-cache/…`, `/srv/gha/registry-cache` | `/run/dev-dns/…`, `/run/dev-registry-cache/…`, `/srv/dev/registry-cache` | `/run/runbox-dns/…`, `/run/runbox-registry-cache/…`, `/srv/runbox/registry-cache` |
+| Config env | `GHA_SCALESET_<KEY>` | profile | `RUNBOX_<KEY>` (1.0's; wins), then `GHA_SCALESET_<KEY>` |
 | Metrics, runner names | profile (`gha_scaleset_*`, `gha-<name>-`) | profile | `runbox_*` (and `gha_scaleset_*` while `metrics.legacyNames`, default on), `rbx-<name>-` |
 
 A name is 1–12 lower-case letters and digits, starting with a letter. The names `gha`,

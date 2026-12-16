@@ -1,0 +1,62 @@
+name: cleanup
+
+# Deletes branch pre-releases older than N days (RFC 012, Q47): the GitHub
+# pre-release, its tag v0.0.1-*, and the runner image's version tagged with
+# it. Manual only; a dry run (the default) lists what would go. Releases that
+# are not pre-releases, or whose tag doesn't start with v0.0.1-, are never
+# touched.
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: delete branch pre-releases older than this many days
+        default: '30'
+      dry_run:
+        description: only list what would be deleted
+        type: boolean
+        default: true
+
+permissions:
+  contents: write   # releases + tags
+  packages: write   # image versions
+
+jobs:
+  cleanup:
+    runs-on: ${{ vars.RUNS_ON || 'bbb-ci' }}
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DAYS: ${{ inputs.days }}
+      DRY: ${{ inputs.dry_run }}
+    steps:
+      - name: delete old branch pre-releases
+        run: |
+          set -euo pipefail
+          case "$DAYS" in '' | *[!0-9]*) echo "::error::days must be a number"; exit 1 ;; esac
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          h=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
+          cut="$(date -u -d "-$DAYS days" +%Y-%m-%dT%H:%M:%SZ)"
+          owner="${GITHUB_REPOSITORY%%/*}"
+          pkg="$(printf '%s' "${GITHUB_REPOSITORY#*/}/gha-runner" | tr '[:upper:]' '[:lower:]' | sed 's#/#%2F#g')"
+          # the image package lives under the org or the user; whichever answers
+          pkgapi="https://api.github.com/orgs/$owner/packages/container/$pkg"
+          curl -fsS "${h[@]}" "$pkgapi" >/dev/null 2>&1 || pkgapi="https://api.github.com/users/$owner/packages/container/$pkg"
+          old="$(curl -fsS "${h[@]}" "$api/releases?per_page=100" |
+            jq -r --arg cut "$cut" '.[] | select(.prerelease and (.tag_name | startswith("v0.0.1-")) and .created_at < $cut)
+              | "\(.id) \(.tag_name)"')"
+          [ -n "$old" ] || { echo "nothing older than $DAYS days"; exit 0; }
+          versions="$(curl -fsS "${h[@]}" "$pkgapi/versions?per_page=100" 2>/dev/null || echo '[]')"
+          while read -r id tag; do
+            vid="$(jq -r --arg t "${tag#v}" '.[] | select(.metadata.container.tags | index($t)) | .id' <<<"$versions" | head -1)"
+            if [ "$DRY" = true ]; then
+              echo "would delete $tag (release $id, image version ${vid:-none})"
+              continue
+            fi
+            curl -fsS -X DELETE "${h[@]}" "$api/releases/$id"
+            curl -fsS -X DELETE "${h[@]}" "$api/git/refs/tags/$tag" || echo "::warning::tag $tag not deleted"
+            if [ -n "$vid" ]; then
+              curl -fsS -X DELETE "${h[@]}" "$pkgapi/versions/$vid" || echo "::warning::image ${tag#v} not deleted"
+            fi
+            echo "deleted $tag"
+          done <<<"$old"

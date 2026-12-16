@@ -42,6 +42,9 @@ parse() {
 guard() {
   [ "$dry" = 1 ] || [ "$(id -u)" = 0 ] || die "run as root (sudo)"
   u="$UNITS/runbox.service"
+  if [ -f "$UNITS/runbox.service.d/50-upgrade-from-1.0.conf" ]; then
+    die "upgraded from runbox 1.0: $SHARE/upgrade-from-1.0.sh --rollback first, then remove 1.0 with its own tools"
+  fi
   if [ -f "$u" ] && ! grep -q '^ExecStart=.*sandbox-adapter-gha' "$u"; then
     die "$u is runbox 1.0's (not installed by deploy/install.sh): refusing"
   fi

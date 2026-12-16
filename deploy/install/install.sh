@@ -87,6 +87,9 @@ preflight() {
   [ "$(uname -s)" = Linux ] || die "Linux only"
   [ "$dry" = 1 ] || [ "$(id -u)" = 0 ] || die "run as root (sudo)"
   u="$UNITS/runbox.service"
+  if [ -f "$UNITS/runbox.service.d/50-upgrade-from-1.0.conf" ]; then
+    die "upgraded from runbox 1.0: take a new release with its deploy/upgrade-from-1.0.sh --apply"
+  fi
   if [ -f "$u" ] && ! grep -q '^ExecStart=.*sandbox-adapter-gha' "$u"; then
     die "$u is runbox 1.0's: upgrade with deploy/upgrade-from-1.0.sh, not install.sh"
   fi
@@ -231,7 +234,11 @@ adapter() {
 startup() {
   run systemctl daemon-reload
   [ "$start" = 1 ] || { say "installed, not started (--no-start)"; return; }
-  run adapter -setup-network
+  if [ "$dry" = 1 ]; then
+    echo "  + $BIN/sandbox-adapter-gha -instance runbox1 -config $ETC/config.yaml -setup-network"
+  else
+    adapter -setup-network
+  fi
   units="runbox-dns runbox"
   [ "$cache" = 0 ] || units="runbox-registry-cache-storage runbox-registry-cache $units"
   [ "$server" = 0 ] || units="$units runbox-server"

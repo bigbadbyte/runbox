@@ -20,7 +20,8 @@ from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions co
 - **RFC:** [012](rfc/wip/012-ci-cd-and-one-command-install.md). **Blocking:** no.
 - Every shipped push to a `claude/*` branch publishes a tag, a GitHub pre-release and two
   image tags.
-- **Default:** keep them; a manual workflow deletes branch pre-releases older than 30 days.
+- **Default:** keep them; a manual workflow deletes branch pre-releases older than 30 days
+  (`.github/workflows/cleanup.yaml`: dry run by default; release, tag and image version).
 - **Alternatives:** publish only on manual dispatch; or keep only the newest N per branch.
 
 ## Q46. darwin/arm64 binaries

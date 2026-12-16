@@ -7,6 +7,9 @@ This page is the one-time switch on a host that runs gha-scaleset today, and the
 **Not yet done on a real host.** Two features still need a live check before production
 relies on them (see [Live checks](#live-checks-before-the-first-production-host)).
 
+A **runbox 1.0** host (units `runbox*.service`) takes the release tarball's
+[`deploy/upgrade-from-1.0.sh`](#upgrade-a-runbox-10-host) instead: in place, same names.
+
 ## What changes, what stays
 
 | | gha-scaleset | sandbox-adapter-gha |
@@ -105,6 +108,41 @@ unlike the adapter, it has no guard against the other's runners.
 
 Clone pools: the adapter promotes bases with gha-scaleset's layout, so gha-scaleset continues
 from the newest base. Sticky profiles start fresh again unless the old image is still there.
+
+## Upgrade a runbox 1.0 host
+
+From the unpacked release tarball, as root (RFC 012):
+
+```sh
+sudo ./runbox-<v>/deploy/upgrade-from-1.0.sh            # dry run: checks, prints each step
+sudo ./runbox-<v>/deploy/upgrade-from-1.0.sh --apply    # upgrade
+sudo /usr/local/share/runbox/upgrade-from-1.0.sh --rollback   # back to 1.0
+```
+
+- **Before changing anything** it loads every unit's config with the new adapter under
+  `-instance runbox1` (the unit's env and secret files included); a config that doesn't load
+  stops it.
+- **Changes:** one drop-in `50-upgrade-from-1.0.conf` per 1.0 unit whose `ExecStart` runs
+  `sandbox-adapter-gha -instance runbox1` with the unit's own `-config` and subcommand; new
+  binaries (`runbox` becomes the CLI, the `gha-scaleset` link points to the adapter).
+- **Stays:** unit files and their drop-ins (state dirs), configs, network, chains
+  `RUNBOX`/`RUNBOX-IN`, slices, DNS/cache sockets and data, env `RUNBOX_<KEY>`, metric names
+  (`runbox_*`, and `gha_scaleset_*` while `metrics.legacyNames`, default on under runbox1), and
+  the scale set.
+- **Runners:** neither daemon adopts the other's. `--apply` stops runbox and waits until 1.0's
+  busy runners finish (`--timeout SEC`, default 3600; on timeout it starts 1.0 again and
+  changes nothing; `--force` removes them). Rollback waits for the adapter's runners the same way.
+- **Backup** in `/var/backups/runbox/upgrade-from-1.0-<time>` (binaries, units, unit states).
+  If the new daemon doesn't log `listening` within 90 s, it rolls back by itself (`--no-wait`
+  skips the wait). The registry cache storage unit (a oneshot that mounts the cache image) is
+  not restarted; its new `ExecStart` applies at the next boot.
+- **Later releases:** run the newer tarball's `upgrade-from-1.0.sh --apply`; on an upgraded
+  host it only replaces the binaries and restarts the units. `install.sh` and `uninstall.sh`
+  refuse an upgraded host.
+
+Tested by `scripts/test-upgrade.sh` (throwaway sysbox container with 1.0's units and binary):
+dry run, drain timeout, `--force`, automatic rollback, apply, re-run, rollback restores 1.0's
+binary and units byte for byte. Not covered there: a listening scale set (no GitHub).
 
 ## Live checks before the first production host
 
