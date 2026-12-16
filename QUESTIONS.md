@@ -4,6 +4,17 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q48. `metrics.legacyNames` default
+
+- **RFC:** [012](rfc/wip/012-ci-cd-and-one-command-install.md). **Blocking:** no.
+- runbox 1.0 serves every `runbox_*` series also as `gha_scaleset_*` (default on, "removed in
+  2.0.0"). Ported: under `-instance runbox1` the key defaults to true, so an upgraded 1.0
+  host's dashboards keep working; elsewhere it defaults to false and changes nothing.
+- **Default:** as above (no feature degrades for a 1.0 host; fresh installs pay double scrape
+  size until they set `metrics.legacyNames: false`).
+- **Alternatives:** default false for fresh installs (needs a "fresh vs upgraded" marker, e.g.
+  the installer writing `legacyNames: false` into new configs); or drop the key at the switch.
+
 ## Q47. Branch pre-releases pile up
 
 - **RFC:** [012](rfc/wip/012-ci-cd-and-one-command-install.md). **Blocking:** no.

@@ -116,7 +116,7 @@ changes:
 | Stage, state, run dirs | `/run/sandbox-adapter-gha/stage`, `/var/lib/sandbox-adapter-gha`, `/run/sandbox-adapter-gha` | `/run/dev/stage`, `/var/lib/dev`, `/run/dev` | `/run/runbox/stage`, `/var/lib/runbox`, `/run/runbox` |
 | Host runner dir | `/var/lib/gha-host-runners` | `/var/lib/dev-host-runners` | `/var/lib/runbox-host-runners` |
 | DNS, registry cache | `/run/gha-dns/…`, `/run/gha-registry-cache/…`, `/srv/gha/registry-cache` | `/run/dev-dns/…`, `/run/dev-registry-cache/…`, `/srv/dev/registry-cache` | `/run/runbox-dns/…`, `/run/runbox-registry-cache/…`, `/srv/runbox/registry-cache` |
-| Metrics, runner names | profile (`gha_scaleset_*`, `gha-<name>-`) | profile | `runbox_*`, `rbx-<name>-` |
+| Metrics, runner names | profile (`gha_scaleset_*`, `gha-<name>-`) | profile | `runbox_*` (and `gha_scaleset_*` while `metrics.legacyNames`, default on), `rbx-<name>-` |
 
 A name is 1–12 lower-case letters and digits, starting with a letter. The names `gha`,
 `runbox`, `rbx`, `sandbox` and `default` are reserved. A named install skips the

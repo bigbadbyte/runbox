@@ -22,6 +22,9 @@ type Options struct {
 	// Namespace prefixes every series ("" = DefaultNamespace; RFC 002: a
 	// CI profile's own namespace).
 	Namespace string
+	// AlsoNamespace: serve every family a second time under this namespace
+	// ("" = no; runbox 1.0's metrics.legacyNames, gha_scaleset_*).
+	AlsoNamespace string
 }
 
 // DefaultNamespace is gha-scaleset's.

@@ -39,6 +39,7 @@ type Instance struct {
 	CacheControl   string         // registryCache.control default
 	CacheDir       string         // registryCache.dir default
 	MetricNS       string         // metric namespace; "" = the CI profile's
+	LegacyMetricNS string         // metrics.legacyNames serves every family also under it (default on); "" = none
 	NamePrefix     string         // runner names <NamePrefix><name>-; "" = the CI profile's
 	// SwitchGuard: refuse to start while gha-scaleset's runners run (they
 	// share Default's names). A named instance shares nothing, so it is off.
@@ -92,6 +93,7 @@ var Runbox1 = Instance{
 	CacheControl:   "/run/runbox-registry-cache/control.sock",
 	CacheDir:       "/srv/runbox/registry-cache",
 	MetricNS:       "runbox",
+	LegacyMetricNS: "gha_scaleset",
 	NamePrefix:     "rbx-",
 	SwitchGuard:    true,
 }

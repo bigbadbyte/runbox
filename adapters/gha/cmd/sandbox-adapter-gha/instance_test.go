@@ -96,3 +96,21 @@ func TestApplyRunbox1(t *testing.T) {
 		t.Fatal("default not restored", err)
 	}
 }
+
+// metrics.legacyNames: on by default under runbox1 (gha_scaleset_* too, as
+// runbox 1.0); the default instance has no previous namespace.
+func TestRunbox1LegacyMetricNames(t *testing.T) {
+	t.Cleanup(func() { _ = applyInstance(instance.Default) })
+	if err := applyInstance(instance.Runbox1); err != nil {
+		t.Fatal(err)
+	}
+	if !config.Default().Metrics.LegacyNames || alsoNS(true) != "gha_scaleset" || alsoNS(false) != "" {
+		t.Fatalf("runbox1: also %q", alsoNS(true))
+	}
+	if err := applyInstance(instance.Default); err != nil {
+		t.Fatal(err)
+	}
+	if config.Default().Metrics.LegacyNames || alsoNS(true) != "" {
+		t.Fatal("default: no legacy names")
+	}
+}

@@ -19,8 +19,14 @@ func TestCommittedSchemaUpToDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if os.Getenv("UPDATE_GOLDEN") == "1" {
+		committed = config.Schema()
+		if err := os.WriteFile("../config.schema.json", committed, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if !bytes.Equal(committed, config.Schema()) {
-		t.Fatal("config.schema.json is stale: run `make schema`")
+		t.Fatal("config.schema.json is stale: UPDATE_GOLDEN=1 go test ./configtest")
 	}
 }
 

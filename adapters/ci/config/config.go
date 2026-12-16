@@ -182,6 +182,9 @@ type MetricsConfig struct {
 	Exemplars bool `yaml:"exemplars"`
 	// NativeHistograms: native form next to the classic _bucket series.
 	NativeHistograms bool `yaml:"nativeHistograms"`
+	// LegacyNames: also serve every series under the install's previous
+	// namespace (runbox 1.0's key; -instance runbox1: gha_scaleset_*).
+	LegacyNames bool `yaml:"legacyNames"`
 }
 
 // PerRunMetrics: gha_scaleset_run_job_* histograms labelled with

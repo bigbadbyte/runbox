@@ -325,6 +325,10 @@ metrics:
   # native histograms next to the classic _bucket series (protobuf scrape
   # only; text scrapers like vmagent/Vector see no change).
   nativeHistograms: false
+  # -instance runbox1 only (default true there): every runbox_* series also as
+  # gha_scaleset_*, as runbox 1.0 served them. Other installs have no previous
+  # name; the key changes nothing there.
+  legacyNames: false
   # Per-workflow-run job histograms gha_scaleset_run_job_* (labels +
   # workflow_run_id, event), next to the unchanged gha_scaleset_job_*. High
   # cardinality (~85 series per job): off by default. ttl/maxRuns bound the

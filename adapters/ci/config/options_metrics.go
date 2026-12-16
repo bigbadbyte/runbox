@@ -11,6 +11,10 @@ func metricsOptions() []option {
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.Metrics.RunLabels })
 			}).root(),
+		mk("metrics.legacyNames", kBool, "false", "Also serve every metric under the install's previous name, so dashboards, alerts and recording rules keep working while they are moved over; doubles the scrape size. Only -instance runbox1 has one (runbox_* also as gha_scaleset_*, as runbox 1.0 did; default true there); elsewhere it changes nothing.",
+			func() (func(*Config, string) error, func(*Config) string) {
+				return boolean(func(c *Config) *bool { return &c.Metrics.LegacyNames })
+			}).root(),
 		mk("metrics.exemplars", kBool, "true", "Attach an exemplar {workflow_run_id, runner, event} to every observation of the job histograms (gha_scaleset_job_*, job_container_*, job_duration/queue, runner_startup/prep): which run is behind a bucket, no extra series. Served in the OpenMetrics format when the scraper asks for it (Prometheus stores them with --enable-feature=exemplar-storage, others ignore them). false: plain text format only, as before 0.10.0. Note: OpenMetrics writes le=\"16.0\" where text has le=\"16\"; Prometheus stores what it gets, so its _bucket series start anew once (histogram_quantile / sum by (le) unaffected).",
 			func() (func(*Config, string) error, func(*Config) string) {
 				return boolean(func(c *Config) *bool { return &c.Metrics.Exemplars })

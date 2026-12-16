@@ -18,6 +18,7 @@ logLevel=debug
 logFormat=json
 metrics.listen=127.0.0.1:9464
 metrics.runLabels=true
+metrics.legacyNames=false
 metrics.exemplars=true
 metrics.nativeHistograms=false
 metrics.perRun.enabled=true

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/bigbadbyte/runbox/adapters/ci/app"
@@ -25,6 +26,7 @@ var (
 	runDir          = instance.Default.RunDir   // runtime files without a state dir
 	switchGuard     = instance.Default.SwitchGuard
 	metricNS        = "" // the instance's metric namespace; "" = the profile's
+	legacyMetricNS  = "" // metrics.legacyNames' second namespace; "" = none
 )
 
 // instanceName is the -instance value in args (it wins), else env's.
@@ -74,6 +76,7 @@ func applyInstance(in instance.Instance) error {
 	err := config.SetDefaults(map[string]string{
 		"runner.network": in.Network, "runner.sandbox.host.dir": in.HostDir, "dns.control": in.DNSControl,
 		"registryCache.control": in.CacheControl, "registryCache.dir": in.CacheDir,
+		"metrics.legacyNames": strconv.FormatBool(in.LegacyMetricNS != ""),
 	})
 	if err != nil {
 		return err
@@ -86,7 +89,16 @@ func applyInstance(in instance.Instance) error {
 	dockernet.LabelManaged = in.NetLabel
 	stage.Dir = in.StageDir
 	defaultStateDir, runDir, switchGuard = in.StateDir, in.RunDir, in.SwitchGuard
-	metricNS = in.MetricNS
+	metricNS, legacyMetricNS = in.MetricNS, in.LegacyMetricNS
 	config.SetNamePrefix(cmpOr(in.NamePrefix, prof.NamePrefix))
 	return nil
+}
+
+// alsoNS is the second metric namespace metrics.legacyNames asks for: the
+// instance's previous one, if it has one.
+func alsoNS(legacyNames bool) string {
+	if !legacyNames {
+		return ""
+	}
+	return legacyMetricNS
 }

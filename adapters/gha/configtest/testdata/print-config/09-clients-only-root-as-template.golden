@@ -18,6 +18,7 @@ logLevel=info
 logFormat=json
 metrics.listen=
 metrics.runLabels=false
+metrics.legacyNames=false
 metrics.exemplars=true
 metrics.nativeHistograms=false
 metrics.perRun.enabled=false
