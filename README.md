@@ -616,9 +616,16 @@ modules in subdirectories):
 The core starts at `v0.2.0` because its history already has a `v0.1.0` (tagged
 `libs/sandbox/v0.1.0` in the repository it grew in). Until the first tags exist, the modules
 reach each other through `replace` directives; a release commit drops them and requires the
-tagged versions, in order core → `engine/docker` → `adapters/gha`. The adapter's binaries come
-from `scripts/build-adapter.sh <version>` (version and default runner image baked in, as
-gha-scaleset's release does).
+tagged versions, in order core → `engine/docker` → `adapters/gha`.
+
+Shipped builds (RFC 012) have their own version: `VERSION` holds the base (`0.0.1`);
+`scripts/version.sh` prints it on `main` and a pre-release `0.0.1-<branch>-<UTC
+yyyymmddhhmmss>-<sha7>` elsewhere. `scripts/build.sh [version] [out]` builds `runbox`,
+`runbox-agent` and `sandbox-adapter-gha` for linux/amd64 and linux/arm64 (each prints its
+version with `-version`; the adapter's default `runner.image` is
+`ghcr.io/bigbadbyte/runbox/gha-runner:<version>`), one `runbox-<v>-linux-<arch>.tar.gz` per
+platform (binaries, deploy files, examples, schema, README, LICENSE, NOTICE), the schema and
+`SHA256SUMS`, in `dist/`.
 
 | Version | State |
 |---|---|

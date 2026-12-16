@@ -21,6 +21,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/bigbadbyte/runbox/buildinfo"
 	"github.com/bigbadbyte/runbox/run/actions"
 	"github.com/bigbadbyte/runbox/run/agent"
 	"github.com/bigbadbyte/runbox/run/pack"
@@ -37,10 +38,14 @@ func main() {
 }
 
 // packCmds are the stream commands: pack PATH..., unpack PATH...,
-// pack-files ROOT (the files relative to ROOT on stdin, NUL-separated).
+// pack-files ROOT (the files relative to ROOT on stdin, NUL-separated);
+// also version / -version / --version (buildinfo.Version).
 var packCmds = map[string]func(args []string, stdin io.Reader, stdout io.Writer) error{
-	"pack":   func(args []string, _ io.Reader, stdout io.Writer) error { return pack.Pack(stdout, args) },
-	"unpack": func(args []string, stdin io.Reader, _ io.Writer) error { return pack.Unpack(stdin, args) },
+	"version":   printVersion,
+	"-version":  printVersion,
+	"--version": printVersion,
+	"pack":      func(args []string, _ io.Reader, stdout io.Writer) error { return pack.Pack(stdout, args) },
+	"unpack":    func(args []string, stdin io.Reader, _ io.Writer) error { return pack.Unpack(stdin, args) },
 	"pack-files": func(args []string, stdin io.Reader, stdout io.Writer) error {
 		if len(args) != 1 {
 			return errors.New("pack-files: want ROOT")
@@ -57,6 +62,11 @@ var packCmds = map[string]func(args []string, stdin io.Reader, stdout io.Writer)
 		}
 		return pack.PackFiles(stdout, args[0], files)
 	},
+}
+
+func printVersion(_ []string, _ io.Reader, stdout io.Writer) error {
+	_, err := fmt.Fprintln(stdout, buildinfo.Version)
+	return err
 }
 
 // packCmd runs a stream command (false: args name none).

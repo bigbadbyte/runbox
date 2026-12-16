@@ -33,12 +33,14 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/netsetup/dockernet"
 	"github.com/bigbadbyte/runbox/adapters/ci/privdrop"
 	"github.com/bigbadbyte/runbox/adapters/ci/stage"
+	"github.com/bigbadbyte/runbox/buildinfo"
 	"github.com/bigbadbyte/runbox/engine"
 	"github.com/bigbadbyte/runbox/engine/docker"
 )
 
-// version is set at build time (-ldflags -X main.version=...).
-var version = "dev"
+// version is the build's (buildinfo.Version, set by scripts/build.sh); a
+// variable so tests can pin it.
+var version = buildinfo.Version
 
 func main() {
 	if code, ok := sandboxHelper(os.Args); ok {

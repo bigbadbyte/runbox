@@ -2,3 +2,4 @@
 *.out
 /adapters/gha/sandbox-adapter-gha
 /bin/
+/dist/

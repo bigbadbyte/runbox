@@ -102,5 +102,13 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   running, beside runbox 1.0. Owner to do: revoke the PAT, delete lib-devops branch
   `claude/rbxsoak`; `sudo ./gh-uninstall.sh` / `./uninstall.sh` remove the instances.
   Next: RFC 001/002 (release, switch-over) wait for the owner's call.
+- **Owner, 2026-12-16:** "damn easy" — all four goals: release pipeline, one-command install,
+  PR checks, upgrade from 1.0 + rollback. Publish from this branch as `0.0.1-<branch>-<…>`
+  pre-releases; pipeline lives here until the switch; build on our own runners (`bbb-ci`).
+- **RFC 012 WIP** ([wip](rfc/wip/012-ci-cd-and-one-command-install.md)): slice 1 done
+  (version + build scripts). Next: slice 2 PR workflow + go-env action, 3 image port, 4
+  release workflow, 5 DNS/cache port, 6 `runbox1` names + install, 7 upgrade-from-1.0.
+  Defaults Q45–Q47 (non-blocking). The PAT can't read repo runners/vars/packages (403):
+  publishing uses the workflow's `GITHUB_TOKEN`.
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

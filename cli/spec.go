@@ -29,6 +29,7 @@ func Root() *Group {
 		Add(artifactGroup(remote{})).
 		Add(adminGroup(remote{})).
 		Add(workerCmd{}).
+		Add(versionCmd{}).
 		Add(valueGroup(client.Vars, "Variables on a runbox server: plain, readable (vars.NAME in workflows).")).
 		Add(valueGroup(client.Secrets, "Secrets on a runbox server: write-only, sealed at rest (secrets.NAME in workflows).")).
 		Add(NewGroup("runbox server", "The control plane: API and workers (RFC 005).").

@@ -40,8 +40,8 @@ One runtime is to be maintained, so production GitHub runners move to the adapte
 ## Design
 - Tags: core `v0.2.0` (the history has `libs/sandbox/v0.1.0`), `engine/docker/v0.2.0`,
   `adapters/gha/v0.1.0`; the release commit drops the `replace` directives (core → engine/docker
-  → adapters/gha). Binaries: `scripts/build-adapter.sh <ver>` (default runner image
-  `ghcr.io/bigbadbyte/lib-devops/gha-runner:0.23.0`).
+  → adapters/gha). Binaries: `scripts/build.sh <ver>` (RFC 012; replaced
+  `scripts/build-adapter.sh`, whose default-image flag never took effect).
 - Switch: `adapters/gha/SWITCH.md` (install, `-check`, drain gha-scaleset, start, verify,
   cleanup; rollback). The adapter refuses to start while gha-scaleset runners run
   (`app.CheckSwitched`).

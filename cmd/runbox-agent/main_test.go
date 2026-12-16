@@ -185,3 +185,12 @@ func TestRealMainDefaultPath(t *testing.T) {
 		t.Fatalf("%d %s %s", code, out.String(), errb.String())
 	}
 }
+
+func TestVersionCmd(t *testing.T) {
+	for _, arg := range []string{"version", "-version", "--version"} {
+		var out bytes.Buffer
+		if code, ok := packCmd([]string{arg}, nil, &out, nil); !ok || code != 0 || out.String() != "dev\n" {
+			t.Fatal(arg, code, ok, out.String())
+		}
+	}
+}

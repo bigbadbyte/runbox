@@ -4,6 +4,33 @@ Open decisions for the supervisor (AGENTS.md §3 headless mode in the ai-os repo
 its ticket, whether it blocks, the default used meanwhile, and alternatives). Q13–Q18 moved here
 from ai-os `QUESTIONS.md` on 2026-12-02 and keep their numbers; new questions continue at Q19.
 
+## Q47. Branch pre-releases pile up
+
+- **RFC:** [012](rfc/wip/012-ci-cd-and-one-command-install.md). **Blocking:** no.
+- Every shipped push to a `claude/*` branch publishes a tag, a GitHub pre-release and two
+  image tags.
+- **Default:** keep them; a manual workflow deletes branch pre-releases older than 30 days.
+- **Alternatives:** publish only on manual dispatch; or keep only the newest N per branch.
+
+## Q46. darwin/arm64 binaries
+
+- **RFC:** [012](rfc/wip/012-ci-cd-and-one-command-install.md). **Blocking:** no.
+- 1.0 shipped `runbox` for darwin/arm64. On this branch the GitHub adapter is Linux-only; the
+  `runbox` CLI (submit, logs, `run -runner local`) builds for macOS.
+- **Default:** linux/amd64 and linux/arm64 only.
+- **Alternative:** also ship the `runbox` CLI for darwin/arm64.
+
+## Q45. Host names for fresh installs: runbox 1.0's or gha-scaleset's
+
+- **RFC:** [012](rfc/wip/012-ci-cd-and-one-command-install.md). **Blocking:** no.
+- The adapter uses gha-scaleset's host names (network `gha-ci`, chains `GHA-CI`, label
+  `io.bbb.gha-scaleset.managed`, sockets `/run/gha-dns/…`, metrics `gha_scaleset_*`). runbox 1.0
+  renamed most of them (chains `RUNBOX`, label `io.github.bigbadbyte.runbox.managed`, runners
+  `rbx-…`, metrics `runbox_*`, users `runbox*`). The upgrade must keep a 1.0 host's names, so
+  the adapter needs 1.0's name set anyway.
+- **Default:** 1.0's names for fresh installs too (one scheme going forward).
+- **Alternative:** gha-scaleset's names for fresh installs, 1.0's only on upgraded hosts.
+
 ## Q44. Untrusted runs on this server: no backend meets the `untrusted` preset
 
 - **RFC:** [011](rfc/archive/011-hub-runner-from-config-and-soak.md) (slice 3); Q32.

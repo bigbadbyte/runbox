@@ -68,7 +68,11 @@ func (g *Group) Run(ctx context.Context, args []string, io IO) int {
 		}
 		return ExitOK
 	}
-	c, ok := g.cmds[args[0]]
+	name := args[0]
+	if name == "-version" || name == "--version" {
+		name = "version"
+	}
+	c, ok := g.cmds[name]
 	if !ok {
 		fmt.Fprintf(io.Stderr, "%s: unknown command %q\n", g.path, args[0])
 		g.usage(io.Stderr)
