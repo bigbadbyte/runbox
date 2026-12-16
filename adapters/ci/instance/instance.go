@@ -7,6 +7,8 @@
 // and the adapter so far. Named gives a second install on the same host
 // (a dev or test deployment, `-instance <name>`) its own set, so it never
 // adopts, cleans up, firewalls or slices anything of the production one.
+// Runbox1 (`-instance runbox1`) is runbox 1.0's set (RFC 012): a host
+// upgraded from 1.0, and every fresh install, keeps those names.
 package instance
 
 import (
@@ -36,6 +38,8 @@ type Instance struct {
 	DNSControl     string         // dns.control default
 	CacheControl   string         // registryCache.control default
 	CacheDir       string         // registryCache.dir default
+	MetricNS       string         // metric namespace; "" = the CI profile's
+	NamePrefix     string         // runner names <NamePrefix><name>-; "" = the CI profile's
 	// SwitchGuard: refuse to start while gha-scaleset's runners run (they
 	// share Default's names). A named instance shares nothing, so it is off.
 	SwitchGuard bool
@@ -61,6 +65,37 @@ var Default = Instance{
 	SwitchGuard:    true,
 }
 
+// Runbox1Name selects Runbox1.
+const Runbox1Name = "runbox1"
+
+// Runbox1 is runbox 1.0's names (its brand package and defaults): slices
+// runbox-runners*.slice, chains RUNBOX/RUNBOX-IN, user ids
+// runbox-host-runners at 0x70000000 x 64, metrics runbox_*, runners rbx-*,
+// sockets /run/runbox-{dns,registry-cache}/control.sock. 1.0's runners also
+// carry gha-scaleset's managed label, and the adapter can't adopt them, so
+// the switch guard stays on: stop 1.0 and let its runners finish first.
+var Runbox1 = Instance{
+	Name:           Runbox1Name,
+	EnginePrefix:   "runbox-",
+	KeepPrefix:     "runbox-sticky",
+	SliceBase:      "runbox",
+	HostUnitPrefix: "runbox-host-runner-",
+	UsernsBlock:    uidslots.Block{Owner: "runbox-host-runners", Base: 0x70000000, Size: 65536, Slots: 64},
+	HostDir:        "/var/lib/runbox-host-runners",
+	StageDir:       "/run/runbox/stage",
+	StateDir:       "/var/lib/runbox",
+	RunDir:         "/run/runbox",
+	Chain:          "RUNBOX",
+	Network:        "runbox",
+	NetLabel:       "io.github.bigbadbyte.runbox.managed",
+	DNSControl:     "/run/runbox-dns/control.sock",
+	CacheControl:   "/run/runbox-registry-cache/control.sock",
+	CacheDir:       "/srv/runbox/registry-cache",
+	MetricNS:       "runbox",
+	NamePrefix:     "rbx-",
+	SwitchGuard:    true,
+}
+
 // NamedBlock is a named instance's user id block: after gha-scaleset's
 // (0x70000000) and wisp's (0x71000000) blocks, 16 slots. Every named
 // instance uses it, so one host runs at most one named instance with
@@ -77,8 +112,11 @@ var (
 // lower-case letters and digits, starting with a letter (it becomes part of
 // unit, slice, chain and container names; systemd nests slices by dashes).
 func Named(name string) (Instance, error) {
-	if name == "" {
+	switch name {
+	case "":
 		return Default, nil
+	case Runbox1Name:
+		return Runbox1, nil
 	}
 	if !validName.MatchString(name) {
 		return Instance{}, fmt.Errorf("instance %q: want 1-12 lower-case letters and digits, starting with a letter", name)

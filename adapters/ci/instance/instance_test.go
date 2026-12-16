@@ -72,3 +72,21 @@ func TestNamedRefuses(t *testing.T) {
 		}
 	}
 }
+
+// Runbox1 must stay runbox 1.0's names byte for byte (RFC 012).
+func TestRunbox1IsRunbox10(t *testing.T) {
+	got, err := Named(Runbox1Name)
+	if err != nil || !reflect.DeepEqual(got, Runbox1) {
+		t.Fatal(got, err)
+	}
+	want(t, got, map[string]any{
+		"Name": "runbox1", "KeepPrefix": "runbox-sticky", "SliceBase": "runbox", "HostUnitPrefix": "runbox-host-runner-",
+		"HostDir": "/var/lib/runbox-host-runners", "StateDir": "/var/lib/runbox", "RunDir": "/run/runbox", "Chain": "RUNBOX",
+		"Network": "runbox", "NetLabel": "io.github.bigbadbyte.runbox.managed", "DNSControl": "/run/runbox-dns/control.sock",
+		"CacheControl": "/run/runbox-registry-cache/control.sock", "CacheDir": "/srv/runbox/registry-cache",
+		"MetricNS": "runbox", "NamePrefix": "rbx-", "SwitchGuard": true,
+	})
+	if l := got.UsernsBlock.Line(); l != "runbox-host-runners:1879048192:4194304" {
+		t.Fatal(l)
+	}
+}

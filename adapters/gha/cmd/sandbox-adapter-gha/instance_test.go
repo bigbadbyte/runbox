@@ -74,3 +74,25 @@ func TestRunRefusesBadInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// -instance runbox1: runbox 1.0's names, metrics and runner names included.
+func TestApplyRunbox1(t *testing.T) {
+	t.Cleanup(func() { _ = applyInstance(instance.Default) })
+	d := deps{env: fakeEnv()}
+	if err := selectInstance([]string{"-instance", "runbox1"}, &d); err != nil {
+		t.Fatal(err)
+	}
+	c := config.Default()
+	if netfw.ChainForward != "RUNBOX" || netfw.ChainHost != "RUNBOX-IN" || slices.Root != "runbox-runners.slice" ||
+		metricNS != "runbox" || c.DNS.Control != "/run/runbox-dns/control.sock" || !switchGuard {
+		t.Fatalf("%s %s %s %s %s", netfw.ChainForward, slices.Root, metricNS, c.DNS.Control, dockernet.LabelManaged)
+	}
+	c.Name = "acme"
+	_ = c.Finalize()
+	if c.Run.NamePrefix != "rbx-acme-" {
+		t.Fatalf("name prefix %q", c.Run.NamePrefix)
+	}
+	if err := applyInstance(instance.Default); err != nil || metricNS != "" {
+		t.Fatal("default not restored", err)
+	}
+}

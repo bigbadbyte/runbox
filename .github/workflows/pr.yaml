@@ -42,6 +42,8 @@ jobs:
           curl -fsSL --retry 3 "https://github.com/koalaman/shellcheck/releases/download/$v/shellcheck-$v.linux.$a.tar.xz" \
             | tar -xJ -C "$RUNNER_TEMP"
           git ls-files -z '*.sh' '*.bash' | xargs -0 "$RUNNER_TEMP/shellcheck-$v/shellcheck" -S warning
+      - name: systemd units
+        run: scripts/check-units.sh
       - name: actionlint
         run: |
           v=1.7.7

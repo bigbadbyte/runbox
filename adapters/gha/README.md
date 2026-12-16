@@ -102,24 +102,32 @@ It runs a dev or test install next to the production one, and the two share no h
 name. With no instance, the names are gha-scaleset's. With `-instance dev`, every name
 changes:
 
-| What | Default | `-instance dev` |
-|---|---|---|
-| Container prefix | `sandbox-` | `dev-` |
-| Sticky state | `gha-sticky` | `dev-sticky` |
-| Slices | `gha-runners*.slice` | `dev-runners*.slice` |
-| Host runner units | `gha-host-runner-*` | `dev-host-runner-*` |
-| User ids (subuid) | `gha-host-runners`, `0x70000000` × 64 | `dev-host-runners`, `0x72000000` × 16 |
-| Firewall chains | `GHA-CI`, `GHA-CI-IN` | `DEV-CI`, `DEV-CI-IN` |
-| Network, label | `gha-ci`, `io.bbb.gha-scaleset.managed` | `dev-ci`, `io.bbb.dev.managed` |
-| Stage, state, run dirs | `/run/sandbox-adapter-gha/stage`, `/var/lib/sandbox-adapter-gha`, `/run/sandbox-adapter-gha` | `/run/dev/stage`, `/var/lib/dev`, `/run/dev` |
-| Host runner dir | `/var/lib/gha-host-runners` | `/var/lib/dev-host-runners` |
-| DNS, registry cache | `/run/gha-dns/…`, `/run/gha-registry-cache/…`, `/srv/gha/registry-cache` | `/run/dev-dns/…`, `/run/dev-registry-cache/…`, `/srv/dev/registry-cache` |
+| What | Default | `-instance dev` | `-instance runbox1` (runbox 1.0) |
+|---|---|---|---|
+| Container prefix | `sandbox-` | `dev-` | `runbox-` |
+| Sticky state | `gha-sticky` | `dev-sticky` | `runbox-sticky` |
+| Slices | `gha-runners*.slice` | `dev-runners*.slice` | `runbox-runners*.slice` |
+| Host runner units | `gha-host-runner-*` | `dev-host-runner-*` | `runbox-host-runner-*` |
+| User ids (subuid) | `gha-host-runners`, `0x70000000` × 64 | `dev-host-runners`, `0x72000000` × 16 | `runbox-host-runners`, `0x70000000` × 64 |
+| Firewall chains | `GHA-CI`, `GHA-CI-IN` | `DEV-CI`, `DEV-CI-IN` | `RUNBOX`, `RUNBOX-IN` |
+| Network, label | `gha-ci`, `io.bbb.gha-scaleset.managed` | `dev-ci`, `io.bbb.dev.managed` | `runbox`, `io.github.bigbadbyte.runbox.managed` |
+| Stage, state, run dirs | `/run/sandbox-adapter-gha/stage`, `/var/lib/sandbox-adapter-gha`, `/run/sandbox-adapter-gha` | `/run/dev/stage`, `/var/lib/dev`, `/run/dev` | `/run/runbox/stage`, `/var/lib/runbox`, `/run/runbox` |
+| Host runner dir | `/var/lib/gha-host-runners` | `/var/lib/dev-host-runners` | `/var/lib/runbox-host-runners` |
+| DNS, registry cache | `/run/gha-dns/…`, `/run/gha-registry-cache/…`, `/srv/gha/registry-cache` | `/run/dev-dns/…`, `/run/dev-registry-cache/…`, `/srv/dev/registry-cache` | `/run/runbox-dns/…`, `/run/runbox-registry-cache/…`, `/srv/runbox/registry-cache` |
+| Metrics, runner names | profile (`gha_scaleset_*`, `gha-<name>-`) | profile | `runbox_*`, `rbx-<name>-` |
 
 A name is 1–12 lower-case letters and digits, starting with a letter. The names `gha`,
 `runbox`, `rbx`, `sandbox` and `default` are reserved. A named install skips the
 gha-scaleset switch check below, because it shares nothing with gha-scaleset. Every named
 install uses the same user id block, so only one of them per host may use
 `runner.sandbox.host.userns`. Give it its own systemd unit, with its own `StateDirectory`.
+
+`runbox1` is not a second install but runbox 1.0's names (RFC 012): a host upgraded from 1.0
+keeps its chains, network, slices, sockets and metric names, and fresh installs use them too.
+Like the default it shares names with a production install, so the switch check stays on.
+`deploy/runbox-dns.service`, `runbox-registry-cache.service` and
+`runbox-registry-cache-storage.service` run the host services with it (1.0's units, users and
+sockets).
 
 **Isolation per profile (RFC 011).** `runner.runtime` (root = default profile, each `aux.<name>`
 may override) names a runtime or is `auto`, the default. At boot the daemon probes each runtime

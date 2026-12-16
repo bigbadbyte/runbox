@@ -24,6 +24,7 @@ var (
 	defaultStateDir = instance.Default.StateDir // without $STATE_DIRECTORY
 	runDir          = instance.Default.RunDir   // runtime files without a state dir
 	switchGuard     = instance.Default.SwitchGuard
+	metricNS        = "" // the instance's metric namespace; "" = the profile's
 )
 
 // instanceName is the -instance value in args (it wins), else env's.
@@ -85,5 +86,7 @@ func applyInstance(in instance.Instance) error {
 	dockernet.LabelManaged = in.NetLabel
 	stage.Dir = in.StageDir
 	defaultStateDir, runDir, switchGuard = in.StateDir, in.RunDir, in.SwitchGuard
+	metricNS = in.MetricNS
+	config.SetNamePrefix(cmpOr(in.NamePrefix, prof.NamePrefix))
 	return nil
 }
