@@ -7,7 +7,8 @@ name: release
 #             the base is VERSION)
 #   image     ghcr.io/<owner>/<repo>/gha-runner:<version>, linux/amd64 + linux/arm64
 #             (never :latest from a branch)
-#   assets    runbox-<version>-linux-{amd64,arm64}.tar.gz, runbox-<version>-config.schema.json,
+#   assets    runbox-<version>-linux-{amd64,arm64}.tar.gz, each binary on its own
+#             (<binary>-<version>-linux-{amd64,arm64}), runbox-<version>-config.schema.json,
 #             install.sh (when present), SHA256SUMS (scripts/build.sh)
 #   tag       v<version>, GitHub pre-release (never "latest")
 #
@@ -119,6 +120,7 @@ jobs:
           tar -C "$RUNNER_TEMP" -xzf "dist/runbox-$V-linux-$a.tar.gz"
           for b in "$RUNNER_TEMP/runbox-$V"/bin/*; do
             [ "$("$b" -version)" = "$V" ] || { echo "::error::$b reports the wrong version"; exit 1; }
+            cmp "$b" "dist/$(basename "$b")-$V-linux-$a" || { echo "::error::raw $(basename "$b") differs from the tarball's"; exit 1; }
           done
 
       - uses: docker/setup-qemu-action@v3
@@ -181,6 +183,9 @@ jobs:
               echo '```'
             fi
             echo "Tarballs: \`runbox-$V-linux-{amd64,arm64}.tar.gz\` (binaries, deploy files, examples, schema)."
+            echo
+            echo "Binaries on their own (the same files as in the tarballs):"
+            echo "\`runbox\`, \`runbox-agent\`, \`sandbox-adapter-gha\` as \`<binary>-$V-linux-{amd64,arm64}\`."
           } > "$RUNNER_TEMP/notes.md"
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           body=$(jq -n --arg t "$TAG" --arg n "runbox $V" --rawfile b "$RUNNER_TEMP/notes.md" --argjson pre "$PRE" \

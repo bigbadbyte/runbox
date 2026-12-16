@@ -11,6 +11,7 @@
 #   runbox-<v>-linux-<arch>.tar.gz   tree runbox-<v>/ with bin/{runbox,runbox-agent,
 #                                    sandbox-adapter-gha}, deploy/, examples/, schema,
 #                                    README.md, LICENSE, NOTICE, VERSION
+#   <binary>-<v>-linux-<arch>        each binary on its own (the same files as in the tarball)
 #   install.sh                        the one-command installer (when present)
 #   runbox-<v>-config.schema.json     the GitHub adapter's config schema
 #   SHA256SUMS
@@ -48,7 +49,9 @@ files() {
 
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
-rm -f "$out"/runbox-"$version"-* "$out/SHA256SUMS" "$out/install.sh"
+bins=(runbox runbox-agent sandbox-adapter-gha)
+for b in "${bins[@]}"; do rm -f "$out/$b-$version"-*; done
+rm -f "$out/SHA256SUMS" "$out/install.sh"
 cd "$out"
 for p in $platforms; do
   os="${p%/*}" arch="${p#*/}"
@@ -63,10 +66,12 @@ for p in $platforms; do
   unset GOOS GOARCH
   files "$tree"
   tar -C "$out/stage-$arch" --owner=0 --group=0 -czf "$out/runbox-$version-$os-$arch.tar.gz" "runbox-$version"
+  for b in "${bins[@]}"; do cp "$tree/bin/$b" "$out/$b-$version-$os-$arch"; done
   rm -rf "$out/stage-$arch"
 done
 cp "$repo/adapters/gha/config.schema.json" "$out/runbox-$version-config.schema.json"
-assets=("runbox-$version-"*)
+assets=()
+for b in "${bins[@]}"; do assets+=("$b-$version-"*); done
 if [ -f "$repo/deploy/install/install.sh" ]; then
   cp "$repo/deploy/install/install.sh" "$out/install.sh"
   stamp "$out/install.sh"

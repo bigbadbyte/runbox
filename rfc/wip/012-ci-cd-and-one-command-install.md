@@ -33,7 +33,8 @@ branch's build and back. Pieces 1.0 ships are missing here: the runner image sou
      `sandbox-adapter-gha` for linux/amd64 and linux/arm64, each with `-version`; the
      adapter's default `runner.image` is the image of the same version;
    - `runbox-<version>-linux-<arch>.tar.gz`: binaries + install script + units + examples +
-     schema + README; `SHA256SUMS`;
+     schema + README; each binary also on its own, `<binary>-<version>-linux-<arch>`
+     (the same files); `SHA256SUMS`;
    - git tag `v<version>` and a GitHub **pre-release** (never "latest"). Versions are
      immutable: an existing tag, image or release fails the run before publishing anything.
 2. **One-command install** (`deploy/install.sh`, also served as a release asset):
