@@ -93,6 +93,10 @@ jobs:
             got="$("$b" -version)"
             [ "$got" = "$v" ] || { echo "::error::$b -version: '$got', want '$v'"; exit 1; }
           done
+      # The full install test (scripts/test-install.sh full) needs a sysbox container with
+      # systemd; runners can't nest that, so it runs on a host before shipping installer changes.
+      - name: installer dry run
+        run: scripts/test-install.sh dry dist
 
   image:
     # Build (don't push) the runner image for both platforms, so Dockerfile

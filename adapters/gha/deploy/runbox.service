@@ -1,0 +1,37 @@
+[Unit]
+Description=runbox: GitHub Actions runner scale sets as sandboxes (sandbox-adapter-gha, runbox 1.0's names)
+Documentation=https://github.com/bigbadbyte/runbox
+After=network-online.target docker.service sysbox.service runbox-dns.service runbox-registry-cache.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+# deploy/install/install.sh's unit (RFC 012): -instance runbox1 keeps runbox
+# 1.0's host names (network runbox, chains RUNBOX / RUNBOX-IN, slices
+# runbox-runners*.slice, metrics runbox_*, runners rbx-*). Starts as root for
+# the root phase (network, firewall, slices, staging mounts), then runs as
+# `user: runbox` (groups docker, runbox-dns, runbox-registry-cache).
+# Credentials: GHA_SCALESET_TOKEN in /etc/runbox/github.env, or app.* in the
+# config (the key file is readable by root and group runbox only).
+EnvironmentFile=-/etc/runbox/github.env
+ExecStart=/usr/local/bin/sandbox-adapter-gha -instance runbox1 -config /etc/runbox/config.yaml
+# Re-read the config (also every config.interval). Keys that need root end
+# the process gracefully (exit 75, Restart=always); busy runners are adopted.
+ExecReload=/bin/kill -HUP $MAINPID
+KillSignal=SIGTERM
+TimeoutStopSec=90
+Restart=always
+RestartSec=10
+RuntimeDirectory=runbox
+RuntimeDirectoryPreserve=restart
+StateDirectory=runbox
+StateDirectoryMode=0700
+# No mount-namespace sandboxing: per-job volumes are attached into running
+# runners, so those mounts must happen in the host mount namespace.
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+
+[Install]
+WantedBy=multi-user.target

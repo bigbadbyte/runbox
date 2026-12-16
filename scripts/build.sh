@@ -29,6 +29,9 @@ binary() {
   (cd "$repo/$1" && CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags" -o "$3" "$2")
 }
 
+# stamp <file>: the installer's release version (@VERSION@).
+stamp() { sed -i "s/@VERSION@/$version/" "$1"; }
+
 # files <tree>: everything but the binaries.
 files() {
   mkdir -p "$1/deploy"
@@ -36,7 +39,10 @@ files() {
   cp "$repo/adapters/gha/config.schema.json" "$1/config.schema.json"
   cp -R "$repo/examples" "$1/examples"
   cp -R "$repo/adapters/gha/deploy/." "$1/deploy/"
-  if [ -d "$repo/deploy/install" ]; then cp -R "$repo/deploy/install/." "$1/deploy/"; fi
+  if [ -d "$repo/deploy/install" ]; then
+    cp -R "$repo/deploy/install/." "$1/deploy/"
+    stamp "$1/deploy/install.sh"
+  fi
   echo "$version" >"$1/VERSION"
 }
 
@@ -63,6 +69,7 @@ cp "$repo/adapters/gha/config.schema.json" "$out/runbox-$version-config.schema.j
 assets=("runbox-$version-"*)
 if [ -f "$repo/deploy/install/install.sh" ]; then
   cp "$repo/deploy/install/install.sh" "$out/install.sh"
+  stamp "$out/install.sh"
   assets+=(install.sh)
 fi
 (cd "$out" && sha256sum "${assets[@]}" >SHA256SUMS)

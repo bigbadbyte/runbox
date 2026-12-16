@@ -165,10 +165,9 @@ jobs:
           PRE: ${{ steps.v.outputs.prerelease }}
         run: |
           set -euo pipefail
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" -m "runbox $V"
-          git push origin "$TAG"
+          # The release creates the tag (target_commitish): a git push of the tag is refused
+          # while this branch's workflow files differ from the default branch's (the workflow
+          # token has no `workflows` permission).
           dl="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
           {
             echo "runbox $V (branch \`$BRANCH\`, commit \`$GITHUB_SHA\`)"
@@ -185,7 +184,8 @@ jobs:
           } > "$RUNNER_TEMP/notes.md"
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           body=$(jq -n --arg t "$TAG" --arg n "runbox $V" --rawfile b "$RUNNER_TEMP/notes.md" --argjson pre "$PRE" \
-                   '{tag_name:$t, name:$n, body:$b, draft:false, prerelease:$pre, make_latest:(if $pre then "false" else "true" end)}')
+                   --arg sha "$GITHUB_SHA" '{tag_name:$t, target_commitish:$sha, name:$n, body:$b, draft:false,
+                   prerelease:$pre, make_latest:(if $pre then "false" else "true" end)}')
           rel=$(curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api/releases" -d "$body")
           upload=$(jq -r '.upload_url' <<<"$rel" | sed 's/{.*}//')
           for f in dist/*; do

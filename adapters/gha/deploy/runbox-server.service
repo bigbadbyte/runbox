@@ -1,0 +1,38 @@
+[Unit]
+Description=runbox server: control plane API and hub runner for YAML jobs (RFC 011), loopback only
+Documentation=https://github.com/bigbadbyte/runbox
+After=network-online.target docker.service sysbox.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+# deploy/install/install.sh --server (RFC 012). Own instance rbxserver:
+# containers rbxserver-*, network rbxserver-ci (no host firewall rules; the
+# scale set's runners are on network runbox), state /var/lib/runbox-server.
+# The admin token is in /etc/runbox/server/admin.token.
+Environment=RUNBOX_INSTANCE=rbxserver
+Environment=RUNBOX_AGENT=/usr/local/bin/runbox-agent
+ExecStart=/usr/local/bin/runbox server start \
+  -listen 127.0.0.1:8740 \
+  -tokens /etc/runbox/server/tokens \
+  -store sqlite:/var/lib/runbox-server/state.db \
+  -runner hub -config /etc/runbox/server/config.yaml -workers 4 \
+  -workdir /var/lib/runbox-server/work \
+  -logs /var/lib/runbox-server/logs \
+  -artifacts /var/lib/runbox-server/artifacts \
+  -cache-dir /var/lib/runbox-server/cache \
+  -vars /var/lib/runbox-server/vars.json \
+  -secrets /var/lib/runbox-server/secrets.db -secrets-key /etc/runbox/server/secrets.key
+KillSignal=SIGTERM
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=5
+StateDirectory=runbox-server
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+
+[Install]
+WantedBy=multi-user.target

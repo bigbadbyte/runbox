@@ -73,8 +73,10 @@ sandbox-adapter-gha -version | -print-schema | ... -print-config     # print and
 The config is gha-scaleset's: the same keys, defaults, validation and JSON Schema. Each value
 comes from (later wins) the default, the file, the env `GHA_SCALESET_<KEY>`, then the flag
 `--<key>`. Deprecated keys are renamed with a warning, removed ones are errors, as in
-gha-scaleset. Example with comments: `deploy/config.example.yaml`; the systemd unit and
-`deploy/install.sh` are next to it.
+gha-scaleset. Example with comments: `deploy/config.example.yaml`. Next to it: `runbox.service` and the
+host service units, installed by runbox's one-command installer (`deploy/install.sh` in the
+release tarball, RFC 012), and `sandbox-adapter-gha.service` with `install-switch.sh` for
+switching a gha-scaleset host (SWITCH.md).
 
 ```yaml
 url: https://github.com/acme            # org or repo

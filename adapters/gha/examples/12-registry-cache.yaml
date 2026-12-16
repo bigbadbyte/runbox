@@ -29,7 +29,9 @@
 # Bypass for one job: `sudo gha-registries off` as the first step;
 # `gha-registries show` lists the routing.
 #
-# Setup (once, after deploy/install.sh):
+# runbox's installer sets it up: `install.sh --registry-cache` (units
+# runbox-registry-cache{,-storage}, config copy /etc/runbox/registry-cache.yaml).
+# Beside gha-scaleset instead (once, after its deploy/install.sh):
 #   sudo ./deploy/install-registry-cache.sh /etc/gha-scaleset/config.yaml
 #   sudo systemctl enable --now gha-registry-cache-storage gha-registry-cache
 #   sudo systemctl restart gha-scaleset        # opens the cache port for runners

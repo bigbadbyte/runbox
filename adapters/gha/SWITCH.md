@@ -37,7 +37,7 @@ As root, on the host. Each step can be repeated.
 1. **Install** (starts nothing, stops nothing):
 
    ```sh
-   sudo ./deploy/install.sh ./sandbox-adapter-gha
+   sudo ./deploy/install-switch.sh ./sandbox-adapter-gha
    install -m 0600 /etc/gha-scaleset/config.yaml /etc/sandbox-adapter-gha/config.yaml
    ```
 

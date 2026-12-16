@@ -8,7 +8,7 @@ import (
 	"github.com/bigbadbyte/runbox/adapters/ci/config"
 )
 
-// The shipped deploy example validates and loads (install.sh copies it to
+// The shipped deploy example validates and loads (deploy/install-switch.sh copies it to
 // /etc/sandbox-adapter-gha/config.yaml when there is none).
 func TestDeployExampleLoads(t *testing.T) {
 	b, err := os.ReadFile("../deploy/config.example.yaml")

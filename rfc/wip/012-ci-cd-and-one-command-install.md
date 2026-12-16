@@ -119,6 +119,22 @@ its single binary — Q46).
   locally with the same labels and links as 1.0's. `.github/workflows/release.yaml`: on push
   to `claude/**`, calls the checks, refuses existing tag/image/release, builds, pushes the
   image (own `:buildcache-next`), tags, creates the pre-release and uploads `dist/*`.
+- First release run (2026-12-16, aa50bf9): checks and image push passed; the tag push was
+  refused (the workflow token may not push a ref whose workflow files differ from `main`'s), so
+  the release now creates the tag through the API (`target_commitish`).
+- Slice 5 (2026-12-16, 38dcc99): `adapters/ci/{dnsfwd,regcache,rebind,services}` ported;
+  subcommands `dns`, `registry-cache` (`gateway`), `registry-cache-storage`, `*-config -key`;
+  they load with `config.ResolveLocal` (no secrets, no CI credentials).
+- Slice 6 (2026-12-16): instance `runbox1` (1.0's names, metrics `runbox_*`, runners `rbx-`;
+  4a86445); units `runbox{,-dns,-registry-cache,-registry-cache-storage,-server}.service`
+  (`scripts/check-units.sh` in lint); `deploy/install/install.sh` (POSIX sh, `--dry-run`,
+  `@VERSION@` stamped by build.sh) and `uninstall.sh`. Both refuse a host whose
+  `runbox.service` is 1.0's. `scripts/test-install.sh dry` runs in CI; `full` (install,
+  `-setup-network`, DNS unit up, re-install keeps config, uninstall leaves nothing, 1.0 guard)
+  passes in a throwaway sysbox container but can't run on the runners (no nested sysbox).
+  Not yet covered: a listening scale set and a YAML job through `--server` in the full test
+  (needs a fake GitHub reachable from the container). The old adapter install script is now
+  `adapters/gha/deploy/install-switch.sh` (SWITCH.md).
 
 ## Acceptance criteria
 - [ ] A push to `claude/job-spec` publishes `0.0.1-claude-job-spec-<ts>-<sha>`: image (2

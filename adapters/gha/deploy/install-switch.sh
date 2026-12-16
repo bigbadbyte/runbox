@@ -2,7 +2,7 @@
 # Install sandbox-adapter-gha on the host. Does NOT start it, does NOT stop
 # gha-scaleset and does NOT restart docker. See ../SWITCH.md for the switch.
 #
-#   sudo ./deploy/install.sh <path to the sandbox-adapter-gha binary>
+#   sudo ./deploy/install-switch.sh <path to the sandbox-adapter-gha binary>
 #
 # Run from adapters/gha (or an unpacked release dir with the same layout).
 set -euo pipefail
