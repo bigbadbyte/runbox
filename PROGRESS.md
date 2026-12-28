@@ -113,5 +113,8 @@ ai-os keeps only wisp's side (its RFC 061 points here).
   a fake GitHub for "listening"/`--server` in the full
   tests; Q47 cleanup workflow; README/PROJECT; archive. Defaults Q45–Q48 (non-blocking). The PAT
   can't read repo runners/vars/packages (403): publishing uses the workflow's `GITHUB_TOKEN`.
+- **RFC 013 WIP** ([wip](rfc/wip/013-sync-forgets-starting-runners.md)): `Sync` forgot runners
+  started while it waited for the lock; fixed and tested. Open: the live check on instance
+  `monsbom` (bbb-invoices; GitHub runners for sparrow-in-code/monsbom).
 - Known flake: `TestReloadProfiles`/`TestReloadRefusals` under full-gate load (pre-existing);
   rerun the gate.

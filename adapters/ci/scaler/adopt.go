@@ -92,8 +92,11 @@ func hubReason(k hub.EventKind) string {
 }
 
 // Sync forgets runners the hub no longer has (events are dropped for slow
-// readers). Call it with Tick.
+// readers). Call it with Tick. It lists under the lock: a runner started
+// after an earlier list would look gone (RFC 013).
 func (s *Scaler) Sync(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	infos, err := s.sb.List(ctx, s.o.Client)
 	if err != nil {
 		return fmt.Errorf("list runners: %w", err)
@@ -102,8 +105,6 @@ func (s *Scaler) Sync(ctx context.Context) error {
 	for _, i := range infos {
 		live[i.Handle] = true
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.learnIDsLocked(infos)
 	for _, r := range s.runners {
 		if !live[r.handle] {
