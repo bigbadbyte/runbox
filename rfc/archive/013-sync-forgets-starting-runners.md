@@ -1,7 +1,7 @@
 ---
 id: "013"
 title: "Scaler: Sync forgets runners started while it waits for the lock"
-state: WIP
+state: DONE
 owner: dit-darius
 depends: []
 ---
@@ -9,8 +9,10 @@ depends: []
 # RFC 013 — Sync must not forget runners that are starting
 
 ## Status
-WIP since 2026-12-28: the fix and its test are in; the live check is open. Found 2026-12-28 on bbb-invoices, instance `monsbom` (`sandbox-adapter-gha`
-`0.0.1-claude-job-spec-20261216161523-70b94da`), when eight jobs arrived at once.
+DONE 2026-12-28 at commit `5511179` (branch `claude/job-spec`), released as
+`0.0.1-claude-job-spec-20261228070026-5511179` and running on bbb-invoices, instance `monsbom`.
+Found there the same day with `0.0.1-claude-job-spec-20261216161523-70b94da`, when eight jobs
+arrived at once. Follow-up: RFC 014 (spare runners, slow batches).
 
 ## Problem
 `Scaler.Sync` (`adapters/ci/scaler/adopt.go`) lists the hub's sandboxes **before** it takes
@@ -97,9 +99,14 @@ never removes a runner. `Adopt` runs before events are served.
   comparison stay tracked, and nothing is revoked. It fails without the change.
 - [x] A runner whose sandbox is gone is still forgotten by `Sync` (the existing `Sync` tests in
   `scaler_test.go` pass unchanged).
-- [ ] `go test -race` passes for `scaler` and `app`; `scripts/gate.sh` is green.
-- [ ] Live: a batch of at least 8 jobs that spans a tick logs no `gone from the hub`, and starts
-  no more runners than jobs.
+- [x] `go test -race` passes for `scaler` and `app`; `scripts/gate.sh` is green (in the release
+  workflow, run 52245056513).
+- [x] Live: in batches of 8 and 9 jobs that span ticks, no runner that is starting or running is
+  forgotten.
+
+The last criterion first also asked for no `gone from the hub` line and no more runners than jobs.
+That is not met, for another reason, and moved to RFC 014: the three such lines since the fix
+(`910c1f54`, `063b174f`, `a6f29956`) are runners whose job had ended.
 
 The test is in `adapters/ci/scaler/syncrace_test.go`.
 
