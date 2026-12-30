@@ -28,6 +28,13 @@ ai-os keeps only wisp's side (its RFC 061 points here).
 
 ## Now
 
+- **wisp depends on this branch (2026-12-30, ai-os `155e56b`, its RFC 061).** wisp's `go.mod`
+  requires `github.com/bigbadbyte/runbox` + `/engine/docker` at a pseudo-version of
+  `claude/job-spec` @ `c03cb52`. Keep that commit reachable (no force-push, as always); a
+  breaking API change in the core, `hub`, `host`, `oci/runc`, `sandboxtest`, `uidslots`, `safefs`,
+  `seccomp` or `backends/*` needs a wisp bump. When the module gets a Go tag (RFC 001), wisp moves
+  to it.
+
 - **`origin/main` is a different lineage (found 2026-12-10).** It is gha-scaleset's own history
   (lib-devops `tools/gha-scaleset`, filter-repo'd), renamed to runbox and released as **runbox
   `v1.0.0`** (`fcd6468`, 2026-12-02; tickets RBX-001 rename, RBX-002). It runs on bbb-invoices.
